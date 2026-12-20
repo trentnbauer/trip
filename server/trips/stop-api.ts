@@ -110,7 +110,8 @@ export async function handleTripStopApi(
           sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
           return true;
         }
-        const order = store.listDayStops(dayId).length + 1;
+        const currentStops = store.listDayStops(dayId);
+        const order = currentStops.reduce((maximum, item) => Math.max(maximum, item.association.order), 0) + 1;
         const stop = store.createStop({ ...parsed.value, origin: 'manual' });
         try {
           const association = store.addStopToDay(dayId, stop.id, order);
