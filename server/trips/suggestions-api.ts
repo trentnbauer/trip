@@ -230,7 +230,7 @@ async function handleApplySuggestion(
   const requiresConfirmation = draft.routeVerification.withinDailyMax === false
     || draft.openingHoursChecks.checks.some(check => check.status === 'closed')
     || requiresScheduleConfirmation
-    || draft.missingOvernightAccommodationDays.length > 0;
+    || (draft.routeVerification.status === 'complete' && draft.missingOvernightAccommodationDays.length > 0);
   if (requiresConfirmation && body.confirmWarnings !== true) {
     sendJson(res, 409, {
       error: tl('This suggestion has warnings that need confirmation before applying.'),
