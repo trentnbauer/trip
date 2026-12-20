@@ -13,7 +13,7 @@ export interface BackupSchedulerConfig {
 
 function positiveInteger(value: string | undefined, fallback: number, name: string, maximum: number): number {
   if (value === undefined || value === '') return fallback;
-  if (!/^\\d+$/.test(value)) throw new TypeError(name + ' must be a whole number.');
+  if (!/^\d+$/.test(value)) throw new TypeError(name + ' must be a whole number.');
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maximum) {
     throw new RangeError(name + ' must be between 1 and ' + maximum + '.');
@@ -21,7 +21,7 @@ function positiveInteger(value: string | undefined, fallback: number, name: stri
   return parsed;
 }
 
-export function parseBackupSchedulerConfig(env: NodeJS.ProcessEnv = process.env): BackupSchedulerConfig {
+export function parseBackupSchedulerConfig(env: Record<string, string | undefined> = process.env): BackupSchedulerConfig {
   const runOnStartValue = (env.BACKUP_RUN_ON_START ?? 'true').toLowerCase();
   if (runOnStartValue !== 'true' && runOnStartValue !== 'false') {
     throw new TypeError('BACKUP_RUN_ON_START must be true or false.');
@@ -36,7 +36,7 @@ export function parseBackupSchedulerConfig(env: NodeJS.ProcessEnv = process.env)
 }
 
 function backupFilename(now: Date): string {
-  const timestamp = now.toISOString().replace(/[-:]/g, '').replace(/\\.\\d{3}/, '');
+  const timestamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   return 'trip-' + timestamp + '-' + randomUUID().slice(0, 8) + '.sqlite';
 }
 
@@ -49,7 +49,7 @@ export function pruneOldTripBackups(directory: string, retentionDays: number, no
   const cutoff = now - retentionDays * 24 * 60 * 60 * 1000;
   const removed: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isFile() || !/^trip-\\d{8}T\\d{6}Z-[0-9a-f]{8}\\.sqlite$/.test(entry.name)) continue;
+    if (!entry.isFile() || !/^trip-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite$/.test(entry.name)) continue;
     const path = join(directory, entry.name);
     if (statSync(path).mtimeMs >= cutoff) continue;
     unlinkSync(path);
