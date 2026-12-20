@@ -3,6 +3,7 @@
 - [Installation](Installation)
 - [API](API)
 - [Fuel estimates](Fuel-Estimates)
+- [Database backup](Database-Backup)
 - [Stop API](Stop-API)
 - [Provider integration](Provider-Integration)
 - [Export API](Export-API)
