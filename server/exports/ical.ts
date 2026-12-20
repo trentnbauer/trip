@@ -78,6 +78,7 @@ export function exportIcal(days: readonly IcalExportDay[], options: IcalExportOp
   for (const day of [...days].sort((a, b) => a.dayNumber - b.dayNumber)) {
     if (!Number.isInteger(day.dayNumber) || day.dayNumber < 1) throw new TypeError('Every exported day must have a positive whole-number day number.');
     if (selected && !selected.has(day.dayNumber)) continue;
+    if (day.stops.length === 0) continue;
     if (!day.date || !validDate(day.date)) throw new TypeError('Every selected trip day must have a valid calendar date.');
     for (const { association, stop } of [...day.stops].sort((a, b) => a.association.order - b.association.order || a.stop.id.localeCompare(b.stop.id))) {
       if (!stop.name.trim() || !Number.isFinite(stop.location.latitude) || stop.location.latitude < -90 || stop.location.latitude > 90
