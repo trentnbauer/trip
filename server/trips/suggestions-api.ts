@@ -288,7 +288,7 @@ export async function handleItinerarySuggestionApi(
     return true;
   }
   if (!providers.places || !providers.itinerary) {
-    sendJson(res, 503, { error: tl('Internal server error') });
+    sendJson(res, 503, { error: tl('AI itinerary providers are not configured on this server.') });
     return true;
   }
 
