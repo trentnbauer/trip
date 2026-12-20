@@ -3,10 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "start": "node server/index.ts",
     "test": "node --test",
-    "i18n": "WRITE_I18N=1 node --test --test-name-pattern=catalogue lib/i18n.test.ts"
+    "i18n": "WRITE_I18N=1 node --test --test-name-pattern=catalogue lib/i18n.test.ts",
+    "db:backup": "node scripts/trip-db.ts backup",
+    "db:restore": "node scripts/trip-db.ts restore"
   }
 }
