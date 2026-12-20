@@ -23,7 +23,7 @@ test('maps OSRM driving route distance, duration, geometry and provenance', asyn
   assert.equal(requested?.searchParams.get('overview'), 'full');
   assert.equal(requested?.searchParams.get('geometries'), 'polyline');
   assert.deepEqual(result.data, { distanceMetres: 1234.5, durationSeconds: 321, geometry: 'encoded-polyline', provider: 'osrm', calculatedAt: '2027-01-02T03:04:05.000Z' });
-  assert.deepEqual(result.metadata, { provider: 'osrm', retrievedAt: '2027-01-02T03:04:05.000Z', attribution: '© OpenStreetMap contributors' });
+  assert.deepEqual(result.metadata, { provider: 'osrm', retrievedAt: '2027-01-02T03:04:05.000Z', expiresAt: '2027-01-02T03:09:05.000Z', attribution: '© OpenStreetMap contributors' });
 });
 test('supports a custom provider identifier', async () => {
   const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', providerName: 'regional-osrm', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'Ok', routes: [{ distance: 1, duration: 2, geometry: 'x' }] }) } });
