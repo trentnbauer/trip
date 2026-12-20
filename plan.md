@@ -22,15 +22,20 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Assess daily driving time against itinerary preferences (PR #9).
 - [x] Serialize ordered itinerary stops as KML (PR #13).
 
+### Completed implementation
+
+- [x] Serialize ordered itinerary stops as Google My Maps CSV (PR #12).
+- [x] Implement HTTP API for trip create/list/read/update/delete (PR #15).
+- [x] Persist trip days, stops and day-stop associations (PR #16).
+
 ### In progress or awaiting merge
 
-- [ ] Serialize ordered itinerary stops as Google My Maps CSV (PR #12).
+- [ ] Calculate day schedules and meal-window warnings from supplied route estimates (PR #17, awaiting merge).
 
 ### Not started
 
-- [ ] HTTP API for trip create/list/read/update/delete.
 - [ ] HTTP API for trip-day and stop management, including ordering.
-- [ ] Persist trip days, stops, day-stop associations, route legs and itinerary revisions.
+- [ ] Persist route legs and trip itinerary revisions.
 - [ ] Geocoding, places and routing provider implementations.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [ ] AI-assisted itinerary suggestions using verified provider data.
