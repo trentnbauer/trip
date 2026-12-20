@@ -69,9 +69,13 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Schedule verified SQLite backups and prune expired local snapshots with an isolated Docker Compose sidecar (PR #76; Docker packaging fix in PR #78).
 
 
+### Completed implementation
+
+- [x] Add optional off-host backup replication to configured rclone remotes without deleting remote backups (PR #81).
+
 ### In progress or awaiting merge
 
-- [ ] Add optional off-host backup replication using an rclone remote profile.
+- [ ] Add a trip duplication API that preserves itinerary, route and schedule metadata.
 
 ### Not started
 
