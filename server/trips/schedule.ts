@@ -150,10 +150,10 @@ export function buildDaySchedule(
     currentMinutes += finalDrivingMinutes;
   }
 
-  if (dayStartMinutes <= lunch.end && currentMinutes >= lunch.start && !orderedStops.some(item => item.stop.category === 'lunch')) {
+  if (dayStartMinutes < lunch.end && currentMinutes > lunch.start && !orderedStops.some(item => item.stop.category === 'lunch')) {
     warnings.push({ code: 'meal_stop_missing', meal: 'lunch', windowStart: preferences.lunchWindow.start, windowEnd: preferences.lunchWindow.end });
   }
-  if (dayStartMinutes <= dinner.end && currentMinutes >= dinner.start && !orderedStops.some(item => item.stop.category === 'dinner')) {
+  if (dayStartMinutes < dinner.end && currentMinutes > dinner.start && !orderedStops.some(item => item.stop.category === 'dinner')) {
     warnings.push({ code: 'meal_stop_missing', meal: 'dinner', windowStart: preferences.dinnerWindow.start, windowEnd: preferences.dinnerWindow.end });
   }
 
