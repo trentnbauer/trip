@@ -63,6 +63,10 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add a trip settings editor for dates, destination, driving limits, road surface, interests, exclusions, required stops and meal windows (PR #66).
 - [x] Add nearby provider-backed place search to the stop editor, saving provider place references (PR #68).
 
+### In progress or awaiting merge
+
+- [ ] Add Nominatim-backed location search for trip start and destination fields.
+
 ### Not started
 
 - [ ] Day-by-day itinerary generation and constraint scheduling.
