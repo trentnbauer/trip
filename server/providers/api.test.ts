@@ -136,3 +136,19 @@ test('unsupported provider capabilities return 422 rather than an upstream failu
     await new Promise<void>((resolve, reject) => limited.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test('invalid provider response envelopes return 502', async () => {
+  const invalid = createServer(createHandler({ providers: {
+    geocoding: { search: async () => ({ data: [], metadata: { provider: '', retrievedAt: 'not-a-date' } }) as never },
+  } }));
+  await new Promise<void>(resolve => invalid.listen(0, '127.0.0.1', resolve));
+  const address = invalid.address() as AddressInfo;
+  try {
+    const response = await fetch('http://127.0.0.1:' + address.port + '/api/providers/geocode', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'Melbourne' }),
+    });
+    assert.equal(response.status, 502);
+  } finally {
+    await new Promise<void>((resolve, reject) => invalid.close(error => error ? reject(error) : resolve()));
+  }
+});
