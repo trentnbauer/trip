@@ -24,6 +24,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
   itinerary?: ItinerarySuggestionProvider;
   routing?: RoutingProvider;
   dailyDrivingMaxMinutes?: number;
+  interests?: string[];
 } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'trip-suggestions-api-'));
   const store = openTripStore(join(directory, 'trips.sqlite'));
@@ -33,7 +34,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
     endDate: '2027-03-13',
     startLocation: { label: 'Start', latitude: -37.8, longitude: 144.9 },
     preferences: {
-      interests: ['scenic'],
+      interests: options.interests ?? ['scenic'],
       exclusions: ['Closed'],
       requiredStops: options.requiredStops ?? ['Scenic View'],
       dailyDrivingTargetMinutes: 180,
@@ -53,8 +54,12 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
     });
     store.addStopToDay(day.id, stop.id, 1);
   }
+  let capturedPlaceSearch: PlacesSearch | undefined;
   const defaultPlaces: PlacesProvider = {
-    search: async () => ({ data: [place('osm:node:1', 'Scenic View'), place('osm:node:2', 'Closed Cafe')], metadata: providerMetadata }),
+    search: async input => {
+      capturedPlaceSearch = input;
+      return { data: [place('osm:node:1', 'Scenic View'), place('osm:node:2', 'Closed Cafe')], metadata: providerMetadata };
+    },
   };
   let capturedRequest: AiItineraryRequest | undefined;
   const defaultAi: ItinerarySuggestionProvider = {
@@ -79,7 +84,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
   });
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Test server did not bind to a TCP port.');
-  return { origin: 'http://127.0.0.1:' + address.port, tripId: trip.id, dayId: savedDayId, store, captured: () => capturedRequest };
+  return { origin: 'http://127.0.0.1:' + address.port, tripId: trip.id, dayId: savedDayId, store, captured: () => capturedRequest, capturedPlaceSearch: () => capturedPlaceSearch };
 }
 
 test('generates a non-persistent suggestion from real candidates and preserves saved stops', async t => {
@@ -428,4 +433,15 @@ test('does not apply a suggestion until route estimates and day schedules are co
   });
   assert.equal(applied.status, 422);
   assert.equal(store.listDayStops(dayId).length, 1);
+});
+
+test('searches default attraction and meal categories when no trip interests are selected', async t => {
+  const { origin, tripId, capturedPlaceSearch } = await startSuggestionApi(t, { interests: [], includeSavedStop: false });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const search = capturedPlaceSearch();
+  assert.ok(search);
+  assert.deepEqual(search.interests, []);
+  assert.ok(search.categories?.includes('attraction'));
+  assert.ok(search.categories?.includes('lunch'));
 });
