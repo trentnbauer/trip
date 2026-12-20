@@ -186,12 +186,6 @@ export async function handleTripApi(
       return true;
     }
     const id = tripId;
-    try {
-      id = decodeURIComponent(parts[0]);
-    } catch {
-      sendJson(res, 400, { error: tl('Invalid trip ID') });
-      return true;
-    }
 
     if (req.method === 'GET') {
       const trip = store.get(id);
