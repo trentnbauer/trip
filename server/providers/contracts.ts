@@ -1,5 +1,10 @@
 import type { Coordinates, Location, Place, RouteLeg, StopCategory, Trip, TripInterest, TripPreferences } from '../trips/model.ts';
 
+/** A configured provider cannot honour an optional capability requested by the caller. */
+export class UnsupportedProviderCapabilityError extends Error {
+  constructor(message: string) { super(message); this.name = 'UnsupportedProviderCapabilityError'; }
+}
+
 /** Provenance attached to data returned by an external provider. */
 export interface ProviderMetadata {
   provider: string;
