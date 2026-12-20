@@ -15,6 +15,7 @@
  "New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.": "New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.",
  "No eligible place candidates were found for this trip.": "No eligible place candidates were found for this trip.",
  "Not found": "Not found",
+ "Opening hours have not been verified.": "Opening hours have not been verified.",
  "Request body is too large": "Request body is too large",
  "Required stop could not be matched to a verified place candidate: {stop}": "Required stop could not be matched to a verified place candidate: {stop}",
  "Route estimates are not configured; route feasibility has not been checked.": "Route estimates are not configured; route feasibility has not been checked.",
