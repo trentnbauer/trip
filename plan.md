@@ -74,6 +74,10 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add fuel estimate controls to the map-first interface, remembering user-entered consumption and price per trip (PR #85).
 - [x] Add Google Maps links for individual stops and day routes, splitting longer routes within mobile waypoint limits (PR #87).
 
+### In progress or awaiting merge
+
+- [ ] Add per-day stop visit tracking with timestamps and trip progress summary.
+
 ## 1. Product direction
 
 Build a standalone application for planning road trips, from short local
