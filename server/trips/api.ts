@@ -34,12 +34,17 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 
   const chunks: Buffer[] = [];
   let size = 0;
+  let tooLarge = false;
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) throw new RequestError(413, tl('Request body is too large'));
-    chunks.push(buffer);
+    if (size > MAX_BODY_BYTES) {
+      tooLarge = true;
+      continue;
+    }
+    if (!tooLarge) chunks.push(buffer);
   }
+  if (tooLarge) throw new RequestError(413, tl('Request body is too large'));
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
   } catch {
