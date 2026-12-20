@@ -301,7 +301,13 @@ test('uses the photography-specific visit duration when scheduling photography c
   const places: PlacesProvider = {
     search: async () => ({ data: [photo], metadata: providerMetadata }),
   };
-  const { origin, tripId } = await startSuggestionApi(t, { requiredStops: [], places });
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: providerMetadata,
+    }),
+  };
+  const { origin, tripId } = await startSuggestionApi(t, { requiredStops: [], places, routing });
   const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?visitDurationMinutes=45&photographyVisitDurationMinutes=90', { method: 'POST' });
   assert.equal(response.status, 200);
   const body = await response.json() as { daySchedules: { days: Array<{ dayNumber: number; schedule: { stops: Array<{ visitDurationMinutes: number }> } }> } };
