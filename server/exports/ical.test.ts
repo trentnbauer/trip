@@ -22,7 +22,7 @@ test('exports timed calendar events with escaped text and stable metadata', () =
   assert.ok(calendar.includes('DTSTART:20270312T101500'));
   assert.ok(calendar.includes('DTEND:20270312T110000'));
   assert.ok(calendar.includes('SUMMARY:A lookout\\, with a view'));
-  assert.ok(calendar.includes('DESCRIPTION:scenic_lookout\\nA long description with a comma\\, semicolon\\; and a newline\\nsecond line.'));
+  assert.ok(calendar.replace(/\\r\\n /g, '').includes('DESCRIPTION:scenic_lookout\\nA long description with a comma\\, semicolon\\; and a newline\\nsecond line.'));
   assert.ok(calendar.includes('GEO:-37.8;144.9'));
   assert.ok(calendar.includes('DTSTAMP:20261221T080000Z'));
 });
