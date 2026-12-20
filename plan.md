@@ -55,8 +55,9 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Implement an OSRM-compatible routing provider adapter (PR #41).
 - [x] Wire provider caching and request execution into geocoding, places and routing adapters with source freshness, attribution and failure handling (PR #44).
 - [x] Expose configured provider adapters through validated HTTP API endpoints (PR #45).
-- [ ] Expose calculated day schedules from persisted route estimates through the HTTP API.
+- [x] Expose calculated day schedules from persisted route estimates through the HTTP API (PR #46).
 - [ ] Day-by-day itinerary generation and constraint scheduling.
+- [ ] Generate non-persistent AI itinerary suggestions from provider-backed place candidates.
 - [ ] Integrate AI suggestions into a complete verified itinerary-generation workflow.
 - [ ] Automate scheduled backups, retention and remote replication.
 - [x] Estimate trip fuel consumption and cost from route distance, vehicle consumption and fuel price (PR #37).

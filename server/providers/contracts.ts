@@ -55,7 +55,7 @@ export interface RoutingProvider {
 }
 
 export interface AiStopCandidate {
-  /** ID of a real place returned by the places provider; AI must not invent place identifiers. */
+  /** ID of a provider-sourced place or an existing saved stop; AI must not invent place identifiers. */
   placeId: string;
   place: Place;
   /** Route estimate from the preceding itinerary location, when available. */
