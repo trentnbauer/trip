@@ -100,7 +100,7 @@ function renderMap(){
 function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){state.map.flyTo(marker.getLatLng(),Math.max(11,state.map.getZoom()),{duration:.5});marker.openPopup();}}
 function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDays())for(const x of state.stops.get(d.id)||[])points.push([x.stop.location.latitude,x.stop.location.longitude]);if(points.length===1)state.map.setView(points[0],11);else if(points.length>1)state.map.fitBounds(points,{padding:[70,70],maxZoom:11});}
 function fields(items){return items.map(f=>'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
-function openEditor(title,items,onSave){$('editor-title').textContent=tl(title);$('editor-fields').innerHTML=fields(items);$('editor-error').textContent='';$('editor').showModal();$('editor-form').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget).entries());try{await onSave(values);$('editor').close();}catch(error){$('editor-error').textContent=error.message;}};}
+function openEditor(title,items,onSave,extraHtml=''){$('editor-title').textContent=tl(title);$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();$('editor-form').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget).entries());try{await onSave(values);$('editor').close();}catch(error){$('editor-error').textContent=error.message;}};}
 function closeEditor(){if($('editor').open)$('editor').close();}
 function openTripSettings(){
   if(!state.trip){showDrawer('Trip settings','<div class="empty-state">Create a trip before editing its settings.</div>');return;}
@@ -165,9 +165,72 @@ function openTripSettings(){
 }
 function openNewTrip(){openEditor('New trip',[{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend'},{name:'startLabel',label:'Starting location',required:true,placeholder:'Town or address',full:true},{name:'latitude',label:'Start latitude',required:true,type:'number',step:'any',placeholder:'-37.8136'},{name:'longitude',label:'Start longitude',required:true,type:'number',step:'any',placeholder:'144.9631'}],async v=>{const trip=await api('/api/trips',json('POST',{name:v.name,startLocation:{label:v.startLabel,latitude:Number(v.latitude),longitude:Number(v.longitude)}}));await api('/api/trips/'+encodeURIComponent(trip.trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));await loadTrips();toast('Trip created');});}
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
-function openStopEditor(existing,dayId,coords){const day=state.days.find(d=>d.id===dayId)||dayForNewStop();if(!day){toast('Add a trip day first');return;}const s=existing?.stop;openEditor(s?'Edit stop':'Add stop',[{name:'name',label:'Stop name',required:true,value:s?.name||''},{name:'category',label:'Category',type:'select',value:s?.category||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},{name:'durationMinutes',label:'Visit duration (minutes)',type:'number',required:true,value:s?.durationMinutes??45},{name:'latitude',label:'Latitude',type:'number',step:'any',required:true,value:s?.location.latitude??coords?.lat??''},{name:'longitude',label:'Longitude',type:'number',step:'any',required:true,value:s?.location.longitude??coords?.lng??''},{name:'label',label:'Location label',required:true,full:true,value:s?.location.label||''},{name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}],async v=>{const body={name:v.name,category:v.category,durationMinutes:Number(v.durationMinutes),location:{label:v.label||v.name,latitude:Number(v.latitude),longitude:Number(v.longitude)},notes:v.notes||''};if(s){await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops/'+encodeURIComponent(s.id),json('PATCH',body));}else{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops',json('POST',body));}await selectTrip(state.trip.id);toast(s?'Stop updated':'Stop added');});}
-function editStop(id){for(const day of state.days){const entry=(state.stops.get(day.id)||[]).find(x=>x.stop.id===id);if(entry)return openStopEditor(entry,day.id);}}
-function askConfirm(title,message){return new Promise(resolve=>{const dialog=$('confirm-dialog');$('confirm-title').textContent=tl(title);$('confirm-message').textContent=tl(message);const finish=value=>{dialog.close();resolve(value);};$('confirm-accept').onclick=e=>{e.preventDefault();finish(true);};dialog.querySelectorAll('[data-confirm-cancel]').forEach(button=>button.onclick=()=>finish(false));dialog.addEventListener('cancel',()=>resolve(false),{once:true});dialog.showModal();});}
+function openStopEditor(existing,dayId,coords){
+  const day=state.days.find(d=>d.id===dayId)||dayForNewStop();
+  if(!day){toast('Add a trip day first');return;}
+  const s=existing?.stop;
+  let selectedPlace=null;
+  let clearPlaceReference=false;
+  const searchHtml='<div class="place-search"><label for="place-search-query">Find a real place</label><div class="place-search-row"><input id="place-search-query" type="search" placeholder="Search nearby places"><button id="place-search-button" type="button" class="secondary-button">Search</button></div><div id="place-search-results" class="place-search-results"></div></div>';
+  openEditor(s?'Edit stop':'Add stop',[
+    {name:'name',label:'Stop name',required:true,value:s?.name||''},
+    {name:'category',label:'Category',type:'select',value:s?.category||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},
+    {name:'durationMinutes',label:'Visit duration (minutes)',type:'number',required:true,value:s?.durationMinutes??45},
+    {name:'latitude',label:'Latitude',type:'number',step:'any',required:true,value:s?.location.latitude??coords?.lat??''},
+    {name:'longitude',label:'Longitude',type:'number',step:'any',required:true,value:s?.location.longitude??coords?.lng??''},
+    {name:'label',label:'Location label',required:true,full:true,value:s?.location.label||''},
+    {name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}
+  ],async v=>{
+    const body={
+      ...(selectedPlace?{placeId:selectedPlace.id}:!clearPlaceReference&&s?.placeId?{placeId:s.placeId}:{}),
+      name:v.name,
+      category:v.category,
+      durationMinutes:Number(v.durationMinutes),
+      location:{
+        label:v.label||v.name,
+        latitude:Number(v.latitude),
+        longitude:Number(v.longitude),
+        ...(selectedPlace?.location.providerPlaceId?{providerPlaceId:selectedPlace.location.providerPlaceId}:!clearPlaceReference&&s?.location.providerPlaceId?{providerPlaceId:s.location.providerPlaceId}:{})
+      },
+      ...(selectedPlace?.description?{description:selectedPlace.description}:!clearPlaceReference&&s?.description?{description:s.description}:{}),
+      notes:v.notes||''
+    };
+    if(s){await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops/'+encodeURIComponent(s.id),json('PATCH',body));}
+    else{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops',json('POST',body));}
+    await selectTrip(state.trip.id);toast(s?'Stop updated':'Stop added');
+  },searchHtml);
+  const results=$('place-search-results');
+  const formFields=['f-name','f-category','f-latitude','f-longitude','f-label'];
+  for(const id of formFields){const element=$(id);element.addEventListener('input',()=>{if(!selectedPlace)return;selectedPlace=null;clearPlaceReference=true;});element.addEventListener('change',()=>{if(!selectedPlace)return;selectedPlace=null;clearPlaceReference=true;});}
+  $('place-search-button').addEventListener('click',async()=>{
+    const button=$('place-search-button');
+    button.disabled=true;button.textContent='Searching…';results.innerHTML='<p class="muted">Searching nearby places…</p>';
+    try{
+      const center=state.map.getCenter();
+      const response=await api('/api/providers/places',json('POST',{
+        query:$('place-search-query').value.trim(),
+        near:{latitude:center.lat,longitude:center.lng},
+        radiusMetres:20000,
+        interests:state.trip.preferences.interests,
+        limit:20
+      }));
+      const places=response.data||[];
+      const byId=new Map(places.map(place=>[place.id,place]));
+      results.innerHTML=places.length?places.map(place=>'<button type="button" class="place-result" data-place-id="'+esc(place.id)+'"><strong>'+esc(place.name)+'</strong><span>'+esc(categories[place.category]||place.category)+'</span><small>'+esc(place.address||place.location.label)+'</small></button>').join(''):'<p class="muted">No matching places found in this area.</p>';
+      results.querySelectorAll('[data-place-id]').forEach(result=>result.addEventListener('click',()=>{
+        const place=byId.get(result.dataset.placeId);if(!place)return;
+        selectedPlace=place;clearPlaceReference=false;
+        $('f-name').value=place.name;
+        $('f-category').value=place.category;
+        $('f-latitude').value=place.location.latitude;
+        $('f-longitude').value=place.location.longitude;
+        $('f-label').value=place.location.label;
+        results.querySelectorAll('.place-result').forEach(item=>item.classList.toggle('selected',item===result));
+      }));
+    }catch(error){results.innerHTML='<p class="form-error">'+esc(error.message)+'</p>';}
+    finally{button.disabled=false;button.textContent='Search';}
+  });
+}
 async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?','This removes the stop from this day.')))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});await selectTrip(state.trip.id);toast('Stop removed');}
 async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)||[];const ids=entries.map(x=>x.stop.id);const index=ids.indexOf(id),next=index+direction;if(index<0||next<0||next>=ids.length)return;[ids[index],ids[next]]=[ids[next],ids[index]];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',json('PATCH',{orderedStopIds:ids}));await selectTrip(state.trip.id);}
 async function addDay(){if(!state.trip)return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:state.days.length+1,notes:''}));await selectTrip(state.trip.id);toast('Day added');}
