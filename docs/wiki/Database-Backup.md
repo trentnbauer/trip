@@ -52,3 +52,34 @@ docker compose ps backup
 ```
 
 The backup volume is separate from the live database volume, but it is still on the same Docker host. It is not a substitute for off-host replication. Keep an independent copy of important backups until remote replication is configured.
+
+
+## Off-host replication with rclone
+
+An optional `remote-backup` Compose profile copies completed backup files to a remote supported by rclone. The remote service is disabled unless the profile is explicitly enabled. It mounts the local backup volume read-only and uses a separate rclone configuration directory.
+
+1. Create the configuration directory and make it readable/writable by UID 1000 (the sidecar user):
+
+   ```sh
+   mkdir -p rclone-config
+   sudo chown 1000:1000 rclone-config
+   ```
+
+2. Create an rclone remote named `trip-remote` using the pinned rclone image:
+
+   ```sh
+   docker run --rm -it --user 1000:1000 -v "$PWD/rclone-config:/config/rclone" rclone/rclone:1.76.1 config
+   ```
+
+   Configure the remote for your storage provider and protect the resulting `rclone-config/rclone.conf` file. It contains access credentials and is excluded from Git.
+
+3. Enable replication:
+
+   ```sh
+   docker compose --profile remote-backup up -d
+   docker compose logs -f backup-replication
+   ```
+
+The service copies files every hour to `trip-remote:trip-backups`. Change that destination in the Compose command if needed. It uses `rclone copy`, not `sync`, so it does not delete remote objects when local retention prunes old backups. Only final `trip-*.sqlite` files are copied; the local scheduler publishes each backup with an atomic rename after its integrity check succeeds.
+
+The remote profile has outbound network access. It runs as UID 1000 with a read-only root filesystem, drops Linux capabilities and mounts both the local backups and rclone configuration read-only. Remote credentials and provider-specific setup are user-managed. No live remote provider has been tested by this project.
