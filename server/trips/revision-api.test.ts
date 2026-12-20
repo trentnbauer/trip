@@ -48,21 +48,21 @@ const json = (body: unknown, method = 'POST') => ({
 test('creates, lists and retrieves trip revision snapshots', async t => {
   const { base, tripId } = await startApi(t);
   const collection = `${base}/api/trips/${tripId}/revisions`;
-  assert.deepEqual(await (await fetch(collection)).json(), { revisions: [] });
+  assert.deepEqual((await (await fetch(collection)).json() as { revisions: Array<{ revisionNumber: number }> }).revisions.map(item => item.revisionNumber), [2, 1]);
 
   const created = await fetch(collection, json({ reason: 'Before route changes' }));
   assert.equal(created.status, 201);
   const location = created.headers.get('location') ?? '';
   assert.match(location, /\/revisions\//);
   const { revision } = await created.json() as { revision: { id: string; revisionNumber: number; snapshot: { trip: { id: string }; days: Array<{ day: { dayNumber: number }; stops: Array<{ stop: { name: string } }> }> } } };
-  assert.equal(revision.revisionNumber, 1);
+  assert.equal(revision.revisionNumber, 3);
   assert.equal(revision.snapshot.trip.id, tripId);
   assert.equal(revision.snapshot.days[0].day.dayNumber, 1);
   assert.equal(revision.snapshot.days[0].stops[0].stop.name, 'Example lookout');
 
   const list = await fetch(collection);
   const revisions = (await list.json() as { revisions: Array<{ id: string; revisionNumber: number }> }).revisions;
-  assert.deepEqual(revisions.map(item => item.revisionNumber), [1]);
+  assert.deepEqual(revisions.map(item => item.revisionNumber), [3, 2, 1]);
   assert.equal('snapshot' in revisions[0], false);
 
   const retrieved = await fetch(`${base}${location}`);
@@ -77,7 +77,7 @@ test('increments revision numbers and validates create requests', async t => {
   const second = await fetch(collection, json({ reason: 'Second snapshot' }));
   assert.equal(first.status, 201);
   assert.equal(second.status, 201);
-  assert.equal((await second.json() as { revision: { revisionNumber: number } }).revision.revisionNumber, 2);
+  assert.equal((await second.json() as { revision: { revisionNumber: number } }).revision.revisionNumber, 4);
 
   assert.equal((await fetch(collection, json({ reason: '  ' }))).status, 400);
   assert.equal((await fetch(collection, json({ reason: 'x'.repeat(201) }))).status, 400);
