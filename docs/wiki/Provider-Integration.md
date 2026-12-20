@@ -103,3 +103,8 @@ The production entry point (`server/index.ts`) calls `createProvidersFromEnv()` 
 Unset values disable the corresponding adapter. No public endpoint is selected automatically. Incomplete AI configuration or missing required User-Agent settings cause startup to fail rather than silently disabling a partially configured provider.
 
 See [Environment variables](Environment-variables) for the deployment settings. Provider configuration is process-local; caches and Nominatim/Overpass rate limiters are not shared across multiple replicas.
+
+
+## Toll avoidance
+
+The trip planner requests toll-free routes when verifying AI-generated itinerary drafts. A routing provider that cannot honour toll avoidance must report that capability as unsupported; the planner shows route verification as unsupported rather than presenting a route as toll-free. The current OSRM adapter does not claim toll avoidance, so it returns an unsupported-capability warning for this request. Use a routing provider/profile that can explicitly honour toll avoidance to receive verified route estimates.

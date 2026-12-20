@@ -69,7 +69,7 @@ export async function verifySuggestionRoutes(
   ): Promise<RouteSegmentEstimate | undefined> => {
     if (sameLocation(from, to)) return undefined;
     const response = await provider.route(from, to, {
-      avoidTolls: false,
+      avoidTolls: true,
       roadSurface: trip.preferences.roadSurface,
     });
     if (!isProviderResponse(response)) throw new Error('Routing provider returned an invalid response envelope.');
