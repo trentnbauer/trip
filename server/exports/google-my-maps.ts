@@ -34,7 +34,8 @@ function safeText(value: string): string {
 }
 
 function csvCell(value: string | number): string {
-  const text = typeof value === 'number' ? String(value) : safeText(value);
+  if (typeof value === 'number') return String(value);
+  const text = safeText(value);
   return `"${text.replace(/"/g, '""')}"`;
 }
 
