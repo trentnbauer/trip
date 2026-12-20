@@ -52,14 +52,25 @@ function googleMapsRouteUrls(day){
   }
   return urls;
 }
+async function toggleStopVisited(dayId,stopId){
+  const entry=(state.stops.get(dayId)||[]).find(item=>item.stop.id===stopId);
+  if(!entry||!state.trip)return;
+  const visited=!entry.association.visitedAt;
+  const result=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(stopId)+'/visited',json('PATCH',{visited}));
+  entry.association=result.association;
+  renderSidebar();renderMap();
+  toast(visited?'Stop marked visited':'Visit status cleared');
+}
 function renderSidebar(){
   const trip=state.trip;
   const days=activeDays();
   const stats=totalStats(days);
+  const allEntries=state.days.flatMap(day=>state.stops.get(day.id)||[]);
+  const visitedCount=allEntries.filter(entry=>Boolean(entry.association.visitedAt)).length;
   $('duplicate-trip').disabled=!trip;
   $('trip-heading').textContent=trip?.name||'Your trips';
   $('trip-subtitle').textContent=trip?(trip.startLocation?.label||'Trip itinerary')+' · '+state.days.length+' days':'Create a trip to start planning';
-  $('trip-stats').innerHTML=trip?'<span class="stat">'+stats.km+' km estimated</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+stats.count+' stops</span>':'';
+  $('trip-stats').innerHTML=trip?'<span class="stat">'+stats.km+' km estimated</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+allEntries.length+' stops</span>'+(allEntries.length?'<span class="stat">'+visitedCount+'/'+allEntries.length+' visited</span>':''):'';
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">No trips yet.<br>Create a trip to start planning your route.</div>';return;}
   const query=$('stop-search').value.trim().toLowerCase();
   const html=[];
@@ -76,8 +87,8 @@ function renderSidebar(){
       const incoming=legs.find(leg=>leg.toStopId===s.id);
       if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span></div>');
       else if(i>0)html.push('<div class="leg-row"><span>↳ Route estimate unavailable</span></div>');
-      const selected=state.selected===s.id;
-      html.push('<article class="stop-card '+(selected?'selected':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+' · '+Number(s.location.latitude).toFixed(3)+', '+Number(s.location.longitude).toFixed(3)+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
+      const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
+      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+' · '+Number(s.location.latitude).toFixed(3)+', '+Number(s.location.longitude).toFixed(3)+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">'+(visited?'Undo visit':'Mark visited')+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
@@ -85,6 +96,7 @@ function renderSidebar(){
   }
   $('stop-list').innerHTML=html.join('')||'<div class="empty-state">No stops match your search, or this day has no stops yet.</div>';
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>focusStop(el.dataset.stop)));
+  $('stop-list').querySelectorAll('[data-visited]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();toggleStopVisited(b.dataset.dayId,b.dataset.visited).catch(err=>toast(err.message))}));
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
   $('stop-list').querySelectorAll('[data-up],[data-down]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();moveStop(b.dataset.dayId,b.dataset.up||b.dataset.down,b.hasAttribute('data-up')?-1:1)}));
@@ -124,7 +136,7 @@ function renderMap(){
       const active=state.selected===stop.id;
       const icon=L.divIcon({className:'',html:'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]});
       const marker=L.marker(coords[index],{icon}).addTo(state.layers);
-      marker.bindPopup('<strong>'+esc(stop.name)+'</strong><br><span>'+esc(categories[stop.category]||stop.category)+' · '+stop.durationMinutes+' min</span><br><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>');
+      marker.bindPopup('<strong>'+esc(stop.name)+'</strong><br><span>'+esc(categories[stop.category]||stop.category)+' · '+stop.durationMinutes+' min'+(entry.association.visitedAt?' · Visited':'')+'</span><br><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>');
       marker.on('click',()=>{state.selected=stop.id;renderSidebar();});
       state.markers.set(stop.id,marker);
     });
