@@ -29,7 +29,13 @@ const categorySelectors: Record<StopCategory, Selector[]> = {
   attraction: [{ key: 'tourism', value: 'attraction' }, { key: 'historic' }],
   scenic_lookout: [{ key: 'tourism', value: 'viewpoint' }],
   beach: [{ key: 'natural', value: 'beach' }],
-  photography: [{ key: 'tourism', value: 'viewpoint' }, { key: 'historic' }],
+  photography: [
+    { key: 'tourism', value: 'viewpoint' }, { key: 'historic' },
+    { key: 'tourism', value: 'artwork' }, { key: 'tourism', value: 'museum' }, { key: 'tourism', value: 'gallery' },
+    { key: 'natural', value: 'waterfall' }, { key: 'natural', value: 'peak' }, { key: 'natural', value: 'cliff' },
+    { key: 'man_made', value: 'lighthouse' }, { key: 'man_made', value: 'water_tower' },
+    { key: 'leisure', value: 'park' }, { key: 'amenity', value: 'arts_centre' },
+  ],
   cafe: [{ key: 'amenity', value: 'cafe' }],
   lunch: [{ key: 'amenity', value: 'restaurant' }, { key: 'amenity', value: 'fast_food' }, { key: 'amenity', value: 'cafe' }],
   dinner: [{ key: 'amenity', value: 'restaurant' }, { key: 'amenity', value: 'fast_food' }],
@@ -94,9 +100,16 @@ function buildQuery(input: PlacesSearch, limit: number): string {
   return '[out:json][timeout:15][maxsize:67108864];(' + clauses.join('') + ');out center tags ' + limit + ';';
 }
 
-function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = []): StopCategory | undefined {
+function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = [], interests: string[] = []): StopCategory | undefined {
   if (tags.tourism === 'viewpoint') return 'scenic_lookout';
   if (tags.natural === 'beach') return 'beach';
+  const photographyRequested = requested.includes('photography') || interests.includes('photography');
+  if (photographyRequested && (
+    tags.historic || tags.tourism === 'artwork' || tags.tourism === 'museum' || tags.tourism === 'gallery'
+    || tags.natural === 'waterfall' || tags.natural === 'peak' || tags.natural === 'cliff'
+    || tags.man_made === 'lighthouse' || tags.man_made === 'water_tower'
+    || tags.leisure === 'park' || tags.amenity === 'arts_centre'
+  )) return 'photography';
   if (tags.amenity === 'cafe') return 'cafe';
   if (tags.amenity === 'restaurant' || tags.amenity === 'fast_food') {
     return requested.includes('dinner') && !requested.includes('lunch') ? 'dinner' : 'lunch';
@@ -109,7 +122,7 @@ function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = 
   return undefined;
 }
 
-function parsePlaces(value: unknown, limit: number, requested: StopCategory[] = []): Place[] {
+function parsePlaces(value: unknown, limit: number, requested: StopCategory[] = [], interests: string[] = []): Place[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Overpass returned an invalid response.');
   const response = value as ResponseData;
   if (typeof response.remark === 'string' && response.remark.trim()) {
@@ -124,7 +137,7 @@ function parsePlaces(value: unknown, limit: number, requested: StopCategory[] = 
       || (typeof raw.id !== 'string' && typeof raw.id !== 'number')) continue;
     const tags = raw.tags && typeof raw.tags === 'object' ? raw.tags : {};
     const name = typeof tags.name === 'string' ? tags.name.trim() : '';
-    const category = categoryFor(tags, requested);
+    const category = categoryFor(tags, requested, interests);
     const rawLatitude = raw.lat ?? raw.center?.lat;
     const rawLongitude = raw.lon ?? raw.center?.lon;
     const latitude = typeof rawLatitude === 'string' || typeof rawLatitude === 'number' ? Number(rawLatitude) : Number.NaN;
@@ -226,7 +239,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
     const retrievedAt = new Date(this.now()).toISOString();
     return {
-      data: parsePlaces(payload, limit, input.categories),
+      data: parsePlaces(payload, limit, input.categories, input.interests),
       metadata: {
         provider: 'overpass',
         retrievedAt,

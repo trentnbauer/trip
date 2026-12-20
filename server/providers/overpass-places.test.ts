@@ -39,6 +39,43 @@ test('searches by category without a name filter', async () => {
   assert.match(query, /"amenity"="fuel"/);
   assert.doesNotMatch(query, /"name"~/);
 });
+
+test('photography interest searches photo-relevant places and classifies suitable subjects', async () => {
+  let query = '';
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      query = new URLSearchParams(String(init?.body)).get('data') || '';
+      return new Response(JSON.stringify({ elements: [
+        { type: 'node', id: 101, lat: -37.8, lon: 144.9, tags: { name: 'Waterfall', natural: 'waterfall' } },
+        { type: 'node', id: 102, lat: -37.81, lon: 144.91, tags: { name: 'Public artwork', tourism: 'artwork' } },
+        { type: 'node', id: 103, lat: -37.82, lon: 144.92, tags: { name: 'Lookout', tourism: 'viewpoint' } },
+      ] }));
+    } },
+  });
+  const result = await provider.search({
+    query: '', near: { latitude: -37.8, longitude: 144.9 }, interests: ['photography'], limit: 10,
+  });
+  assert.match(query, /"tourism"="artwork"/);
+  assert.match(query, /"natural"="waterfall"/);
+  assert.match(query, /"man_made"="lighthouse"/);
+  assert.deepEqual(result.data.map(place => place.category), ['photography', 'photography', 'scenic_lookout']);
+});
+
+test('photography category search classifies historic and gallery places as photography stops', async () => {
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify({ elements: [
+      { type: 'node', id: 104, lat: 1, lon: 2, tags: { name: 'Historic building', historic: 'building' } },
+      { type: 'node', id: 105, lat: 1, lon: 2, tags: { name: 'Art gallery', tourism: 'gallery' } },
+    ] })) },
+  });
+  const result = await provider.search({
+    query: '', near: { latitude: 1, longitude: 2 }, categories: ['photography'], limit: 5,
+  });
+  assert.deepEqual(result.data.map(place => place.category), ['photography', 'photography']);
+});
+
 test('serializes concurrent requests with a one-second minimum interval', async () => {
   let now = 0; const delays: number[] = []; let calls = 0;
   const provider = new OverpassPlacesProvider({
