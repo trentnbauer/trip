@@ -7,8 +7,10 @@ import { parseTripUpdate } from './update-validation.ts';
 const MAX_BODY_BYTES = 1024 * 1024;
 
 class RequestError extends Error {
-  constructor(readonly status: number, message: string) {
+  readonly status: number;
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
