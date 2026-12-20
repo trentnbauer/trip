@@ -53,7 +53,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Implement a Nominatim-compatible geocoding provider adapter (PR #42).
 - [x] Implement a places provider adapter (PR #43).
 - [x] Implement an OSRM-compatible routing provider adapter (PR #41).
-- [ ] Wire provider caching and request execution into geocoding, places and routing adapters with source freshness, attribution and failure handling.
+- [x] Wire provider caching and request execution into geocoding, places and routing adapters with source freshness, attribution and failure handling (PR #44).
+- [ ] Expose configured provider adapters through validated HTTP API endpoints.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [ ] Integrate AI suggestions into a complete verified itinerary-generation workflow.
 - [ ] Automate scheduled backups, retention and remote replication.
