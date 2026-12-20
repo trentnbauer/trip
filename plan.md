@@ -63,10 +63,11 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add a trip settings editor for dates, destination, driving limits, road surface, interests, exclusions, required stops and meal windows (PR #66).
 - [x] Add nearby provider-backed place search to the stop editor, saving provider place references (PR #68).
 - [x] Add Nominatim-backed location search for trip start and destination fields (PR #70).
+- [x] Improve AI geographic day grouping prompts and meal-window schedule warnings (PR #72).
 
 ### In progress or awaiting merge
 
-- [ ] Improve AI day assignment using geographic grouping, daily driving preferences and meal-window candidates; surface missing meal-window warnings.
+- [ ] Ensure AI place discovery returns default attraction and meal candidates when no interests are selected.
 
 ### Not started
 
