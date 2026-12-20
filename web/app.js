@@ -17,6 +17,41 @@ async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; 
 function render(){ renderFilters();renderSidebar();renderMap(); }
 function renderFilters(){const html=['<button class="day-filter '+(state.filter==='all'?'active':'')+'" data-day="all">All days</button>'];state.days.forEach((d,i)=>html.push('<button class="day-filter '+(state.filter===d.id?'active':'')+'" data-day="'+esc(d.id)+'">Day '+(i+1)+'</button>'));$('day-filters').innerHTML=html.join('');$('day-filters').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.day;state.selected=null;render();fitRoute();}));}
 function legSummary(leg){return (leg.distanceMetres/1000).toFixed(1)+' km · '+fmtMinutes(leg.durationSeconds);}
+function googleMapsStopUrl(stop){
+  const url=new URL('https://www.google.com/maps/search/');
+  url.searchParams.set('api','1');
+  url.searchParams.set('query',stop.location.latitude+','+stop.location.longitude);
+  return url.toString();
+}
+function googleMapsRouteUrls(day){
+  const entries=state.stops.get(day.id)||[];
+  if(!state.trip)return[];
+  const dayIndex=state.days.findIndex(item=>item.id===day.id);
+  const previousEntries=dayIndex>0?(state.stops.get(state.days[dayIndex-1].id)||[]):[];
+  const start=day.startLocation||(dayIndex===0?state.trip.startLocation:previousEntries[previousEntries.length-1]?.stop.location)||entries[0]?.stop.location||state.trip.startLocation;
+  const lastStop=entries.length?entries[entries.length-1].stop:undefined;
+  const end=day.endLocation||(dayIndex===state.days.length-1&&state.trip.endLocation?state.trip.endLocation:lastStop?.location);
+  if(!start||!end)return[];
+  const allPoints=[start,...entries.map(entry=>entry.stop.location),end];
+  const points=allPoints.filter((point,index)=>index===0||point.latitude!==allPoints[index-1].latitude||point.longitude!==allPoints[index-1].longitude);
+  if(points.length<2)return[];
+  const urls=[];
+  const maxPoints=5; // origin + up to three mobile-safe waypoints + destination
+  for(let first=0;first<points.length-1;){
+    const last=Math.min(first+maxPoints-1,points.length-1);
+    const segment=points.slice(first,last+1);
+    const url=new URL('https://www.google.com/maps/dir/');
+    url.searchParams.set('api','1');
+    url.searchParams.set('origin',segment[0].latitude+','+segment[0].longitude);
+    url.searchParams.set('destination',segment[segment.length-1].latitude+','+segment[segment.length-1].longitude);
+    url.searchParams.set('travelmode','driving');
+    url.searchParams.set('avoid','tolls');
+    if(segment.length>2)url.searchParams.set('waypoints',segment.slice(1,-1).map(point=>point.latitude+','+point.longitude).join('|'));
+    urls.push(url.toString());
+    first=last;
+  }
+  return urls;
+}
 function renderSidebar(){
   const trip=state.trip;
   const days=activeDays();
@@ -32,7 +67,9 @@ function renderSidebar(){
     const idx=state.days.indexOf(day);
     const entries=state.stops.get(day.id)||[];
     const legs=state.legs.get(day.id)||[];
-    if(state.filter==='all')html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'</div>');
+    const routeUrls=googleMapsRouteUrls(day);
+    const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('');
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>');
     entries.forEach((entry,i)=>{
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
@@ -40,7 +77,7 @@ function renderSidebar(){
       if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span></div>');
       else if(i>0)html.push('<div class="leg-row"><span>↳ Route estimate unavailable</span></div>');
       const selected=state.selected===s.id;
-      html.push('<article class="stop-card '+(selected?'selected':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+' · '+Number(s.location.latitude).toFixed(3)+', '+Number(s.location.longitude).toFixed(3)+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
+      html.push('<article class="stop-card '+(selected?'selected':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+' · '+Number(s.location.latitude).toFixed(3)+', '+Number(s.location.longitude).toFixed(3)+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
@@ -87,7 +124,7 @@ function renderMap(){
       const active=state.selected===stop.id;
       const icon=L.divIcon({className:'',html:'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]});
       const marker=L.marker(coords[index],{icon}).addTo(state.layers);
-      marker.bindPopup('<strong>'+esc(stop.name)+'</strong><br><span>'+esc(categories[stop.category]||stop.category)+' · '+stop.durationMinutes+' min</span>');
+      marker.bindPopup('<strong>'+esc(stop.name)+'</strong><br><span>'+esc(categories[stop.category]||stop.category)+' · '+stop.durationMinutes+' min</span><br><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>');
       marker.on('click',()=>{state.selected=stop.id;renderSidebar();});
       state.markers.set(stop.id,marker);
     });

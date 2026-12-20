@@ -9,6 +9,7 @@ One sentence on what __APP__ does. **[Live demo](https://__owner__.github.io/__A
 - [Stop API](Stop-API): manage stops and their day associations.
 - [Provider integration](Provider-Integration): provider contracts, provenance and response caching.
 - [Export API](Export-API): download CSV and KML itinerary files.
+- [Google Maps navigation](Google-Maps-Navigation): open individual stops and day routes in Google Maps.
 - [Revision API](Revision-API): create and inspect trip snapshots.
 - [AI suggestions](AI-Suggestions): candidate-only AI planning and locked-stop validation.
 - [Route legs API](Route-Legs-API): persist and retrieve provider route estimates.
