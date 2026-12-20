@@ -725,3 +725,30 @@ test('duplicates a trip with new IDs while preserving days, stops, route legs an
   assert.equal(store.listRevisions(duplicate.id).length, 1);
   assert.equal(store.listRevisions(duplicate.id)[0].reason, 'Trip duplicated');
 });
+
+test('persists visited timestamps in trip snapshots and restores them', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-visited-'));
+  const databasePath = join(directory, 'trips.sqlite');
+  const store = openTripStore(databasePath);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const trip = store.create(validInput());
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const stop = store.createStop({
+    name: 'Visited stop', category: 'attraction',
+    location: { label: 'Visited stop', latitude: -37.8, longitude: 144.9 },
+    durationMinutes: 20, origin: 'manual',
+  });
+  store.addStopToDay(day.id, stop.id, 1);
+  const marked = store.setStopVisited(day.id, stop.id, true);
+  assert.ok(marked?.visitedAt);
+  const revision = store.createRevision(trip.id, 'Visited stop checkpoint');
+  store.setStopVisited(day.id, stop.id, false);
+  assert.equal(store.listDayStops(day.id)[0].association.visitedAt, undefined);
+  store.restoreRevision(trip.id, revision.id);
+  assert.equal(store.listDayStops(day.id)[0].association.visitedAt, marked?.visitedAt);
+
+  const schema = new DatabaseSync(databasePath);
+  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5);
+  assert.ok((schema.prepare('PRAGMA table_info(trip_day_stops)').all() as Array<{ name: string }>).some(column => column.name === 'visited_at'));
+  schema.close();
+});
