@@ -79,6 +79,69 @@ test('POST /api/providers/route validates locations and route preferences', asyn
   assert.equal(body.metadata.provider, 'test-router');
 });
 
+
+test('POST /api/providers/route-alternatives returns provider-backed route choices', async () => {
+  const alternativesProvider: RoutingProvider = {
+    ...providers.routing,
+    routeAlternatives: async (_from, _to, _options, maxAlternatives) => ({
+      data: Array.from({ length: maxAlternatives }, (_, index) => ({
+        distanceMetres: 1000 + index * 100,
+        durationSeconds: 120 - index * 10,
+        provider: 'test-router',
+        calculatedAt: '2026-12-20T00:00:00.000Z',
+      })),
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const serverWithAlternatives = createServer(createHandler({ providers: { ...providers, routing: alternativesProvider } }));
+  await new Promise<void>(resolve => serverWithAlternatives.listen(0, '127.0.0.1', resolve));
+  const address = serverWithAlternatives.address() as AddressInfo;
+  try {
+    const response = await fetch('http://127.0.0.1:' + address.port + '/api/providers/route-alternatives', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: { label: 'A', latitude: -37.8, longitude: 144.9 },
+        to: { label: 'B', latitude: -37.9, longitude: 145.0 },
+        options: { avoidTolls: false, roadSurface: 'any' },
+        maxAlternatives: 2,
+      }),
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json() as { data: Array<{ distanceMetres: number }> };
+    assert.deepEqual(body.data.map(route => route.distanceMetres), [1000, 1100]);
+  } finally {
+    await new Promise<void>((resolve, reject) => serverWithAlternatives.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('route-alternatives validates limits and reports unsupported providers', async () => {
+  const invalid = await fetch(origin + '/api/providers/route-alternatives', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      from: { label: 'A', latitude: -37.8, longitude: 144.9 },
+      to: { label: 'B', latitude: -37.9, longitude: 145.0 },
+      options: { avoidTolls: false, roadSurface: 'any' }, maxAlternatives: 4,
+    }),
+  });
+  assert.equal(invalid.status, 400);
+  const unsupportedServer = createServer(createHandler({ providers }));
+  await new Promise<void>(resolve => unsupportedServer.listen(0, '127.0.0.1', resolve));
+  const address = unsupportedServer.address() as AddressInfo;
+  try {
+    const unsupported = await fetch('http://127.0.0.1:' + address.port + '/api/providers/route-alternatives', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: { label: 'A', latitude: -37.8, longitude: 144.9 },
+        to: { label: 'B', latitude: -37.9, longitude: 145.0 },
+        options: { avoidTolls: false, roadSurface: 'any' },
+      }),
+    });
+    assert.equal(unsupported.status, 422);
+  } finally {
+    await new Promise<void>((resolve, reject) => unsupportedServer.close(error => error ? reject(error) : resolve()));
+  }
+});
+
 test('provider endpoints enforce POST and JSON request bodies', async () => {
   const method = await fetch(origin + '/api/providers/geocode');
   assert.equal(method.status, 405);

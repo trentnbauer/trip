@@ -52,6 +52,13 @@ export interface RouteOptions {
 
 export interface RoutingProvider {
   route(from: Location, to: Location, options: RouteOptions): Promise<ProviderResponse<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>>;
+  /** Optional route-choice capability. Providers should return no more than maxAlternatives. */
+  routeAlternatives?(
+    from: Location,
+    to: Location,
+    options: RouteOptions,
+    maxAlternatives: number,
+  ): Promise<ProviderResponse<Array<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>>>;
 }
 
 export interface AiStopCandidate {

@@ -131,7 +131,8 @@ export async function handleProviderApi(
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   const operation = pathname === '/api/providers/geocode' ? 'geocode'
     : pathname === '/api/providers/places' ? 'places'
-      : pathname === '/api/providers/route' ? 'route' : undefined;
+      : pathname === '/api/providers/route' ? 'route'
+        : pathname === '/api/providers/route-alternatives' ? 'route-alternatives' : undefined;
   if (!operation) return false;
   if (req.method !== 'POST') {
     res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
@@ -151,9 +152,17 @@ export async function handleProviderApi(
     let result: ProviderResponse<unknown>;
     if (operation === 'geocode') result = await providers.geocoding!.search(parseGeocodingInput(body));
     else if (operation === 'places') result = await providers.places!.search(parsePlacesInput(body));
-    else {
+    else if (operation === 'route') {
       const input = parseRouteInput(body);
       result = await providers.routing!.route(input.from, input.to, input.options);
+    } else {
+      const input = parseRouteInput(body);
+      const maxAlternatives = isRecord(body) && body.maxAlternatives !== undefined ? body.maxAlternatives : 3;
+      if (typeof maxAlternatives !== 'number' || !Number.isInteger(maxAlternatives) || maxAlternatives < 1 || maxAlternatives > 3) {
+        throw new RequestError(400, tl('Validation failed: {field}', { field: 'maxAlternatives' }));
+      }
+      if (!providers.routing!.routeAlternatives) throw new UnsupportedProviderCapabilityError('The configured routing provider does not support route alternatives.');
+      result = await providers.routing!.routeAlternatives(input.from, input.to, input.options, maxAlternatives);
     }
     if (!isProviderResponse(result)) throw new Error('Provider returned an invalid response envelope.');
     sendJson(res, 200, result);

@@ -25,6 +25,46 @@ test('maps OSRM driving route distance, duration, geometry and provenance', asyn
   assert.deepEqual(result.data, { distanceMetres: 1234.5, durationSeconds: 321, geometry: 'encoded-polyline', provider: 'osrm', calculatedAt: '2027-01-02T03:04:05.000Z' });
   assert.deepEqual(result.metadata, { provider: 'osrm', retrievedAt: '2027-01-02T03:04:05.000Z', expiresAt: '2027-01-02T03:09:05.000Z', attribution: '© OpenStreetMap contributors' });
 });
+
+test('returns up to three route alternatives with independent route metrics', async () => {
+  let requested: URL | undefined;
+  const provider = new OsrmRoutingProvider({
+    baseUrl: 'https://routing.example',
+    now: () => new Date('2027-01-02T03:04:05.000Z'),
+    request: { maxRetries: 0, fetchImpl: async input => {
+      requested = new URL(String(input));
+      return response({ code: 'Ok', routes: [
+        { distance: 1000, duration: 100, geometry: 'primary' },
+        { distance: 1200, duration: 90, geometry: 'faster' },
+        { distance: 900, duration: 140, geometry: 'shorter' },
+      ] });
+    } },
+  });
+  const result = await provider.routeAlternatives(origin, destination, options, 3);
+  assert.equal(requested?.searchParams.get('alternatives'), '3');
+  assert.deepEqual(result.data.map(route => [route.distanceMetres, route.durationSeconds, route.geometry]), [
+    [1000, 100, 'primary'], [1200, 90, 'faster'], [900, 140, 'shorter'],
+  ]);
+  assert.ok(result.data.every(route => route.provider === 'osrm'));
+});
+
+test('validates route alternative limits and caches successful alternatives', async () => {
+  let calls = 0;
+  const provider = new OsrmRoutingProvider({
+    baseUrl: 'https://routing.example',
+    request: { maxRetries: 0, fetchImpl: async () => {
+      calls++;
+      return response({ code: 'Ok', routes: [{ distance: 100, duration: 20, geometry: 'encoded' }] });
+    } },
+  });
+  await assert.rejects(provider.routeAlternatives(origin, destination, options, 0), /between one and three/i);
+  await assert.rejects(provider.routeAlternatives(origin, destination, options, 4), /between one and three/i);
+  const first = await provider.routeAlternatives(origin, destination, options, 2);
+  const second = await provider.routeAlternatives(origin, destination, options, 2);
+  assert.equal(calls, 1);
+  assert.deepEqual(second, first);
+});
+
 test('supports a custom provider identifier', async () => {
   const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', providerName: 'regional-osrm', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'Ok', routes: [{ distance: 1, duration: 2, geometry: 'x' }] }) } });
   const result = await provider.route(origin, destination, options);
