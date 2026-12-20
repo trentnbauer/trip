@@ -67,7 +67,7 @@ test('refuses to open a database created by a newer schema version', (t) => {
 });
 
 
-test('migrates a version 1 database to version 2 without losing trips', (t) => {
+test('migrates a version 1 database to the current schema without losing trips', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'trip-store-v1-'));
   const databasePath = join(directory, 'trips.sqlite');
   const input = validInput();
@@ -95,7 +95,7 @@ test('migrates a version 1 database to version 2 without losing trips', (t) => {
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 2);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 3);
   check.close();
 });
 
@@ -280,7 +280,7 @@ test('persists ordered route legs and replaces the current route atomically', (t
   assert.deepEqual(store.listRouteLegs(day.id), saved);
   assert.equal(saved[1].geometry, 'encoded-route');
 
-  const replacement = store.replaceRouteLegs(day.id, [route[1]]);
+  const replacement = store.replaceRouteLegs(day.id, [{ ...route[1], order: 1 }]);
   assert.equal(replacement.length, 1);
   assert.equal(store.listRouteLegs(day.id).length, 1);
   assert.equal(replacement[0].fromStopId, first.id);
