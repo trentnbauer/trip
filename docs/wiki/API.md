@@ -238,3 +238,6 @@ Request body:
 The draft ID is returned by the suggestion endpoint. The server checks that the draft belongs to the trip, has not expired, and was generated against the trip's current revision. It then applies the ordered stops, planned arrival/departure times and verified route legs in one SQLite transaction. Existing stops remain in their original day and position. A revision snapshot is stored before the change.
 
 If the draft exceeds the configured daily driving maximum or includes a visit outside published opening hours, the first request returns `409 Conflict` with `confirmationRequired: true`. Resubmit with `confirmWarnings: true` only after reviewing those warnings. Suggestions without complete route estimates or day schedules, or with unresolved required stops, cannot be applied.
+
+
+AI suggestion schedule warnings include meal-window misses, missing lunch/dinner stops when the day overlaps a configured meal window, and daily driving target breaches. These are preview warnings; the API does not fabricate meal places or silently insert stops.
