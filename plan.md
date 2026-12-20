@@ -61,7 +61,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [x] Generate non-persistent AI itinerary suggestions from provider-backed place candidates (PR #47).
 - [x] Verify suggested routes and daily driving totals with a configured routing provider (PR #48).
-- [ ] Integrate AI suggestions into a complete verified itinerary-generation workflow.
+- [ ] Integrate AI suggestions into a complete verified itinerary-generation workflow, including explicit acceptance and atomic persistence.
 - [ ] Automate scheduled backups, retention and remote replication.
 - [x] Estimate trip fuel consumption and cost from route distance, vehicle consumption and fuel price (PR #37).
 - [x] Add a map-first web interface for trip, day and stop management, history and exports (PR #39).
