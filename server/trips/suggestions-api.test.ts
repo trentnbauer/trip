@@ -160,7 +160,7 @@ test('warns and requires confirmation when a multi-day suggestion omits an overn
   const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ draftId: draft.draftId, confirmWarnings: true }),
+    body: JSON.stringify({ draftId: draft.draftId }),
   });
   assert.equal(applied.status, 409);
   const body = await applied.json() as { confirmationRequired: boolean; warnings: string[] };
@@ -422,7 +422,7 @@ test('applies a verified suggestion, preserves manual stops and stores route leg
   const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ draftId: draft.draftId }),
+    body: JSON.stringify({ draftId: draft.draftId, confirmWarnings: true }),
   });
   assert.equal(applied.status, 200);
   const body = await applied.json() as { snapshot: { days: Array<{ day: { dayNumber: number }; stops: Array<{ stop: { origin: string; durationMinutes: number }; association: { plannedArrival?: string; plannedDeparture?: string } }>; routeLegs: unknown[] }> } };
