@@ -285,3 +285,19 @@ test('validates AI suggestion schedule start time and default visit duration', a
   const invalidDuration = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?visitDurationMinutes=1441', { method: 'POST' });
   assert.equal(invalidDuration.status, 400);
 });
+
+test('returns an unavailable schedule warning instead of failing when the day runs past midnight', async t => {
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const { origin, tripId } = await startSuggestionApi(t, { routing });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?startTime=23:50', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { daySchedules: { status: string; days: unknown[]; warnings: string[] } };
+  assert.equal(body.daySchedules.status, 'unavailable');
+  assert.deepEqual(body.daySchedules.days, []);
+  assert.ok(body.daySchedules.warnings.some(warning => warning.includes('extends past midnight')));
+});
