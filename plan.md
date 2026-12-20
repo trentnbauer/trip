@@ -222,7 +222,6 @@ pin export is a navigable route.
 
 -   Geotagged photo import and matching photos to trip stops.
 -   A trip photo timeline or album.
--   On-trip progress tracking.
 -   Expense tracking.
 -   Collaborative planning with other travellers.
 -   Optional integration with a separate vehicle-management product
@@ -455,8 +454,8 @@ be met.
 ### Phase 3 --- On-trip features
 
 -   Mobile-friendly trip view.
--   Open stops in external navigation apps.
--   Trip progress and visited-stop tracking.
+-   Open stops in external navigation apps (Google Maps links implemented in PR #87).
+-   Trip progress and visited-stop tracking (implemented in PRs #89 and #90).
 -   Notes, checklists and optional expense records.
 -   Optional photo import and trip association.
 
