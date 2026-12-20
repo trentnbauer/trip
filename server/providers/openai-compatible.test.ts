@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiItineraryRequest } from './contracts.ts';
+import { DEFAULT_TRIP_PREFERENCES } from '../trips/model.ts';
 import {
   AiSuggestionValidationError,
   OpenAICompatibleItineraryProvider,
@@ -20,14 +21,7 @@ const request: AiItineraryRequest = {
     startDate: '2027-03-12',
     endDate: '2027-03-13',
     startLocation: location,
-    preferences: {
-      dailyDrivingTargetMinutes: 180,
-      dailyDrivingMaxMinutes: 300,
-      roadSurface: 'sealed_preferred',
-      interests: [],
-      avoidTolls: false,
-      mealWindows: { lunch: { start: '11:30', end: '14:00' }, dinner: { start: '17:00', end: '20:00' } },
-    },
+    preferences: DEFAULT_TRIP_PREFERENCES,
   },
   candidates: [candidate('place-1'), candidate('place-2')],
   requiredPlaceIds: ['place-1'],
