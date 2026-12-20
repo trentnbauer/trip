@@ -21,6 +21,7 @@
  "No eligible place candidates were found for this trip.": "No eligible place candidates were found for this trip.",
  "Not found": "Not found",
  "Opening hours for {placeName} could not be checked ({reason}).": "Opening hours for {placeName} could not be checked ({reason}).",
+ "Photography stops use a default visit duration of {minutes} minutes.": "Photography stops use a default visit duration of {minutes} minutes.",
  "Places provider is not configured on this server.": "Places provider is not configured on this server.",
  "Request body is too large": "Request body is too large",
  "Required stop could not be matched to a verified place candidate: {stop}": "Required stop could not be matched to a verified place candidate: {stop}",

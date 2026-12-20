@@ -15,6 +15,7 @@ export function buildSuggestionSchedules(
   places: Place[],
   routeVerification: SuggestionRouteVerification,
   savedStopDurations: ReadonlyMap<string, number> = new Map(),
+  photographyVisitDurationMinutes = defaultVisitDurationMinutes,
 ): SuggestionSchedules {
   if (routeVerification.status !== 'complete') {
     return { status: 'unavailable', days: [], warnings: [tl('Day schedules are unavailable until every route estimate is complete.')] };
@@ -26,6 +27,9 @@ export function buildSuggestionSchedules(
   const routeByDay = new Map(routeVerification.days.map(day => [day.dayNumber, day]));
   const days: SuggestedDaySchedule[] = [];
   const warnings = [tl('New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.', { minutes: defaultVisitDurationMinutes })];
+  if (photographyVisitDurationMinutes !== defaultVisitDurationMinutes) {
+    warnings.push(tl('Photography stops use a default visit duration of {minutes} minutes.', { minutes: photographyVisitDurationMinutes }));
+  }
   for (const suggestedDay of [...suggestion.days].sort((a, b) => a.dayNumber - b.dayNumber)) {
     const routeDay = routeByDay.get(suggestedDay.dayNumber);
     if (!routeDay) return { status: 'unavailable', days: [], warnings: [tl('Day schedules are unavailable because a suggested day has no route estimate.')] };
@@ -40,7 +44,7 @@ export function buildSuggestionSchedules(
     }
     const stops = resolvedPlaces.map((place, index) => ({
       association: { order: index + 1 },
-      stop: { id: place.id, name: place.name, category: place.category, durationMinutes: savedStopDurations.get(place.id) ?? defaultVisitDurationMinutes },
+      stop: { id: place.id, name: place.name, category: place.category, durationMinutes: savedStopDurations.get(place.id) ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes) },
     }));
     const drivingLegs = resolvedPlaces.map(place => ({ toStopId: place.id, durationSeconds: incomingDurations.get(place.id) ?? 0 }));
     let schedule: DaySchedule;
