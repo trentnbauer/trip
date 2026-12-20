@@ -29,6 +29,7 @@ const validSuggestion = (): AiItinerarySuggestion => ({
   days: [
     { dayNumber: 1, placeIds: ['place-1'], rationale: 'A short first day.' },
     { dayNumber: 2, placeIds: ['place-2', 'place-3'] },
+    { dayNumber: 3, placeIds: [] },
   ],
   warnings: [],
 });
@@ -37,6 +38,34 @@ test('accepts suggestions that use real candidates and preserve locked stop posi
   const result = validateAiItinerarySuggestion(request(), validSuggestion());
   assert.equal(result.ok, true);
   if (result.ok) assert.deepEqual(result.value, validSuggestion());
+});
+
+
+test('rejects dated suggestions that omit a calendar day', () => {
+  const suggestion = validSuggestion();
+  suggestion.days.pop();
+  const result = validateAiItinerarySuggestion(request(), suggestion);
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.ok(result.issues.some(issue => issue.path === 'days' && issue.message.includes('every calendar day')));
+  }
+});
+
+test('allows partial day numbering when the trip has no fixed date range', () => {
+  const input = request();
+  delete input.trip.startDate;
+  delete input.trip.endDate;
+  const suggestion = validSuggestion();
+  suggestion.days.pop();
+  const result = validateAiItinerarySuggestion(input, suggestion);
+  assert.equal(result.ok, true);
+});
+
+test('accepts an explicit empty day when no candidate stop fits that date', () => {
+  const suggestion = validSuggestion();
+  suggestion.days[2].placeIds = [];
+  const result = validateAiItinerarySuggestion(request(), suggestion);
+  assert.equal(result.ok, true);
 });
 
 test('rejects invented places, duplicate place use and duplicate day numbers', () => {

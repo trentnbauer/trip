@@ -113,6 +113,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
               'Use only candidate placeId values. Never invent place IDs, place names, coordinates, distances, opening hours or travel times.',
               'Include every requiredPlaceId. Keep each lockedStops entry at its exact dayNumber and order position.',
               'Use the supplied trip dates to keep dayNumber values within the available trip duration.',
+              'When both trip dates are set, return exactly one day entry for every calendar day from day 1 through the final day, even when a day has no suitable candidate stops; use an empty placeIds array for that day.',
               'Keep each day geographically coherent and avoid obvious backtracking using candidate coordinates only as approximate proximity; the server calculates actual road routes and times.',
               'Respect dailyDrivingTargetMinutes and dailyDrivingMaxMinutes when distributing visits. Do not invent or claim route distances or travel times.',
               'When lunch or dinner candidates are available and the day overlaps the configured meal window, include a suitable meal stop in a sensible position along that day. Use the lunch and dinner categories only for actual meal stops.',

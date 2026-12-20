@@ -162,6 +162,14 @@ export function validateAiItinerarySuggestion(
     });
   }
 
+  if (Array.isArray(input.days) && isDate(request.trip.startDate) && isDate(request.trip.endDate)) {
+    const missingDays = Array.from({ length: maxDays }, (_, index) => index + 1)
+      .filter(dayNumber => !seenDayNumbers.has(dayNumber));
+    if (missingDays.length) {
+      issues.push({ path: 'days', message: 'Must include an entry for every calendar day in the trip; missing day numbers: ' + missingDays.join(', ') + '.' });
+    }
+  }
+
   for (const placeId of required) {
     if (!seenPlaceIds.has(placeId)) issues.push({ path: 'days', message: `Required place ${placeId} is missing from the suggestion.` });
   }
