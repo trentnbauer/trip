@@ -45,7 +45,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
-- [x] Add HTTP endpoints to persist and retrieve route legs (PR #34).
+- [ ] Add verified SQLite backup and restore utilities and CLI (PR #36, awaiting merge).
 
 ### Not started
 
@@ -53,8 +53,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [ ] Wire provider caching and request execution into geocoding, places and routing adapters with source freshness, attribution and failure handling.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [ ] Integrate AI suggestions into a complete verified itinerary-generation workflow.
-- [ ] Backups and operational restore procedures (PR #36, awaiting merge).
-- [ ] Estimate trip fuel consumption and cost from route distance, vehicle consumption and fuel price (PR #37, awaiting merge).
+- [ ] Backups and operational restore procedures beyond the manual backup/restore tooling in PR #36.
+- [x] Estimate trip fuel consumption and cost from route distance, vehicle consumption and fuel price (PR #37).
 
 ## 1. Product direction
 
