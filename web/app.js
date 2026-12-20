@@ -105,7 +105,7 @@ async function applyAiDraft(){
   const tripId=state.trip.id;
   await selectTrip(tripId);
   $('drawer').classList.add('hidden');
-  toast('AI itinerary applied');
+  toast(tl('AI itinerary applied'));
 }
 function exportTrip(){if(!state.trip)return;const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/exports/';showDrawer('Export itinerary','<div class="history-item"><strong>Google My Maps CSV</strong><p>Ordered stop pins for import into Google My Maps.</p><a class="export-link" href="'+base+'google-maps.csv">Download CSV ↗</a></div><div class="history-item"><strong>KML</strong><p>Trip stops and itinerary structure.</p><a class="export-link" href="'+base+'itinerary.kml">Download KML ↗</a></div><div class="history-item"><strong>KMZ</strong><p>Packaged KML itinerary.</p><a class="export-link" href="'+base+'itinerary.kmz">Download KMZ ↗</a></div>');}
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">The map library could not be loaded. Check your network connection.</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OpenStreetMap © CARTO'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
