@@ -77,7 +77,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 ### In progress or awaiting merge
 
 - [x] Add per-day stop visit tracking with timestamps and revision history (PR #89).
-- [ ] Add visited/unvisited controls and trip progress summary to the map-first interface.
+- [x] Add visited/unvisited controls and trip progress summary to the map-first interface (PR #90).
 
 ## 1. Product direction
 
