@@ -30,8 +30,7 @@ test('exports days and stops in itinerary order with My Maps location columns', 
   const rows = csv.trimEnd().split('\r\n');
   assert.equal(rows.length, 4);
   assert.equal(rows[0], '"Name","Description","Latitude","Longitude","Day","Stop order","Category","Visit duration (minutes)","Planned arrival","Planned departure"');
-  assert.ok(rows[1].startsWith('"Starting point","", "-37.7"') === false);
-  assert.ok(rows[1].includes('"-37.7"') && rows[1].includes('"144.8"'));
+  assert.equal(rows[1], '"Starting point","",-37.7,144.8,1,1,"rest",10,"",""');
   assert.ok(rows[2].includes('"Lookout, east"'));
   assert.ok(rows[2].includes('"A view with ""wide"" horizons\nBring a camera"'));
   assert.ok(rows[2].includes('"13:00"'));
