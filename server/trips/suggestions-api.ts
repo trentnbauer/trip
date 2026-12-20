@@ -9,16 +9,16 @@ export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
   itinerary?: ItinerarySuggestionProvider;
 }
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+class RequestError extends Error {\n  readonly status = 400;\n}\n\nfunction sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
 }
 function parseIntegerParameter(url: URL, name: string, fallback: number, minimum: number, maximum: number): number {
   const raw = url.searchParams.get(name);
   if (raw === null) return fallback;
-  if (!/^\d+$/.test(raw)) throw new TypeError('Invalid ' + name + ' query parameter.');
+  if (!/^\d+$/.test(raw)) throw new RequestError('Invalid ' + name + ' query parameter.');
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < minimum || value > maximum) throw new RangeError('Invalid ' + name + ' query parameter.');
+  if (!Number.isInteger(value) || value < minimum || value > maximum) throw new RequestError('Invalid ' + name + ' query parameter.');
   return value;
 }
 function excluded(place: Place, exclusions: string[]): boolean {
@@ -37,7 +37,7 @@ function savedStopCandidate(stop: Stop): AiStopCandidate {
   };
   return { placeId, place };
 }
-function addCandidate(candidates: Map<string, AiStopCandidate>, place: Place): void {
+function isValidPlace(value: unknown): value is Place {\n  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;\n  const place = value as Partial<Place>;\n  const location = place.location;\n  return typeof place.id === 'string' && !!place.id.trim()\n    && typeof place.name === 'string' && !!place.name.trim()\n    && typeof place.category === 'string'\n    && !!location && typeof location.label === 'string'\n    && Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90\n    && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180\n    && !!place.source && typeof place.source.provider === 'string' && !!place.source.provider.trim();\n}\n\nfunction addCandidate(candidates: Map<string, AiStopCandidate>, place: Place): void {
   if (!candidates.has(place.id)) candidates.set(place.id, { placeId: place.id, place });
 }
 function requiredCandidate(candidates: Map<string, AiStopCandidate>, required: string): AiStopCandidate | undefined {
@@ -111,10 +111,10 @@ export async function handleItinerarySuggestionApi(
         interests: trip.preferences.interests,
         limit: perCenterLimit,
       });
-      if (!isProviderResponse(response)) throw new Error('Places provider returned an invalid response envelope.');
+      if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
       candidateSources.push(response.metadata);
       for (const place of response.data) {
-        if (!excluded(place, exclusions)) addCandidate(candidates, place);
+        if (isValidPlace(place) && !excluded(place, exclusions)) addCandidate(candidates, place);
         if (candidates.size >= candidateLimit) break;
       }
       if (candidates.size >= candidateLimit) break;
