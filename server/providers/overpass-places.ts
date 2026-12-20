@@ -128,8 +128,9 @@ function parsePlaces(value: unknown, limit: number, requested: StopCategory[] = 
       || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) continue;
 
     const providerPlaceId = String(raw.type) + ':' + String(raw.id);
-    const address = typeof tags['addr:full'] === 'string' && tags['addr:full'].trim()
-      ? tags['addr:full']
+    const fullAddress = tags['addr:full'];
+    const address = typeof fullAddress === 'string' && fullAddress.trim()
+      ? fullAddress
       : [tags['addr:housenumber'], tags['addr:street'], tags['addr:suburb'], tags['addr:city'], tags['addr:postcode']]
         .filter((part): part is string => typeof part === 'string' && !!part.trim()).join(', ');
     places.push({
