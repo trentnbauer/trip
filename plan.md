@@ -72,6 +72,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add a duplicate trip action to the map-first interface (PR #83).
 - [x] Expose route-based fuel estimates through the API using user-supplied vehicle consumption and fuel price (PR #84).
 - [x] Add fuel estimate controls to the map-first interface, remembering user-entered consumption and price per trip (PR #85).
+- [x] Add Google Maps links for individual stops and day routes, splitting longer routes within mobile waypoint limits (PR #87).
 
 ## 1. Product direction
 
