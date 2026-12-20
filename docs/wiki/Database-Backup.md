@@ -36,11 +36,11 @@ The `backup` service runs the same application image as a separate, unprivileged
 
 Set the schedule in the `backup` service's `command` in `compose.yaml`:
 
-| Variable | Default | Meaning |
+| Option | Default | Meaning |
 | --- | ---: | --- |
-| `--interval-hours=24` | Hours between backup runs (1–8760). |
-| `--retention-days=30` | Remove Trip-managed backup files older than this many days (1–3650). |
-| `--run-on-start=true` | Create a backup immediately when the sidecar starts. |
+| `--interval-hours` | `24` | Hours between backup runs (1–8760). |
+| `--retention-days` | `30` | Remove Trip-managed backup files older than this many days (1–3650). |
+| `--run-on-start` | `true` | Create a backup immediately when the sidecar starts. |
 
 Backups are written to the Compose `backups` volume as timestamped `trip-*.sqlite` files. Retention only deletes regular files matching that naming convention; unrelated files and directories are left alone. A new backup is integrity-checked before old backups are pruned.
 
