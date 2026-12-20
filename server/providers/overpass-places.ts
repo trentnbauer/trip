@@ -100,7 +100,7 @@ function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = 
   if (tags.amenity === 'fuel') return 'fuel';
   if (tags.tourism && ['hotel', 'motel', 'guest_house', 'hostel', 'camp_site'].includes(String(tags.tourism))) return 'accommodation';
   if (tags.highway === 'rest_area' || tags.amenity === 'toilets') return 'rest';
-  if (tags.historic || tags.tourism === 'attraction') return 'attraction';
+  if (tags.historic || tags.tourism === 'attraction' || ['museum', 'gallery', 'theme_park', 'zoo'].includes(String(tags.tourism))\n    || tags.building || tags.leisure === 'bird_hide' || tags.natural) return 'attraction';
   return undefined;
 }
 
