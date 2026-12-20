@@ -73,14 +73,16 @@ test('rounds each partial driving minute up', () => {
 });
 
 test('rejects missing, duplicate and unknown driving-leg references', () => {
-  assert.throws(() => buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [], preferences), /exactly one driving leg/i);
-  assert.throws(() => buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [
+  const oneStop = stops().filter(item => item.stop.id === 'lookout');
+  const twoStops = stops().filter(item => item.stop.id === 'lookout' || item.stop.id === 'lunch');
+  assert.throws(() => buildDaySchedule('08:00', oneStop, [], preferences), /exactly one driving leg/i);
+  assert.throws(() => buildDaySchedule('08:00', twoStops, [
     { toStopId: 'lookout', durationSeconds: 10 },
     { toStopId: 'lookout', durationSeconds: 20 },
-  ], preferences), /exactly one driving leg/i);
-  assert.throws(() => buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [
+  ], preferences), /reference each scheduled stop exactly once/i);
+  assert.throws(() => buildDaySchedule('08:00', oneStop, [
     { toStopId: 'unknown', durationSeconds: 10 },
-  ], preferences), /exactly one driving leg/i);
+  ], preferences), /reference each scheduled stop exactly once/i);
 });
 
 test('rejects invalid times, durations and stop ordering', () => {
