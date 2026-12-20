@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { createHandler } from '../app.ts';
-import type { GeocodingProvider, PlacesProvider, RoutingProvider } from './contracts.ts';
+import { UnsupportedProviderCapabilityError, type GeocodingProvider, type PlacesProvider, type RoutingProvider } from './contracts.ts';
 
 const providers: { geocoding: GeocodingProvider; places: PlacesProvider; routing: RoutingProvider } = {
   geocoding: {
@@ -117,5 +117,22 @@ test('unconfigured providers return 503 and upstream failures return 502', async
     assert.doesNotMatch(await response.text(), /upstream detail/);
   } finally {
     await new Promise<void>((resolve, reject) => failing.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('unsupported provider capabilities return 422 rather than an upstream failure', async () => {
+  const limited = createServer(createHandler({ providers: {
+    geocoding: { search: async () => { throw new UnsupportedProviderCapabilityError('Proximity bias is unsupported.'); } },
+  } }));
+  await new Promise<void>(resolve => limited.listen(0, '127.0.0.1', resolve));
+  const address = limited.address() as AddressInfo;
+  try {
+    const response = await fetch('http://127.0.0.1:' + address.port + '/api/providers/geocode', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'Melbourne', near: { latitude: -37.8, longitude: 144.9 } }),
+    });
+    assert.equal(response.status, 422);
+  } finally {
+    await new Promise<void>((resolve, reject) => limited.close(error => error ? reject(error) : resolve()));
   }
 });
