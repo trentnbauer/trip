@@ -412,3 +412,20 @@ test('requires explicit confirmation before applying a suggestion over the daily
   assert.equal(confirmed.status, 200);
   assert.equal(store.listDayStops(dayId).length, 2);
 });
+
+test('does not apply a suggestion until route estimates and day schedules are complete', async t => {
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t);
+  assert.ok(dayId);
+  const generated = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(generated.status, 200);
+  const draft = await generated.json() as { draftId: string; routeVerification: { status: string }; daySchedules: { status: string } };
+  assert.equal(draft.routeVerification.status, 'not_configured');
+  assert.equal(draft.daySchedules.status, 'unavailable');
+  const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ draftId: draft.draftId }),
+  });
+  assert.equal(applied.status, 422);
+  assert.equal(store.listDayStops(dayId).length, 1);
+});
