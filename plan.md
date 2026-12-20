@@ -34,6 +34,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add bounded provider response caching and stable request keys (PR #21).
 - [x] Add CSV and KML itinerary download endpoints (PR #23).
 - [x] Persist immutable trip revision snapshots (PR #24).
+- [x] Restore trip state from a selected revision and snapshot the pre-restore state (PR #26).
 
 ### In progress or awaiting merge
 
