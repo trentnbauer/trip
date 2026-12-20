@@ -44,16 +44,23 @@ export function backupTripDatabase(sourcePath: string, destinationPath: string):
   if (destination.includes('\0')) throw new TypeError('Backup destination path is invalid.');
 
   mkdirSync(dirname(destination), { recursive: true });
-  const db = new DatabaseSync(source);
+  let created = false;
   try {
-    db.exec('PRAGMA busy_timeout = 5000');
-    const escapedDestination = destination.replace(/'/g, "''");
-    db.exec(`VACUUM INTO '${escapedDestination}'`);
-  } finally {
-    db.close();
+    const db = new DatabaseSync(source);
+    try {
+      db.exec('PRAGMA busy_timeout = 5000');
+      const escapedDestination = destination.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escapedDestination}'`);
+      created = true;
+    } finally {
+      db.close();
+    }
+    verifyDatabase(destination);
+    return destination;
+  } catch (error) {
+    if (created && existsSync(destination)) unlinkSync(destination);
+    throw error;
   }
-  verifyDatabase(destination);
-  return destination;
 }
 
 /**
