@@ -56,6 +56,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [ ] Integrate AI suggestions into a complete verified itinerary-generation workflow.
 - [ ] Automate scheduled backups, retention and remote replication.
 - [x] Estimate trip fuel consumption and cost from route distance, vehicle consumption and fuel price (PR #37).
+- [ ] Add a map-first web interface for trip, day and stop management, history and exports.
 
 ## 1. Product direction
 
