@@ -151,22 +151,22 @@ export async function handleItinerarySuggestionApi(
     }
 
     const unresolvedRequiredStops: string[] = [];
+    let requiredLookups = 0;
     for (const required of trip.preferences.requiredStops) {
       let candidate = requiredCandidate(candidates, required);
-      if (!candidate && searchCenters[0]) {
-        const response = await providers.places.search({
-          query: required,
-          near: searchCenters[0],
-          radiusMetres,
-          interests: trip.preferences.interests,
-          limit: 10,
-        });
-        if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
-        candidateSources.push(response.metadata);
-        for (const place of response.data) {
-          if (isValidPlace(place) && !excluded(place, exclusions)) addCandidate(candidates, place);
+      if (!candidate) {
+        for (const near of searchCenters) {
+          if (requiredLookups >= 10) break;
+          requiredLookups++;
+          const response = await providers.places.search({ query: required, near, radiusMetres, limit: 10 });
+          if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
+          candidateSources.push(response.metadata);
+          for (const place of response.data) {
+            if (isValidPlace(place) && !excluded(place, exclusions)) addCandidate(candidates, place);
+          }
+          candidate = requiredCandidate(candidates, required);
+          if (candidate) break;
         }
-        candidate = requiredCandidate(candidates, required);
       }
       if (candidate) {
         if (!requiredPlaceIds.includes(candidate.placeId)) requiredPlaceIds.push(candidate.placeId);
