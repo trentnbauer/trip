@@ -25,3 +25,13 @@ Locked stops must remain at the same day and position. This gives the validator 
 - Rationale and warning fields are bounded and unknown fields are rejected.
 
 This validation does not prove route feasibility, opening hours or provider freshness. Those checks remain the responsibility of the routing and places layers. AI output is a suggestion, not a source of factual place or route data.
+
+## OpenAI-compatible adapter
+
+`OpenAICompatibleItineraryProvider` accepts a configured base URL, model name and optional API key. It can target hosted services or a local OpenAI-compatible endpoint; the application does not hard-code a provider URL or model.
+
+The adapter requests JSON output, parses the completion and runs `validateAiItinerarySuggestion()` before returning it. HTTP errors, malformed response envelopes, invalid JSON and constraint violations are surfaced as errors rather than accepted as itinerary data.
+
+The adapter uses the shared provider request executor with a 60-second default timeout. AI chat-completion requests use POST and are not retried unless the configured provider explicitly supports idempotent retries.
+
+An optional bounded in-memory provider cache can retain validated suggestions for a caller-selected TTL (five minutes when a cache is supplied and no TTL is specified). Only successfully validated suggestions are cached. Cache keys include the model and request parameters, not API credentials.
