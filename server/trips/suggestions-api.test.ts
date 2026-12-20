@@ -42,8 +42,10 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
   });
   if (!parsed.ok) throw new Error('Test trip input was invalid.');
   const trip = store.create(parsed.value);
+  let savedDayId: string | undefined;
   if (options.includeSavedStop !== false) {
     const day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+    savedDayId = day.id;
     const stop = store.createStop({
       name: 'Saved Stop', category: 'attraction',
       location: { label: 'Saved Stop', latitude: -37.82, longitude: 144.92 },
@@ -77,7 +79,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
   });
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Test server did not bind to a TCP port.');
-  return { origin: 'http://127.0.0.1:' + address.port, tripId: trip.id, captured: () => capturedRequest };
+  return { origin: 'http://127.0.0.1:' + address.port, tripId: trip.id, dayId: savedDayId, store, captured: () => capturedRequest };
 }
 
 test('generates a non-persistent suggestion from real candidates and preserves saved stops', async t => {
