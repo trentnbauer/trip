@@ -1,5 +1,5 @@
 import type { Location, RouteLeg } from '../trips/model.ts';
-import type { ProviderResponse, RouteOptions, RoutingProvider } from './contracts.ts';
+import { UnsupportedProviderCapabilityError, type ProviderResponse, type RouteOptions, type RoutingProvider } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
@@ -57,8 +57,8 @@ export class OsrmRoutingProvider implements RoutingProvider {
   async route(from: Location, to: Location, options: RouteOptions): Promise<ProviderResponse<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>> {
     validateLocation(from, 'Origin');
     validateLocation(to, 'Destination');
-    if (options.avoidTolls) throw new Error('The configured OSRM profile cannot guarantee toll avoidance.');
-    if (options.roadSurface !== 'any') throw new Error('The configured OSRM profile cannot guarantee the requested road-surface preference.');
+    if (options.avoidTolls) throw new UnsupportedProviderCapabilityError('The configured OSRM profile cannot guarantee toll avoidance.');
+    if (options.roadSurface !== 'any') throw new UnsupportedProviderCapabilityError('The configured OSRM profile cannot guarantee the requested road-surface preference.');
     return this.responseCache.getOrLoad(this.providerName + ':' + createProviderEndpointScope(this.baseUrl), 'route', { from, to, options }, async () => {
     const coordinates = [`${from.longitude},${from.latitude}`, `${to.longitude},${to.latitude}`].join(';');
     const url = new URL(`route/v1/driving/${coordinates}`, this.baseUrl);
