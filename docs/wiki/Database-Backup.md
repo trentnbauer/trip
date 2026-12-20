@@ -57,7 +57,7 @@ The backup volume is separate from the live database volume, but it is still on 
 
 ## Off-host replication with rclone
 
-An optional `remote-backup` Compose profile copies completed backup files to a remote supported by rclone. The remote service is disabled unless the profile is explicitly enabled. It mounts the local backup volume read-only and uses a separate rclone configuration directory.
+An optional `remote-backup` Compose profile copies completed backup files to a remote supported by rclone. The remote service is disabled unless the profile is explicitly enabled. It mounts the local backup volume read-only and uses a separate, writable rclone configuration directory so rclone can refresh OAuth tokens. The host directory is not part of the backup volume.
 
 1. Create the configuration directory and make it readable/writable by UID 1000 (the sidecar user):
 
@@ -84,4 +84,4 @@ chmod 700 rclone-config
 
 The service copies files every hour to `trip-remote:trip-backups`. Change that destination in the Compose command if needed. It uses `rclone copy`, not `sync`, so it does not delete remote objects when local retention prunes old backups. Only final `trip-*.sqlite` files are copied; the local scheduler publishes each backup with an atomic rename after its integrity check succeeds.
 
-The remote profile has outbound network access. It runs as UID 1000 with a read-only root filesystem, drops Linux capabilities and mounts both the local backups and rclone configuration read-only. Remote credentials and provider-specific setup are user-managed. No live remote provider has been tested by this project.
+The remote profile has outbound network access. It runs as UID 1000 with a read-only root filesystem, drops Linux capabilities, mounts local backups read-only and mounts only the dedicated rclone configuration directory read-write so provider tokens can be refreshed. Remote credentials and provider-specific setup are user-managed. No live remote provider has been tested by this project.
