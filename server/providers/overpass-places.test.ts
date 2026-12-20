@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { OverpassPlacesProvider } from './overpass-places.ts';
+
+test('queries nearby OSM elements and maps them into canonical places', async () => {
+  let body = '';
+  let headers: Headers | undefined;
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0', now: () => 1_800_000_000_000,
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      body = String(init?.body ?? ''); headers = new Headers(init?.headers);
+      return new Response(JSON.stringify({ elements: [
+        { type: 'node', id: 12, lat: -37.8, lon: 144.9, tags: { name: 'Lookout', tourism: 'viewpoint', website: 'https://example.test', opening_hours: 'Mo-Su 09:00-17:00' } },
+        { type: 'way', id: 13, center: { lat: -37.81, lon: 144.91 }, tags: { name: 'Cafe', amenity: 'cafe', 'addr:street': 'Main Road', 'addr:city': 'Example' } },
+        { type: 'node', id: 14, lat: 0, lon: 0, tags: { name: 'Unmapped' } },
+      ] }));
+    } },
+  });
+  const result = await provider.search({ query: 'viewpoint', near: { latitude: -37.8, longitude: 144.9 }, radiusMetres: 3000, categories: ['scenic_lookout', 'cafe'], limit: 5 });
+  const query = new URLSearchParams(body).get('data') || '';
+  assert.match(query, /around:3000,-37.8,144.9/);
+  assert.match(query, /"name"~"viewpoint",i/);
+  assert.equal(headers?.get('user-agent'), 'TripPlanner/1.0');
+  assert.equal(result.data.length, 2);
+  assert.equal(result.data[0].category, 'scenic_lookout');
+  assert.equal(result.data[0].location.providerPlaceId, 'node:12');
+  assert.equal(result.data[1].address, 'Main Road, Example');
+  assert.deepEqual(result.metadata, { provider: 'overpass', retrievedAt: new Date(1_800_000_000_000).toISOString(), attribution: '© OpenStreetMap contributors, ODbL' });
+});
+test('searches by category without a name filter', async () => {
+  let query = '';
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => { query = new URLSearchParams(String(init?.body)).get('data') || ''; return new Response(JSON.stringify({ elements: [] })); } },
+  });
+  await provider.search({ query: '', near: { latitude: 0, longitude: 0 }, categories: ['fuel'] });
+  assert.match(query, /"amenity"="fuel"/);
+  assert.doesNotMatch(query, /"name"~/);
+});
+test('serializes concurrent requests with a one-second minimum interval', async () => {
+  let now = 0; const delays: number[] = []; let calls = 0;
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    now: () => now, sleep: async ms => { delays.push(ms); now += ms; },
+    request: { maxRetries: 0, fetchImpl: async () => { calls++; return new Response(JSON.stringify({ elements: [] })); } },
+  });
+  await Promise.all([1, 2, 3].map(() => provider.search({ query: '', near: { latitude: 0, longitude: 0 } })));
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [1000, 1000]);
+});
+test('validates location, radius, result limit and endpoint settings', async () => {
+  const provider = new OverpassPlacesProvider({ endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0' });
+  await assert.rejects(provider.search({ query: '' }), /approximate location is required/i);
+  await assert.rejects(provider.search({ query: '', near: { latitude: 91, longitude: 0 } }), /valid latitude and longitude/i);
+  await assert.rejects(provider.search({ query: '', near: { latitude: 0, longitude: 0 }, radiusMetres: 20_001 }), /between 100 and 20000/i);
+  await assert.rejects(provider.search({ query: '', near: { latitude: 0, longitude: 0 }, limit: 51 }), /between 1 and 50/i);
+  assert.throws(() => new OverpassPlacesProvider({ endpoint: 'file:///tmp/overpass', userAgent: 'TripPlanner/1.0' }), /HTTP or HTTPS/i);
+  assert.throws(() => new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: '' }), /User-Agent is required/i);
+});
+test('surfaces Overpass remarks, HTTP failures and malformed JSON', async () => {
+  const timeout = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify({ elements: [], remark: 'runtime error: Query timed out' })) } });
+  await assert.rejects(timeout.search({ query: '', near: { latitude: 0, longitude: 0 } }), /Query timed out/i);
+  const unavailable = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', request: { maxRetries: 0, fetchImpl: async () => new Response('unavailable', { status: 503 }) } });
+  await assert.rejects(unavailable.search({ query: '', near: { latitude: 0, longitude: 0 } }), /HTTP 503/i);
+  const invalid = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', request: { maxRetries: 0, fetchImpl: async () => new Response('{') } });
+  await assert.rejects(invalid.search({ query: '', near: { latitude: 0, longitude: 0 } }), /invalid JSON/i);
+});
