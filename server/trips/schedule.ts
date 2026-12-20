@@ -67,6 +67,7 @@ export function buildDaySchedule(
   stops: readonly ScheduleStopInput[],
   drivingLegs: readonly ScheduleDrivingLeg[],
   preferences: DaySchedulePreferences,
+  finalDrivingSeconds = 0,
 ): DaySchedule {
   let currentMinutes = parseTime(startTime);
   if (!Number.isInteger(preferences.dailyDrivingTargetMinutes) || preferences.dailyDrivingTargetMinutes < 0
@@ -97,6 +98,10 @@ export function buildDaySchedule(
       throw new TypeError('Driving leg durations must be finite non-negative seconds.');
     }
     legsByStop.set(leg.toStopId, leg.durationSeconds);
+  }
+
+  if (!Number.isFinite(finalDrivingSeconds) || finalDrivingSeconds < 0) {
+    throw new TypeError('Final driving duration must be finite non-negative seconds.');
   }
 
   const warnings: ScheduleWarning[] = [];
@@ -135,6 +140,12 @@ export function buildDaySchedule(
       departureTime,
       visitDurationMinutes: duration,
     });
+  }
+
+  if (finalDrivingSeconds > 0) {
+    const finalDrivingMinutes = Math.ceil(finalDrivingSeconds / 60);
+    totalDrivingMinutes += finalDrivingMinutes;
+    currentMinutes += finalDrivingMinutes;
   }
 
   if (totalDrivingMinutes > preferences.dailyDrivingTargetMinutes) {
