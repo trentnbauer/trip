@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { inLang, lang, langContext, localeFor, resolveLang, tl } from '../lib/i18n.ts';
 import { handleTripApi } from './trips/api.ts';
 import { handleTripStopApi } from './trips/stop-api.ts';
@@ -44,6 +45,20 @@ export const handle = createHandler();
 
 async function route(req: IncomingMessage, res: ServerResponse, tripStore?: TripStore): Promise<void> {
   const path = (req.url ?? '/').split('?')[0];
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const assets: Record<string, { file: string; type: string }> = {
+      '/': { file: '../web/index.html', type: 'text/html; charset=utf-8' },
+      '/app.js': { file: '../web/app.js', type: 'text/javascript; charset=utf-8' },
+      '/styles.css': { file: '../web/styles.css', type: 'text/css; charset=utf-8' },
+    };
+    const asset = assets[path];
+    if (asset) {
+      const content = readFileSync(new URL(asset.file, import.meta.url));
+      res.writeHead(200, { 'content-type': asset.type, 'cache-control': path === '/' ? 'no-cache' : 'public, max-age=3600', 'content-length': content.byteLength });
+      res.end(req.method === 'HEAD' ? undefined : content);
+      return;
+    }
+  }
   if (path === '/healthz') {
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;

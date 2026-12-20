@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f8fafc">
+  <title>trip — Road trip planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script>(()=>{const saved=localStorage.getItem('trip-theme');document.documentElement.dataset.theme=saved||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');})();</script>
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <div id="map" aria-label="Trip map"></div>
+    <div class="map-note">Map pins show stop order · driving routes are not yet available</div>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="trip home"><span class="brand-mark">↗</span><span>trip</span></a>
+      <div class="trip-picker"><select id="trip-select" aria-label="Choose trip"></select><button id="new-trip" class="icon-button" title="New trip">＋</button></div>
+      <nav id="day-filters" class="day-filters" aria-label="Filter by day"></nav>
+      <div class="top-actions">
+        <button id="ai-button" class="subtle-button" title="AI suggestions">✦ <span>AI ideas</span></button>
+        <button id="history-button" class="subtle-button">◷ <span>History</span></button>
+        <button id="export-button" class="subtle-button">⇧ <span>Export</span></button>
+        <button id="theme-button" class="icon-button" title="Toggle theme">◐</button>
+      </div>
+    </header>
+    <aside id="itinerary" class="panel itinerary-panel">
+      <div class="panel-heading"><div><p class="eyebrow">YOUR JOURNEY</p><h1 id="trip-heading">Your trips</h1><p id="trip-subtitle" class="muted"></p></div><button id="collapse-panel" class="icon-button" aria-label="Hide itinerary">‹</button></div>
+      <div id="trip-stats" class="stats"></div>
+      <div class="search-row"><input id="stop-search" type="search" placeholder="Search stops…" aria-label="Search stops"><button id="add-stop" class="primary-button">＋ Stop</button></div>
+      <div id="stop-list" class="stop-list"><div class="empty-state">Loading your trips…</div></div>
+      <div class="panel-footer"><button id="add-day" class="text-button">＋ Add day</button><span id="save-status" class="save-status">Connected to trip</span></div>
+    </aside>
+    <button id="show-panel" class="panel-reopen hidden">☷ Itinerary</button>
+    <aside id="drawer" class="panel drawer hidden">
+      <div class="drawer-heading"><div><p class="eyebrow" id="drawer-eyebrow">TRIP TOOLS</p><h2 id="drawer-title">History</h2></div><button id="close-drawer" class="icon-button" aria-label="Close">×</button></div>
+      <div id="drawer-content" class="drawer-content"></div>
+    </aside>
+    <div id="map-controls" class="map-controls"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit-route">Fit stops</button></div>
+    <div id="toast" role="status" aria-live="polite" class="toast hidden"></div>
+  </main>
+  <dialog id="editor"><form id="editor-form" method="dialog"><div class="dialog-heading"><h2 id="editor-title">Add stop</h2><button type="button" class="icon-button" data-close>×</button></div><div id="editor-fields" class="form-fields"></div><p id="editor-error" class="form-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary-button" data-close>Cancel</button><button id="editor-submit" class="primary-button" value="save">Save</button></div></form></dialog>
+  <dialog id="confirm-dialog"><form id="confirm-form" method="dialog"><div class="dialog-heading"><h2 id="confirm-title">Remove stop?</h2><button type="button" class="icon-button" data-confirm-cancel>×</button></div><p id="confirm-message" class="muted">This removes the stop from this day.</p><div class="dialog-actions"><button type="button" class="secondary-button" data-confirm-cancel>Cancel</button><button id="confirm-accept" class="danger-button" value="confirm">Remove</button></div></form></dialog>
+  </body>
+</html>
