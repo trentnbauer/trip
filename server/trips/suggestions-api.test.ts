@@ -133,6 +133,41 @@ test('reports required stops that could not be matched to a place candidate', as
   assert.ok(body.suggestion.warnings.some(warning => warning.includes('Missing Place')));
 });
 
+test('warns and requires confirmation when a multi-day suggestion omits an overnight accommodation stop', async t => {
+  const accommodation: Place = {
+    id: 'osm:hotel:1', name: 'Riverside Motel', category: 'accommodation',
+    location: { label: 'Riverside Motel', latitude: -37.82, longitude: 144.92 },
+    source: { provider: 'test-places', providerPlaceId: 'hotel:1' },
+  };
+  const places: PlacesProvider = {
+    search: async () => ({ data: [place('osm:node:1', 'Scenic View'), accommodation], metadata: providerMetadata }),
+  };
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: providerMetadata,
+    }),
+  };
+  const { origin, tripId } = await startSuggestionApi(t, {
+    requiredStops: ['Scenic View'], includeSavedStop: false, places, routing,
+  });
+  const generated = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(generated.status, 200);
+  const draft = await generated.json() as { draftId: string; suggestion: { warnings: string[] }; candidates: Place[] };
+  assert.ok(draft.candidates.some(candidate => candidate.category === 'accommodation'));
+  assert.ok(draft.suggestion.warnings.some(warning => warning.includes('No overnight accommodation is scheduled after day 1')));
+
+  const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ draftId: draft.draftId }),
+  });
+  assert.equal(applied.status, 409);
+  const body = await applied.json() as { confirmationRequired: boolean; warnings: string[] };
+  assert.equal(body.confirmationRequired, true);
+  assert.ok(body.warnings.some(warning => warning.includes('No overnight accommodation is scheduled after day 1')));
+});
+
 test('validates query limits and provider configuration', async t => {
   const { origin, tripId } = await startSuggestionApi(t);
   const invalid = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?radiusMetres=50000', { method: 'POST' });
@@ -387,7 +422,7 @@ test('applies a verified suggestion, preserves manual stops and stores route leg
   const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ draftId: draft.draftId }),
+    body: JSON.stringify({ draftId: draft.draftId, confirmWarnings: true }),
   });
   assert.equal(applied.status, 200);
   const body = await applied.json() as { snapshot: { days: Array<{ day: { dayNumber: number }; stops: Array<{ stop: { origin: string; durationMinutes: number }; association: { plannedArrival?: string; plannedDeparture?: string } }>; routeLegs: unknown[] }> } };
