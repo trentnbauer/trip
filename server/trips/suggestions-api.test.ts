@@ -168,3 +168,24 @@ test('does not expose upstream errors or accept invalid AI suggestions', async t
   const invalid = await fetch(invalidAi.origin + '/api/trips/' + invalidAi.tripId + '/suggest-itinerary', { method: 'POST' });
   assert.equal(invalid.status, 502);
 });
+
+test('looks up named required stops when they are not in the initial candidate search', async t => {
+  const places: PlacesProvider = {
+    search: async input => ({
+      data: input.query === 'Hidden Falls' ? [place('osm:node:9', 'Hidden Falls')] : [place('osm:node:1', 'Scenic View')],
+      metadata: providerMetadata,
+    }),
+  };
+  const { origin, tripId, captured } = await startSuggestionApi(t, {
+    requiredStops: ['Hidden Falls'],
+    includeSavedStop: false,
+    places,
+  });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const request = captured();
+  assert.ok(request);
+  assert.ok(request.requiredPlaceIds.includes('osm:node:9'));
+  const body = await response.json() as { unresolvedRequiredStops: string[] };
+  assert.deepEqual(body.unresolvedRequiredStops, []);
+});
