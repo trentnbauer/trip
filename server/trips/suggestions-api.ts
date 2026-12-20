@@ -322,9 +322,12 @@ export async function handleItinerarySuggestionApi(
     const candidateSources: ProviderMetadata[] = [];
     const perCenterLimit = Math.max(1, Math.ceil(candidateLimit / searchCenters.length));
     const exclusions = trip.preferences.exclusions;
-    const searchCategories = trip.preferences.interests.length
-      ? ['lunch'] as const
-      : ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch'] as const;
+    const isMultiDay = days.length > 1 || Boolean(trip.startDate && trip.endDate && trip.startDate !== trip.endDate);
+    const searchCategories: StopCategory[] = trip.preferences.interests.length
+      ? (isMultiDay ? ['accommodation', 'lunch'] : ['lunch'])
+      : (isMultiDay
+        ? ['accommodation', 'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch']
+        : ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch']);
 
     for (const near of searchCenters) {
       const response = await providers.places.search({
@@ -425,7 +428,9 @@ export async function handleItinerarySuggestionApi(
     const openingHoursChecks = daySchedules.status === 'complete'
       ? assessSuggestionOpeningHours(trip, days, validation.value, [...candidates.values()].map(candidate => candidate.place), daySchedules.days)
       : { status: 'unavailable' as const, checks: [], warnings: [] };
+    const accommodationAvailable = [...candidates.values()].some(candidate => candidate.place.category === 'accommodation');
     const warnings = [
+      ...(isMultiDay && !accommodationAvailable ? [tl('No accommodation candidates were found for this multi-day trip; add an overnight stop manually or adjust the search area.')] : []),
       ...validation.value.warnings,
       ...unresolvedRequiredStops.map(stop => tl('Required stop could not be matched to a verified place candidate: {stop}', { stop })),
       ...routeVerification.warnings,
