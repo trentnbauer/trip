@@ -64,7 +64,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
     this.requestOptions = options.request ?? {};
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? this.requestOptions.sleep ?? defaultSleep;
-    this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs, now: options.cacheNow });
+    this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs ?? 24 * 60 * 60 * 1000, now: options.cacheNow });
   }
 
   private async waitForRateLimit(): Promise<void> {
