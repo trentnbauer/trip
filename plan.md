@@ -36,6 +36,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Persist immutable trip revision snapshots (PR #24).
 - [x] Restore trip state from a selected revision and snapshot the pre-restore state (PR #26).
 - [x] Add HTTP endpoints to create and inspect revision snapshots (PR #27).
+- [x] Add clock-time schedule previews to AI itinerary suggestions using route estimates and explicit visit-duration assumptions (PR #50).
 - [x] Capture revisions automatically before normal trip, day, stop and route edits (PR #28).
 - [x] Validate AI suggestions against real candidate IDs, required places and locked stop positions (PR #29).
 - [x] Add provider HTTP retries and timeouts (PR #30).
@@ -46,8 +47,6 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add verified SQLite backup and restore utilities and CLI (PR #36).
 
 ### In progress or awaiting merge
-
-- [ ] Add clock-time schedule previews to AI itinerary suggestions, using route estimates and explicit visit-duration assumptions.
 
 ### Not started
 
