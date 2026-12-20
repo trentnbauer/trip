@@ -5,6 +5,7 @@ One sentence on what __APP__ does. **[Live demo](https://__owner__.github.io/__A
 - [Installation](Installation): run it with Docker Compose.
 - [API](API): trip and trip-day endpoints, request formats and response codes.
 - [Fuel estimates](Fuel-Estimates): estimate fuel use and cost from route distance and vehicle inputs.
+- [Database backup](Database-Backup): create and restore verified SQLite backups.
 - [Stop API](Stop-API): manage stops and their day associations.
 - [Provider integration](Provider-Integration): provider contracts, provenance and response caching.
 - [Export API](Export-API): download CSV and KML itinerary files.
