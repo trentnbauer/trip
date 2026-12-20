@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { NominatimGeocodingProvider } from './nominatim-geocoding.ts';
+
+const result = { lat: '-37.8136', lon: '144.9631', display_name: 'Melbourne, Victoria, Australia', osm_type: 'relation', osm_id: '123' };
+test('searches Nominatim and maps results with OSM identifiers and attribution', async () => {
+  let requested: URL | undefined;
+  let headers: Headers | undefined;
+  const provider = new NominatimGeocodingProvider({
+    baseUrl: 'https://geo.example/nominatim', userAgent: 'TripPlanner/1.0 (operator@example.invalid)',
+    now: () => 1_800_000_000_000, request: { maxRetries: 0, fetchImpl: async (input, init) => {
+      requested = new URL(String(input)); headers = new Headers(init?.headers);
+      return new Response(JSON.stringify([result]), { status: 200 });
+    } },
+  });
+  const response = await provider.search({ query: ' Melbourne ', limit: 3 });
+  assert.equal(requested?.pathname, '/nominatim/search');
+  assert.equal(requested?.searchParams.get('q'), 'Melbourne');
+  assert.equal(requested?.searchParams.get('format'), 'jsonv2');
+  assert.equal(requested?.searchParams.get('limit'), '3');
+  assert.equal(headers?.get('user-agent'), 'TripPlanner/1.0 (operator@example.invalid)');
+  assert.deepEqual(response.data, [{ label: result.display_name, latitude: -37.8136, longitude: 144.9631, providerPlaceId: 'relation:123' }]);
+  assert.deepEqual(response.metadata, {
+    provider: 'nominatim',
+    retrievedAt: new Date(1_800_000_000_000).toISOString(),
+    attribution: 'Data © OpenStreetMap contributors, ODbL',
+  });
+});
+
+test('filters malformed result rows and supports place_id fallback', async () => {
+  const provider = new NominatimGeocodingProvider({
+    baseUrl: 'https://geo.example', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify([
+      { lat: '91', lon: '10', display_name: 'Outside earth' },
+      { lat: '1', lon: '2', display_name: 'Fallback', place_id: 99 },
+      { lat: 'bad', lon: '2', display_name: 'Bad coordinates' },
+    ])) },
+  });
+  const response = await provider.search({ query: 'test' });
+  assert.deepEqual(response.data, [{ label: 'Fallback', latitude: 1, longitude: 2, providerPlaceId: 'place:99' }]);
+});
+
+test('serializes requests with at least one second between starts', async () => {
+  let now = 0;
+  const delays: number[] = [];
+  let calls = 0;
+  const provider = new NominatimGeocodingProvider({
+    baseUrl: 'https://geo.example', userAgent: 'TripPlanner/1.0',
+    now: () => now,
+    sleep: async delay => { delays.push(delay); now += delay; },
+    request: { maxRetries: 0, fetchImpl: async () => { calls++; return new Response('[]'); } },
+  });
+  await Promise.all([provider.search({ query: 'one' }), provider.search({ query: 'two' }), provider.search({ query: 'three' })]);
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [1000, 1000]);
+});
+
+test('validates inputs and does not silently ignore proximity bias', async () => {
+  const provider = new NominatimGeocodingProvider({ baseUrl: 'https://geo.example', userAgent: 'TripPlanner/1.0' });
+  await assert.rejects(provider.search({ query: ' ' }), /query is required/i);
+  await assert.rejects(provider.search({ query: 'x'.repeat(201) }), /200 characters/i);
+  await assert.rejects(provider.search({ query: 'test', limit: 11 }), /between 1 and 10/i);
+  await assert.rejects(provider.search({ query: 'test', near: { latitude: 0, longitude: 0 } }), /proximity bias is not implemented/i);
+  assert.throws(() => new NominatimGeocodingProvider({ baseUrl: 'https://geo.example', userAgent: '' }), /User-Agent is required/i);
+  assert.throws(() => new NominatimGeocodingProvider({ baseUrl: 'file:///tmp/geo', userAgent: 'TripPlanner/1.0' }), /HTTP or HTTPS/i);
+});
+
+test('surfaces HTTP and malformed JSON errors', async () => {
+  const unavailable = new NominatimGeocodingProvider({
+    baseUrl: 'https://geo.example', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async () => new Response('unavailable', { status: 503 }) },
+  });
+  await assert.rejects(unavailable.search({ query: 'test' }), /HTTP 503/i);
+  const malformed = new NominatimGeocodingProvider({
+    baseUrl: 'https://geo.example', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async () => new Response('{') },
+  });
+  await assert.rejects(malformed.search({ query: 'test' }), /invalid JSON/i);
+});
