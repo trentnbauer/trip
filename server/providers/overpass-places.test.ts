@@ -85,5 +85,5 @@ test('maps restaurant candidates to the requested meal category and escapes name
     categories: ['dinner'],
   });
   assert.equal(result.data[0].category, 'dinner');
-  assert.doesNotMatch(query, /Dinner");out;/);
+  assert.equal(query.includes('Dinner");out;'), false);
 });
