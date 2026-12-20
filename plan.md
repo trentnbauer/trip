@@ -68,15 +68,11 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Generate and validate day-by-day AI itineraries with provider-backed places, route estimates, opening-hours checks, meal windows and explicit constraint warnings (PRs #47, #48, #50, #52, #54, #72, #73, #75, #77).
 - [x] Schedule verified SQLite backups and prune expired local snapshots with an isolated Docker Compose sidecar (PR #76; Docker packaging fix in PR #78).
 - [x] Add optional off-host backup replication to configured rclone remotes without deleting remote backups (PR #81).
-
-
-### Completed implementation
-
-- [x] Add optional off-host backup replication to configured rclone remotes without deleting remote backups (PR #81).
+- [x] Add an API to duplicate complete trips while preserving itinerary, route and schedule metadata (PR #82).
 
 ### In progress or awaiting merge
 
-- [ ] Add a trip duplication API that preserves itinerary, route and schedule metadata.
+- [ ] Add a duplicate trip action to the map-first interface.
 
 ### Not started
 
