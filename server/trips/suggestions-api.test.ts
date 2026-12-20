@@ -495,4 +495,6 @@ test('requests accommodation candidates for multi-day trips even when interests 
   assert.ok(search.categories?.includes('accommodation'));
   assert.ok(search.categories?.includes('lunch'));
   assert.deepEqual(search.interests, ['scenic']);
+  const body = await response.json() as { suggestion: { warnings: string[] } };
+  assert.ok(body.suggestion.warnings.some(warning => warning.includes('No accommodation candidates were found')));
 });
