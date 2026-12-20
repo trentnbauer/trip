@@ -61,6 +61,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Connect the map-first interface to AI suggestion preview, warning review and explicit application (PR #60).
 - [x] Render persisted driving-route geometry on the map and align route-leg summaries with their stop endpoints (PR #63).
 - [x] Add a trip settings editor for dates, destination, driving limits, road surface, interests, exclusions, required stops and meal windows (PR #66).
+- [x] Add nearby provider-backed place search to the stop editor, saving provider place references (PR #68).
 
 ### Not started
 
