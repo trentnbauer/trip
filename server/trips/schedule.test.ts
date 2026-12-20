@@ -56,7 +56,7 @@ test('flags meal stops that arrive outside their configured windows', () => {
 });
 
 test('warns when driving exceeds the target and maximum', () => {
-  const schedule = buildDaySchedule('06:00', stops().filter(item => item.stop.id === 'lookout'), [
+  const schedule = buildDaySchedule('00:00', stops().filter(item => item.stop.id === 'lookout'), [
     { toStopId: 'lookout', durationSeconds: 301 * 60 },
   ], preferences);
   assert.deepEqual(schedule.warnings.map(warning => warning.code), [
@@ -124,4 +124,29 @@ test('includes the final return journey in finish time and daily driving totals'
   assert.equal(schedule.stops[0].departureTime, '09:00');
   assert.equal(schedule.totalDrivingMinutes, 90);
   assert.equal(schedule.finishTime, '10:00');
+});
+
+test('warns when a day overlaps the lunch window but contains no lunch stop', () => {
+  const schedule = buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [
+    { toStopId: 'lookout', durationSeconds: 180 * 60 },
+  ], preferences);
+  assert.deepEqual(schedule.warnings, [{
+    code: 'meal_stop_missing',
+    meal: 'lunch',
+    windowStart: '11:00',
+    windowEnd: '14:00',
+  }]);
+});
+
+test('warns when a day overlaps the dinner window but contains no dinner stop', () => {
+  const dinnerOnlyPreferences = { ...preferences, lunchWindow: { start: '11:00', end: '13:00' } };
+  const schedule = buildDaySchedule('13:00', stops().filter(item => item.stop.id === 'lookout'), [
+    { toStopId: 'lookout', durationSeconds: 240 * 60 },
+  ], dinnerOnlyPreferences);
+  assert.deepEqual(schedule.warnings, [{
+    code: 'meal_stop_missing',
+    meal: 'dinner',
+    windowStart: '17:00',
+    windowEnd: '20:00',
+  }]);
 });
