@@ -21,6 +21,7 @@ test('serves the map-first trip application', async () => {
   assert.match(html, /id="map"/);
   assert.match(html, /\/app\.js/);
   assert.match(html, /\/styles\.css/);
+  assert.match(html, /\/polyline\.js/);
 });
 
 test('serves browser assets with their content types', async () => {
@@ -28,6 +29,10 @@ test('serves browser assets with their content types', async () => {
   assert.equal(script.status, 200);
   assert.match(script.headers.get('content-type') || '', /javascript/);
   assert.match(await script.text(), /\/api\/trips/);
+  const polyline = await fetch(origin + '/polyline.js');
+  assert.equal(polyline.status, 200);
+  assert.match(polyline.headers.get('content-type') || '', /javascript/);
+  assert.match(await polyline.text(), /decodeTripPolyline/);
   const styles = await fetch(origin + '/styles.css');
   assert.equal(styles.status, 200);
   assert.match(styles.headers.get('content-type') || '', /text\/css/);
