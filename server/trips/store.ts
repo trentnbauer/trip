@@ -716,7 +716,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       if (text === current.text && completedAt === current.completedAt) return current;
       const updatedAt = new Date().toISOString();
       updateChecklistItem.run(text, completedAt ?? null, updatedAt, tripId, itemId);
-      return { ...current, text, ...(completedAt ? { completedAt } : { completedAt: undefined }), updatedAt };
+      const { completedAt: previousCompletedAt, ...withoutCompletion } = current;
+      return { ...withoutCompletion, text, ...(completedAt ? { completedAt } : {}), updatedAt };
     },
     deleteChecklistItem(tripId, itemId) {
       return Number(deleteChecklistItem.run(tripId, itemId).changes) > 0;
