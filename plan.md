@@ -60,7 +60,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
-- [ ] Render persisted driving-route geometry on the map and align route-leg summaries with their stop endpoints.
+- [x] Render persisted driving-route geometry on the map and align route-leg summaries with their stop endpoints (PR #63).
 
 - [x] Connect the map-first interface to AI suggestion preview, warning review and explicit application (PR #60).
 
