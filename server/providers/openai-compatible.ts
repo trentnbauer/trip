@@ -117,6 +117,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
               'Keep each day geographically coherent and avoid obvious backtracking using candidate coordinates only as approximate proximity; the server calculates actual road routes and times.',
               'Respect dailyDrivingTargetMinutes and dailyDrivingMaxMinutes when distributing visits. Do not invent or claim route distances or travel times.',
               'When lunch or dinner candidates are available and the day overlaps the configured meal window, include a suitable meal stop in a sensible position along that day. Use the lunch and dinner categories only for actual meal stops.',
+              'For a multi-day trip, use a suitable accommodation candidate as the final stop of a day when available; the following day starts from the previous day’s final stop. Never invent accommodation. If no suitable candidate is available for an overnight stay, explain this in warnings.',
               'If a meal window cannot be met because no suitable candidate exists or the day is too constrained, explain that in warnings.',
               'If a constraint cannot be satisfied, explain it in warnings instead of fabricating data.',
             ].join(' '),
