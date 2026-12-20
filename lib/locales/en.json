@@ -1,6 +1,5 @@
 {
  "A trip day with this day number already exists": "A trip day with this day number already exists",
- "AI itinerary applied": "AI itinerary applied",
  "AI itinerary providers are not configured on this server.": "AI itinerary providers are not configured on this server.",
  "Content-Type must be application/json": "Content-Type must be application/json",
  "Day schedules are unavailable because a suggested day has no route estimate.": "Day schedules are unavailable because a suggested day has no route estimate.",
