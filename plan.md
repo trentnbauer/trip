@@ -71,12 +71,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add an API to duplicate complete trips while preserving itinerary, route and schedule metadata (PR #82).
 - [x] Add a duplicate trip action to the map-first interface (PR #83).
 - [x] Expose route-based fuel estimates through the API using user-supplied vehicle consumption and fuel price (PR #84).
-
-### In progress or awaiting merge
-
-- [ ] Add fuel estimate controls to the map-first interface.
-
-### Not started
+- [x] Add fuel estimate controls to the map-first interface, remembering user-entered consumption and price per trip (PR #85).
 
 ## 1. Product direction
 
