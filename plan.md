@@ -6,6 +6,36 @@
 > **Status:** Initial product plan\
 > **Project name:** Trip
 
+## Implementation progress
+
+This checklist tracks backend and product-plan work. An item is checked only after the implementation is merged into `main`; open PRs remain unchecked.
+
+### Completed foundations
+
+- [x] Define canonical trip, day, place, stop, route-leg and export domain types (PR #2).
+- [x] Validate trip creation input and planning preferences (PR #2).
+- [x] Validate manually created trip-day input (PR #11).
+- [x] Validate manually created stop input (PR #10).
+
+### In progress or awaiting merge
+
+- [ ] Persist trips in a versioned SQLite database (PR #7).
+- [ ] Define geocoding, places, routing and AI provider contracts (PR #8).
+- [ ] Assess daily driving time against itinerary preferences (PR #9).
+- [ ] Serialize ordered itinerary stops as Google My Maps CSV (PR #12, awaiting merge).
+
+### Not started
+
+- [ ] HTTP API for trip create/list/read/update/delete.
+- [ ] HTTP API for trip-day and stop management, including ordering.
+- [ ] Persist trip days, stops, day-stop associations, route legs and itinerary revisions.
+- [ ] Geocoding, places and routing provider implementations.
+- [ ] Day-by-day itinerary generation and constraint scheduling.
+- [ ] AI-assisted itinerary suggestions using verified provider data.
+- [ ] KML/KMZ export and export download endpoints.
+- [ ] Provider caching, freshness tracking, attribution and failure handling.
+- [ ] Backups, restore and operational reliability work.
+
 ## 1. Product direction
 
 Build a standalone application for planning road trips, from short local
