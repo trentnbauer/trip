@@ -339,6 +339,10 @@ export async function handleItinerarySuggestionApi(
     for (const day of days) {
       for (const { association, stop } of store.listDayStops(day.id)) {
         const candidate = savedStopCandidate(stop);
+        if (existingStopIdsByPlaceId.has(candidate.placeId)) {
+          sendJson(res, 422, { error: tl('The saved itinerary contains duplicate place references that cannot be safely regenerated.') });
+          return true;
+        }
         candidates.set(candidate.placeId, candidate);
         savedStopDurations.set(candidate.placeId, stop.durationMinutes);
         existingStopIdsByPlaceId.set(candidate.placeId, stop.id);
