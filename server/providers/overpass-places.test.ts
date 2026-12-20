@@ -87,3 +87,31 @@ test('maps restaurant candidates to the requested meal category and escapes name
   assert.equal(result.data[0].category, 'dinner');
   assert.equal(query.includes('Dinner");out;'), false);
 });
+
+test('caches places results and refreshes them after the configured TTL', async () => {
+  let clock = 1000;
+  let calls = 0;
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter',
+    userAgent: 'TripPlanner/1.0',
+    now: () => clock,
+    cacheNow: () => clock,
+    cacheTtlMs: 500,
+    sleep: async ms => { clock += ms; },
+    request: { maxRetries: 0, fetchImpl: async () => {
+      calls++;
+      return new Response(JSON.stringify({ elements: [
+        { type: 'node', id: 5, lat: 1, lon: 2, tags: { name: 'Lookout', tourism: 'viewpoint' } },
+      ] }));
+    } },
+  });
+  const search = { query: '', near: { latitude: 1, longitude: 2 }, categories: ['scenic_lookout'] as const };
+  const first = await provider.search(search);
+  const second = await provider.search(search);
+  assert.equal(calls, 1);
+  assert.equal(first.metadata.expiresAt, new Date(1500).toISOString());
+  assert.deepEqual(second, first);
+  clock = 1500;
+  await provider.search(search);
+  assert.equal(calls, 2);
+});
