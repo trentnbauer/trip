@@ -1,6 +1,7 @@
 import type { Location } from '../trips/model.ts';
 import type { GeocodingProvider, GeocodingSearch, ProviderResponse } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
+import { ProviderResponseCache } from './response-cache.ts';
 
 export interface NominatimGeocodingProviderOptions {
   /** Base URL of a Nominatim-compatible service. No public endpoint is selected automatically. */
@@ -11,6 +12,9 @@ export interface NominatimGeocodingProviderOptions {
   now?: () => Date;
   /** Injectable delay for deterministic tests. */
   sleep?: (milliseconds: number) => Promise<void>;
+  responseCache?: ProviderResponseCache<Location[]>;
+  cacheTtlMs?: number;
+  cacheNow?: () => number;
 }
 interface NominatimResult {
   lat?: unknown;
@@ -46,6 +50,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
   private readonly requestOptions: ProviderRequestOptions;
   private readonly now: () => number;
   private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly responseCache: ProviderResponseCache<Location[]>;
   private queue: Promise<void> = Promise.resolve();
   private lastRequestStartedAt = Number.NEGATIVE_INFINITY;
 
@@ -59,6 +64,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
     this.requestOptions = options.request ?? {};
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? this.requestOptions.sleep ?? defaultSleep;
+    this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs, now: options.cacheNow });
   }
 
   private async waitForRateLimit(): Promise<void> {
@@ -82,6 +88,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
     const limit = input.limit ?? 5;
     if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new RangeError('Nominatim result limits must be between 1 and 10.');
 
+    return this.responseCache.getOrLoad('nominatim@' + this.baseUrl.href, 'search', input, async () => {
     await this.waitForRateLimit();
     const url = new URL('search', this.baseUrl);
     url.searchParams.set('q', input.query.trim());
@@ -102,5 +109,6 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
         attribution: 'Data © OpenStreetMap contributors, ODbL',
       },
     };
+    });
   }
 }
