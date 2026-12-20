@@ -40,7 +40,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
-- [ ] Add provider HTTP retries and timeouts (PR #30, awaiting merge).
+- [x] Add provider HTTP retries and timeouts (PR #30).
+- [ ] Add a configurable OpenAI-compatible itinerary suggestion adapter (PR #33, awaiting merge).
 - [x] Validate AI suggestions against real candidate IDs, required places and locked stop positions (PR #29).
 
 ### Not started
@@ -49,6 +50,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [ ] Wire provider caching and request execution into adapters with source freshness, attribution and failure handling.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [ ] AI-assisted itinerary suggestions using verified provider data.
+- [ ] KMZ packaging.
 - [ ] Backups and operational restore procedures.
 
 ## 1. Product direction
