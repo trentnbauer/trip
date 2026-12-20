@@ -31,3 +31,10 @@ Both endpoints accept an optional comma-separated `days` query parameter:
 Only those day numbers are included. Duplicate, invalid or unknown day numbers return `400 Bad Request`. Omitting the parameter exports all trip days.
 
 A missing trip returns `404 Not Found`. Only `GET` is supported.
+
+
+## GPX itinerary
+
+`GET /api/trips/{tripId}/exports/itinerary.gpx`
+
+Returns a GPX 1.1 attachment with ordered stop routes grouped by day. When stored provider route geometry is available, the export also includes track segments using that geometry. Days without stored geometry still export their route points; the exporter does not invent road paths.
