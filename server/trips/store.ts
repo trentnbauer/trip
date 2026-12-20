@@ -593,7 +593,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           throw new TypeError('Applied itinerary day numbers must be unique whole numbers between 1 and 366.');
         }
         dayNumbers.add(day.dayNumber);
-        if (day.date !== undefined && (typeof day.date !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(day.date)
+        if (day.date !== undefined && (typeof day.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day.date)
           || Number.isNaN(Date.parse(day.date + 'T00:00:00.000Z'))
           || new Date(day.date + 'T00:00:00.000Z').toISOString().slice(0, 10) !== day.date)) {
           throw new TypeError('Applied itinerary day dates must be real calendar dates.');
