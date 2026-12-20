@@ -23,6 +23,7 @@
  "Places provider is not configured on this server.": "Places provider is not configured on this server.",
  "Request body is too large": "Request body is too large",
  "Required stop could not be matched to a verified place candidate: {stop}": "Required stop could not be matched to a verified place candidate: {stop}",
+ "Route estimates are not available for this trip yet. Calculate route estimates first.": "Route estimates are not available for this trip yet. Calculate route estimates first.",
  "Route estimates are not configured; route feasibility has not been checked.": "Route estimates are not configured; route feasibility has not been checked.",
  "Route estimates could not be completed for day {dayNumber}.": "Route estimates could not be completed for day {dayNumber}.",
  "Routing provider is not configured on this server.": "Routing provider is not configured on this server.",
