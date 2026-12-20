@@ -19,7 +19,8 @@ export interface DaySchedulePreferences extends Pick<
 export type ScheduleWarning =
   | { code: 'daily_driving_target_exceeded'; actualMinutes: number; limitMinutes: number }
   | { code: 'daily_driving_maximum_exceeded'; actualMinutes: number; limitMinutes: number }
-  | { code: 'meal_window_missed'; stopId: string; arrivalTime: string; windowStart: string; windowEnd: string };
+  | { code: 'meal_window_missed'; stopId: string; arrivalTime: string; windowStart: string; windowEnd: string }
+  | { code: 'meal_stop_missing'; meal: 'lunch' | 'dinner'; windowStart: string; windowEnd: string };
 
 export interface ScheduledStop {
   stopId: string;
@@ -70,6 +71,7 @@ export function buildDaySchedule(
   finalDrivingSeconds = 0,
 ): DaySchedule {
   let currentMinutes = parseTime(startTime);
+  const dayStartMinutes = currentMinutes;
   if (!Number.isInteger(preferences.dailyDrivingTargetMinutes) || preferences.dailyDrivingTargetMinutes < 0
     || !Number.isInteger(preferences.dailyDrivingMaxMinutes) || preferences.dailyDrivingMaxMinutes < preferences.dailyDrivingTargetMinutes) {
     throw new TypeError('Daily driving preferences must be whole minutes with target no greater than maximum.');
@@ -146,6 +148,13 @@ export function buildDaySchedule(
     const finalDrivingMinutes = Math.ceil(finalDrivingSeconds / 60);
     totalDrivingMinutes += finalDrivingMinutes;
     currentMinutes += finalDrivingMinutes;
+  }
+
+  if (dayStartMinutes < lunch.end && currentMinutes > lunch.start && !orderedStops.some(item => item.stop.category === 'lunch')) {
+    warnings.push({ code: 'meal_stop_missing', meal: 'lunch', windowStart: preferences.lunchWindow.start, windowEnd: preferences.lunchWindow.end });
+  }
+  if (dayStartMinutes < dinner.end && currentMinutes > dinner.start && !orderedStops.some(item => item.stop.category === 'dinner')) {
+    warnings.push({ code: 'meal_stop_missing', meal: 'dinner', windowStart: preferences.dinnerWindow.start, windowEnd: preferences.dinnerWindow.end });
   }
 
   if (totalDrivingMinutes > preferences.dailyDrivingTargetMinutes) {

@@ -64,6 +64,10 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add nearby provider-backed place search to the stop editor, saving provider place references (PR #68).
 - [x] Add Nominatim-backed location search for trip start and destination fields (PR #70).
 
+### In progress or awaiting merge
+
+- [ ] Improve AI day assignment using geographic grouping, daily driving preferences and meal-window candidates; surface missing meal-window warnings.
+
 ### Not started
 
 - [ ] Day-by-day itinerary generation and constraint scheduling.

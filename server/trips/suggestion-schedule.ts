@@ -25,6 +25,7 @@ export function buildSuggestionSchedules(
   const placeById = new Map(places.map(place => [place.id, place]));
   const routeByDay = new Map(routeVerification.days.map(day => [day.dayNumber, day]));
   const days: SuggestedDaySchedule[] = [];
+  const warnings = [tl('New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.', { minutes: defaultVisitDurationMinutes })];
   for (const suggestedDay of [...suggestion.days].sort((a, b) => a.dayNumber - b.dayNumber)) {
     const routeDay = routeByDay.get(suggestedDay.dayNumber);
     if (!routeDay) return { status: 'unavailable', days: [], warnings: [tl('Day schedules are unavailable because a suggested day has no route estimate.')] };
@@ -51,11 +52,28 @@ export function buildSuggestionSchedules(
       }
       throw error;
     }
+    for (const warning of schedule.warnings) {
+      if (warning.code === 'meal_stop_missing') {
+        warnings.push(tl('No {meal} stop was included for day {dayNumber}; the day overlaps the {windowStart}–{windowEnd} meal window.', {
+          meal: warning.meal, dayNumber: suggestedDay.dayNumber, windowStart: warning.windowStart, windowEnd: warning.windowEnd,
+        }));
+      } else if (warning.code === 'meal_window_missed') {
+        const place = placeById.get(warning.stopId);
+        const meal = place?.category === 'dinner' ? 'dinner' : 'lunch';
+        warnings.push(tl('The {meal} stop on day {dayNumber} arrives at {arrivalTime}, outside the {windowStart}–{windowEnd} window.', {
+          meal, dayNumber: suggestedDay.dayNumber, arrivalTime: warning.arrivalTime, windowStart: warning.windowStart, windowEnd: warning.windowEnd,
+        }));
+      } else if (warning.code === 'daily_driving_target_exceeded') {
+        warnings.push(tl('Day {dayNumber} exceeds the daily driving target ({actualMinutes} minutes versus {limitMinutes} minutes).', {
+          dayNumber: suggestedDay.dayNumber, actualMinutes: warning.actualMinutes, limitMinutes: warning.limitMinutes,
+        }));
+      }
+    }
     days.push({ dayNumber: suggestedDay.dayNumber, schedule });
   }
   return {
     status: 'complete',
     days,
-    warnings: [tl('New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.', { minutes: defaultVisitDurationMinutes })],
+    warnings,
   };
 }

@@ -63,6 +63,9 @@ test('sends the candidate-only request and returns a validated provider response
   assert.deepEqual(requestBody.response_format, { type: 'json_object' });
   assert.equal(requestBody.messages[0].role, 'system');
   assert.ok(requestBody.messages[0].content.includes('Never invent place IDs'));
+  assert.ok(requestBody.messages[0].content.includes('dailyDrivingTargetMinutes'));
+  assert.ok(requestBody.messages[0].content.includes('lunch or dinner candidates'));
+  assert.ok(requestBody.messages[0].content.includes('geographically coherent'));
   const sentRequest = JSON.parse(requestBody.messages[1].content);
   assert.deepEqual(sentRequest.candidates.map((item: { placeId: string }) => item.placeId), ['place-1', 'place-2']);
   assert.deepEqual(sentRequest.lockedStops, [{ placeId: 'place-2', dayNumber: 2, order: 1 }]);
