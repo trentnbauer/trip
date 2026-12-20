@@ -6,6 +6,7 @@ import { isProviderResponse, type AiItineraryRequest, type AiStopCandidate, type
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
 import { verifySuggestionRoutes } from './route-verification.ts';
 import { buildSuggestionSchedules } from './suggestion-schedule.ts';
+import { assessSuggestionOpeningHours } from './opening-hours.ts';
 
 export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
@@ -220,12 +221,15 @@ export async function handleItinerarySuggestionApi(
       startTime, defaultVisitDurationMinutes, trip, validation.value,
       [...candidates.values()].map(candidate => candidate.place), routeVerification, savedStopDurations,
     );
+    const openingHoursChecks = daySchedules.status === 'complete'
+      ? assessSuggestionOpeningHours(trip, days, validation.value, [...candidates.values()].map(candidate => candidate.place), daySchedules.days)
+      : { status: 'unavailable' as const, checks: [], warnings: [] };
     const warnings = [
       ...validation.value.warnings,
       ...unresolvedRequiredStops.map(stop => tl('Required stop could not be matched to a verified place candidate: {stop}', { stop })),
       ...routeVerification.warnings,
       ...daySchedules.warnings,
-      tl('Opening hours have not been verified.'),
+      ...openingHoursChecks.warnings,
     ];
     sendJson(res, 200, {
       suggestion: { ...validation.value, warnings },
@@ -234,6 +238,7 @@ export async function handleItinerarySuggestionApi(
       suggestionMetadata: response.metadata,
       routeVerification,
       daySchedules,
+      openingHoursChecks,
       unresolvedRequiredStops,
     });
     return true;
