@@ -593,6 +593,11 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           throw new TypeError('Applied itinerary day numbers must be unique whole numbers between 1 and 366.');
         }
         dayNumbers.add(day.dayNumber);
+        if (day.date !== undefined && (typeof day.date !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(day.date)
+          || Number.isNaN(Date.parse(day.date + 'T00:00:00.000Z'))
+          || new Date(day.date + 'T00:00:00.000Z').toISOString().slice(0, 10) !== day.date)) {
+          throw new TypeError('Applied itinerary day dates must be real calendar dates.');
+        }
         if (!Array.isArray(day.stops) || day.stops.length > 100 || !Array.isArray(day.routeLegs) || day.routeLegs.length > 500) {
           throw new RangeError('Applied itinerary day contains too many stops or route legs.');
         }
@@ -607,8 +612,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             || !Number.isInteger(stop.durationMinutes) || stop.durationMinutes < 0 || stop.durationMinutes > 1440) {
             throw new TypeError('Applied itinerary contains an invalid or duplicate place stop.');
           }
-          if (stop.plannedArrival !== undefined && !/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(stop.plannedArrival)
-            || stop.plannedDeparture !== undefined && !/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(stop.plannedDeparture)
+          if (stop.plannedArrival !== undefined && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(stop.plannedArrival)
+            || stop.plannedDeparture !== undefined && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(stop.plannedDeparture)
             || (stop.plannedArrival === undefined) !== (stop.plannedDeparture === undefined)) {
             throw new TypeError('Applied stop schedule times must both use valid 24-hour HH:mm values.');
           }
