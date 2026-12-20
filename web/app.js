@@ -105,6 +105,8 @@ function closeEditor(){if($('editor').open)$('editor').close();}
 function openTripSettings(){
   if(!state.trip){showDrawer('Trip settings','<div class="empty-state">Create a trip before editing its settings.</div>');return;}
   const trip=state.trip,p=trip.preferences;
+  let selectedStart=null,selectedEnd=null,startLocationChanged=false,endLocationChanged=false;
+  const geocodeHtml='<div class="place-search"><label for="geocode-query">Find a location by name or address</label><div class="place-search-row"><select id="geocode-target"><option value="start">Starting location</option><option value="end">Destination</option></select><input id="geocode-query" type="search" placeholder="Town, address or landmark"><button id="geocode-search" type="button" class="secondary-button">Search</button></div><div id="geocode-results" class="place-search-results"></div></div>';
   openEditor('Trip settings',[
     {name:'name',label:'Trip name',required:true,value:trip.name,full:true},
     {name:'startDate',label:'Start date',type:'date',value:trip.startDate||''},
@@ -133,19 +135,22 @@ function openTripSettings(){
     if(v.startDate&&v.endDate&&v.endDate<v.startDate)throw new Error('End date must not be before start date.');
     const startLatitude=Number(v.startLatitude),startLongitude=Number(v.startLongitude);
     if(!Number.isFinite(startLatitude)||startLatitude < -90||startLatitude>90||!Number.isFinite(startLongitude)||startLongitude < -180||startLongitude>180)throw new Error('Enter valid starting coordinates.');
+    const startLocation={label:v.startLabel,latitude:startLatitude,longitude:startLongitude,
+      ...(selectedStart?.providerPlaceId?{providerPlaceId:selectedStart.providerPlaceId}:!selectedStart&&!startLocationChanged&&trip.startLocation.providerPlaceId?{providerPlaceId:trip.startLocation.providerPlaceId}:{})};
     let endLocation=null;
     if(v.endLabel.trim()){
       if(!v.endLatitude.trim()||!v.endLongitude.trim())throw new Error('Enter both destination coordinates or leave the destination blank.');
       const latitude=Number(v.endLatitude),longitude=Number(v.endLongitude);
       if(!Number.isFinite(latitude)||latitude < -90||latitude>90||!Number.isFinite(longitude)||longitude < -180||longitude>180)throw new Error('Enter valid destination coordinates.');
-      endLocation={label:v.endLabel.trim(),latitude,longitude};
+      endLocation={label:v.endLabel.trim(),latitude,longitude,
+        ...(selectedEnd?.providerPlaceId?{providerPlaceId:selectedEnd.providerPlaceId}:!selectedEnd&&!endLocationChanged&&trip.endLocation?.providerPlaceId?{providerPlaceId:trip.endLocation.providerPlaceId}:{})};
     }
     const splitLines=value=>value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
     const body={
       name:v.name,
       startDate:v.startDate||null,
       endDate:v.endDate||null,
-      startLocation:{label:v.startLabel,latitude:startLatitude,longitude:startLongitude},
+      startLocation,
       endLocation,
       preferences:{
         dailyDrivingTargetMinutes:Number(v.dailyDrivingTargetMinutes),
@@ -161,6 +166,34 @@ function openTripSettings(){
     await api('/api/trips/'+encodeURIComponent(trip.id),json('PATCH',body));
     await loadTrips();
     toast('Trip settings updated');
+  },geocodeHtml);
+  const results=$('geocode-results');
+  const locationFields={start:['f-startLabel','f-startLatitude','f-startLongitude'],end:['f-endLabel','f-endLatitude','f-endLongitude']};
+  for(const [target,ids] of Object.entries(locationFields)){
+    for(const id of ids){
+      const element=$(id);
+      const changed=()=>{if(target==='start'){selectedStart=null;startLocationChanged=true;}else{selectedEnd=null;endLocationChanged=true;}};
+      element.addEventListener('input',changed);element.addEventListener('change',changed);
+    }
+  }
+  $('geocode-search').addEventListener('click',async()=>{
+    const button=$('geocode-search'),query=$('geocode-query').value.trim();
+    if(!query){results.innerHTML='<p class="muted">Enter a town, address or landmark to search.</p>';return;}
+    button.disabled=true;button.textContent='Searching…';results.innerHTML='<p class="muted">Searching locations…</p>';
+    try{
+      const response=await api('/api/providers/geocode',json('POST',{query,limit:10}));
+      const locations=response.data||[];
+      const byIndex=new Map(locations.map((location,index)=>[String(index),location]));
+      results.innerHTML=locations.length?locations.map((location,index)=>'<button type="button" class="place-result" data-geocode-index="'+index+'"><strong>'+esc(location.label)+'</strong><span>'+Number(location.latitude).toFixed(4)+', '+Number(location.longitude).toFixed(4)+'</span></button>').join(''):'<p class="muted">No matching locations found.</p>';
+      results.querySelectorAll('[data-geocode-index]').forEach(result=>result.addEventListener('click',()=>{
+        const location=byIndex.get(result.dataset.geocodeIndex);if(!location)return;
+        const target=$('geocode-target').value,ids=locationFields[target];
+        $(ids[0]).value=location.label;$(ids[1]).value=location.latitude;$(ids[2]).value=location.longitude;
+        if(target==='start'){selectedStart=location;startLocationChanged=false;}else{selectedEnd=location;endLocationChanged=false;}
+        results.querySelectorAll('.place-result').forEach(item=>item.classList.toggle('selected',item===result));
+      }));
+    }catch(error){results.innerHTML='<p class="form-error">'+esc(error.message)+'</p>';}
+    finally{button.disabled=false;button.textContent='Search';}
   });
 }
 function openNewTrip(){openEditor('New trip',[{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend'},{name:'startLabel',label:'Starting location',required:true,placeholder:'Town or address',full:true},{name:'latitude',label:'Start latitude',required:true,type:'number',step:'any',placeholder:'-37.8136'},{name:'longitude',label:'Start longitude',required:true,type:'number',step:'any',placeholder:'144.9631'}],async v=>{const trip=await api('/api/trips',json('POST',{name:v.name,startLocation:{label:v.startLabel,latitude:Number(v.latitude),longitude:Number(v.longitude)}}));await api('/api/trips/'+encodeURIComponent(trip.trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));await loadTrips();toast('Trip created');});}
