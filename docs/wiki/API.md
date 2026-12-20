@@ -109,10 +109,12 @@ A day number already used by another day in the same trip returns `409 Conflict`
 | `400` | Invalid JSON, trip ID or validation failure. Validation failures include an `issues` array. |
 | `404` | Trip, trip day or API path not found. |
 | `409` | A trip day number is already in use within the trip. |
+| `422` | A configured provider cannot honour a requested optional capability. |
+| `502` | An external provider request failed. The upstream error detail is not returned. |
 | `405` | Method not supported; the response includes an `Allow` header. |
 | `413` | Request body exceeds 1 MiB. |
 | `415` | Request body is not sent as JSON. |
-| `503` | Trip storage is unavailable in the current server configuration. |
+| `503` | Trip storage or a requested provider is not configured in the current server configuration. |
 | `500` | Unexpected server error. |
 
 Trip records are persisted in the SQLite database under the configured data directory.
