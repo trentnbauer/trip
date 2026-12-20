@@ -133,8 +133,8 @@ export async function handleProviderApi(
       : pathname === '/api/providers/route' ? 'route' : undefined;
   if (!operation) return false;
   if (req.method !== 'POST') {
-    sendJson(res, 405, { error: tl('Method not allowed') });
-    res.setHeader('allow', 'POST');
+    res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
+    res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
   const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' ? providers.places : providers.routing;
