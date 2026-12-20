@@ -63,6 +63,29 @@ export interface TripDayRouteLeg {
   calculatedAt: string;
   geometry?: string;
 }
+export interface TripSnapshotDay {
+  day: TripDay;
+  stops: Array<{ association: TripDayStop; stop: Stop }>;
+  routeLegs: TripDayRouteLeg[];
+}
+
+export interface TripSnapshot {
+  trip: Trip;
+  days: TripSnapshotDay[];
+}
+
+export interface TripRevisionSummary {
+  id: string;
+  tripId: string;
+  revisionNumber: number;
+  createdAt: string;
+  reason?: string;
+}
+
+export interface TripRevision extends TripRevisionSummary {
+  snapshot: TripSnapshot;
+}
+
 export interface TripExport {
   id: string; tripId: string; format: 'google_my_maps_csv' | 'kml';
   createdAt: string; selectedDayNumbers?: number[];

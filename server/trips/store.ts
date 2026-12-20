@@ -3,10 +3,10 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { reorderTripDayStops } from './order.ts';
-import type { Location, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripStatus } from './model.ts';
+import type { Location, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -34,6 +34,10 @@ type RouteLegRow = {
   from_location: string; to_location: string; distance_metres: number; duration_seconds: number;
   provider: string; calculated_at: string; geometry: string | null;
 };
+type RevisionRow = {
+  id: string; trip_id: string; revision_number: number; created_at: string;
+  reason: string | null; snapshot: string;
+};
 
 export interface TripStore {
   create(input: TripCreateInput): Trip;
@@ -56,6 +60,9 @@ export interface TripStore {
   removeStopFromDay(tripDayId: string, stopId: string): boolean;
   replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[]): TripDayRouteLeg[];
   listRouteLegs(tripDayId: string): TripDayRouteLeg[];
+  createRevision(tripId: string, reason?: string): TripRevision;
+  listRevisions(tripId: string): TripRevisionSummary[];
+  getRevision(tripId: string, revisionId: string): TripRevision | undefined;
   close(): void;
 }
 
@@ -146,6 +153,23 @@ function migrate(db: DatabaseSync): void {
       );
       CREATE INDEX trip_day_route_legs_day_idx ON trip_day_route_legs(trip_day_id, leg_order);
       PRAGMA user_version = 3;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 4) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE trip_revisions (
+        id TEXT PRIMARY KEY NOT NULL,
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        revision_number INTEGER NOT NULL CHECK (revision_number > 0),
+        created_at TEXT NOT NULL,
+        reason TEXT CHECK (reason IS NULL OR length(reason) <= 200),
+        snapshot TEXT NOT NULL,
+        UNIQUE (trip_id, revision_number)
+      );
+      CREATE INDEX trip_revisions_trip_idx ON trip_revisions(trip_id, revision_number DESC);
+      PRAGMA user_version = 4;
       COMMIT;
     `);
   }
@@ -265,6 +289,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
      distance_metres, duration_seconds, provider, calculated_at, geometry)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const selectRouteLegs = db.prepare('SELECT * FROM trip_day_route_legs WHERE trip_day_id = ? ORDER BY leg_order ASC');
+  const insertRevision = db.prepare('INSERT INTO trip_revisions (id, trip_id, revision_number, created_at, reason, snapshot) VALUES (?, ?, ?, ?, ?, ?)');
+  const selectRevision = db.prepare('SELECT * FROM trip_revisions WHERE trip_id = ? AND id = ?');
+  const selectRevisions = db.prepare('SELECT id, trip_id, revision_number, created_at, reason FROM trip_revisions WHERE trip_id = ? ORDER BY revision_number DESC');
+  const selectMaxRevision = db.prepare('SELECT MAX(revision_number) AS max_revision FROM trip_revisions WHERE trip_id = ?');
 
   return {
     create(input) {
@@ -435,6 +463,53 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     listRouteLegs(tripDayId) {
       return (selectRouteLegs.all(tripDayId) as RouteLegRow[]).map(fromRouteLegRow);
+    },
+    createRevision(tripId, reason) {
+      const cleanReason = reason?.trim();
+      if (reason !== undefined && (!cleanReason || cleanReason.length > 200)) {
+        throw new TypeError('Revision reason must be between 1 and 200 characters when supplied.');
+      }
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const tripRow = selectTrip.get(tripId) as TripRow | undefined;
+        if (!tripRow) throw new RangeError('Trip does not exist.');
+        const trip = fromTripRow(tripRow);
+        const days = (selectDays.all(tripId) as TripDayRow[]).map(dayRow => {
+          const stops = (selectAssociations.all(dayRow.id) as TripDayStopRow[]).map(associationRow => {
+            const stopRow = selectStop.get(associationRow.stop_id) as StopRow | undefined;
+            if (!stopRow) throw new Error('Trip-day stop references a missing stop.');
+            return { association: fromAssociationRow(associationRow), stop: fromStopRow(stopRow) };
+          });
+          const routeLegs = (selectRouteLegs.all(dayRow.id) as RouteLegRow[]).map(fromRouteLegRow);
+          return { day: fromDayRow(dayRow), stops, routeLegs };
+        });
+        const maximum = selectMaxRevision.get(tripId) as { max_revision: number | null };
+        const revisionNumber = (maximum.max_revision ?? 0) + 1;
+        const createdAt = new Date().toISOString();
+        const id = randomUUID();
+        const snapshot = { trip, days };
+        insertRevision.run(id, tripId, revisionNumber, createdAt, cleanReason ?? null, JSON.stringify(snapshot));
+        db.exec('COMMIT');
+        return { id, tripId, revisionNumber, createdAt, ...(cleanReason ? { reason: cleanReason } : {}), snapshot };
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    listRevisions(tripId) {
+      return (selectRevisions.all(tripId) as Array<Omit<RevisionRow, 'snapshot'>>).map(row => ({
+        id: row.id, tripId: row.trip_id, revisionNumber: row.revision_number, createdAt: row.created_at,
+        ...(row.reason ? { reason: row.reason } : {}),
+      }));
+    },
+    getRevision(tripId, revisionId) {
+      const row = selectRevision.get(tripId, revisionId) as RevisionRow | undefined;
+      if (!row) return undefined;
+      return {
+        id: row.id, tripId: row.trip_id, revisionNumber: row.revision_number, createdAt: row.created_at,
+        ...(row.reason ? { reason: row.reason } : {}),
+        snapshot: JSON.parse(row.snapshot),
+      };
     },
     close() {
       db.close();
