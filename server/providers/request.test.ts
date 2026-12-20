@@ -115,3 +115,26 @@ test('validates provider URLs and retry settings', async () => {
   await assert.rejects(requestProvider('https://provider.example', {}, { maxRetries: -1 }), /settings are invalid/i);
   await assert.rejects(requestProvider('https://provider.example', {}, { timeoutMs: 0 }), /settings are invalid/i);
 });
+
+
+test('parses HTTP-date Retry-After values using the injected clock', async () => {
+  const now = Date.parse('2027-01-01T00:00:00.000Z');
+  const retryAt = new Date(now + 1500).toUTCString();
+  const delays: number[] = [];
+  let calls = 0;
+  const response = await requestProvider('https://provider.example/places', {}, {
+    maxRetries: 1,
+    baseDelayMs: 100,
+    maxDelayMs: 2000,
+    now: () => now,
+    sleep: async delay => { delays.push(delay); },
+    fetchImpl: async () => {
+      calls++;
+      return calls === 1
+        ? new Response('retry', { status: 503, headers: { 'retry-after': retryAt } })
+        : new Response('ok', { status: 200 });
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(delays, [1500]);
+});
