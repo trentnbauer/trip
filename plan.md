@@ -29,24 +29,23 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Persist trip days, stops and day-stop associations (PR #16).
 - [x] Add HTTP API for trip-day management (PR #18).
 - [x] Add HTTP API for stop creation, updates, associations and ordering (PR #19).
-
-### Completed implementation
-
 - [x] Calculate day schedules and meal-window warnings from supplied route estimates (PR #17).
 - [x] Persist ordered route legs and endpoint location snapshots (PR #20).
+- [x] Add bounded provider response caching and stable request keys (PR #21).
+- [x] Add CSV and KML itinerary download endpoints (PR #23).
 
 ### In progress or awaiting merge
 
-- [ ] Add bounded provider response caching and stable request keys (PR #21, awaiting merge).
+- [ ] Persist immutable trip revision snapshots (PR #24, awaiting merge).
 
 ### Not started
 
-- [ ] Persist trip itinerary revision snapshots and restore history.
+- [ ] Restore trip state from a selected revision.
 - [ ] Geocoding, places and routing provider implementations.
 - [ ] Wire provider caching into adapters with source freshness, attribution and failure handling.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [ ] AI-assisted itinerary suggestions using verified provider data.
-- [ ] KMZ packaging and export download endpoints.
+- [ ] KMZ packaging.
 - [ ] Backups, restore and operational reliability work.
 
 ## 1. Product direction
