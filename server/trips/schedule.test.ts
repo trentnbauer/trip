@@ -14,7 +14,7 @@ const stops = (): ScheduleStopInput[] => [
   },
   {
     association: { order: 3 },
-    stop: { id: 'dinner', name: 'Example dinner', category: 'dinner', durationMinutes: 60 },
+    stop: { id: 'dinner', name: 'Example dinner', category: 'attraction', durationMinutes: 60 },
   },
 ];
 
@@ -56,7 +56,7 @@ test('flags meal stops that arrive outside their configured windows', () => {
 });
 
 test('warns when driving exceeds the target and maximum', () => {
-  const schedule = buildDaySchedule('06:00', stops().slice(0, 1), [
+  const schedule = buildDaySchedule('06:00', stops().filter(item => item.stop.id === 'lookout'), [
     { toStopId: 'lookout', durationSeconds: 301 * 60 },
   ], preferences);
   assert.deepEqual(schedule.warnings.map(warning => warning.code), [
