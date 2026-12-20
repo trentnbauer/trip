@@ -75,3 +75,23 @@ test('reports missing, unsupported and failed route providers without fabricatin
   assert.equal(failedResult.status, 'partial');
   assert.equal(failedResult.totalDistanceMetres, 0);
 });
+
+test('retains successful partial route segments when a later request fails', async () => {
+  let calls = 0;
+  const provider: RoutingProvider = {
+    route: async () => {
+      calls++;
+      if (calls === 2) throw new Error('upstream unavailable');
+      return {
+        data: { distanceMetres: 1500, durationSeconds: 900, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+        metadata,
+      };
+    },
+  };
+  const result = await verifySuggestionRoutes(trip, [], suggestion, places, provider);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.totalDistanceMetres, 1500);
+  assert.equal(result.totalDrivingSeconds, 900);
+  assert.equal(result.days[0].segments.length, 1);
+  assert.equal(result.withinDailyMax, null);
+});
