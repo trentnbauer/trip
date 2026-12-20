@@ -36,6 +36,15 @@ async function startScheduleApi(t: { after(fn: () => void | Promise<void>): void
     durationSeconds: 1800,
     provider: 'test-router',
     calculatedAt: '2026-12-20T00:00:00.000Z',
+  }, {
+    order: 2,
+    fromStopId: stop.id,
+    fromLocation: stop.location,
+    toLocation: trip.startLocation,
+    distanceMetres: 1500,
+    durationSeconds: 900,
+    provider: 'test-router',
+    calculatedAt: '2026-12-20T00:00:00.000Z',
   }]);
   const server = createServer(createHandler({ tripStore: store }));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -58,9 +67,11 @@ test('returns a read-only day schedule using persisted route legs and stop durat
     routeLegs: Array<{ provider: string }>;
   };
   assert.equal(body.schedule.startTime, '08:00');
-  assert.equal(body.schedule.finishTime, '09:00');
+  assert.equal(body.schedule.finishTime, '09:15');
+  assert.equal(body.schedule.totalDrivingMinutes, 45);
   assert.deepEqual(body.schedule.stops.map(stop => [stop.arrivalTime, stop.departureTime]), [['08:30', '09:00']]);
   assert.equal(body.routeLegs[0].provider, 'test-router');
+  assert.equal(body.routeLegs.length, 2);
   assert.equal(store.listDayStops(dayId).length, 1);
   assert.equal(store.listRouteLegs(dayId).length, 1);
 });
