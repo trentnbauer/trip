@@ -69,11 +69,15 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 ### In progress or awaiting merge
 
 - [x] Require explicit confirmation before applying AI drafts with missed meal windows or daily driving target warnings (PR #75).
-- [ ] Add a Docker Compose backup sidecar with configurable schedule and local retention.
+- [x] Add a Docker Compose backup sidecar with configurable schedule and local retention (PR #76).
 
 ### In progress or awaiting merge
 
 - [ ] Request toll-free routes during AI itinerary route verification and report unsupported providers clearly.
+
+### In progress or awaiting merge
+
+- [ ] Fix Docker build context packaging for the scheduled backup sidecar.
 
 ### Not started
 
