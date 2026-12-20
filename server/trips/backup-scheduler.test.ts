@@ -59,7 +59,7 @@ test('publishes only a verified final backup file after the snapshot is complete
   store.close();
 
   const result = runBackupCycle({ databasePath, backupDirectory, retentionDays: 30 }, new Date('2026-12-21T08:00:00.000Z'));
-  assert.match(result.backupPath, /trip-20261221T080000Z-[0-9a-f]{8}\\.sqlite$/);
+  assert.match(result.backupPath, /trip-20261221T080000Z-[0-9a-f]{8}\.sqlite$/);
   assert.deepEqual(readdirSync(backupDirectory), [result.backupPath.split('/').at(-1)]);
   const backupStore = openTripStore(result.backupPath);
   assert.equal(backupStore.get(trip.id)?.name, 'Atomic backup');
