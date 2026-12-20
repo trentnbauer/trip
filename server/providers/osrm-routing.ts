@@ -1,7 +1,7 @@
 import type { Location, RouteLeg } from '../trips/model.ts';
 import type { ProviderResponse, RouteOptions, RoutingProvider } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
-import { ProviderResponseCache } from './response-cache.ts';
+import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
 export interface OsrmRoutingProviderOptions {
   /** Base URL of an OSRM-compatible routing service. Prefer a self-hosted or contracted endpoint. */
@@ -59,7 +59,7 @@ export class OsrmRoutingProvider implements RoutingProvider {
     validateLocation(to, 'Destination');
     if (options.avoidTolls) throw new Error('The configured OSRM profile cannot guarantee toll avoidance.');
     if (options.roadSurface !== 'any') throw new Error('The configured OSRM profile cannot guarantee the requested road-surface preference.');
-    return this.responseCache.getOrLoad(this.providerName + '@' + this.baseUrl.href, 'route', { from, to, options }, async () => {
+    return this.responseCache.getOrLoad(this.providerName + ':' + createProviderEndpointScope(this.baseUrl), 'route', { from, to, options }, async () => {
     const coordinates = [`${from.longitude},${from.latitude}`, `${to.longitude},${to.latitude}`].join(';');
     const url = new URL(`route/v1/driving/${coordinates}`, this.baseUrl);
     url.searchParams.set('overview', 'full');
