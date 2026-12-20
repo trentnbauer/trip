@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { reorderTripDayStops } from './order.ts';
-import type { Location, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripStatus } from './model.ts';
+import type { Location, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
 const SCHEMA_VERSION = 4;
@@ -63,6 +63,7 @@ export interface TripStore {
   createRevision(tripId: string, reason?: string): TripRevision;
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
+  restoreRevision(tripId: string, revisionId: string): Trip;
   close(): void;
 }
 
@@ -272,6 +273,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const selectDays = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? ORDER BY day_number ASC, id ASC');
   const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ? WHERE trip_id = ? AND id = ?');
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
+  const deleteDaysForTrip = db.prepare('DELETE FROM trip_days WHERE trip_id = ?');
 
   const insertStop = db.prepare('INSERT INTO stops (id, place_id, name, category, location, description, duration_minutes, notes, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const selectStop = db.prepare('SELECT * FROM stops WHERE id = ?');
@@ -279,6 +281,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const deleteStop = db.prepare('DELETE FROM stops WHERE id = ?');
 
   const insertAssociation = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, locked) VALUES (?, ?, ?, ?, 0)');
+  const insertAssociationSnapshot = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, planned_arrival, planned_departure, locked) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const selectAssociations = db.prepare('SELECT * FROM trip_day_stops WHERE trip_day_id = ? ORDER BY visit_order ASC, id ASC');
   const deleteAssociation = db.prepare('DELETE FROM trip_day_stops WHERE trip_day_id = ? AND stop_id = ?');
   const offsetOrders = db.prepare('UPDATE trip_day_stops SET visit_order = visit_order + ? WHERE trip_day_id = ?');
@@ -293,6 +296,22 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const selectRevision = db.prepare('SELECT * FROM trip_revisions WHERE trip_id = ? AND id = ?');
   const selectRevisions = db.prepare('SELECT id, trip_id, revision_number, created_at, reason FROM trip_revisions WHERE trip_id = ? ORDER BY revision_number DESC');
   const selectMaxRevision = db.prepare('SELECT MAX(revision_number) AS max_revision FROM trip_revisions WHERE trip_id = ?');
+
+  const buildSnapshot = (tripId: string): TripSnapshot => {
+    const tripRow = selectTrip.get(tripId) as TripRow | undefined;
+    if (!tripRow) throw new RangeError('Trip does not exist.');
+    const trip = fromTripRow(tripRow);
+    const days = (selectDays.all(tripId) as TripDayRow[]).map(dayRow => {
+      const stops = (selectAssociations.all(dayRow.id) as TripDayStopRow[]).map(associationRow => {
+        const stopRow = selectStop.get(associationRow.stop_id) as StopRow | undefined;
+        if (!stopRow) throw new Error('Trip-day stop references a missing stop.');
+        return { association: fromAssociationRow(associationRow), stop: fromStopRow(stopRow) };
+      });
+      const routeLegs = (selectRouteLegs.all(dayRow.id) as RouteLegRow[]).map(fromRouteLegRow);
+      return { day: fromDayRow(dayRow), stops, routeLegs };
+    });
+    return { trip, days };
+  };
 
   return {
     create(input) {
@@ -471,23 +490,11 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       }
       db.exec('BEGIN IMMEDIATE');
       try {
-        const tripRow = selectTrip.get(tripId) as TripRow | undefined;
-        if (!tripRow) throw new RangeError('Trip does not exist.');
-        const trip = fromTripRow(tripRow);
-        const days = (selectDays.all(tripId) as TripDayRow[]).map(dayRow => {
-          const stops = (selectAssociations.all(dayRow.id) as TripDayStopRow[]).map(associationRow => {
-            const stopRow = selectStop.get(associationRow.stop_id) as StopRow | undefined;
-            if (!stopRow) throw new Error('Trip-day stop references a missing stop.');
-            return { association: fromAssociationRow(associationRow), stop: fromStopRow(stopRow) };
-          });
-          const routeLegs = (selectRouteLegs.all(dayRow.id) as RouteLegRow[]).map(fromRouteLegRow);
-          return { day: fromDayRow(dayRow), stops, routeLegs };
-        });
+        const snapshot = buildSnapshot(tripId);
         const maximum = selectMaxRevision.get(tripId) as { max_revision: number | null };
         const revisionNumber = (maximum.max_revision ?? 0) + 1;
         const createdAt = new Date().toISOString();
         const id = randomUUID();
-        const snapshot = { trip, days };
         insertRevision.run(id, tripId, revisionNumber, createdAt, cleanReason ?? null, JSON.stringify(snapshot));
         db.exec('COMMIT');
         return { id, tripId, revisionNumber, createdAt, ...(cleanReason ? { reason: cleanReason } : {}), snapshot };
@@ -510,6 +517,85 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         ...(row.reason ? { reason: row.reason } : {}),
         snapshot: JSON.parse(row.snapshot),
       };
+    },
+    restoreRevision(tripId, revisionId) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const revisionRow = selectRevision.get(tripId, revisionId) as RevisionRow | undefined;
+        if (!revisionRow) throw new RangeError('Trip revision does not exist.');
+        const target = JSON.parse(revisionRow.snapshot) as TripSnapshot;
+        if (target.trip.id !== tripId || !Array.isArray(target.days)
+          || target.days.some(item => item.day.tripId !== tripId)) {
+          throw new TypeError('Trip revision snapshot does not match its owning trip.');
+        }
+
+        const currentSnapshot = buildSnapshot(tripId);
+        const maximum = selectMaxRevision.get(tripId) as { max_revision: number | null };
+        const backupNumber = (maximum.max_revision ?? 0) + 1;
+        const backupId = randomUUID();
+        const backupCreatedAt = new Date().toISOString();
+        const backupReason = `Before restoring revision ${revisionRow.revision_number}`;
+        insertRevision.run(backupId, tripId, backupNumber, backupCreatedAt, backupReason, JSON.stringify(currentSnapshot));
+
+        const now = new Date().toISOString();
+        const restoredTrip = target.trip;
+        const updateResult = updateTrip.run(
+          restoredTrip.name, restoredTrip.status, restoredTrip.startDate ?? null, restoredTrip.endDate ?? null,
+          JSON.stringify(restoredTrip.startLocation), restoredTrip.endLocation ? JSON.stringify(restoredTrip.endLocation) : null,
+          JSON.stringify(restoredTrip.preferences), now, tripId,
+        );
+        if (Number(updateResult.changes) === 0) throw new RangeError('Trip does not exist.');
+
+        deleteDaysForTrip.run(tripId);
+        const stops = new Map<string, Stop>();
+        for (const item of target.days) {
+          for (const entry of item.stops) stops.set(entry.stop.id, entry.stop);
+        }
+        for (const stop of stops.values()) {
+          const existing = selectStop.get(stop.id) as StopRow | undefined;
+          if (existing) {
+            updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
+              stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.id);
+          } else {
+            insertStop.run(stop.id, stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
+              stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin);
+          }
+        }
+
+        for (const item of target.days) {
+          const day = item.day;
+          insertDay.run(day.id, tripId, day.dayNumber, day.date ?? null,
+            day.startLocation ? JSON.stringify(day.startLocation) : null,
+            day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes);
+          const dayStopIds = new Set(item.stops.map(entry => entry.stop.id));
+          for (const entry of item.stops) {
+            const association = entry.association;
+            if (association.tripDayId !== day.id || association.stopId !== entry.stop.id) {
+              throw new TypeError('Trip revision contains an invalid stop association.');
+            }
+            insertAssociationSnapshot.run(
+              association.id, day.id, entry.stop.id, association.order,
+              association.plannedArrival ?? null, association.plannedDeparture ?? null, association.locked ? 1 : 0,
+            );
+          }
+          for (const leg of item.routeLegs) {
+            if (leg.tripDayId !== day.id || (leg.fromStopId && !dayStopIds.has(leg.fromStopId))
+              || (leg.toStopId && !dayStopIds.has(leg.toStopId))) {
+              throw new TypeError('Trip revision contains a route leg with an invalid stop reference.');
+            }
+            insertRouteLeg.run(
+              leg.id, day.id, leg.order, leg.fromStopId ?? null, leg.toStopId ?? null,
+              JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
+              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null,
+            );
+          }
+        }
+        db.exec('COMMIT');
+        return { ...restoredTrip, updatedAt: now };
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
     close() {
       db.close();
