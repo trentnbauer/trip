@@ -1,0 +1,455 @@
+# Trip App --- Product & Development Plan
+
+> Working plan for a standalone road-trip planning application, kept
+> separate from the vehicle-management product.
+>
+> **Status:** Initial product plan\
+> **Project name:** Trip
+
+## 1. Product direction
+
+Build a standalone application for planning road trips, from short local
+drives to multi-day journeys. The app should help people create
+practical, enjoyable itineraries that balance driving, places to visit,
+food, photography and personal interests.
+
+Trip planning is a distinct product domain from vehicle maintenance
+and should have its own identity, data model, roadmap and release cycle.
+The trip app is responsible for deciding where to go and planning the
+journey.
+
+### Product principles
+
+-   **Practical itineraries:** account for realistic driving time, stop
+    duration, opening hours and meal windows.
+-   **Flexible planning:** support both AI-assisted itinerary generation
+    and manual editing.
+-   **Interest-led discovery:** include places based on the traveller's
+    interests, not just conventional tourist attractions.
+-   **Map-first usability:** make it easy to understand the journey
+    geographically and export useful stops to external map services.
+-   **Useful without AI:** users must be able to create and edit trips
+    manually if AI features are unavailable or unwanted.
+-   **Keep the scope focused:** this is a trip planner, not a
+    vehicle-maintenance system or a general-purpose social travel
+    network.
+
+## 2. Initial use case
+
+The initial use case is planning regional and long-distance driving
+trips. The planner should support different starting locations and
+regions without being tied to a particular city or geographic area.
+
+The planner should support single-day driving loops, multi-day road
+trips, configurable road-surface preferences, varied landscapes and
+destinations, photography stops, and configurable daily driving and
+meal-time preferences.
+
+These are example planning preferences, not universal limits. Each trip
+should be configurable.
+
+### Example trip areas
+
+Use fictional or generic sample regions during development and testing.
+The app must not hard-code example routes or assume a particular home
+location; sample trips should demonstrate different landscapes,
+distances and journey types.
+
+## 3. Target users and jobs to be done
+
+A traveller should be able to:
+
+-   Describe a destination, region, theme or general idea for a trip.
+-   Set a starting point, dates, duration and daily driving tolerance.
+-   Specify road preferences, interests and must-visit places.
+-   Generate a suggested route and itinerary.
+-   Review the route on a map and understand the order of stops.
+-   Move, add, remove or replace stops.
+-   See estimated driving time and time allocated to each stop.
+-   Export the itinerary or its locations for use in Google Maps and
+    other supported mapping tools.
+-   Save a trip and return to edit it later.
+
+## 4. Scope
+
+### MVP --- essential
+
+#### Trip creation and preferences
+
+-   Create, name, edit, duplicate and delete trips.
+-   Support single-day and multi-day trips.
+-   Set start location, destination or region, dates and trip duration.
+-   Configure daily driving-time targets or maximums.
+-   Set road preferences, including sealed-road preference and
+    willingness to use unsealed roads.
+-   Add interests and exclusions.
+-   Add fixed destinations or stops that the itinerary must include.
+
+#### Route and itinerary planning
+
+-   Generate a suggested itinerary from trip details and preferences.
+-   Organise stops into days and in visit order.
+-   Show route distance and estimated driving time between stops and per
+    day.
+-   Account for stop duration when presenting the day's schedule.
+-   Allow manual reordering and editing of stops.
+-   Support loops and return-to-start journeys.
+-   Clearly identify estimates and information that has not been
+    verified.
+
+#### Places and stop types
+
+Support at least: - Attractions and points of interest. - Scenic
+lookouts and landscapes. - Beaches and coastal locations. - Photography
+locations. - Cafes, lunch and dinner venues. - Accommodation or
+overnight locations. - Fuel and practical rest stops.
+
+Each stop should have a name, location, category, description and
+optional visit duration. Where available, show useful details such as
+opening hours, website and address.
+
+#### Map and exports
+
+-   Display the trip and ordered stops on an interactive map.
+-   Make the selected day and full trip easy to inspect.
+-   Export stops in a format that can be imported into Google My Maps.
+-   Provide a Google Maps-friendly way to open a route or individual
+    stop.
+-   Preserve stop names and visit order in exports.
+-   Explain export limitations, including waypoint or stop-count limits
+    imposed by external services.
+
+The first export target is a **Google My Maps CSV** (and, where useful,
+a packaged export such as KML/KMZ). Treat exported locations as map
+pins unless route geometry is explicitly included. Do not imply that a
+pin export is a navigable route.
+
+#### Saved trips
+
+-   Persist trips and their itinerary revisions.
+-   Allow users to reopen and continue planning.
+-   Keep the original generated plan available as a recoverable starting
+    point when practical.
+
+### Next phase
+
+-   Multiple route alternatives with clear trade-offs.
+-   Better accommodation discovery and overnight planning.
+-   Weather information and weather-aware suggestions.
+-   Offline-friendly trip access.
+-   Import existing places or map lists.
+-   Shareable read-only trip links.
+-   Trip notes, packing lists and checklists.
+-   Calendar integration.
+-   More export formats and navigation providers.
+-   Photo management linked to trip stops.
+
+### Later / optional
+
+-   Geotagged photo import and matching photos to trip stops.
+-   A trip photo timeline or album.
+-   On-trip progress tracking.
+-   Expense tracking.
+-   Collaborative planning with other travellers.
+-   Optional integration with a separate vehicle-management product
+    for vehicle selection and vehicle-related trip records.
+
+## 5. AI-assisted planning
+
+AI should help turn a traveller's brief into an editable itinerary. It
+should not be treated as the source of truth for routing, business
+details, opening hours or travel times.
+
+### Suggested generation flow
+
+1.  Collect the trip's start point, destination or region, dates,
+    duration and preferences.
+2.  Identify candidate destinations and stops using reliable place data.
+3.  Obtain route distances and driving-time estimates from a routing
+    provider.
+4.  Build a feasible day-by-day itinerary using the routing and place
+    information.
+5.  Check the itinerary against the user's constraints.
+6.  Present the proposed itinerary with map, stop order, drive estimates
+    and reasons for suggested stops.
+7.  Let the user edit and regenerate selected parts without losing
+    unrelated manual changes.
+
+### AI behaviour requirements
+
+-   Distinguish verified place data from generated descriptions or
+    suggestions.
+-   Do not invent businesses, addresses, opening hours, prices or travel
+    times.
+-   Flag uncertain or unavailable information.
+-   Avoid adding stops that make a day exceed the configured driving
+    limit without clearly explaining the trade-off.
+-   Respect explicit exclusions and required stops.
+-   Avoid overloading the itinerary with recommendations. Keep food
+    suggestions concise and relevant.
+-   Allow the user to request a photography-focused, coastal, scenic,
+    food-focused or general itinerary.
+-   Explain meaningful trade-offs, such as a longer detour for a
+    worthwhile stop.
+
+## 6. Photography as a first-class interest
+
+Photography should be a supported trip-planning interest rather than an
+afterthought.
+
+For photography stops, capture where available: - Location and map
+coordinates. - Subject or photographic interest (coast, architecture,
+landscape, street, wildlife, historic sites, etc.). - Suggested visit
+duration. - Best time of day or lighting notes, where supported by
+reliable information. - Access notes and any relevant restrictions. - A
+reference image, where licensing and source information permit.
+
+The itinerary should make photography stops easy to identify and should
+allow extra time for them. Do not assume every scenic location is
+suitable or accessible for photography; surface relevant access
+restrictions when known.
+
+A later photo feature could associate imported photographs with a trip
+using image timestamps and GPS metadata. This is not required for the
+MVP.
+
+## 7. Core screens and user experience
+
+### MVP screens
+
+1.  **Trips dashboard**
+    -   Upcoming, planned and completed trips.
+    -   Create-trip entry point.
+    -   Compact trip summaries.
+2.  **Trip setup**
+    -   Starting point and destination/region.
+    -   Dates and duration.
+    -   Daily driving preference.
+    -   Road surface preference.
+    -   Interests, exclusions and required stops.
+3.  **Trip planner**
+    -   Map and itinerary shown together.
+    -   Day-by-day stop list.
+    -   Driving time and distance.
+    -   Stop details and visit duration.
+    -   Add, remove, reorder and edit controls.
+4.  **Stop details**
+    -   Place information, address and map position.
+    -   Category and notes.
+    -   Estimated visit duration.
+    -   Source/verification status for key details.
+5.  **Export**
+    -   Choose whole trip or selected days.
+    -   Download supported map files.
+    -   Explain how to import the export into the target mapping
+        service.
+
+### UX priorities
+
+-   Keep the itinerary readable without excessive scrolling.
+-   Avoid oversized recommendation imagery that pushes useful trip
+    information down the page.
+-   Make the map and stop list work together, especially on desktop.
+-   On mobile, make it easy to inspect the current day and open a stop
+    in a navigation app.
+-   Clearly separate driving time from time spent at stops.
+
+## 8. Data model --- initial concepts
+
+The exact schema should be chosen during implementation, but the domain
+should cover these entities:
+
+-   **Trip:** name, dates, start/end locations, preferences, status and
+    metadata.
+-   **TripDay:** date or day index, start/end location, daily totals and
+    notes.
+-   **Stop:** place reference, coordinates, category, description,
+    duration, schedule notes and source metadata.
+-   **TripDayStop:** association between a day and a stop, including
+    visit order and planned arrival/departure.
+-   **Place:** reusable place information, external provider identifiers
+    and verification timestamps.
+-   **RouteLeg:** origin, destination, distance, duration, travel mode
+    and routing-provider metadata.
+-   **TripPreference:** road surface, daily driving target, interests,
+    exclusions and other constraints.
+-   **Export:** format, selected days, generation time and export
+    metadata.
+
+Keep external provider identifiers and source information so place and
+route data can be refreshed. Avoid treating AI-generated text as
+canonical place data.
+
+## 9. Integrations and technical considerations
+
+No technology stack is mandated by this plan. Choose providers and
+architecture after comparing coverage, licensing, pricing, rate limits
+and operational complexity.
+
+Likely integration areas:
+
+-   **Mapping and routing:** geocoding, route calculation, distance and
+    duration estimates, map rendering.
+-   **Places:** attractions, food venues, accommodation and points of
+    interest.
+-   **AI:** itinerary generation, preference interpretation and concise
+    stop summaries.
+-   **Exports:** CSV for Google My Maps, with KML/KMZ or
+    provider-specific links as appropriate.
+-   **Images:** optional reference imagery with source and licensing
+    metadata.
+
+Design integrations behind provider interfaces where practical. This
+will make it possible to change providers without rebuilding the trip
+domain.
+
+### Reliability requirements
+
+-   Cache suitable place and route responses, respecting provider terms.
+-   Record when important external data was last checked.
+-   Handle missing, stale or conflicting place information.
+-   Make provider failures visible and allow manual planning to
+    continue.
+-   Do not silently substitute an unverified route or place.
+
+## 10. Relationship with vehicle-management software
+
+The trip app must remain independently usable. Integration with a
+separate vehicle-management product is optional and should not be a
+prerequisite for creating or planning a trip.
+
+Potential future integration could include selecting a vehicle,
+reading permitted vehicle details, surfacing relevant maintenance
+considerations before departure, and recording trip distance. Keep
+these features out of the MVP. The trip app should not duplicate
+maintenance schedules, service history, repair workflows or vehicle
+records owned by that separate product.
+
+## 11. Explicit non-goals
+
+The initial product is not intended to become:
+
+-   A vehicle maintenance or workshop management application.
+-   A replacement for Google Maps or Apple Maps turn-by-turn navigation.
+-   A full booking platform for accommodation, restaurants or
+    attractions.
+-   A social network or public travel-review platform.
+-   A comprehensive fleet-management or vehicle telemetry system.
+-   A photo-editing application.
+
+The app can link to external services for navigation, bookings and other
+specialised functions.
+
+## 12. Delivery roadmap
+
+### Phase 0 --- Product and technical validation
+
+-   Confirm the product name and intended hosting model.
+-   Compare mapping, routing and places providers for the intended
+    launch regions.
+-   Validate Google My Maps import requirements and practical limits.
+-   Define the initial data model and provider boundaries.
+-   Create a small proof of concept using a generic sample day loop.
+
+**Exit criteria:** a route can be created from real place and routing
+data, displayed on a map and exported as ordered pins.
+
+### Phase 1 --- Planning MVP
+
+-   Implement trip and preference management.
+-   Implement day-by-day itinerary and stop management.
+-   Add map display and route-leg estimates.
+-   Add AI-assisted itinerary generation.
+-   Add CSV export for Google My Maps.
+-   Add basic source and verification indicators.
+
+**Exit criteria:** a user can create, edit, save and export a single-day
+or multi-day trip without relying on manual database changes.
+
+### Phase 2 --- Improve planning quality
+
+-   Add alternative routes and itinerary comparisons.
+-   Improve scheduling and opening-hours checks.
+-   Add overnight accommodation planning.
+-   Improve photography-specific discovery and time allocation.
+-   Add additional export formats.
+
+**Exit criteria:** generated itineraries handle realistic daily
+constraints and provide useful alternatives when constraints cannot all
+be met.
+
+### Phase 3 --- On-trip features
+
+-   Mobile-friendly trip view.
+-   Open stops in external navigation apps.
+-   Trip progress and visited-stop tracking.
+-   Notes, checklists and optional expense records.
+-   Optional photo import and trip association.
+
+**Exit criteria:** a saved itinerary is useful during the actual trip,
+not just during planning.
+
+### Phase 4 --- Optional ecosystem integrations
+
+-   Optional vehicle selection and read-only vehicle context from an
+    external vehicle-management product.
+-   Optional completed-trip distance recording.
+-   Sharing and collaboration.
+-   Further mapping and calendar integrations.
+
+**Exit criteria:** integrations add value without coupling the trip
+app's core functionality to another product.
+
+## 13. MVP acceptance scenarios
+
+Use these scenarios to validate the product:
+
+1.  **Single-day loop:** create a day trip starting and ending at a
+    configurable location, with a driving target and selected interests.
+2.  **Multi-day trip:** create a trip across several days and organise
+    stops and overnight locations by day.
+3.  **Road preference:** prefer sealed roads and clearly disclose when a
+    suggested route includes unsealed sections, where that information
+    is available.
+4.  **Coastal trip:** request coastal and beach locations and include
+    them in a feasible itinerary.
+5.  **Photography:** request photography stops and allow sufficient time
+    at those locations.
+6.  **Meal timing:** suggest lunch within 11:00--14:00 and dinner within
+    17:00--20:00 when those preferences are selected.
+7.  **Manual changes:** move or remove a stop and retain the user's
+    changes when another part of the itinerary is regenerated.
+8.  **Map export:** export ordered stop pins for a selected day and
+    import them into Google My Maps.
+9.  **Unverified information:** clearly label missing or uncertain
+    opening hours, access details and other place information.
+10. **Provider outage:** continue to view and manually edit a saved
+    itinerary if an external AI, routing or places provider is
+    unavailable.
+
+## 14. Open decisions
+
+Resolve these before or during Phase 0:
+
+-   Product name, domain and visual identity.
+-   Self-hosted, hosted, or both.
+-   Single-user first, or accounts and multi-user support from the
+    beginning.
+-   Preferred mapping and routing providers.
+-   Preferred places data provider and its coverage in the intended launch regions.
+-   AI provider and expected operating cost.
+-   Whether trip dates are mandatory or optional.
+-   Whether the first release needs accommodation planning or can treat
+    overnight stops as manually selected places.
+-   Whether exports should include only pins initially or also route
+    geometry where supported.
+
+## 15. Definition of success
+
+The first release is successful when a user can describe a trip, receive
+a practical and geographically coherent itinerary, understand its
+driving demands, adjust it manually, save it and take its stops into an
+external map service.
+
+The product should make trip planning easier without pretending to
+replace dedicated navigation or booking services.
