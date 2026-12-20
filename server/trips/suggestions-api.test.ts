@@ -484,3 +484,15 @@ test('requires confirmation before applying a schedule that misses a meal window
   assert.deepEqual(appliedDays.map(day => day.dayNumber), [1, 2]);
   assert.equal(store.listDayStops(appliedDays[1].id).length, 0);
 });
+
+
+test('requests accommodation candidates for multi-day trips even when interests are selected', async t => {
+  const { origin, tripId, capturedPlaceSearch } = await startSuggestionApi(t, { interests: ['scenic'], includeSavedStop: false });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const search = capturedPlaceSearch();
+  assert.ok(search);
+  assert.ok(search.categories?.includes('accommodation'));
+  assert.ok(search.categories?.includes('lunch'));
+  assert.deepEqual(search.interests, ['scenic']);
+});
