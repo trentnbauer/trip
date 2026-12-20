@@ -1,6 +1,6 @@
 const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key] ?? '');
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), addPin: false, drawer: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' };
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
@@ -32,7 +32,81 @@ async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)
 async function addDay(){if(!state.trip)return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:state.days.length+1,notes:''}));await selectTrip(state.trip.id);toast('Day added');}
 async function openHistory(){if(!state.trip)return;const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions');showDrawer('History', (data.revisions||[]).map(r=>'<div class="history-item"><strong>Revision '+r.revisionNumber+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||'Automatic snapshot')+'</p></div>').join('')||'<div class="empty-state">No saved revisions yet.</div>','<button id="snapshot-button" class="primary-button">＋ Save snapshot</button>');$('snapshot-button').addEventListener('click',async()=>{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions',json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');});}
 function showDrawer(title,content,extra=''){state.drawer=title;$('drawer-title').textContent=title;$('drawer-content').innerHTML=extra+content;$('drawer').classList.remove('hidden');}
-function openAi(){showDrawer('AI ideas','<div class="empty-state">AI itinerary suggestions are not connected yet. The trip can still be planned and edited manually. Provider-backed place discovery and AI generation will be added separately.</div>');}
+function openAi(){
+  if(!state.trip){showDrawer('AI ideas','<div class="empty-state">Create a trip before asking for itinerary suggestions.</div>');return;}
+  state.aiDraft=null;
+  showDrawer('AI ideas','<div class="ai-intro"><p>Build a draft from your saved trip, real place candidates and configured providers.</p><p class="muted">Existing stops stay in their current day and order. New stops use the default visit duration below.</p></div><form id="ai-suggest-form" class="ai-controls"><label>Day start time<input id="ai-start-time" type="time" value="09:00" required></label><label>Default visit duration (minutes)<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="45" required></label><button id="ai-generate" class="primary-button" type="submit">Generate itinerary</button><p id="ai-error" class="form-error" role="alert"></p></form>');
+  $('ai-suggest-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const startTime=$('ai-start-time').value;
+    const duration=Number($('ai-visit-duration').value);
+    if(!startTime||!Number.isInteger(duration)||duration<0||duration>1440){$('ai-error').textContent='Enter a valid start time and visit duration.';return;}
+    const button=$('ai-generate');button.disabled=true;button.textContent='Generating…';$('ai-error').textContent='';
+    try{
+      const query=new URLSearchParams({startTime,visitDurationMinutes:String(duration)});
+      const draft=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/suggest-itinerary?'+query.toString(),{method:'POST'});
+      renderAiDraft(draft);
+    }catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent='Try again';}
+  });
+}
+function renderAiDraft(data){
+  state.aiDraft=data;
+  const places=new Map((data.candidates||[]).map(place=>[place.id,place]));
+  const scheduleDays=new Map((data.daySchedules?.days||[]).map(day=>[day.dayNumber,day.schedule]));
+  const openingChecks=new Map((data.openingHoursChecks?.checks||[]).map(check=>[check.placeId,check]));
+  const daysHtml=(data.suggestion?.days||[]).map(day=>{
+    const schedule=scheduleDays.get(day.dayNumber);
+    const scheduled=new Map((schedule?.stops||[]).map(stop=>[stop.stopId,stop]));
+    const stops=(day.placeIds||[]).map((placeId,index)=>{
+      const place=places.get(placeId)||{name:placeId,category:'attraction'};
+      const time=scheduled.get(placeId);
+      const hours=openingChecks.get(placeId);
+      const timeLabel=time?esc(time.arrivalTime)+' – '+esc(time.departureTime):'Schedule unavailable';
+      const visit=time?time.visitDurationMinutes+' min visit':'Duration not scheduled';
+      const hoursLabel=hours?hours.status:'unknown';
+      return '<article class="ai-stop"><span class="ai-stop-number">'+(index+1)+'</span><div class="ai-stop-main"><strong>'+esc(place.name)+'</strong><p>'+esc(categories[place.category]||place.category||'Stop')+' · '+visit+'</p><small>'+timeLabel+' · Opening hours: '+esc(hoursLabel)+'</small></div></article>';
+    }).join('');
+    return '<section class="ai-day"><div class="ai-day-heading"><strong>Day '+day.dayNumber+'</strong>'+(schedule?'<span>'+esc(schedule.startTime)+' – '+esc(schedule.finishTime)+'</span>':'<span>Schedule unavailable</span>')+'</div>'+stops+'</section>';
+  }).join('')||'<div class="empty-state">The AI provider did not return any itinerary days.</div>';
+  const route=data.routeVerification||{};
+  const routeSummary=route.status==='complete'
+    ? '<div class="ai-metrics"><strong>'+((route.totalDistanceMetres||0)/1000).toFixed(1)+' km</strong><span>'+fmtMinutes(route.totalDrivingSeconds||0)+' driving</span><span>'+(route.withinDailyMax===false?'Over daily limit':'Within daily limit')+'</span></div>'
+    : '<p class="ai-warning">Route verification: '+esc(route.status||'unavailable')+'. '+esc((route.warnings||[]).join(' '))+'</p>';
+  const warnings=(data.suggestion?.warnings||[]).map(warning=>'<li>'+esc(warning)+'</li>').join('');
+  const unresolved=(data.unresolvedRequiredStops||[]);
+  const canApply=route.status==='complete'&&data.daySchedules?.status==='complete'&&unresolved.length===0;
+  const applyNote=canApply?'Applying creates a revision snapshot and saves generated stops, schedule times and route estimates.':'This draft cannot be applied yet. Complete route estimates and day schedules are required, and all required stops must be matched.';
+  showDrawer('AI itinerary draft',
+    '<div class="ai-draft-meta"><span>Draft expires in 15 minutes</span><span>'+esc(data.draftId||'')+'</span></div>'+
+    routeSummary+
+    (unresolved.length?'<div class="ai-warning"><strong>Unresolved required stops</strong><ul>'+unresolved.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul></div>':'')+
+    (warnings?'<div class="ai-warning"><strong>Review these notes</strong><ul>'+warnings+'</ul></div>':'')+
+    daysHtml+
+    '<p class="ai-apply-note">'+esc(applyNote)+'</p>'+
+    '<div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">Regenerate</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
+  $('ai-regenerate').addEventListener('click',openAi);
+  $('ai-apply').addEventListener('click',()=>applyAiDraft().catch(error=>toast(error.message)));
+}
+async function applyAiDraft(){
+  const draft=state.aiDraft;if(!draft||!state.trip)return;
+  const path='/api/trips/'+encodeURIComponent(state.trip.id)+'/apply-suggestion';
+  const send=async confirmWarnings=>{
+    const response=await fetch(path,json('POST',{draftId:draft.draftId,...(confirmWarnings?{confirmWarnings:true}:{})}));
+    let payload={};try{payload=await response.json();}catch{}
+    return {response,payload};
+  };
+  let result=await send(false);
+  if(result.response.status===409&&result.payload.confirmationRequired){
+    const warnings=(result.payload.warnings||[]).join('\n');
+    if(!window.confirm((result.payload.error||'This itinerary has warnings.')+'\n\n'+warnings+'\n\nApply it anyway?'))return;
+    result=await send(true);
+  }
+  if(!result.response.ok)throw new Error(result.payload.error||'Could not apply the itinerary suggestion.');
+  const tripId=state.trip.id;
+  await selectTrip(tripId);
+  $('drawer').classList.add('hidden');
+  toast('AI itinerary applied');
+}
 function exportTrip(){if(!state.trip)return;const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/exports/';showDrawer('Export itinerary','<div class="history-item"><strong>Google My Maps CSV</strong><p>Ordered stop pins for import into Google My Maps.</p><a class="export-link" href="'+base+'google-maps.csv">Download CSV ↗</a></div><div class="history-item"><strong>KML</strong><p>Trip stops and itinerary structure.</p><a class="export-link" href="'+base+'itinerary.kml">Download KML ↗</a></div><div class="history-item"><strong>KMZ</strong><p>Packaged KML itinerary.</p><a class="export-link" href="'+base+'itinerary.kmz">Download KMZ ↗</a></div>');}
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">The map library could not be loaded. Check your network connection.</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OpenStreetMap © CARTO'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
 $('trip-select').addEventListener('change',e=>selectTrip(e.target.value).catch(err=>toast(err.message)));
