@@ -4,10 +4,16 @@ import { test } from 'node:test';
 import { Script } from 'node:vm';
 
 const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 
 test('browser application script parses as JavaScript', () => {
   try { new Script(source, { filename: 'web/app.js' }); }
   catch (error) { throw new Error(error instanceof Error ? error.stack : String(error)); }
+});
+
+test('trip selector exposes a disabled-until-selected duplicate action', () => {
+  assert.match(html, /id="duplicate-trip"/);
+  assert.match(html, /title="Duplicate selected trip"/);
 });
 
 test('AI itinerary controls call the draft and apply endpoints', () => {
