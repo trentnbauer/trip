@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
-import type { GeocodingProvider, PlacesProvider, ProviderResponse, RouteOptions, RoutingProvider } from './contracts.ts';
+import { UnsupportedProviderCapabilityError, type GeocodingProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider } from './contracts.ts';
 
 export interface ProviderApiOptions {
   geocoding?: GeocodingProvider;
@@ -155,6 +155,7 @@ export async function handleProviderApi(
     return true;
   } catch (error) {
     if (error instanceof RequestError) sendJson(res, error.status, { error: error.message });
+    else if (error instanceof UnsupportedProviderCapabilityError) sendJson(res, 422, { error: tl('Validation failed') });
     else sendJson(res, 502, { error: tl('Internal server error') });
     return true;
   }
