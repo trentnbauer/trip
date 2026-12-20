@@ -1,0 +1,205 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { tl } from '../../lib/i18n.ts';
+import type { Place, Stop, Trip } from './model.ts';
+import type { TripStore } from './store.ts';
+import { isProviderResponse, type AiItineraryRequest, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata } from '../providers/contracts.ts';
+import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
+
+export interface ItinerarySuggestionProviders {
+  places?: PlacesProvider;
+  itinerary?: ItinerarySuggestionProvider;
+}
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+function parseIntegerParameter(url: URL, name: string, fallback: number, minimum: number, maximum: number): number {
+  const raw = url.searchParams.get(name);
+  if (raw === null) return fallback;
+  if (!/^\d+$/.test(raw)) throw new TypeError('Invalid ' + name + ' query parameter.');
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < minimum || value > maximum) throw new RangeError('Invalid ' + name + ' query parameter.');
+  return value;
+}
+function excluded(place: Place, exclusions: string[]): boolean {
+  const searchable = (place.name + ' ' + (place.description ?? '')).toLocaleLowerCase();
+  return exclusions.some(item => searchable.includes(item.toLocaleLowerCase()));
+}
+function savedStopCandidate(stop: Stop): AiStopCandidate {
+  const placeId = stop.placeId ?? 'saved-stop:' + stop.id;
+  const place: Place = {
+    id: placeId,
+    name: stop.name,
+    category: stop.category,
+    location: stop.location,
+    ...(stop.description ? { description: stop.description } : {}),
+    source: { provider: 'saved-stop', ...(stop.placeId ? { providerPlaceId: stop.placeId } : {}) },
+  };
+  return { placeId, place };
+}
+function addCandidate(candidates: Map<string, AiStopCandidate>, place: Place): void {
+  if (!candidates.has(place.id)) candidates.set(place.id, { placeId: place.id, place });
+}
+function requiredCandidate(candidates: Map<string, AiStopCandidate>, required: string): AiStopCandidate | undefined {
+  const normalized = required.trim().toLocaleLowerCase();
+  return [...candidates.values()].find(candidate =>
+    candidate.placeId.toLocaleLowerCase() === normalized || candidate.place.name.trim().toLocaleLowerCase() === normalized);
+}
+
+/**
+ * Builds a non-persistent AI suggestion from provider-sourced places and saved stops.
+ * Routing feasibility, opening hours and final day schedules are deliberately not asserted here.
+ */
+export async function handleItinerarySuggestionApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  store?: TripStore,
+  providers: ItinerarySuggestionProviders = {},
+): Promise<boolean> {
+  const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
+  const match = pathname.match(/^\/api\/trips\/([^/]+)\/suggest-itinerary$/);
+  if (!match) return false;
+  if (req.method !== 'POST') {
+    res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
+    res.end(JSON.stringify({ error: tl('Method not allowed') }));
+    return true;
+  }
+  if (!store || !providers.places || !providers.itinerary) {
+    sendJson(res, 503, { error: tl('Internal server error') });
+    return true;
+  }
+
+  let tripId: string;
+  try { tripId = decodeURIComponent(match[1]); }
+  catch {
+    sendJson(res, 400, { error: tl('Invalid trip ID') });
+    return true;
+  }
+  const trip = store.get(tripId);
+  if (!trip) {
+    sendJson(res, 404, { error: tl('Not found') });
+    return true;
+  }
+
+  try {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const radiusMetres = parseIntegerParameter(url, 'radiusMetres', 20_000, 100, 20_000);
+    const candidateLimit = parseIntegerParameter(url, 'candidateLimit', 50, 1, 50);
+    const days = store.listDays(tripId);
+    const centers = new Map<string, { latitude: number; longitude: number }>();
+    const addCenter = (location: Trip['startLocation'] | undefined) => {
+      if (!location) return;
+      centers.set(location.latitude + ',' + location.longitude, { latitude: location.latitude, longitude: location.longitude });
+    };
+    addCenter(trip.startLocation);
+    for (const day of days) {
+      addCenter(day.startLocation);
+      addCenter(day.endLocation);
+    }
+    addCenter(trip.endLocation);
+    const searchCenters = [...centers.values()].slice(0, 5);
+    const candidates = new Map<string, AiStopCandidate>();
+    const candidateSources: ProviderMetadata[] = [];
+    const perCenterLimit = Math.max(1, Math.ceil(candidateLimit / searchCenters.length));
+    const exclusions = trip.preferences.exclusions;
+
+    for (const near of searchCenters) {
+      const response = await providers.places.search({
+        query: '',
+        near,
+        radiusMetres,
+        interests: trip.preferences.interests,
+        limit: perCenterLimit,
+      });
+      if (!isProviderResponse(response)) throw new Error('Places provider returned an invalid response envelope.');
+      candidateSources.push(response.metadata);
+      for (const place of response.data) {
+        if (!excluded(place, exclusions)) addCandidate(candidates, place);
+        if (candidates.size >= candidateLimit) break;
+      }
+      if (candidates.size >= candidateLimit) break;
+    }
+
+    const requiredPlaceIds: string[] = [];
+    const lockedStops: AiItineraryRequest['lockedStops'] = [];
+    for (const day of days) {
+      for (const { association, stop } of store.listDayStops(day.id)) {
+        const candidate = savedStopCandidate(stop);
+        addCandidate(candidates, candidate.place);
+        // Existing stops are preserved by default; explicitly locked stops also retain their exact position.
+        if (!requiredPlaceIds.includes(candidate.placeId)) requiredPlaceIds.push(candidate.placeId);
+        if (association.locked) lockedStops.push({ placeId: candidate.placeId, dayNumber: day.dayNumber, order: association.order });
+      }
+    }
+
+    const unresolvedRequiredStops: string[] = [];
+    for (const required of trip.preferences.requiredStops) {
+      let candidate = requiredCandidate(candidates, required);
+      if (!candidate && searchCenters[0]) {
+        const response = await providers.places.search({
+          query: required,
+          near: searchCenters[0],
+          radiusMetres,
+          interests: trip.preferences.interests,
+          limit: 10,
+        });
+        if (!isProviderResponse(response)) throw new Error('Places provider returned an invalid response envelope.');
+        candidateSources.push(response.metadata);
+        for (const place of response.data) {
+          if (!excluded(place, exclusions)) addCandidate(candidates, place);
+        }
+        candidate = requiredCandidate(candidates, required);
+      }
+      if (candidate) {
+        if (!requiredPlaceIds.includes(candidate.placeId)) requiredPlaceIds.push(candidate.placeId);
+      } else unresolvedRequiredStops.push(required);
+    }
+
+    if (candidates.size === 0) {
+      sendJson(res, 422, { error: tl('Validation failed'), warnings: ['No eligible place candidates were found for this trip.'] });
+      return true;
+    }
+    if (candidates.size > 100 || lockedStops.length > 100) {
+      sendJson(res, 422, { error: tl('Validation failed'), warnings: ['The existing itinerary contains too many stops to generate safely in one request.'] });
+      return true;
+    }
+
+    const input: AiItineraryRequest = {
+      trip: {
+        ...(trip.startDate ? { startDate: trip.startDate } : {}),
+        ...(trip.endDate ? { endDate: trip.endDate } : {}),
+        startLocation: trip.startLocation,
+        ...(trip.endLocation ? { endLocation: trip.endLocation } : {}),
+        preferences: trip.preferences,
+      },
+      candidates: [...candidates.values()],
+      requiredPlaceIds,
+      lockedStops,
+    };
+    const response = await providers.itinerary.suggest(input);
+    if (!isProviderResponse(response)) throw new Error('AI provider returned an invalid response envelope.');
+    const validation = validateAiItinerarySuggestion(input, response.data);
+    if (!validation.ok) throw new Error('AI provider returned an invalid itinerary suggestion.');
+
+    const warnings = [
+      ...validation.value.warnings,
+      ...unresolvedRequiredStops.map(stop => 'Required stop could not be matched to a verified place candidate: ' + stop),
+      'Route feasibility, opening hours and day schedules have not yet been verified for this suggestion.',
+    ];
+    sendJson(res, 200, {
+      suggestion: { ...validation.value, warnings },
+      candidates: [...candidates.values()].map(candidate => candidate.place),
+      candidateSources,
+      suggestionMetadata: response.metadata,
+      unresolvedRequiredStops,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof RangeError) {
+      sendJson(res, 400, { error: tl('Validation failed') });
+    } else {
+      sendJson(res, 502, { error: tl('Internal server error') });
+    }
+    return true;
+  }
+}
