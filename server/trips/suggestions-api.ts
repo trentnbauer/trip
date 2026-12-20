@@ -33,6 +33,7 @@ interface StoredSuggestionDraft {
   openingHoursChecks: SuggestionOpeningHoursResult;
   unresolvedRequiredStops: string[];
   defaultVisitDurationMinutes: number;
+  missingOvernightAccommodationDays: number[];
 }
 const suggestionDrafts = new Map<string, StoredSuggestionDraft>();
 const SUGGESTION_DRAFT_TTL_MS = 15 * 60 * 1000;
@@ -228,7 +229,8 @@ async function handleApplySuggestion(
     || warning.code === 'meal_stop_missing');
   const requiresConfirmation = draft.routeVerification.withinDailyMax === false
     || draft.openingHoursChecks.checks.some(check => check.status === 'closed')
-    || requiresScheduleConfirmation;
+    || requiresScheduleConfirmation
+    || draft.missingOvernightAccommodationDays.length > 0;
   if (requiresConfirmation && body.confirmWarnings !== true) {
     sendJson(res, 409, {
       error: tl('This suggestion has warnings that need confirmation before applying.'),
@@ -236,6 +238,7 @@ async function handleApplySuggestion(
       warnings: [
         ...(draft.routeVerification.withinDailyMax === false ? [tl('The suggested itinerary exceeds the configured daily driving maximum.')] : []),
         ...draft.openingHoursChecks.warnings,
+        ...draft.missingOvernightAccommodationDays.map(dayNumber => tl('No overnight accommodation is scheduled after day {dayNumber}. Add an accommodation stop before applying this itinerary.', { dayNumber })),
         ...(requiresScheduleConfirmation ? draft.daySchedules.warnings.slice(1) : []),
       ],
     });
@@ -431,8 +434,19 @@ export async function handleItinerarySuggestionApi(
       ? assessSuggestionOpeningHours(trip, days, validation.value, [...candidates.values()].map(candidate => candidate.place), daySchedules.days)
       : { status: 'unavailable' as const, checks: [], warnings: [] };
     const accommodationAvailable = [...candidates.values()].some(candidate => candidate.place.category === 'accommodation');
+    const accommodationPlaceIds = new Set([...candidates.values()]
+      .filter(candidate => candidate.place.category === 'accommodation')
+      .map(candidate => candidate.placeId));
+    const missingOvernightAccommodationDays = isMultiDay
+      ? validation.value.days.slice(0, -1)
+        .filter(day => !day.placeIds.some(placeId => accommodationPlaceIds.has(placeId)))
+        .map(day => day.dayNumber)
+      : [];
+    const overnightAccommodationWarnings = missingOvernightAccommodationDays.map(dayNumber =>
+      tl('No overnight accommodation is scheduled after day {dayNumber}. Add an accommodation stop before applying this itinerary.', { dayNumber }));
     const warnings = [
       ...(isMultiDay && !accommodationAvailable ? [tl('No accommodation candidates were found for this multi-day trip; add an overnight stop manually or adjust the search area.')] : []),
+      ...overnightAccommodationWarnings,
       ...validation.value.warnings,
       ...unresolvedRequiredStops.map(stop => tl('Required stop could not be matched to a verified place candidate: {stop}', { stop })),
       ...routeVerification.warnings,
@@ -450,6 +464,7 @@ export async function handleItinerarySuggestionApi(
       openingHoursChecks,
       unresolvedRequiredStops,
       defaultVisitDurationMinutes,
+      missingOvernightAccommodationDays,
     });
     sendJson(res, 200, {
       draftId,
