@@ -70,9 +70,14 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add optional off-host backup replication to configured rclone remotes without deleting remote backups (PR #81).
 - [x] Add an API to duplicate complete trips while preserving itinerary, route and schedule metadata (PR #82).
 
+### Completed implementation
+
+- [x] Add a duplicate trip action to the map-first interface (PR #83).
+
 ### In progress or awaiting merge
 
-- [ ] Add a duplicate trip action to the map-first interface.
+- [ ] Expose route-based fuel estimates through the API using user-supplied vehicle consumption and fuel price.
+- [ ] Add fuel estimate controls to the map-first interface.
 
 ### Not started
 

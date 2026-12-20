@@ -87,6 +87,21 @@ Creates an independent copy of the trip, including its days, stop records, stop 
 
 Returns `204 No Content` when deleted, or `404 Not Found` when the ID does not exist.
 
+### Estimate trip fuel
+
+`POST /api/trips/{id}/fuel-estimate`
+
+Example request:
+
+```json
+{
+  "consumptionLitresPer100Km": 8.5,
+  "fuelPricePerLitre": 1.85
+}
+```
+
+The server sums the saved route-leg distances for all trip days and calculates estimated litres and cost from the supplied vehicle consumption and fuel price. The API does not infer vehicle data or fuel prices. It returns `422` when the trip has no saved route estimates, `400` for invalid inputs, and `200` with `fuelEstimate` including distance, estimated litres, estimated cost and the number of route legs.
+
 ## Trip days
 
 Trip days belong to a trip and have a unique `dayNumber` within that trip.
