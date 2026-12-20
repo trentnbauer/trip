@@ -13,10 +13,11 @@ class RequestError extends Error {
   }
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    ...headers,
   });
   res.end(JSON.stringify(body));
 }
@@ -82,8 +83,7 @@ export async function handleTripFuelApi(
     return true;
   }
   if (req.method !== 'POST') {
-    sendJson(res, 405, { error: tl('Method not allowed') },);
-    res.setHeader('allow', 'POST');
+    sendJson(res, 405, { error: tl('Method not allowed') }, { allow: 'POST' });
     return true;
   }
 
