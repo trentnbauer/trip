@@ -65,6 +65,40 @@ services:
       - data:/data
       - backups:/backups
 
+  backup-replication:
+    profiles: ["remote-backup"]
+    image: rclone/rclone:1.76.1
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      while true; do
+        if rclone copy /backups trip-remote:trip-backups --config /config/rclone/rclone.conf --include "trip-*.sqlite" --log-level INFO; then
+          echo "Remote backup copy completed";
+        else
+          echo "Remote backup copy failed; retrying in one hour" >&2;
+        fi;
+        sleep 3600;
+      done
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "1000:1000"
+    depends_on:
+      backup:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 1m
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    volumes:
+      - backups:/backups:ro
+      - ./rclone-config:/config/rclone
+
 volumes:
   data:
   backups:

@@ -1,6 +1,6 @@
 # Database backup and restore
 
-The backend provides a verified SQLite backup utility and CLI. Docker Compose also runs a separate backup sidecar that creates scheduled backups and prunes expired Trip-managed backup files. Remote replication is not included yet.
+The backend provides a verified SQLite backup utility and CLI. Docker Compose runs a separate backup sidecar for scheduled local backups and retention. An optional rclone profile can copy completed backup files to an off-host remote.
 
 ## Create a backup
 
@@ -27,7 +27,8 @@ The backup is verified before replacement. If a target database already exists, 
 - Keep backups outside the live database directory where practical.
 - Store backup files on a separate volume or remote backup target for disaster recovery.
 - Test restores periodically; a backup file existing is not proof that an application-level recovery will succeed.
-- The utility does not encrypt, schedule, upload, prune or rotate backups. Those are deployment responsibilities and follow-up work.
+- The standalone CLI does not schedule backups. Docker Compose handles the local schedule and retention; the optional rclone profile handles off-host copies.
+- The app does not encrypt backup files itself. Configure an encrypted rclone remote (such as an rclone crypt remote) if encryption at the remote destination is required.
 
 
 ## Automatic backups with Docker Compose
@@ -52,3 +53,35 @@ docker compose ps backup
 ```
 
 The backup volume is separate from the live database volume, but it is still on the same Docker host. It is not a substitute for off-host replication. Keep an independent copy of important backups until remote replication is configured.
+
+
+## Off-host replication with rclone
+
+An optional `remote-backup` Compose profile copies completed backup files to a remote supported by rclone. The remote service is disabled unless the profile is explicitly enabled. It mounts the local backup volume read-only and uses a separate, writable rclone configuration directory so rclone can refresh OAuth tokens. The host directory is not part of the backup volume.
+
+1. Create the configuration directory and make it readable/writable by UID 1000 (the sidecar user):
+
+   ```sh
+   mkdir -p rclone-config
+   sudo chown 1000:1000 rclone-config
+   chmod 700 rclone-config
+   ```
+
+2. Create an rclone remote named `trip-remote` using the pinned rclone image:
+
+   ```sh
+   docker run --rm -it --user 1000:1000 -v "$PWD/rclone-config:/config/rclone" rclone/rclone:1.76.1 config
+   ```
+
+   Configure the remote for your storage provider and protect the resulting `rclone-config/rclone.conf` file (for example, `chmod 600 rclone-config/rclone.conf`). It contains access credentials and is excluded from Git.
+
+3. Enable replication:
+
+   ```sh
+   docker compose --profile remote-backup up -d
+   docker compose logs -f backup-replication
+   ```
+
+The service copies files every hour to `trip-remote:trip-backups`. Change that destination in the Compose command if needed. It uses `rclone copy`, not `sync`, so it does not delete remote objects when local retention prunes old backups. Only final `trip-*.sqlite` files are copied; the local scheduler publishes each backup with an atomic rename after its integrity check succeeds.
+
+The remote profile has outbound network access. It runs as UID 1000 with a read-only root filesystem, drops Linux capabilities, mounts local backups read-only and mounts only the dedicated rclone configuration directory read-write so provider tokens can be refreshed. Remote credentials and provider-specific setup are user-managed. No live remote provider has been tested by this project.

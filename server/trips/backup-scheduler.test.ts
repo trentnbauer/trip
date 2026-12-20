@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseBackupSchedulerConfig, pruneOldTripBackups } from './backup-scheduler.ts';
+import { parseBackupSchedulerConfig, pruneOldTripBackups, runBackupCycle } from './backup-scheduler.ts';
+import { openTripStore } from './store.ts';
+import { parseTripCreate } from './validation.ts';
 
 test('uses conservative defaults for scheduled backups', () => {
   assert.deepEqual(parseBackupSchedulerConfig([], {}), {
@@ -43,4 +45,23 @@ test('prunes only expired regular Trip backups and leaves unrelated files untouc
 test('does not fail when the backup directory has not been created yet', () => {
   const directory = join(tmpdir(), 'missing-trip-backup-directory-' + Date.now());
   assert.deepEqual(pruneOldTripBackups(directory, 30), []);
+});
+
+test('publishes only a verified final backup file after the snapshot is complete', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-backup-atomic-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const databasePath = join(directory, 'trips.sqlite');
+  const backupDirectory = join(directory, 'backups');
+  const store = openTripStore(databasePath);
+  const parsed = parseTripCreate({ name: 'Atomic backup', startLocation: { label: 'Start', latitude: -37.8, longitude: 144.9 } });
+  if (!parsed.ok) throw new Error('Test trip input is invalid.');
+  const trip = store.create(parsed.value);
+  store.close();
+
+  const result = runBackupCycle({ databasePath, backupDirectory, retentionDays: 30 }, new Date('2026-12-21T08:00:00.000Z'));
+  assert.match(result.backupPath, /trip-20261221T080000Z-[0-9a-f]{8}\.sqlite$/);
+  assert.deepEqual(readdirSync(backupDirectory), [result.backupPath.split('/').at(-1)]);
+  const backupStore = openTripStore(result.backupPath);
+  assert.equal(backupStore.get(trip.id)?.name, 'Atomic backup');
+  backupStore.close();
 });

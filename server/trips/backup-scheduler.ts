@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { backupTripDatabase, resolveBackupPath } from './backup.ts';
 
@@ -73,8 +73,17 @@ export interface BackupCycleResult {
 /** Create and verify a fresh SQLite snapshot, then prune expired Trip-managed backups. */
 export function runBackupCycle(config: Pick<BackupSchedulerConfig, 'databasePath' | 'backupDirectory' | 'retentionDays'>, now = new Date()): BackupCycleResult {
   mkdirSync(config.backupDirectory, { recursive: true, mode: 0o700 });
-  const backupPath = resolveBackupPath(config.backupDirectory, backupFilename(now));
-  backupTripDatabase(config.databasePath, backupPath);
+  const filename = backupFilename(now);
+  const backupPath = resolveBackupPath(config.backupDirectory, filename);
+  const partialPath = resolveBackupPath(config.backupDirectory, '.' + filename + '.partial');
+  backupTripDatabase(config.databasePath, partialPath);
+  try {
+    if (existsSync(backupPath)) throw new RangeError('Backup destination already exists.');
+    renameSync(partialPath, backupPath);
+  } catch (error) {
+    if (existsSync(partialPath)) unlinkSync(partialPath);
+    throw error;
+  }
   const removedBackups = pruneOldTripBackups(config.backupDirectory, config.retentionDays, now.getTime());
   return { backupPath, removedBackups };
 }

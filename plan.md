@@ -68,14 +68,12 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Generate and validate day-by-day AI itineraries with provider-backed places, route estimates, opening-hours checks, meal windows and explicit constraint warnings (PRs #47, #48, #50, #52, #54, #72, #73, #75, #77).
 - [x] Schedule verified SQLite backups and prune expired local snapshots with an isolated Docker Compose sidecar (PR #76; Docker packaging fix in PR #78).
 
-### Completed implementation
 
-- [x] Require explicit confirmation before applying AI drafts with missed meal windows or daily driving target warnings (PR #75).
-- [x] Request toll-free routes during AI itinerary route verification and report unsupported providers clearly (PR #77).
+### In progress or awaiting merge
+
+- [ ] Add optional off-host backup replication using an rclone remote profile.
 
 ### Not started
-
-- [ ] Add off-host replication for scheduled backups.
 
 ## 1. Product direction
 
