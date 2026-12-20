@@ -43,6 +43,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add provider HTTP retries and timeouts (PR #30).
 - [x] Add a configurable OpenAI-compatible itinerary suggestion adapter (PR #33).
 - [ ] Add HTTP endpoints to persist and retrieve route legs (PR #34, awaiting merge).
+- [ ] Connect the AI provider to shared retries, timeouts and validated-response caching (PR #35, awaiting merge).
 - [x] Validate AI suggestions against real candidate IDs, required places and locked stop positions (PR #29).
 
 ### Not started
