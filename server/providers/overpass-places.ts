@@ -40,7 +40,7 @@ const interestSelectors: Record<string, Selector[]> = {
   wildlife: [{ key: 'leisure', value: 'bird_hide' }, { key: 'natural' }],
 };
 function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return value.replace(/[.*+?^$()|[\]\\]/g, '\\return value.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\\/g, '\\\\').replace(/"/g, '\\"');').replace(/[{}]/g, '\\return value.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\\/g, '\\\\').replace(/"/g, '\\"');').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 function buildQuery(input: PlacesSearch): string {
   if (!input.near) throw new TypeError('An approximate location is required for an Overpass places search.');
@@ -62,11 +62,11 @@ function buildQuery(input: PlacesSearch): string {
   });
   return '[out:json][timeout:15][maxsize:67108864];(' + clauses.join('') + ');out center tags;';
 }
-function categoryFor(tags: Record<string, unknown>): StopCategory | undefined {
+function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = []): StopCategory | undefined {
   if (tags.tourism === 'viewpoint') return 'scenic_lookout';
   if (tags.natural === 'beach') return 'beach';
   if (tags.amenity === 'cafe') return 'cafe';
-  if (tags.amenity === 'restaurant' || tags.amenity === 'fast_food') return 'lunch';
+  if (tags.amenity === 'restaurant' || tags.amenity === 'fast_food') return requested.includes('dinner') && !requested.includes('lunch') ? 'dinner' : 'lunch';
   if (tags.amenity === 'fuel') return 'fuel';
   if (tags.tourism && ['hotel', 'motel', 'guest_house', 'hostel', 'camp_site'].includes(String(tags.tourism))) return 'accommodation';
   if (tags.highway === 'rest_area' || tags.amenity === 'toilets') return 'rest';
@@ -83,7 +83,7 @@ function parsePlaces(value: unknown, limit: number): Place[] {
     if (!raw || typeof raw !== 'object' || !['node', 'way', 'relation'].includes(String(raw.type)) || (typeof raw.id !== 'string' && typeof raw.id !== 'number')) continue;
     const tags = raw.tags && typeof raw.tags === 'object' ? raw.tags : {};
     const name = typeof tags.name === 'string' ? tags.name.trim() : '';
-    const category = categoryFor(tags);
+    const category = categoryFor(tags, inputCategories);
     const latitude = Number(raw.lat ?? raw.center?.lat);
     const longitude = Number(raw.lon ?? raw.center?.lon);
     if (!name || !category || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) continue;
@@ -120,7 +120,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     this.endpoint = new URL(options.endpoint);
     if (this.endpoint.protocol !== 'http:' && this.endpoint.protocol !== 'https:') throw new TypeError('Overpass endpoints must use HTTP or HTTPS.');
     this.userAgent = options.userAgent.trim();
-    this.requestOptions = options.request ?? {};
+    this.requestOptions = { timeoutMs: 20_000, ...options.request };
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? this.requestOptions.sleep ?? sleepDefault;
   }
@@ -150,7 +150,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
     const retrievedAt = new Date(this.now()).toISOString();
     return {
-      data: parsePlaces(payload, limit),
+      data: parsePlaces(payload, limit, input.categories),
       metadata: { provider: 'overpass', retrievedAt, attribution: '© OpenStreetMap contributors, ODbL' },
     };
   }
