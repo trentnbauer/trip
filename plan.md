@@ -41,6 +41,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 - [ ] Add provider HTTP retries and timeouts (PR #25, awaiting merge).
 - [ ] Capture revisions automatically before normal trip, day, stop and route edits (PR #28, awaiting merge).
+- [ ] Validate AI suggestions against real candidate IDs, required places and locked stop positions (PR #29, awaiting merge).
 
 ### Not started
 
