@@ -48,6 +48,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
+- [ ] Add explicit, revision-safe application of verified AI itinerary drafts with atomic stop, schedule and route-leg persistence.
+
 - [x] Check scheduled AI suggestion visits against source-published opening hours, returning unknown for missing or unsupported data (PR #52).
 
 ### Not started
