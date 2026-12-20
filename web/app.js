@@ -51,7 +51,52 @@ function renderSidebar(){
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
   $('stop-list').querySelectorAll('[data-up],[data-down]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();moveStop(b.dataset.dayId,b.dataset.up||b.dataset.down,b.hasAttribute('data-up')?-1:1)}));
 }
-function renderMap(){if(!state.map||!state.layers)return;state.layers.clearLayers();state.markers.clear();for(const day of activeDays()){const entries=state.stops.get(day.id)||[];const coords=entries.map(x=>[x.stop.location.latitude,x.stop.location.longitude]);if(coords.length>1)L.polyline(coords,{color:colour(day),weight:4,opacity:.75,className:'route-line'}).addTo(state.layers);entries.forEach((entry,i)=>{const s=entry.stop;const active=state.selected===s.id;const icon=L.divIcon({className:'',html:'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]});const marker=L.marker(coords[i],{icon}).addTo(state.layers);marker.bindPopup('<strong>'+esc(s.name)+'</strong><br><span>'+esc(categories[s.category]||s.category)+' · '+s.durationMinutes+' min</span>');marker.on('click',()=>{state.selected=s.id;renderSidebar();});state.markers.set(s.id,marker);});}}
+function renderMap(){
+  if(!state.map||!state.layers)return;
+  state.layers.clearLayers();state.markers.clear();
+  const drawLine=(points,day,dashed=false)=>{
+    if(!points||points.length<2)return;
+    const style={color:colour(day),weight:dashed?3:4,opacity:dashed?.45:.8,className:'route-line'};
+    if(dashed)style.dashArray='6 8';
+    L.polyline(points,style).addTo(state.layers);
+  };
+  const locationPoint=location=>{
+    if(!location||!Number.isFinite(location.latitude)||!Number.isFinite(location.longitude))return null;
+    return [location.latitude,location.longitude];
+  };
+  for(const day of activeDays()){
+    const entries=state.stops.get(day.id)||[];
+    const legs=state.legs.get(day.id)||[];
+    const coords=entries.map(item=>[item.stop.location.latitude,item.stop.location.longitude]);
+    for(const leg of legs){
+      const decoded=leg.geometry&&window.decodeTripPolyline?window.decodeTripPolyline(leg.geometry):[];
+      if(decoded.length>1){drawLine(decoded,day,false);continue;}
+      const from=locationPoint(leg.fromLocation),to=locationPoint(leg.toLocation);
+      if(from&&to)drawLine([from,to],day,true);
+    }
+    entries.forEach((entry,index)=>{
+      const stop=entry.stop;
+      const hasIncoming=legs.some(leg=>leg.toStopId===stop.id);
+      if(!hasIncoming){
+        if(index===0){
+          const start=locationPoint(state.trip?.startLocation);
+          if(start)drawLine([start,coords[index]],day,true);
+        }else drawLine([coords[index-1],coords[index]],day,true);
+      }
+      const active=state.selected===stop.id;
+      const icon=L.divIcon({className:'',html:'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]});
+      const marker=L.marker(coords[index],{icon}).addTo(state.layers);
+      marker.bindPopup('<strong>'+esc(stop.name)+'</strong><br><span>'+esc(categories[stop.category]||stop.category)+' · '+stop.durationMinutes+' min</span>');
+      marker.on('click',()=>{state.selected=stop.id;renderSidebar();});
+      state.markers.set(stop.id,marker);
+    });
+    const last=entries[entries.length-1]?.stop;
+    if(last&&state.trip?.endLocation&&!legs.some(leg=>leg.fromStopId===last.id&&!leg.toStopId)){
+      const end=locationPoint(state.trip.endLocation);
+      if(end)drawLine([coords[coords.length-1],end],day,true);
+    }
+  }
+}
 function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){state.map.flyTo(marker.getLatLng(),Math.max(11,state.map.getZoom()),{duration:.5});marker.openPopup();}}
 function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDays())for(const x of state.stops.get(d.id)||[])points.push([x.stop.location.latitude,x.stop.location.longitude]);if(points.length===1)state.map.setView(points[0],11);else if(points.length>1)state.map.fitBounds(points,{padding:[70,70],maxZoom:11});}
 function fields(items){return items.map(f=>'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+o.value+'">'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
