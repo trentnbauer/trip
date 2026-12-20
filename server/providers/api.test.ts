@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import { createHandler } from '../app.ts';
+import { UnsupportedProviderCapabilityError, type GeocodingProvider, type PlacesProvider, type RoutingProvider } from './contracts.ts';
+
+const providers: { geocoding: GeocodingProvider; places: PlacesProvider; routing: RoutingProvider } = {
+  geocoding: {
+    search: async input => ({
+      data: [{ label: input.query, latitude: -37.8, longitude: 144.9 }],
+      metadata: { provider: 'test-geocoder', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  },
+  places: {
+    search: async input => ({
+      data: [{
+        id: 'test:1',
+        name: 'Test Lookout',
+        category: 'scenic_lookout',
+        location: { label: 'Test Lookout', latitude: input.near?.latitude ?? 0, longitude: input.near?.longitude ?? 0 },
+        source: { provider: 'test-places', providerPlaceId: '1' },
+      }],
+      metadata: { provider: 'test-places', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  },
+  routing: {
+    route: async (_from, _to, options) => ({
+      data: { distanceMetres: 1000, durationSeconds: 120, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z', attribution: options.roadSurface },
+    }),
+  },
+};
+const server = createServer(createHandler({ providers }));
+let origin = '';
+before(async () => {
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  origin = 'http://127.0.0.1:' + address.port;
+});
+after(async () => { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); });
+
+test('POST /api/providers/geocode validates and returns provider metadata', async () => {
+  const response = await fetch(origin + '/api/providers/geocode', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'Melbourne', limit: 3 }),
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { data: Array<{ label: string }>; metadata: { provider: string } };
+  assert.equal(body.data[0].label, 'Melbourne');
+  assert.equal(body.metadata.provider, 'test-geocoder');
+});
+
+test('POST /api/providers/places requires coordinates and validates filters', async () => {
+  const invalid = await fetch(origin + '/api/providers/places', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '', categories: ['not-a-category'] }),
+  });
+  assert.equal(invalid.status, 400);
+  const response = await fetch(origin + '/api/providers/places', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query: '', near: { latitude: -37.8, longitude: 144.9 }, categories: ['scenic_lookout'], limit: 5 }),
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { data: Array<{ name: string }> };
+  assert.equal(body.data[0].name, 'Test Lookout');
+});
+
+test('POST /api/providers/route validates locations and route preferences', async () => {
+  const response = await fetch(origin + '/api/providers/route', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      from: { label: 'A', latitude: -37.8, longitude: 144.9 },
+      to: { label: 'B', latitude: -37.9, longitude: 145.0 },
+      options: { avoidTolls: false, roadSurface: 'any' },
+    }),
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { data: { distanceMetres: number }; metadata: { provider: string } };
+  assert.equal(body.data.distanceMetres, 1000);
+  assert.equal(body.metadata.provider, 'test-router');
+});
+
+test('provider endpoints enforce POST and JSON request bodies', async () => {
+  const method = await fetch(origin + '/api/providers/geocode');
+  assert.equal(method.status, 405);
+  assert.equal(method.headers.get('allow'), 'POST');
+  const contentType = await fetch(origin + '/api/providers/geocode', { method: 'POST', body: '{}' });
+  assert.equal(contentType.status, 415);
+  const invalidJson = await fetch(origin + '/api/providers/geocode', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{',
+  });
+  assert.equal(invalidJson.status, 400);
+});
+
+test('unconfigured providers return 503 and upstream failures return 502', async () => {
+  const unconfigured = createServer(createHandler());
+  await new Promise<void>(resolve => unconfigured.listen(0, '127.0.0.1', resolve));
+  const address = unconfigured.address() as AddressInfo;
+  try {
+    const response = await fetch('http://127.0.0.1:' + address.port + '/api/providers/geocode', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'Melbourne' }),
+    });
+    assert.equal(response.status, 503);
+  } finally {
+    await new Promise<void>((resolve, reject) => unconfigured.close(error => error ? reject(error) : resolve()));
+  }
+
+  const failing = createServer(createHandler({ providers: {
+    geocoding: { search: async () => { throw new Error('upstream detail must not leak'); } },
+  } }));
+  await new Promise<void>(resolve => failing.listen(0, '127.0.0.1', resolve));
+  const failingAddress = failing.address() as AddressInfo;
+  try {
+    const response = await fetch('http://127.0.0.1:' + failingAddress.port + '/api/providers/geocode', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'Melbourne' }),
+    });
+    assert.equal(response.status, 502);
+    assert.doesNotMatch(await response.text(), /upstream detail/);
+  } finally {
+    await new Promise<void>((resolve, reject) => failing.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('unsupported provider capabilities return 422 rather than an upstream failure', async () => {
+  const limited = createServer(createHandler({ providers: {
+    geocoding: { search: async () => { throw new UnsupportedProviderCapabilityError('Proximity bias is unsupported.'); } },
+  } }));
+  await new Promise<void>(resolve => limited.listen(0, '127.0.0.1', resolve));
+  const address = limited.address() as AddressInfo;
+  try {
+    const response = await fetch('http://127.0.0.1:' + address.port + '/api/providers/geocode', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'Melbourne', near: { latitude: -37.8, longitude: 144.9 } }),
+    });
+    assert.equal(response.status, 422);
+  } finally {
+    await new Promise<void>((resolve, reject) => limited.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test('invalid provider response envelopes return 502', async () => {
+  const invalid = createServer(createHandler({ providers: {
+    geocoding: { search: async () => ({ data: [], metadata: { provider: '', retrievedAt: 'not-a-date' } }) as never },
+  } }));
+  await new Promise<void>(resolve => invalid.listen(0, '127.0.0.1', resolve));
+  const address = invalid.address() as AddressInfo;
+  try {
+    const response = await fetch('http://127.0.0.1:' + address.port + '/api/providers/geocode', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'Melbourne' }),
+    });
+    assert.equal(response.status, 502);
+  } finally {
+    await new Promise<void>((resolve, reject) => invalid.close(error => error ? reject(error) : resolve()));
+  }
+});

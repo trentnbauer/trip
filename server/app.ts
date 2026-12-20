@@ -8,6 +8,7 @@ import { handleTripExportApi } from './trips/export-api.ts';
 import { handleTripRevisionApi } from './trips/revision-api.ts';
 import { handleTripRouteLegApi } from './trips/route-legs-api.ts';
 import type { TripStore } from './trips/store.ts';
+import { handleProviderApi, type ProviderApiOptions } from './providers/api.ts';
 
 // The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
 export const version = process.env.APP_VERSION || 'dev';
@@ -21,6 +22,7 @@ export const acceptLangs = (h = ''): string[] => h.split(',').map((x) => x.split
 
 export interface AppOptions {
   tripStore?: TripStore;
+  providers?: ProviderApiOptions;
 }
 
 export function createHandler(options: AppOptions = {}) {
@@ -28,7 +30,7 @@ export function createHandler(options: AppOptions = {}) {
     // shortcut: the browser's languages only; once there are accounts, use the person's saved choice first (langOf in lib/i18n.ts).
     const langs = acceptLangs(req.headers['accept-language']), l = resolveLang(undefined, langs);
     inLang(l, localeFor(l, langs), () => {
-      void route(req, res, options.tripStore).catch(() => {
+      void route(req, res, options).catch(() => {
         if (res.headersSent) {
           res.destroy();
           return;
@@ -43,7 +45,8 @@ export function createHandler(options: AppOptions = {}) {
 /** Default handler retained for health checks and tests that do not need a trip database. */
 export const handle = createHandler();
 
-async function route(req: IncomingMessage, res: ServerResponse, tripStore?: TripStore): Promise<void> {
+async function route(req: IncomingMessage, res: ServerResponse, options: AppOptions): Promise<void> {
+  const tripStore = options.tripStore;
   const path = (req.url ?? '/').split('?')[0];
   if (req.method === 'GET' || req.method === 'HEAD') {
     const assets: Record<string, { file: string; type: string }> = {
@@ -63,6 +66,7 @@ async function route(req: IncomingMessage, res: ServerResponse, tripStore?: Trip
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
+  if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore)) return;
   if (await handleTripRouteLegApi(req, res, tripStore)) return;
   if (await handleTripExportApi(req, res, tripStore)) return;
