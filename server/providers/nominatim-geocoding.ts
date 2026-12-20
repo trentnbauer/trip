@@ -1,5 +1,5 @@
 import type { Location } from '../trips/model.ts';
-import type { GeocodingProvider, GeocodingSearch, ProviderResponse } from './contracts.ts';
+import { UnsupportedProviderCapabilityError, type GeocodingProvider, type GeocodingSearch, type ProviderResponse } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
@@ -84,7 +84,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
   async search(input: GeocodingSearch): Promise<ProviderResponse<Location[]>> {
     if (!input || typeof input.query !== 'string' || !input.query.trim()) throw new TypeError('A geocoding query is required.');
     if (input.query.length > 200) throw new RangeError('Geocoding queries must be 200 characters or fewer.');
-    if (input.near) throw new Error('Nominatim proximity bias is not implemented by this adapter.');
+    if (input.near) throw new UnsupportedProviderCapabilityError('Nominatim proximity bias is not implemented by this adapter.');
     const limit = input.limit ?? 5;
     if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new RangeError('Nominatim result limits must be between 1 and 10.');
 
