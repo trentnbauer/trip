@@ -48,6 +48,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
+- [ ] Check scheduled AI suggestion visits against source-published opening hours, returning unknown for missing or unsupported data.
+
 ### Not started
 
 - [x] Implement a Nominatim-compatible geocoding provider adapter (PR #42).
