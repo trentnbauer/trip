@@ -307,7 +307,7 @@ test('uses the photography-specific visit duration when scheduling photography c
       metadata: providerMetadata,
     }),
   };
-  const { origin, tripId } = await startSuggestionApi(t, { requiredStops: [], places, routing });
+  const { origin, tripId } = await startSuggestionApi(t, { requiredStops: [], includeSavedStop: false, places, routing });
   const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?visitDurationMinutes=45&photographyVisitDurationMinutes=90', { method: 'POST' });
   assert.equal(response.status, 200);
   const body = await response.json() as { daySchedules: { days: Array<{ dayNumber: number; schedule: { stops: Array<{ visitDurationMinutes: number }> } }> } };
