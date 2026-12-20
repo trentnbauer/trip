@@ -9,7 +9,7 @@ COPY package.json ./
 #     npm ci --omit=dev
 COPY lib ./lib
 COPY server ./server
-COPY scripts ./scripts
+COPY scripts/trip-db-scheduler.ts ./scripts/trip-db-scheduler.ts
 COPY web ./web
 # The app runs as the unprivileged "node" user, so it must own the data folders (a fresh named volume copies this ownership).
 RUN mkdir -p /data /backups && chown node:node /data /backups && chmod 0700 /backups

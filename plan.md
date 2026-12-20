@@ -66,14 +66,15 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Improve AI geographic day grouping prompts and meal-window schedule warnings (PR #72).
 - [x] Provide default attraction and meal candidate categories for AI suggestions when no trip interests are selected (PR #73).
 
-### In progress or awaiting merge
+### Completed implementation
 
 - [x] Require explicit confirmation before applying AI drafts with missed meal windows or daily driving target warnings (PR #75).
-- [ ] Add a Docker Compose backup sidecar with configurable schedule and local retention.
+- [x] Request toll-free routes during AI itinerary route verification and report unsupported providers clearly (PR #77).
 
 ### In progress or awaiting merge
 
-- [ ] Request toll-free routes during AI itinerary route verification and report unsupported providers clearly.
+- [ ] Add a Docker Compose backup sidecar with configurable schedule and local retention (PR #76; awaiting the image packaging fix in PR #78).
+- [ ] Fix Docker build context packaging for the scheduled backup sidecar (PR #78).
 
 ### Not started
 
