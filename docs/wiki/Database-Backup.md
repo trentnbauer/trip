@@ -64,7 +64,7 @@ An optional `remote-backup` Compose profile copies completed backup files to a r
    ```sh
    mkdir -p rclone-config
    sudo chown 1000:1000 rclone-config
-chmod 700 rclone-config
+   chmod 700 rclone-config
    ```
 
 2. Create an rclone remote named `trip-remote` using the pinned rclone image:
