@@ -6,6 +6,7 @@
 - [Provider integration](Provider-Integration)
 - [Export API](Export-API)
 - [Revision API](Revision-API)
+- [AI suggestions](AI-Suggestions)
 - [Environment variables](Environment-variables)
 - [Versions and releases](Versions-and-releases)
 - [Translating](Translating)
