@@ -45,7 +45,18 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Connect AI suggestions to shared retries, timeouts and validated-response caching (PR #35).
 - [x] Add HTTP endpoints to persist and retrieve route legs (PR #34).
 - [x] Add verified SQLite backup and restore utilities and CLI (PR #36).
-- [x] Complete AI suggestion generation, route/day scheduling, opening-hours checks and atomic acceptance/persistence (PRs #47–#54).
+- [x] Implement a Nominatim-compatible geocoding provider adapter (PR #42).
+- [x] Implement a places provider adapter (PR #43).
+- [x] Implement an OSRM-compatible routing provider adapter (PR #41).
+- [x] Wire provider caching and request execution into geocoding, places and routing adapters with source freshness, attribution and failure handling (PR #44).
+- [x] Expose configured provider adapters through validated HTTP API endpoints (PR #45).
+- [x] Expose calculated day schedules from persisted route estimates through the HTTP API (PR #46).
+- [x] Generate non-persistent AI itinerary suggestions from provider-backed place candidates (PR #47).
+- [x] Verify suggested routes and daily driving totals with a configured routing provider (PR #48).
+- [x] Check scheduled AI suggestion visits against source-published opening hours, returning unknown for missing or unsupported data (PR #52).
+- [x] Apply verified AI itinerary drafts atomically with revision history and warning confirmation (PR #54).
+- [x] Estimate trip fuel consumption and cost from route distance, vehicle consumption and fuel price (PR #37).
+- [x] Add a map-first web interface for trip, day and stop management, history and exports (PR #39).
 
 ### In progress or awaiting merge
 
