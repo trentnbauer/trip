@@ -35,6 +35,39 @@ services:
       - data:/data
       - backups:/backups
 
+  backup:
+    # Runs the same release image as the app, sharing only its database and backup volumes.
+    image: ${APP_IMAGE:-ghcr.io/__owner__/__app__:latest}
+    build: .
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    command: ["node", "scripts/trip-db-scheduler.ts"]
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      DATA_DIR: /data
+      BACKUP_DIR: /backups
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.kill(1,0)"]
+      interval: 1m
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    volumes:
+      - data:/data
+      - backups:/backups
+
 volumes:
   data:
   backups:
