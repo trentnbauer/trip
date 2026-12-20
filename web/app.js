@@ -25,12 +25,13 @@ function googleMapsStopUrl(stop){
 }
 function googleMapsRouteUrls(day){
   const entries=state.stops.get(day.id)||[];
-  if(!entries.length||!state.trip)return[];
+  if(!state.trip)return[];
   const dayIndex=state.days.findIndex(item=>item.id===day.id);
   const previousEntries=dayIndex>0?(state.stops.get(state.days[dayIndex-1].id)||[]):[];
-  const start=day.startLocation||(dayIndex===0?state.trip.startLocation:previousEntries[previousEntries.length-1]?.stop.location)||entries[0].stop.location;
-  const lastStop=entries[entries.length-1].stop;
-  const end=day.endLocation||(dayIndex===state.days.length-1&&state.trip.endLocation?state.trip.endLocation:lastStop.location);
+  const start=day.startLocation||(dayIndex===0?state.trip.startLocation:previousEntries[previousEntries.length-1]?.stop.location)||entries[0]?.stop.location||state.trip.startLocation;
+  const lastStop=entries.length?entries[entries.length-1].stop:undefined;
+  const end=day.endLocation||(dayIndex===state.days.length-1&&state.trip.endLocation?state.trip.endLocation:lastStop?.location);
+  if(!start||!end)return[];
   const allPoints=[start,...entries.map(entry=>entry.stop.location),end];
   const points=allPoints.filter((point,index)=>index===0||point.latitude!==allPoints[index-1].latitude||point.longitude!==allPoints[index-1].longitude);
   if(points.length<2)return[];
