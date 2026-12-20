@@ -1,0 +1,161 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { tl } from '../../lib/i18n.ts';
+import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
+import type { GeocodingProvider, PlacesProvider, ProviderResponse, RouteOptions, RoutingProvider } from './contracts.ts';
+
+export interface ProviderApiOptions {
+  geocoding?: GeocodingProvider;
+  places?: PlacesProvider;
+  routing?: RoutingProvider;
+}
+const MAX_BODY_BYTES = 1024 * 1024;
+const categories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
+const interests = new Set<TripInterest>(['scenic', 'coastal', 'photography', 'food', 'history', 'nature', 'architecture', 'wildlife']);
+const roadSurfaces = new Set<RoadSurfacePreference>(['any', 'sealed_preferred', 'sealed_only', 'unsealed_preferred']);
+
+class RequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const contentType = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') throw new RequestError(415, tl('Content-Type must be application/json'));
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let tooLarge = false;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) { tooLarge = true; continue; }
+    if (!tooLarge) chunks.push(buffer);
+  }
+  if (tooLarge) throw new RequestError(413, tl('Request body is too large'));
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown; }
+  catch { throw new RequestError(400, tl('Invalid JSON request body')); }
+}
+function parseCoordinates(value: unknown, field: string): Coordinates {
+  if (!isRecord(value) || typeof value.latitude !== 'number' || !Number.isFinite(value.latitude)
+    || value.latitude < -90 || value.latitude > 90 || typeof value.longitude !== 'number'
+    || !Number.isFinite(value.longitude) || value.longitude < -180 || value.longitude > 180) {
+    throw new RequestError(400, tl('Validation failed') + ': ' + field);
+  }
+  return { latitude: value.latitude, longitude: value.longitude };
+}
+function parseLocation(value: unknown, field: string): Location {
+  const coordinates = parseCoordinates(value, field);
+  if (!isRecord(value) || typeof value.label !== 'string' || !value.label.trim() || value.label.length > 200) {
+    throw new RequestError(400, tl('Validation failed') + ': ' + field + '.label');
+  }
+  if (value.providerPlaceId !== undefined && (typeof value.providerPlaceId !== 'string' || value.providerPlaceId.length > 256)) {
+    throw new RequestError(400, tl('Validation failed') + ': ' + field + '.providerPlaceId');
+  }
+  return {
+    ...coordinates,
+    label: value.label.trim(),
+    ...(typeof value.providerPlaceId === 'string' ? { providerPlaceId: value.providerPlaceId } : {}),
+  };
+}
+function parseLimit(value: unknown, fallback: number, max: number): number {
+  const limit = value === undefined ? fallback : value;
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > max) {
+    throw new RequestError(400, tl('Validation failed') + ': limit');
+  }
+  return limit;
+}
+function parseGeocodingInput(value: unknown) {
+  if (!isRecord(value) || typeof value.query !== 'string' || !value.query.trim() || value.query.length > 200) {
+    throw new RequestError(400, tl('Validation failed') + ': query');
+  }
+  return {
+    query: value.query.trim(),
+    ...(value.near === undefined ? {} : { near: parseCoordinates(value.near, 'near') }),
+    limit: parseLimit(value.limit, 5, 10),
+  };
+}
+function parsePlacesInput(value: unknown) {
+  if (!isRecord(value) || typeof value.query !== 'string' || value.query.length > 120) {
+    throw new RequestError(400, tl('Validation failed') + ': query');
+  }
+  const near = parseCoordinates(value.near, 'near');
+  const radiusMetres = value.radiusMetres === undefined ? 5000 : value.radiusMetres;
+  if (typeof radiusMetres !== 'number' || !Number.isInteger(radiusMetres) || radiusMetres < 100 || radiusMetres > 20_000) {
+    throw new RequestError(400, tl('Validation failed') + ': radiusMetres');
+  }
+  const parseEnumList = <T extends string>(items: unknown, allowed: Set<T>, field: string): T[] | undefined => {
+    if (items === undefined) return undefined;
+    if (!Array.isArray(items) || items.length > 30 || items.some(item => typeof item !== 'string' || !allowed.has(item as T))) {
+      throw new RequestError(400, tl('Validation failed') + ': ' + field);
+    }
+    return [...new Set(items as T[])];
+  };
+  return {
+    query: value.query.trim(),
+    near,
+    radiusMetres,
+    categories: parseEnumList(value.categories, categories, 'categories'),
+    interests: parseEnumList(value.interests, interests, 'interests'),
+    limit: parseLimit(value.limit, 20, 50),
+  };
+}
+function parseRouteInput(value: unknown): { from: Location; to: Location; options: RouteOptions } {
+  if (!isRecord(value) || !isRecord(value.options) || typeof value.options.avoidTolls !== 'boolean'
+    || typeof value.options.roadSurface !== 'string' || !roadSurfaces.has(value.options.roadSurface as RoadSurfacePreference)) {
+    throw new RequestError(400, tl('Validation failed') + ': options');
+  }
+  return {
+    from: parseLocation(value.from, 'from'),
+    to: parseLocation(value.to, 'to'),
+    options: { avoidTolls: value.options.avoidTolls, roadSurface: value.options.roadSurface as RoadSurfacePreference },
+  };
+}
+
+/** Handles POST /api/providers/{geocode,places,route}. Providers are injected by the server configuration. */
+export async function handleProviderApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  providers: ProviderApiOptions = {},
+): Promise<boolean> {
+  const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
+  const operation = pathname === '/api/providers/geocode' ? 'geocode'
+    : pathname === '/api/providers/places' ? 'places'
+      : pathname === '/api/providers/route' ? 'route' : undefined;
+  if (!operation) return false;
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { error: tl('Method not allowed') });
+    res.setHeader('allow', 'POST');
+    return true;
+  }
+  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' ? providers.places : providers.routing;
+  if (!provider) {
+    sendJson(res, 503, { error: tl('Internal server error') });
+    return true;
+  }
+  try {
+    const body = await readJsonBody(req);
+    let result: ProviderResponse<unknown>;
+    if (operation === 'geocode') result = await providers.geocoding!.search(parseGeocodingInput(body));
+    else if (operation === 'places') result = await providers.places!.search(parsePlacesInput(body));
+    else {
+      const input = parseRouteInput(body);
+      result = await providers.routing!.route(input.from, input.to, input.options);
+    }
+    sendJson(res, 200, result);
+    return true;
+  } catch (error) {
+    if (error instanceof RequestError) sendJson(res, error.status, { error: error.message });
+    else sendJson(res, 502, { error: tl('Internal server error') });
+    return true;
+  }
+}
