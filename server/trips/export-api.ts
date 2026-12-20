@@ -76,6 +76,7 @@ export async function handleTripExportApi(
   const exportDays = days.map(day => ({
     dayNumber: day.dayNumber,
     stops: store.listDayStops(day.id).map(({ association, stop }) => ({ association, stop })),
+    routeLegs: store.listRouteLegs(day.id),
   }));
   const slug = filenameSlug(trip.name);
 
