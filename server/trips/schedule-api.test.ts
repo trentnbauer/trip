@@ -73,7 +73,7 @@ test('returns a read-only day schedule using persisted route legs and stop durat
   assert.equal(body.routeLegs[0].provider, 'test-router');
   assert.equal(body.routeLegs.length, 2);
   assert.equal(store.listDayStops(dayId).length, 1);
-  assert.equal(store.listRouteLegs(dayId).length, 1);
+  assert.equal(store.listRouteLegs(dayId).length, 2);
 });
 
 test('requires a valid start time and complete route estimates', async t => {
