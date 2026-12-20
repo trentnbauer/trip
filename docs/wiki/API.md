@@ -75,6 +75,12 @@ Only supplied fields are changed. Supported fields are `name`, `status`, `startD
 
 A successful update returns `200 OK` with the updated trip.
 
+### Duplicate a trip
+
+`POST /api/trips/{id}/duplicate`
+
+Creates an independent copy of the trip, including its days, stop records, stop ordering, lock state, planned arrival/departure times and route-leg snapshots. The copy receives new trip/day/stop/association/route-leg IDs, starts in `draft` status and is named `Copy of {source name}`. A new initial revision is created for the copy. The source trip is not modified. Returns `201 Created` with a `Location` header and `{ "trip": ... }`, or `404 Not Found` when the source does not exist.
+
 ### Delete a trip
 
 `DELETE /api/trips/{id}`

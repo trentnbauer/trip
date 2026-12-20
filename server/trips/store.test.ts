@@ -632,3 +632,96 @@ test('rejects applying a stale suggestion or one that moves an existing saved st
   assert.equal(store.listDayStops(day.id).length, 1);
   assert.equal(store.listDayStops(day.id)[0].stop.id, saved.id);
 });
+
+test('duplicates a trip with new IDs while preserving days, stops, route legs and preferences', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-duplicate-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const source = store.create(validInput());
+  const start = source.startLocation;
+  const finish = source.endLocation!;
+  const firstDay = store.createDay(source.id, {
+    dayNumber: 1,
+    date: '2027-03-12',
+    startLocation: start,
+    endLocation: finish,
+    notes: 'First day notes',
+  });
+  const secondDay = store.createDay(source.id, {
+    dayNumber: 2,
+    date: '2027-03-13',
+    notes: 'Second day notes',
+  });
+  const stop = store.createStop({
+    placeId: 'osm:node:123',
+    name: 'Lookout',
+    category: 'scenic_lookout',
+    location: { label: 'Lookout', latitude: -37.9, longitude: 145.1 },
+    description: 'A scenic stop',
+    durationMinutes: 40,
+    notes: 'Bring camera',
+    origin: 'imported',
+  });
+  store.addStopToDay(firstDay.id, stop.id, 1);
+  store.addStopToDay(secondDay.id, stop.id, 1);
+  const raw = new DatabaseSync(join(directory, 'trips.sqlite'));
+  raw.prepare('UPDATE trip_day_stops SET planned_arrival = ?, planned_departure = ?, locked = 1 WHERE trip_day_id = ? AND stop_id = ?')
+    .run('11:15', '11:55', firstDay.id, stop.id);
+  raw.close();
+  store.replaceRouteLegs(firstDay.id, [{
+    order: 1,
+    toStopId: stop.id,
+    fromLocation: start,
+    toLocation: stop.location,
+    distanceMetres: 12_345,
+    durationSeconds: 987,
+    provider: 'test-router',
+    calculatedAt: '2026-12-20T00:00:00.000Z',
+    geometry: 'encoded-polyline',
+  }]);
+
+  const duplicate = store.duplicateTrip(source.id);
+  assert.ok(duplicate);
+  assert.notEqual(duplicate.id, source.id);
+  assert.equal(duplicate.name, 'Copy of ' + source.name);
+  assert.equal(duplicate.status, 'draft');
+  assert.equal(duplicate.startDate, source.startDate);
+  assert.equal(duplicate.endDate, source.endDate);
+  assert.deepEqual(duplicate.startLocation, source.startLocation);
+  assert.deepEqual(duplicate.endLocation, source.endLocation);
+  assert.deepEqual(duplicate.preferences, source.preferences);
+
+  const copiedDays = store.listDays(duplicate.id);
+  assert.equal(copiedDays.length, 2);
+  assert.notEqual(copiedDays[0].id, firstDay.id);
+  assert.equal(copiedDays[0].notes, 'First day notes');
+  assert.deepEqual(copiedDays[0].startLocation, start);
+  assert.equal(copiedDays[1].notes, 'Second day notes');
+
+  const copiedFirstStops = store.listDayStops(copiedDays[0].id);
+  const copiedSecondStops = store.listDayStops(copiedDays[1].id);
+  assert.equal(copiedFirstStops.length, 1);
+  assert.equal(copiedSecondStops.length, 1);
+  const copiedStop = copiedFirstStops[0].stop;
+  assert.notEqual(copiedStop.id, stop.id);
+  assert.equal(copiedSecondStops[0].stop.id, copiedStop.id);
+  assert.equal(copiedStop.placeId, stop.placeId);
+  assert.equal(copiedStop.name, stop.name);
+  assert.equal(copiedStop.notes, stop.notes);
+  assert.equal(copiedStop.origin, stop.origin);
+  assert.equal(copiedStop.description, stop.description);
+  assert.equal(copiedStop.durationMinutes, stop.durationMinutes);
+  assert.equal(copiedFirstStops[0].association.plannedArrival, '11:15');
+  assert.equal(copiedFirstStops[0].association.plannedDeparture, '11:55');
+  assert.equal(copiedFirstStops[0].association.locked, true);
+
+  const copiedLegs = store.listRouteLegs(copiedDays[0].id);
+  assert.equal(copiedLegs.length, 1);
+  assert.notEqual(copiedLegs[0].id, store.listRouteLegs(firstDay.id)[0].id);
+  assert.equal(copiedLegs[0].toStopId, copiedStop.id);
+  assert.equal(copiedLegs[0].distanceMetres, 12_345);
+  assert.equal(copiedLegs[0].geometry, 'encoded-polyline');
+  assert.equal(store.listRevisions(duplicate.id).length, 1);
+  assert.equal(store.listRevisions(duplicate.id)[0].reason, 'Trip duplicated');
+});

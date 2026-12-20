@@ -37,6 +37,7 @@
  "The suggested day schedule extends past midnight and needs a later start or shorter itinerary.": "The suggested day schedule extends past midnight and needs a later start or shorter itinerary.",
  "The suggested itinerary exceeds the configured daily driving maximum.": "The suggested itinerary exceeds the configured daily driving maximum.",
  "The trip changed after this suggestion was generated. Generate a new suggestion before applying it.": "The trip changed after this suggestion was generated. Generate a new suggestion before applying it.",
+ "The trip could not be duplicated safely.": "The trip could not be duplicated safely.",
  "This suggestion has warnings that need confirmation before applying.": "This suggestion has warnings that need confirmation before applying.",
  "Trip storage is unavailable": "Trip storage is unavailable",
  "Validation failed": "Validation failed",

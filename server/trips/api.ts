@@ -107,6 +107,32 @@ export async function handleTripApi(
       return true;
     }
 
+    if (parts.length === 2 && parts[1] === 'duplicate') {
+      if (req.method !== 'POST') {
+        methodNotAllowed(res, ['POST']);
+        return true;
+      }
+      if (!store.get(tripId)) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
+      try {
+        const trip = store.duplicateTrip(tripId);
+        if (!trip) {
+          sendJson(res, 404, { error: tl('Not found') });
+          return true;
+        }
+        sendJson(res, 201, { trip }, { location: `/api/trips/${encodeURIComponent(trip.id)}` });
+      } catch (error) {
+        if (error instanceof TypeError || error instanceof RangeError) {
+          sendJson(res, 422, { error: tl('The trip could not be duplicated safely.') });
+          return true;
+        }
+        throw error;
+      }
+      return true;
+    }
+
     if (parts.length === 2 && parts[1] === 'days') {
       if (!store.get(tripId)) {
         sendJson(res, 404, { error: tl('Not found') });
