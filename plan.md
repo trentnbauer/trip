@@ -69,11 +69,12 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 ### In progress or awaiting merge
 
 - [ ] Require explicit confirmation before applying AI drafts with missed meal windows or daily driving target warnings.
+- [ ] Add a Docker Compose backup sidecar with configurable schedule and local retention.
 
 ### Not started
 
 - [ ] Day-by-day itinerary generation and constraint scheduling.
-- [ ] Automate scheduled backups, retention and remote replication.
+- [ ] Automate scheduled backups, retention and remote replication (including remote replication).
 
 ## 1. Product direction
 

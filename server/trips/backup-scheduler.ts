@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { backupTripDatabase, resolveBackupPath } from './backup.ts';
+
+export interface BackupSchedulerConfig {
+  databasePath: string;
+  backupDirectory: string;
+  intervalHours: number;
+  retentionDays: number;
+  runOnStart: boolean;
+}
+
+function positiveInteger(value: string | undefined, fallback: number, name: string, maximum: number): number {
+  if (value === undefined || value === '') return fallback;
+  if (!/^\d+$/.test(value)) throw new TypeError(name + ' must be a whole number.');
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maximum) {
+    throw new RangeError(name + ' must be between 1 and ' + maximum + '.');
+  }
+  return parsed;
+}
+
+export function parseBackupSchedulerConfig(args: string[] = process.argv.slice(2), env: Record<string, string | undefined> = process.env): BackupSchedulerConfig {
+  const values = new Map<string, string>();
+  for (const arg of args) {
+    const match = arg.match(/^--(interval-hours|retention-days|run-on-start)=(.+)$/);
+    if (!match) throw new TypeError('Unknown backup scheduler option: ' + arg);
+    if (values.has(match[1])) throw new TypeError('Backup scheduler options must not be repeated.');
+    values.set(match[1], match[2]);
+  }
+  const runOnStartValue = (values.get('run-on-start') ?? 'true').toLowerCase();
+  if (runOnStartValue !== 'true' && runOnStartValue !== 'false') {
+    throw new TypeError('--run-on-start must be true or false.');
+  }
+  return {
+    databasePath: join(env.DATA_DIR || '/data', 'trips.sqlite'),
+    backupDirectory: env.BACKUP_DIR || '/backups',
+    intervalHours: positiveInteger(values.get('interval-hours'), 24, '--interval-hours', 8760),
+    retentionDays: positiveInteger(values.get('retention-days'), 30, '--retention-days', 3650),
+    runOnStart: runOnStartValue === 'true',
+  };
+}
+
+function backupFilename(now: Date): string {
+  const timestamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  return 'trip-' + timestamp + '-' + randomUUID().slice(0, 8) + '.sqlite';
+}
+
+/** Delete only regular Trip-managed backup files older than the configured retention window. */
+export function pruneOldTripBackups(directory: string, retentionDays: number, now = Date.now()): string[] {
+  if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
+    throw new RangeError('Backup retention must be between 1 and 3650 days.');
+  }
+  if (!existsSync(directory)) return [];
+  const cutoff = now - retentionDays * 24 * 60 * 60 * 1000;
+  const removed: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isFile() || !/^trip-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite$/.test(entry.name)) continue;
+    const path = join(directory, entry.name);
+    if (statSync(path).mtimeMs >= cutoff) continue;
+    unlinkSync(path);
+    removed.push(path);
+  }
+  return removed;
+}
+
+export interface BackupCycleResult {
+  backupPath: string;
+  removedBackups: string[];
+}
+
+/** Create and verify a fresh SQLite snapshot, then prune expired Trip-managed backups. */
+export function runBackupCycle(config: Pick<BackupSchedulerConfig, 'databasePath' | 'backupDirectory' | 'retentionDays'>, now = new Date()): BackupCycleResult {
+  mkdirSync(config.backupDirectory, { recursive: true, mode: 0o700 });
+  const backupPath = resolveBackupPath(config.backupDirectory, backupFilename(now));
+  backupTripDatabase(config.databasePath, backupPath);
+  const removedBackups = pruneOldTripBackups(config.backupDirectory, config.retentionDays, now.getTime());
+  return { backupPath, removedBackups };
+}
+
+const delay = (milliseconds: number) => new Promise<void>(resolve => setTimeout(resolve, milliseconds));
+
+/** Runs an initial backup (by default), then repeats at the configured interval. */
+export async function runBackupScheduler(config = parseBackupSchedulerConfig()): Promise<never> {
+  const run = () => {
+    try {
+      const result = runBackupCycle(config);
+      console.log('Backup created: ' + result.backupPath);
+      if (result.removedBackups.length) console.log('Expired backups removed: ' + result.removedBackups.length);
+    } catch (error) {
+      console.error('Scheduled backup failed: ' + (error instanceof Error ? error.message : 'Unknown error'));
+    }
+  };
+  if (config.runOnStart) run();
+  while (true) {
+    await delay(config.intervalHours * 60 * 60 * 1000);
+    run();
+  }
+}

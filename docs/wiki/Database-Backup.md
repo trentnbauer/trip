@@ -1,6 +1,6 @@
 # Database backup and restore
 
-The backend provides a verified SQLite backup utility and CLI. Backups are separate files; no automatic schedule or retention policy is configured.
+The backend provides a verified SQLite backup utility and CLI. Docker Compose also runs a separate backup sidecar that creates scheduled backups and prunes expired Trip-managed backup files. Remote replication is not included yet.
 
 ## Create a backup
 
@@ -28,3 +28,27 @@ The backup is verified before replacement. If a target database already exists, 
 - Store backup files on a separate volume or remote backup target for disaster recovery.
 - Test restores periodically; a backup file existing is not proof that an application-level recovery will succeed.
 - The utility does not encrypt, schedule, upload, prune or rotate backups. Those are deployment responsibilities and follow-up work.
+
+
+## Automatic backups with Docker Compose
+
+The `backup` service runs the same application image as a separate, unprivileged container. It waits for the app health check, mounts the SQLite data volume and the backup volume, and has no network access. It creates a backup when it starts (by default), then repeats at the configured interval.
+
+Set the schedule in the `backup` service's `command` in `compose.yaml`:
+
+| Option | Default | Meaning |
+| --- | ---: | --- |
+| `--interval-hours` | `24` | Hours between backup runs (1–8760). |
+| `--retention-days` | `30` | Remove Trip-managed backup files older than this many days (1–3650). |
+| `--run-on-start` | `true` | Create a backup immediately when the sidecar starts. |
+
+Backups are written to the Compose `backups` volume as timestamped `trip-*.sqlite` files. Retention only deletes regular files matching that naming convention; unrelated files and directories are left alone. A new backup is integrity-checked before old backups are pruned.
+
+Check the sidecar with:
+
+```sh
+docker compose logs backup
+docker compose ps backup
+```
+
+The backup volume is separate from the live database volume, but it is still on the same Docker host. It is not a substitute for off-host replication. Keep an independent copy of important backups until remote replication is configured.
