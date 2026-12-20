@@ -29,5 +29,9 @@ export function parseTripDayUpdate(input: unknown, existing: TripDay): Validatio
   });
   if (!parsed.ok) issues.push(...parsed.issues);
   if (issues.length || !parsed.ok) return { ok: false, issues };
-  return { ok: true, value: parsed.value };
+  const value: TripDayUpdateInput = { ...parsed.value };
+  if (has('date') && input.date === null) value.date = undefined;
+  if (has('startLocation') && input.startLocation === null) value.startLocation = undefined;
+  if (has('endLocation') && input.endLocation === null) value.endLocation = undefined;
+  return { ok: true, value };
 }
