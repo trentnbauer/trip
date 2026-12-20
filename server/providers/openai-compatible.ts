@@ -15,15 +15,19 @@ export interface OpenAICompatibleProviderOptions {
 }
 
 export class ProviderHttpError extends Error {
-  constructor(readonly status: number) {
+  readonly status: number;
+  constructor(status: number) {
     super(`AI provider returned HTTP ${status}.`);
+    this.status = status;
     this.name = 'ProviderHttpError';
   }
 }
 
 export class AiSuggestionValidationError extends Error {
-  constructor(readonly issues: ValidationIssue[]) {
+  readonly issues: ValidationIssue[];
+  constructor(issues: ValidationIssue[]) {
     super('AI provider returned a suggestion that violates itinerary constraints.');
+    this.issues = issues;
     this.name = 'AiSuggestionValidationError';
   }
 }
