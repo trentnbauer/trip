@@ -47,6 +47,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
+- [ ] Add clock-time schedule previews to AI itinerary suggestions, using route estimates and explicit visit-duration assumptions.
 
 ### Not started
 
