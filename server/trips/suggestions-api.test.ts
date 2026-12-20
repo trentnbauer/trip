@@ -8,7 +8,7 @@ import { createHandler } from '../app.ts';
 import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
 import type { Place } from './model.ts';
-import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type ItinerarySuggestionProvider, type PlacesProvider, type RoutingProvider } from '../providers/contracts.ts';
+import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type ItinerarySuggestionProvider, type PlacesProvider, type PlacesSearch, type RoutingProvider } from '../providers/contracts.ts';
 
 const place = (id: string, name: string): Place => ({
   id, name, category: 'scenic_lookout',
