@@ -75,8 +75,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add fuel estimate controls to the map-first interface, remembering user-entered consumption and price per trip (PR #85).
 - [x] Add Google Maps links for individual stops and day routes, splitting longer routes within mobile waypoint limits (PR #87).
 - [ ] Expand photography-interest discovery with photo-relevant OpenStreetMap place categories.
-- [ ] Add GPX export for ordered trip-day route points.
-- [ ] Add provider-backed route alternatives and a comparison API for route choices.
+- [x] Add GPX export for ordered trip-day route points (PR #95).
+- [x] Add provider-backed route alternatives and a comparison API for route choices (PR #93).
 
 ### In progress or awaiting merge
 
