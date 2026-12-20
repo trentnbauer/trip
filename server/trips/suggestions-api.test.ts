@@ -445,3 +445,35 @@ test('searches default attraction and meal categories when no trip interests are
   assert.ok(search.categories?.includes('attraction'));
   assert.ok(search.categories?.includes('lunch'));
 });
+
+test('requires confirmation before applying a schedule that misses a meal window or driving target', async t => {
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 120_000, durationSeconds: 4 * 60 * 60, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const { origin, tripId, store } = await startSuggestionApi(t, { routing, includeSavedStop: false });
+  const generated = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(generated.status, 200);
+  const draft = await generated.json() as { draftId: string; daySchedules: { warnings: string[] } };
+  assert.ok(draft.daySchedules.warnings.some(warning => warning.includes('No lunch stop was included')));
+  assert.ok(draft.daySchedules.warnings.some(warning => warning.includes('exceeds the daily driving target')));
+
+  const request = (confirmWarnings: boolean) => fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ draftId: draft.draftId, ...(confirmWarnings ? { confirmWarnings: true } : {}) }),
+  });
+  const unconfirmed = await request(false);
+  assert.equal(unconfirmed.status, 409);
+  const warningBody = await unconfirmed.json() as { confirmationRequired: boolean; warnings: string[] };
+  assert.equal(warningBody.confirmationRequired, true);
+  assert.ok(warningBody.warnings.some(warning => warning.includes('No lunch stop was included')));
+  assert.ok(warningBody.warnings.some(warning => warning.includes('exceeds the daily driving target')));
+  assert.equal(store.listDays(tripId).length, 0);
+
+  const confirmed = await request(true);
+  assert.equal(confirmed.status, 200);
+  assert.equal(store.listDays(tripId).length, 1);
+});
