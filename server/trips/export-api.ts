@@ -80,6 +80,20 @@ export async function handleTripExportApi(
   }));
   const slug = filenameSlug(trip.name);
 
+  if (parts[2] === 'itinerary.json') {
+    const document = exportTripJson(trip, days.map(day => ({
+      day,
+      stops: store.listDayStops(day.id),
+      routeLegs: store.listRouteLegs(day.id),
+    })), { selectedDayNumbers });
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-disposition': `attachment; filename="${slug}-itinerary.json"`,
+      'cache-control': 'no-store',
+    }).end(document);
+    return true;
+  }
+
   if (parts[2] === 'google-maps.csv') {
     const csv = exportGoogleMyMapsCsv(exportDays, { selectedDayNumbers });
     res.writeHead(200, {
