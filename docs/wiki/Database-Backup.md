@@ -4,7 +4,7 @@ The backend provides a verified SQLite backup utility and CLI. Backups are separ
 
 ## Create a backup
 
-Stop is not required for a backup. `VACUUM INTO` creates a consistent SQLite snapshot that includes committed WAL data.
+`VACUUM INTO` creates a consistent SQLite snapshot that includes committed WAL data, so the application can generally remain running. A conflicting write transaction can delay or fail the backup; the utility uses a five-second SQLite busy timeout. Run routine backups during lower write activity where practical.
 
 ```sh
 npm run db:backup -- /path/to/trips.sqlite /path/to/backups/trips-2027-01-01.sqlite
