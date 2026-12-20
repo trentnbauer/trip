@@ -28,7 +28,7 @@ function parseDaySpec(value: string): Set<number> | undefined {
   const days = new Set<number>();
   for (const part of value.split(',')) {
     const range = part.trim().split('-');
-    if (range.length > 2 || !range.every(day => day in DAY_INDEX)) return undefined;
+    if (range.length > 2 || !range.every(day => Object.hasOwn(DAY_INDEX, day))) return undefined;
     const start = DAY_INDEX[range[0]];
     const end = DAY_INDEX[range[range.length - 1]];
     if (range.length === 1) days.add(start);
@@ -47,7 +47,7 @@ function parseDaySpec(value: string): Set<number> | undefined {
 
 function parseClock(value: string, allowEndOfDay = false): number | undefined {
   if (allowEndOfDay && value === '24:00') return 1440;
-  if (!/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value)) return undefined;
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return undefined;
   const [hours, minutes] = value.split(':').map(Number);
   return hours * 60 + minutes;
 }
@@ -135,7 +135,9 @@ export function assessSuggestionOpeningHours(
     const schedule = scheduleByDay.get(day.dayNumber);
     if (!schedule) continue;
     const date = dateForDay(trip, tripDays, day.dayNumber);
-    const weekday = date ? new Date(date + 'T00:00:00.000Z').getUTCDay() : undefined;
+    const parsedDate = date ? new Date(date + 'T00:00:00.000Z') : undefined;
+    const weekday = parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date
+      ? parsedDate.getUTCDay() : undefined;
     for (const scheduledStop of schedule.stops) {
       const place = placeById.get(scheduledStop.stopId);
       if (!place) continue;
