@@ -451,7 +451,7 @@ or multi-day trip without relying on manual database changes.
 -   Improve scheduling and opening-hours checks (implemented in PRs #52, #72, #75 and #80).
 -   Add overnight accommodation planning (initial provider-backed candidate support implemented in PR #96; richer overnight planning remains a follow-up).
 -   Improve photography-specific discovery and time allocation.
--   Add additional export formats.
+-   Add additional export formats (GPX export implemented in PR #95; other formats remain future work).
 
 **Exit criteria:** generated itineraries handle realistic daily
 constraints and provide useful alternatives when constraints cannot all
