@@ -1,7 +1,7 @@
-import { runBackupScheduler } from '../server/trips/backup-scheduler.ts';
+import { parseBackupSchedulerConfig, runBackupScheduler } from '../server/trips/backup-scheduler.ts';
 
 try {
-  const config = (await import('../server/trips/backup-scheduler.ts')).parseBackupSchedulerConfig();
+  const config = parseBackupSchedulerConfig();
   console.log('Scheduled backups enabled: every ' + config.intervalHours + ' hour(s), retaining ' + config.retentionDays + ' day(s).');
   await runBackupScheduler(config);
 } catch (error) {
