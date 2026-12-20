@@ -65,7 +65,7 @@ test('warns when driving exceeds the target and maximum', () => {
 });
 
 test('rounds each partial driving minute up', () => {
-  const schedule = buildDaySchedule('08:00', stops().slice(0, 1), [
+  const schedule = buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [
     { toStopId: 'lookout', durationSeconds: 61 },
   ], preferences);
   assert.equal(schedule.stops[0].drivingMinutesFromPrevious, 2);
@@ -73,19 +73,19 @@ test('rounds each partial driving minute up', () => {
 });
 
 test('rejects missing, duplicate and unknown driving-leg references', () => {
-  assert.throws(() => buildDaySchedule('08:00', stops().slice(0, 1), [], preferences), /exactly one driving leg/i);
-  assert.throws(() => buildDaySchedule('08:00', stops().slice(0, 1), [
+  assert.throws(() => buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [], preferences), /exactly one driving leg/i);
+  assert.throws(() => buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [
     { toStopId: 'lookout', durationSeconds: 10 },
     { toStopId: 'lookout', durationSeconds: 20 },
   ], preferences), /exactly one driving leg/i);
-  assert.throws(() => buildDaySchedule('08:00', stops().slice(0, 1), [
+  assert.throws(() => buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [
     { toStopId: 'unknown', durationSeconds: 10 },
   ], preferences), /exactly one driving leg/i);
 });
 
 test('rejects invalid times, durations and stop ordering', () => {
   assert.throws(() => buildDaySchedule('8am', [], [], preferences), /HH:mm/i);
-  const badDuration = stops().slice(0, 1);
+  const badDuration = stops().filter(item => item.stop.id === 'lookout');
   badDuration[0].stop.durationMinutes = -1;
   assert.throws(() => buildDaySchedule('08:00', badDuration, [
     { toStopId: 'lookout', durationSeconds: 60 },
@@ -99,7 +99,7 @@ test('rejects invalid times, durations and stop ordering', () => {
 });
 
 test('rejects a schedule that extends past midnight', () => {
-  assert.throws(() => buildDaySchedule('23:30', stops().slice(0, 1), [
+  assert.throws(() => buildDaySchedule('23:30', stops().filter(item => item.stop.id === 'lookout'), [
     { toStopId: 'lookout', durationSeconds: 3600 },
   ], preferences), /extends beyond midnight/i);
 });
