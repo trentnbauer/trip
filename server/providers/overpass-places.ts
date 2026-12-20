@@ -1,0 +1,230 @@
+import type { Place, StopCategory } from '../trips/model.ts';
+import type { PlacesProvider, PlacesSearch, ProviderResponse } from './contracts.ts';
+import { requestProvider, type ProviderRequestOptions } from './request.ts';
+
+export interface OverpassPlacesProviderOptions {
+  endpoint: string;
+  userAgent: string;
+  request?: ProviderRequestOptions;
+  now?: () => Date;
+  sleep?: (milliseconds: number) => Promise<void>;
+}
+interface Selector { key: string; value?: string }
+interface Element {
+  type?: unknown;
+  id?: unknown;
+  lat?: unknown;
+  lon?: unknown;
+  center?: { lat?: unknown; lon?: unknown };
+  tags?: Record<string, unknown>;
+}
+interface ResponseData { elements?: unknown; remark?: unknown }
+const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+const categorySelectors: Record<StopCategory, Selector[]> = {
+  attraction: [{ key: 'tourism', value: 'attraction' }, { key: 'historic' }],
+  scenic_lookout: [{ key: 'tourism', value: 'viewpoint' }],
+  beach: [{ key: 'natural', value: 'beach' }],
+  photography: [{ key: 'tourism', value: 'viewpoint' }, { key: 'historic' }],
+  cafe: [{ key: 'amenity', value: 'cafe' }],
+  lunch: [{ key: 'amenity', value: 'restaurant' }, { key: 'amenity', value: 'fast_food' }, { key: 'amenity', value: 'cafe' }],
+  dinner: [{ key: 'amenity', value: 'restaurant' }, { key: 'amenity', value: 'fast_food' }],
+  accommodation: ['hotel', 'motel', 'guest_house', 'hostel', 'camp_site'].map(value => ({ key: 'tourism', value })),
+  fuel: [{ key: 'amenity', value: 'fuel' }],
+  rest: [{ key: 'highway', value: 'rest_area' }, { key: 'amenity', value: 'toilets' }],
+};
+const interestSelectors: Record<string, Selector[]> = {
+  scenic: categorySelectors.scenic_lookout,
+  coastal: categorySelectors.beach,
+  photography: categorySelectors.photography,
+  food: [...categorySelectors.cafe, ...categorySelectors.lunch],
+  history: [{ key: 'historic' }],
+  nature: [{ key: 'natural' }],
+  architecture: [{ key: 'building' }],
+  wildlife: [{ key: 'leisure', value: 'bird_hide' }, { key: 'natural' }],
+};
+
+function escapeRegex(value: string): string {
+  return value
+    .replace(/[.*+?^$()|[\]\\]/g, '\\$&')
+    .replace(/[{}]/g, '\\$&')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"');
+}
+
+function buildQuery(input: PlacesSearch, limit: number): string {
+  if (!input.near) throw new TypeError('An approximate location is required for an Overpass places search.');
+  const { latitude, longitude } = input.near;
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90
+    || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    throw new TypeError('The places search location must contain valid latitude and longitude coordinates.');
+  }
+  const radius = input.radiusMetres ?? 5000;
+  if (!Number.isInteger(radius) || radius < 100 || radius > 20_000) {
+    throw new RangeError('Overpass search radius must be between 100 and 20000 metres.');
+  }
+
+  const selectors = new Map<string, Selector>();
+  for (const category of input.categories ?? []) {
+    for (const selector of categorySelectors[category] ?? []) selectors.set(selector.key + '=' + (selector.value ?? '*'), selector);
+  }
+  for (const interest of input.interests ?? []) {
+    for (const selector of interestSelectors[interest] ?? []) selectors.set(selector.key + '=' + (selector.value ?? '*'), selector);
+  }
+  if (!selectors.size) {
+    for (const values of Object.values(categorySelectors)) {
+      for (const selector of values) selectors.set(selector.key + '=' + (selector.value ?? '*'), selector);
+    }
+  }
+
+  const nameFilter = input.query.trim()
+    ? '["name"~"' + escapeRegex(input.query.trim()) + '",i]'
+    : '';
+  const around = '(around:' + radius + ',' + latitude + ',' + longitude + ')';
+  const clauses = [...selectors.values()].map(selector => {
+    const tag = selector.value === undefined
+      ? '["' + selector.key + '"]'
+      : '["' + selector.key + '"="' + selector.value + '"]';
+    return 'nwr' + around + tag + nameFilter + ';';
+  });
+  return '[out:json][timeout:15][maxsize:67108864];(' + clauses.join('') + ');out center tags ' + limit + ';';
+}
+
+function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = []): StopCategory | undefined {
+  if (tags.tourism === 'viewpoint') return 'scenic_lookout';
+  if (tags.natural === 'beach') return 'beach';
+  if (tags.amenity === 'cafe') return 'cafe';
+  if (tags.amenity === 'restaurant' || tags.amenity === 'fast_food') {
+    return requested.includes('dinner') && !requested.includes('lunch') ? 'dinner' : 'lunch';
+  }
+  if (tags.amenity === 'fuel') return 'fuel';
+  if (tags.tourism && ['hotel', 'motel', 'guest_house', 'hostel', 'camp_site'].includes(String(tags.tourism))) return 'accommodation';
+  if (tags.highway === 'rest_area' || tags.amenity === 'toilets') return 'rest';
+  if (tags.historic || tags.tourism === 'attraction' || ['museum', 'gallery', 'theme_park', 'zoo'].includes(String(tags.tourism))
+    || tags.building || tags.leisure === 'bird_hide' || tags.natural) return 'attraction';
+  return undefined;
+}
+
+function parsePlaces(value: unknown, limit: number, requested: StopCategory[] = []): Place[] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Overpass returned an invalid response.');
+  const response = value as ResponseData;
+  if (typeof response.remark === 'string' && response.remark.trim()) {
+    throw new Error('Overpass could not complete the query: ' + response.remark.trim());
+  }
+  if (!Array.isArray(response.elements)) throw new Error('Overpass returned an invalid elements list.');
+
+  const places: Place[] = [];
+  for (const raw of response.elements as Element[]) {
+    if (!raw || typeof raw !== 'object'
+      || !['node', 'way', 'relation'].includes(String(raw.type))
+      || (typeof raw.id !== 'string' && typeof raw.id !== 'number')) continue;
+    const tags = raw.tags && typeof raw.tags === 'object' ? raw.tags : {};
+    const name = typeof tags.name === 'string' ? tags.name.trim() : '';
+    const category = categoryFor(tags, requested);
+    const rawLatitude = raw.lat ?? raw.center?.lat;
+    const rawLongitude = raw.lon ?? raw.center?.lon;
+    const latitude = typeof rawLatitude === 'string' || typeof rawLatitude === 'number' ? Number(rawLatitude) : Number.NaN;
+    const longitude = typeof rawLongitude === 'string' || typeof rawLongitude === 'number' ? Number(rawLongitude) : Number.NaN;
+    if (!name || !category || !Number.isFinite(latitude) || latitude < -90 || latitude > 90
+      || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) continue;
+
+    const providerPlaceId = String(raw.type) + ':' + String(raw.id);
+    const fullAddress = tags['addr:full'];
+    const address = typeof fullAddress === 'string' && fullAddress.trim()
+      ? fullAddress
+      : [tags['addr:housenumber'], tags['addr:street'], tags['addr:suburb'], tags['addr:city'], tags['addr:postcode']]
+        .filter((part): part is string => typeof part === 'string' && !!part.trim()).join(', ');
+    places.push({
+      id: 'overpass:' + providerPlaceId,
+      name,
+      category,
+      location: { label: name, latitude, longitude, providerPlaceId },
+      ...(typeof tags.description === 'string' ? { description: tags.description } : {}),
+      ...(address ? { address } : {}),
+      ...(typeof tags.website === 'string' ? { website: tags.website } : {}),
+      ...(typeof tags.opening_hours === 'string' ? { openingHours: [tags.opening_hours] } : {}),
+      source: { provider: 'overpass', providerPlaceId },
+    });
+    if (places.length >= limit) break;
+  }
+  return places;
+}
+
+/** Searches a bounded area for tagged OSM candidates. Results are not a complete POI catalogue. */
+export class OverpassPlacesProvider implements PlacesProvider {
+  private readonly endpoint: URL;
+  private readonly userAgent: string;
+  private readonly requestOptions: ProviderRequestOptions;
+  private readonly now: () => number;
+  private readonly sleep: (milliseconds: number) => Promise<void>;
+  private queue: Promise<void> = Promise.resolve();
+  private lastRequestStartedAt = Number.NEGATIVE_INFINITY;
+
+  constructor(options: OverpassPlacesProviderOptions) {
+    if (!options || typeof options.endpoint !== 'string' || !options.endpoint.trim()) {
+      throw new TypeError('An Overpass interpreter endpoint is required.');
+    }
+    if (typeof options.userAgent !== 'string' || !options.userAgent.trim()) {
+      throw new TypeError('A descriptive application User-Agent is required.');
+    }
+    this.endpoint = new URL(options.endpoint);
+    if (this.endpoint.protocol !== 'http:' && this.endpoint.protocol !== 'https:') {
+      throw new TypeError('Overpass endpoints must use HTTP or HTTPS.');
+    }
+    this.userAgent = options.userAgent.trim();
+    this.requestOptions = { timeoutMs: 20_000, ...options.request };
+    this.now = options.now ?? Date.now;
+    this.sleep = options.sleep ?? this.requestOptions.sleep ?? defaultSleep;
+  }
+
+  private async waitForRateLimit(): Promise<void> {
+    let release!: () => void;
+    const previous = this.queue;
+    this.queue = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    try {
+      const delay = this.lastRequestStartedAt + 1000 - this.now();
+      if (delay > 0) await this.sleep(delay);
+      this.lastRequestStartedAt = this.now();
+    } finally {
+      release();
+    }
+  }
+
+  async search(input: PlacesSearch): Promise<ProviderResponse<Place[]>> {
+    if (!input || typeof input.query !== 'string') throw new TypeError('A places search query is required.');
+    if (input.query.length > 120) throw new RangeError('Places search queries must be 120 characters or fewer.');
+    const limit = input.limit ?? 20;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new RangeError('Overpass result limits must be between 1 and 50.');
+    }
+    const query = buildQuery(input, limit);
+    await this.waitForRateLimit();
+    const response = await requestProvider(this.endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'user-agent': this.userAgent,
+        accept: 'application/json',
+      },
+      body: new URLSearchParams({ data: query }).toString(),
+    }, this.requestOptions);
+    if (!response.ok) throw new Error('Overpass places request failed (HTTP ' + response.status + ').');
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error('Overpass returned invalid JSON.');
+    }
+    const retrievedAt = new Date(this.now()).toISOString();
+    return {
+      data: parsePlaces(payload, limit, input.categories),
+      metadata: {
+        provider: 'overpass',
+        retrievedAt,
+        attribution: '© OpenStreetMap contributors, ODbL',
+      },
+    };
+  }
+}

@@ -71,3 +71,18 @@ Deployments should use an OSRM-compatible endpoint whose capacity and data/licen
 The public `nominatim.openstreetmap.org` service has a strict usage policy: no more than one request per second across the whole application, a descriptive `User-Agent` or `Referer`, and visible OpenStreetMap attribution. Client-side autocomplete and systematic/bulk querying are not allowed. Periodic geocoding is discouraged; scheduled scripts running longer than a day are limited to four requests per minute. The process-local limiter here is not sufficient for a multi-instance deployment; use a shared proxy/limiter or a suitable hosted/self-hosted service in that case.
 
 Read the [official Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/) before deliberately configuring the public service. Its policy applies to that public server, not to self-hosted or other independently operated Nominatim services.
+
+## Overpass places adapter
+
+`OverpassPlacesProvider` in `server/providers/overpass-places.ts` searches a bounded radius around supplied coordinates using the app's supported stop categories and interests.
+
+- Requires a nearby coordinate; it does not geocode a text-only region.
+- Builds a constrained Overpass QL query with a 15-second server timeout, a 64 MiB requested memory ceiling and a maximum 20 km search radius.
+- Maps supported OSM tags into the app's stop categories and returns names, coordinates, OSM object IDs and available address/website/opening-hours tags.
+- Serializes requests and spaces their starts by at least one second per process.
+- Detects Overpass `remark` errors even when the HTTP response is successful.
+- Uses an explicit endpoint and descriptive application `User-Agent`; no public endpoint is selected automatically.
+
+Results are candidate places, not a complete or authoritative directory. OSM tags and opening-hours data may be absent or stale. The adapter is not wired into an application route or UI and does not yet use the shared response cache. Its process-local request limiter is not shared across replicas.
+
+Public Overpass instances have shared capacity and apply resource/load-shedding limits; policies and limits vary by instance. Configure an endpoint whose terms and capacity suit the deployment, keep queries geographically bounded, and consider a self-hosted or contracted service for sustained usage. See the [Overpass public-instance guidance](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) and [Overpass QL settings](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL).
