@@ -8,7 +8,7 @@ test('searches Nominatim and maps results with OSM identifiers and attribution',
   let headers: Headers | undefined;
   const provider = new NominatimGeocodingProvider({
     baseUrl: 'https://geo.example/nominatim', userAgent: 'TripPlanner/1.0 (operator@example.invalid)',
-    now: () => 1_800_000_000_000, request: { maxRetries: 0, fetchImpl: async (input, init) => {
+    now: () => 1_800_000_000_000, cacheNow: () => 1_800_000_000_000, request: { maxRetries: 0, fetchImpl: async (input, init) => {
       requested = new URL(String(input)); headers = new Headers(init?.headers);
       return new Response(JSON.stringify([result]), { status: 200 });
     } },
@@ -23,6 +23,7 @@ test('searches Nominatim and maps results with OSM identifiers and attribution',
   assert.deepEqual(response.metadata, {
     provider: 'nominatim',
     retrievedAt: new Date(1_800_000_000_000).toISOString(),
+    expiresAt: new Date(1_800_086_400_000).toISOString(),
     attribution: 'Data © OpenStreetMap contributors, ODbL',
   });
 });
