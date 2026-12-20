@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createHandler } from '../app.ts';
+import { openTripStore } from './store.ts';
+import { parseTripCreate } from './validation.ts';
+
+async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-export-api-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  const parsed = parseTripCreate({
+    name: 'Example / weekend',
+    startLocation: { label: 'Example start', latitude: -37.8, longitude: 144.9 },
+  });
+  if (!parsed.ok) throw new Error('Test trip input is invalid.');
+  const trip = store.create(parsed.value);
+  const firstDay = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const secondDay = store.createDay(trip.id, { dayNumber: 2, notes: '' });
+  const firstStop = store.createStop({
+    name: 'First lookout', category: 'scenic_lookout',
+    location: { label: 'Ridge', latitude: -37.7, longitude: 144.8 },
+    durationMinutes: 20, origin: 'manual',
+  });
+  const secondStop = store.createStop({
+    name: 'Second cafe', category: 'cafe',
+    location: { label: 'Village', latitude: -37.9, longitude: 145 },
+    durationMinutes: 30, origin: 'manual',
+  });
+  store.addStopToDay(firstDay.id, firstStop.id, 1);
+  store.addStopToDay(secondDay.id, secondStop.id, 1);
+
+  const server = createServer(createHandler({ tripStore: store })).listen(0);
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind to a TCP port.');
+  return { base: `http://127.0.0.1:${address.port}`, tripId: trip.id };
+}
+
+test('downloads Google My Maps CSV with the ordered trip stops', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/google-maps.csv`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^text\/csv/);
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Example-weekend-google-maps.csv"');
+  const csv = await response.text();
+  assert.ok(csv.includes('"First lookout"'));
+  assert.ok(csv.includes('"Second cafe"'));
+  assert.ok(csv.indexOf('"First lookout"') < csv.indexOf('"Second cafe"'));
+});
+
+test('downloads KML with day folders and stop coordinates', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.kml`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /application\/vnd\.google-earth\.kml\+xml/);
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Example-weekend-itinerary.kml"');
+  const kml = await response.text();
+  assert.ok(kml.includes('<name>Day 1</name>'));
+  assert.ok(kml.includes('<name>Day 2</name>'));
+  assert.ok(kml.includes('<coordinates>144.8,-37.7,0</coordinates>'));
+});
+
+test('exports only selected days when requested', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/google-maps.csv?days=2`);
+  assert.equal(response.status, 200);
+  const csv = await response.text();
+  assert.ok(csv.includes('"Second cafe"'));
+  assert.ok(!csv.includes('"First lookout"'));
+});
+
+test('rejects invalid day selections, missing trips and unsupported methods', async t => {
+  const { base, tripId } = await startApi(t);
+  const invalid = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.kml?days=1,99`);
+  assert.equal(invalid.status, 400);
+  const missing = await fetch(`${base}/api/trips/missing/exports/itinerary.kml`);
+  assert.equal(missing.status, 404);
+  const method = await fetch(`${base}/api/trips/${tripId}/exports/google-maps.csv`, { method: 'POST' });
+  assert.equal(method.status, 405);
+  assert.equal(method.headers.get('allow'), 'GET');
+});
