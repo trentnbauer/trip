@@ -3,7 +3,8 @@
 One sentence on what __APP__ does. **[Live demo](https://__owner__.github.io/__APP__/)**
 
 - [Installation](Installation): run it with Docker Compose.
-- [API](API): trip endpoints, request formats and response codes.
+- [API](API): trip and trip-day endpoints, request formats and response codes.
+- [Stop API](Stop-API): manage stops and their day associations.
 - [Environment variables](Environment-variables): every setting you can put in `.env`.
 - [Versions and releases](Versions-and-releases): how versions are numbered and how to update.
 - [Translating](Translating): add a language, and write text that can be translated.

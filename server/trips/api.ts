@@ -3,6 +3,8 @@ import { tl } from '../../lib/i18n.ts';
 import type { TripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
 import { parseTripUpdate } from './update-validation.ts';
+import { parseTripDayCreate } from './day-validation.ts';
+import { parseTripDayUpdate } from './day-update-validation.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -92,17 +94,98 @@ export async function handleTripApi(
     }
 
     const parts = pathname.slice('/api/trips/'.length).split('/');
-    if (parts.length !== 1 || !parts[0]) {
+    if (!parts[0]) {
       sendJson(res, 404, { error: tl('Not found') });
       return true;
     }
-    let id: string;
+    let tripId: string;
     try {
-      id = decodeURIComponent(parts[0]);
+      tripId = decodeURIComponent(parts[0]);
     } catch {
       sendJson(res, 400, { error: tl('Invalid trip ID') });
       return true;
     }
+
+    if (parts.length === 2 && parts[1] === 'days') {
+      if (!store.get(tripId)) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
+      if (req.method === 'GET') {
+        sendJson(res, 200, { days: store.listDays(tripId) });
+        return true;
+      }
+      if (req.method === 'POST') {
+        const parsed = parseTripDayCreate(await readJsonBody(req));
+        if (!parsed.ok) {
+          sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
+          return true;
+        }
+        if (store.listDays(tripId).some(day => day.dayNumber === parsed.value.dayNumber)) {
+          sendJson(res, 409, { error: tl('A trip day with this day number already exists') });
+          return true;
+        }
+        const day = store.createDay(tripId, parsed.value);
+        sendJson(res, 201, { day }, { location: `/api/trips/${encodeURIComponent(tripId)}/days/${encodeURIComponent(day.id)}` });
+        return true;
+      }
+      methodNotAllowed(res, ['GET', 'POST']);
+      return true;
+    }
+
+    if (parts.length === 3 && parts[1] === 'days') {
+      let dayId: string;
+      try {
+        dayId = decodeURIComponent(parts[2]);
+      } catch {
+        sendJson(res, 400, { error: tl('Invalid trip ID') });
+        return true;
+      }
+      if (!store.get(tripId)) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
+      const existingDay = store.getDay(tripId, dayId);
+      if (req.method === 'GET') {
+        if (!existingDay) sendJson(res, 404, { error: tl('Not found') });
+        else sendJson(res, 200, { day: existingDay });
+        return true;
+      }
+      if (req.method === 'PATCH') {
+        if (!existingDay) {
+          sendJson(res, 404, { error: tl('Not found') });
+          return true;
+        }
+        const parsed = parseTripDayUpdate(await readJsonBody(req), existingDay);
+        if (!parsed.ok) {
+          sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
+          return true;
+        }
+        if (store.listDays(tripId).some(day => day.id !== dayId && day.dayNumber === parsed.value.dayNumber)) {
+          sendJson(res, 409, { error: tl('A trip day with this day number already exists') });
+          return true;
+        }
+        if (!store.updateDay({ ...existingDay, ...parsed.value })) {
+          sendJson(res, 404, { error: tl('Not found') });
+          return true;
+        }
+        sendJson(res, 200, { day: store.getDay(tripId, dayId) });
+        return true;
+      }
+      if (req.method === 'DELETE') {
+        if (!store.deleteDay(tripId, dayId)) sendJson(res, 404, { error: tl('Not found') });
+        else res.writeHead(204, { 'cache-control': 'no-store' }).end();
+        return true;
+      }
+      methodNotAllowed(res, ['GET', 'PATCH', 'DELETE']);
+      return true;
+    }
+
+    if (parts.length !== 1) {
+      sendJson(res, 404, { error: tl('Not found') });
+      return true;
+    }
+    const id = tripId;
 
     if (req.method === 'GET') {
       const trip = store.get(id);

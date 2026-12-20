@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createHandler } from '../app.ts';
+import { openTripStore } from './store.ts';
+import { parseTripCreate } from './validation.ts';
+
+async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-stop-api-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  const parsed = parseTripCreate({
+    name: 'Example weekend',
+    startLocation: { label: 'Example start', latitude: -37.8, longitude: 144.9 },
+  });
+  if (!parsed.ok) throw new Error('Test trip input is invalid.');
+  const trip = store.create(parsed.value);
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const server = createServer(createHandler({ tripStore: store })).listen(0);
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind to a TCP port.');
+  return {
+    base: `http://127.0.0.1:${address.port}`,
+    collection: `http://127.0.0.1:${address.port}/api/trips/${trip.id}/days/${day.id}/stops`,
+  };
+}
+
+const stopInput = (name: string) => ({
+  name,
+  category: 'scenic_lookout',
+  location: { label: 'Example ridge', latitude: -37.8, longitude: 144.9 },
+  description: 'A viewpoint.',
+  durationMinutes: 30,
+  notes: 'Bring a camera.',
+});
+
+const json = (body: unknown, method = 'POST') => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+test('creates and lists manual stops attached to a trip day', async t => {
+  const { collection } = await startApi(t);
+  const created = await fetch(collection, json(stopInput('First lookout')));
+  assert.equal(created.status, 201);
+  assert.match(created.headers.get('location') ?? '', /\/stops\//);
+  const first = await created.json() as { association: { order: number }; stop: { id: string; origin: string } };
+  assert.equal(first.association.order, 1);
+  assert.equal(first.stop.origin, 'manual');
+
+  const secondResponse = await fetch(collection, json(stopInput('Second lookout')));
+  assert.equal(secondResponse.status, 201);
+  const second = await secondResponse.json() as { association: { order: number }; stop: { id: string } };
+  assert.equal(second.association.order, 2);
+
+  const list = await fetch(collection);
+  assert.equal(list.status, 200);
+  const values = (await list.json() as { stops: Array<{ stop: { id: string } }> }).stops;
+  assert.deepEqual(values.map(item => item.stop.id), [first.stop.id, second.stop.id]);
+});
+
+test('reorders stops and retrieves an individual stop association', async t => {
+  const { collection } = await startApi(t);
+  const first = await (await fetch(collection, json(stopInput('First')))).json() as { stop: { id: string } };
+  const second = await (await fetch(collection, json(stopInput('Second')))).json() as { stop: { id: string } };
+
+  const reordered = await fetch(collection, json({ orderedStopIds: [second.stop.id, first.stop.id] }, 'PATCH'));
+  assert.equal(reordered.status, 200);
+  const stops = (await reordered.json() as { stops: Array<{ association: { order: number }; stop: { id: string } }> }).stops;
+  assert.deepEqual(stops.map(item => [item.stop.id, item.association.order]), [
+    [second.stop.id, 1], [first.stop.id, 2],
+  ]);
+
+  const item = await fetch(`${collection}/${second.stop.id}`);
+  assert.equal(item.status, 200);
+  assert.equal((await item.json() as { stop: { id: string } }).stop.id, second.stop.id);
+});
+
+test('updates stop details but keeps the origin server-controlled', async t => {
+  const { collection } = await startApi(t);
+  const created = await fetch(collection, json(stopInput('Original name')));
+  const { stop } = await created.json() as { stop: { id: string } };
+  const response = await fetch(`${collection}/${stop.id}`, json({
+    name: 'Updated name',
+    notes: null,
+    origin: 'generated',
+  }, 'PATCH'));
+  assert.equal(response.status, 400);
+
+  const validUpdate = await fetch(`${collection}/${stop.id}`, json({
+    name: 'Updated name',
+    notes: null,
+  }, 'PATCH'));
+  assert.equal(validUpdate.status, 200);
+  const updated = await validUpdate.json() as { stop: { name: string; notes?: string; origin: string } };
+  assert.equal(updated.stop.name, 'Updated name');
+  assert.equal(updated.stop.notes, undefined);
+  assert.equal(updated.stop.origin, 'manual');
+});
+
+test('reorders only when every associated stop appears exactly once', async t => {
+  const { collection } = await startApi(t);
+  const first = await (await fetch(collection, json(stopInput('First')))).json() as { stop: { id: string } };
+  const second = await (await fetch(collection, json(stopInput('Second')))).json() as { stop: { id: string } };
+  const invalid = await fetch(collection, json({ orderedStopIds: [first.stop.id, first.stop.id] }, 'PATCH'));
+  assert.equal(invalid.status, 400);
+  const valid = await fetch(collection, json({ orderedStopIds: [second.stop.id, first.stop.id] }, 'PATCH'));
+  assert.equal(valid.status, 200);
+});
+
+test('removes a stop from a day without deleting unrelated itinerary entries', async t => {
+  const { collection } = await startApi(t);
+  const first = await (await fetch(collection, json(stopInput('First')))).json() as { stop: { id: string } };
+  const second = await (await fetch(collection, json(stopInput('Second')))).json() as { stop: { id: string } };
+  const removed = await fetch(`${collection}/${first.stop.id}`, { method: 'DELETE' });
+  assert.equal(removed.status, 204);
+  const remaining = (await (await fetch(collection)).json() as { stops: Array<{ stop: { id: string } }> }).stops;
+  assert.deepEqual(remaining.map(item => item.stop.id), [second.stop.id]);
+});
+
+test('rejects invalid stop input and unsupported methods', async t => {
+  const { collection } = await startApi(t);
+  assert.equal((await fetch(collection, json({ ...stopInput('Bad'), origin: 'generated' }))).status, 400);
+  assert.equal((await fetch(collection, { method: 'DELETE' })).status, 405);
+  assert.equal((await fetch(`${collection}/missing`, { method: 'GET' })).status, 404);
+});

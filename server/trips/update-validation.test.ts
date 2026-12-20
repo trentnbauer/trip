@@ -90,3 +90,16 @@ test('rejects invalid status, dates, coordinates and preferences', () => {
     assert.ok(result.issues.some(issue => issue.path === 'preferences.dailyDrivingTargetMinutes'));
   }
 });
+
+test('marks nullable optional fields as explicitly cleared', () => {
+  const result = parseTripUpdate({ startDate: null, endDate: null, endLocation: null }, existingTrip());
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.value.startDate, undefined);
+    assert.equal(result.value.endDate, undefined);
+    assert.equal(result.value.endLocation, undefined);
+    assert.equal('startDate' in result.value, true);
+    assert.equal('endDate' in result.value, true);
+    assert.equal('endLocation' in result.value, true);
+  }
+});

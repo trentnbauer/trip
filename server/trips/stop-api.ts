@@ -1,0 +1,188 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { tl } from '../../lib/i18n.ts';
+import type { TripStore } from './store.ts';
+import { parseStopCreate } from './stop-validation.ts';
+import { parseStopUpdate } from './stop-update-validation.ts';
+
+const MAX_BODY_BYTES = 1024 * 1024;
+const STOP_CREATE_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes']);
+
+class RequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    ...headers,
+  });
+  res.end(JSON.stringify(body));
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const contentType = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') throw new RequestError(415, tl('Content-Type must be application/json'));
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let tooLarge = false;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) {
+      tooLarge = true;
+      continue;
+    }
+    if (!tooLarge) chunks.push(buffer);
+  }
+  if (tooLarge) throw new RequestError(413, tl('Request body is too large'));
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  } catch {
+    throw new RequestError(400, tl('Invalid JSON request body'));
+  }
+}
+
+function methodNotAllowed(res: ServerResponse, allowed: string[]): void {
+  sendJson(res, 405, { error: tl('Method not allowed') }, { allow: allowed.join(', ') });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** Handles stop and day-stop association routes, independently of the trip and day collection handlers. */
+export async function handleTripStopApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  store?: TripStore,
+): Promise<boolean> {
+  const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
+  if (!pathname.startsWith('/api/trips/')) return false;
+  const parts = pathname.slice('/api/trips/'.length).split('/');
+  if (parts.length !== 4 && parts.length !== 5) return false;
+  if (parts[1] !== 'days' || parts[3] !== 'stops') return false;
+  if (!store) {
+    sendJson(res, 503, { error: tl('Trip storage is unavailable') });
+    return true;
+  }
+
+  let tripId: string, dayId: string, stopId: string | undefined;
+  try {
+    tripId = decodeURIComponent(parts[0]);
+    dayId = decodeURIComponent(parts[2]);
+    stopId = parts.length === 5 ? decodeURIComponent(parts[4]) : undefined;
+  } catch {
+    sendJson(res, 400, { error: tl('Invalid trip ID') });
+    return true;
+  }
+
+  if (!store.get(tripId) || !store.getDay(tripId, dayId)) {
+    sendJson(res, 404, { error: tl('Not found') });
+    return true;
+  }
+
+  try {
+    if (parts.length === 4) {
+      if (req.method === 'GET') {
+        sendJson(res, 200, { stops: store.listDayStops(dayId) });
+        return true;
+      }
+      if (req.method === 'POST') {
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) {
+          sendJson(res, 400, { error: tl('Validation failed'), issues: [{ path: '', message: 'Request body must be a plain JSON object.' }] });
+          return true;
+        }
+        const unknownKeys = Object.keys(body).filter(key => !STOP_CREATE_KEYS.has(key));
+        if (unknownKeys.length) {
+          sendJson(res, 400, { error: tl('Validation failed'), issues: unknownKeys.map(path => ({ path, message: 'This field cannot be supplied when creating a stop.' })) });
+          return true;
+        }
+        const parsed = parseStopCreate(body);
+        if (!parsed.ok) {
+          sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
+          return true;
+        }
+        const currentStops = store.listDayStops(dayId);
+        const order = currentStops.reduce((maximum, item) => Math.max(maximum, item.association.order), 0) + 1;
+        const stop = store.createStop({ ...parsed.value, origin: 'manual' });
+        try {
+          const association = store.addStopToDay(dayId, stop.id, order);
+          sendJson(res, 201, { association, stop }, {
+            location: `/api/trips/${encodeURIComponent(tripId)}/days/${encodeURIComponent(dayId)}/stops/${encodeURIComponent(stop.id)}`,
+          });
+        } catch (error) {
+          store.deleteStop(stop.id);
+          throw error;
+        }
+        return true;
+      }
+      if (req.method === 'PATCH') {
+        const body = await readJsonBody(req);
+        if (!isRecord(body) || Object.keys(body).some(key => key !== 'orderedStopIds')
+          || !Array.isArray(body.orderedStopIds) || body.orderedStopIds.some(id => typeof id !== 'string')) {
+          sendJson(res, 400, { error: tl('Invalid stop order') });
+          return true;
+        }
+        try {
+          store.reorderDayStops(dayId, body.orderedStopIds as string[]);
+        } catch (error) {
+          if (error instanceof TypeError || error instanceof RangeError) {
+            sendJson(res, 400, { error: tl('Invalid stop order') });
+            return true;
+          }
+          throw error;
+        }
+        sendJson(res, 200, { stops: store.listDayStops(dayId) });
+        return true;
+      }
+      methodNotAllowed(res, ['GET', 'POST', 'PATCH']);
+      return true;
+    }
+
+    const entry = store.listDayStops(dayId).find(item => item.stop.id === stopId);
+    if (req.method === 'GET') {
+      if (!entry) sendJson(res, 404, { error: tl('Not found') });
+      else sendJson(res, 200, entry);
+      return true;
+    }
+    if (req.method === 'PATCH') {
+      if (!entry) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
+      const parsed = parseStopUpdate(await readJsonBody(req), entry.stop);
+      if (!parsed.ok) {
+        sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
+        return true;
+      }
+      if (!store.updateStop({ ...entry.stop, ...parsed.value })) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
+      const updated = store.listDayStops(dayId).find(item => item.stop.id === stopId);
+      sendJson(res, 200, updated);
+      return true;
+    }
+    if (req.method === 'DELETE') {
+      if (!store.removeStopFromDay(dayId, stopId!)) sendJson(res, 404, { error: tl('Not found') });
+      else res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      return true;
+    }
+    methodNotAllowed(res, ['GET', 'PATCH', 'DELETE']);
+    return true;
+  } catch (error) {
+    if (error instanceof RequestError) {
+      sendJson(res, error.status, { error: error.message });
+      return true;
+    }
+    throw error;
+  }
+}

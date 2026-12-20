@@ -50,5 +50,9 @@ export function parseTripUpdate(input: unknown, existing: Trip): ValidationResul
   const parsed = parseTripCreate(candidate);
   if (!parsed.ok) issues.push(...parsed.issues);
   if (issues.length || !parsed.ok) return { ok: false, issues };
-  return { ok: true, value: { ...parsed.value, status: status as TripStatus } };
+  const value: TripUpdateInput = { ...parsed.value, status: status as TripStatus };
+  if (has('startDate') && input.startDate === null) value.startDate = undefined;
+  if (has('endDate') && input.endDate === null) value.endDate = undefined;
+  if (has('endLocation') && input.endLocation === null) value.endLocation = undefined;
+  return { ok: true, value };
 }
