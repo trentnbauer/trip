@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEFAULT_TRIP_PREFERENCES } from './model.ts';
+import { buildDaySchedule, type ScheduleStopInput } from './schedule.ts';
+
+const stops = (): ScheduleStopInput[] => [
+  {
+    association: { order: 2 },
+    stop: { id: 'lunch', name: 'Example lunch', category: 'lunch', durationMinutes: 45 },
+  },
+  {
+    association: { order: 1 },
+    stop: { id: 'lookout', name: 'Example lookout', category: 'scenic_lookout', durationMinutes: 30 },
+  },
+  {
+    association: { order: 3 },
+    stop: { id: 'dinner', name: 'Example dinner', category: 'attraction', durationMinutes: 60 },
+  },
+];
+
+const preferences = {
+  ...DEFAULT_TRIP_PREFERENCES,
+  dailyDrivingTargetMinutes: 240,
+  dailyDrivingMaxMinutes: 300,
+};
+
+test('calculates ordered arrival and departure times from route durations', () => {
+  const schedule = buildDaySchedule('08:00', stops(), [
+    { toStopId: 'dinner', durationSeconds: 3600 },
+    { toStopId: 'lookout', durationSeconds: 1800 },
+    { toStopId: 'lunch', durationSeconds: 7200 },
+  ], preferences);
+  assert.deepEqual(schedule.stops.map(stop => [stop.stopId, stop.arrivalTime, stop.departureTime]), [
+    ['lookout', '08:30', '09:00'],
+    ['lunch', '11:00', '11:45'],
+    ['dinner', '12:45', '13:45'],
+  ]);
+  assert.equal(schedule.totalDrivingMinutes, 210);
+  assert.equal(schedule.totalStopMinutes, 135);
+  assert.equal(schedule.finishTime, '13:45');
+  assert.deepEqual(schedule.warnings, []);
+});
+
+test('flags meal stops that arrive outside their configured windows', () => {
+  const schedule = buildDaySchedule('08:00', stops().slice(0, 2), [
+    { toStopId: 'lookout', durationSeconds: 1800 },
+    { toStopId: 'lunch', durationSeconds: 1800 },
+  ], preferences);
+  assert.deepEqual(schedule.warnings, [{
+    code: 'meal_window_missed',
+    stopId: 'lunch',
+    arrivalTime: '09:30',
+    windowStart: '11:00',
+    windowEnd: '14:00',
+  }]);
+});
+
+test('warns when driving exceeds the target and maximum', () => {
+  const schedule = buildDaySchedule('06:00', stops().filter(item => item.stop.id === 'lookout'), [
+    { toStopId: 'lookout', durationSeconds: 301 * 60 },
+  ], preferences);
+  assert.deepEqual(schedule.warnings.map(warning => warning.code), [
+    'daily_driving_target_exceeded', 'daily_driving_maximum_exceeded',
+  ]);
+});
+
+test('rounds each partial driving minute up', () => {
+  const schedule = buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [
+    { toStopId: 'lookout', durationSeconds: 61 },
+  ], preferences);
+  assert.equal(schedule.stops[0].drivingMinutesFromPrevious, 2);
+  assert.equal(schedule.totalDrivingMinutes, 2);
+});
+
+test('rejects missing, duplicate and unknown driving-leg references', () => {
+  const oneStop = stops().filter(item => item.stop.id === 'lookout');
+  const twoStops = stops().filter(item => item.stop.id === 'lookout' || item.stop.id === 'lunch');
+  assert.throws(() => buildDaySchedule('08:00', oneStop, [], preferences), /exactly one driving leg/i);
+  assert.throws(() => buildDaySchedule('08:00', twoStops, [
+    { toStopId: 'lookout', durationSeconds: 10 },
+    { toStopId: 'lookout', durationSeconds: 20 },
+  ], preferences), /reference each scheduled stop exactly once/i);
+  assert.throws(() => buildDaySchedule('08:00', oneStop, [
+    { toStopId: 'unknown', durationSeconds: 10 },
+  ], preferences), /reference each scheduled stop exactly once/i);
+});
+
+test('rejects invalid times, durations and stop ordering', () => {
+  assert.throws(() => buildDaySchedule('8am', [], [], preferences), /HH:mm/i);
+  const badDuration = stops().filter(item => item.stop.id === 'lookout');
+  badDuration[0].stop.durationMinutes = -1;
+  assert.throws(() => buildDaySchedule('08:00', badDuration, [
+    { toStopId: 'lookout', durationSeconds: 60 },
+  ], preferences), /visit durations/i);
+  const duplicateOrder = stops().slice(0, 2);
+  duplicateOrder[1].association = { order: duplicateOrder[0].association.order };
+  assert.throws(() => buildDaySchedule('08:00', duplicateOrder, [
+    { toStopId: 'lunch', durationSeconds: 60 },
+    { toStopId: 'lookout', durationSeconds: 60 },
+  ], preferences), /duplicate stop order/i);
+});
+
+test('rejects a schedule that extends past midnight', () => {
+  assert.throws(() => buildDaySchedule('23:30', stops().filter(item => item.stop.id === 'lookout'), [
+    { toStopId: 'lookout', durationSeconds: 3600 },
+  ], preferences), /extends beyond midnight/i);
+});
+
+test('returns an empty schedule when a day has no stops', () => {
+  const schedule = buildDaySchedule('08:00', [], [], preferences);
+  assert.equal(schedule.startTime, '08:00');
+  assert.equal(schedule.finishTime, '08:00');
+  assert.equal(schedule.totalDrivingMinutes, 0);
+  assert.equal(schedule.totalStopMinutes, 0);
+  assert.deepEqual(schedule.stops, []);
+  assert.deepEqual(schedule.warnings, []);
+});
