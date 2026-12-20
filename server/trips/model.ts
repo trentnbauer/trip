@@ -41,6 +41,7 @@ export interface Stop {
 export interface TripDayStop {
   id: string; tripDayId: string; stopId: string; order: number;
   plannedArrival?: string; plannedDeparture?: string;
+  visitedAt?: string;
   /** User edits are preserved when an AI-generated section is regenerated. */
   locked: boolean;
 }
