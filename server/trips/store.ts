@@ -3,10 +3,10 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { reorderTripDayStops } from './order.ts';
-import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
+import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -33,6 +33,9 @@ type RouteLegRow = {
   id: string; trip_day_id: string; leg_order: number; from_stop_id: string | null; to_stop_id: string | null;
   from_location: string; to_location: string; distance_metres: number; duration_seconds: number;
   provider: string; calculated_at: string; geometry: string | null;
+};
+type ChecklistItemRow = {
+  id: string; trip_id: string; text: string; item_order: number; completed_at: string | null; created_at: string; updated_at: string;
 };
 type RevisionRow = {
   id: string; trip_id: string; revision_number: number; created_at: string;
@@ -94,6 +97,11 @@ export interface TripStore {
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
   restoreRevision(tripId: string, revisionId: string): Trip;
+  listChecklistItems(tripId: string): TripChecklistItem[];
+  createChecklistItem(tripId: string, text: string): TripChecklistItem;
+  updateChecklistItem(tripId: string, itemId: string, input: { text?: string; completed?: boolean }): TripChecklistItem | undefined;
+  deleteChecklistItem(tripId: string, itemId: string): boolean;
+  reorderChecklistItems(tripId: string, orderedItemIds: readonly string[]): TripChecklistItem[];
   close(): void;
 }
 
@@ -212,6 +220,32 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 6) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE trip_checklist_items (
+        id TEXT PRIMARY KEY NOT NULL,
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 240),
+        item_order INTEGER NOT NULL CHECK (item_order > 0),
+        completed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (trip_id, item_order)
+      );
+      CREATE INDEX trip_checklist_items_trip_idx ON trip_checklist_items(trip_id, item_order);
+      PRAGMA user_version = 6;
+      COMMIT;
+    `);
+  }
+}
+
+function fromChecklistItemRow(row: ChecklistItemRow): TripChecklistItem {
+  return {
+    id: row.id, tripId: row.trip_id, text: row.text, order: row.item_order,
+    ...(row.completed_at ? { completedAt: row.completed_at } : {}),
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  };
 }
 
 function fromTripRow(row: TripRow): Trip {
@@ -337,6 +371,14 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const selectRevision = db.prepare('SELECT * FROM trip_revisions WHERE trip_id = ? AND id = ?');
   const selectRevisions = db.prepare('SELECT id, trip_id, revision_number, created_at, reason FROM trip_revisions WHERE trip_id = ? ORDER BY revision_number DESC');
   const selectMaxRevision = db.prepare('SELECT MAX(revision_number) AS max_revision FROM trip_revisions WHERE trip_id = ?');
+  const insertChecklistItem = db.prepare('INSERT INTO trip_checklist_items (id, trip_id, text, item_order, completed_at, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)');
+  const selectChecklistItems = db.prepare('SELECT * FROM trip_checklist_items WHERE trip_id = ? ORDER BY item_order ASC, created_at ASC, id ASC');
+  const selectChecklistItem = db.prepare('SELECT * FROM trip_checklist_items WHERE trip_id = ? AND id = ?');
+  const selectMaxChecklistOrder = db.prepare('SELECT MAX(item_order) AS max_order FROM trip_checklist_items WHERE trip_id = ?');
+  const updateChecklistItem = db.prepare('UPDATE trip_checklist_items SET text = ?, completed_at = ?, updated_at = ? WHERE trip_id = ? AND id = ?');
+  const deleteChecklistItem = db.prepare('DELETE FROM trip_checklist_items WHERE trip_id = ? AND id = ?');
+  const offsetChecklistOrders = db.prepare('UPDATE trip_checklist_items SET item_order = item_order + ? WHERE trip_id = ?');
+  const setChecklistOrder = db.prepare('UPDATE trip_checklist_items SET item_order = ? WHERE trip_id = ? AND id = ?');
   const selectTripIdForDay = db.prepare('SELECT trip_id FROM trip_days WHERE id = ?');
   const selectTripIdsForStop = db.prepare('SELECT DISTINCT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.stop_id = ?');
   const selectTripIdForAssociation = db.prepare('SELECT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.trip_day_id = ? AND a.stop_id = ?');
@@ -649,6 +691,57 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return (selectRouteLegs.all(tripDayId) as RouteLegRow[]).map(fromRouteLegRow);
     },
 
+    listChecklistItems(tripId) {
+      return (selectChecklistItems.all(tripId) as ChecklistItemRow[]).map(fromChecklistItemRow);
+    },
+    createChecklistItem(tripId, text) {
+      if (!selectTrip.get(tripId)) throw new RangeError('Trip does not exist.');
+      const cleanText = typeof text === 'string' ? text.trim() : '';
+      if (!cleanText || cleanText.length > 240) throw new TypeError('Checklist text must be between 1 and 240 characters.');
+      const maximum = selectMaxChecklistOrder.get(tripId) as { max_order: number | null };
+      const order = (maximum.max_order ?? 0) + 1;
+      const now = new Date().toISOString();
+      const item: TripChecklistItem = { id: randomUUID(), tripId, text: cleanText, order, createdAt: now, updatedAt: now };
+      insertChecklistItem.run(item.id, tripId, item.text, item.order, now, now);
+      return item;
+    },
+    updateChecklistItem(tripId, itemId, input) {
+      const row = selectChecklistItem.get(tripId, itemId) as ChecklistItemRow | undefined;
+      if (!row) return undefined;
+      const current = fromChecklistItemRow(row);
+      const text = input.text === undefined ? current.text : input.text.trim();
+      if (!text || text.length > 240) throw new TypeError('Checklist text must be between 1 and 240 characters.');
+      const completedAt = input.completed === undefined ? current.completedAt
+        : input.completed ? (current.completedAt ?? new Date().toISOString()) : undefined;
+      if (text === current.text && completedAt === current.completedAt) return current;
+      const updatedAt = new Date().toISOString();
+      updateChecklistItem.run(text, completedAt ?? null, updatedAt, tripId, itemId);
+      return { ...current, text, ...(completedAt ? { completedAt } : { completedAt: undefined }), updatedAt };
+    },
+    deleteChecklistItem(tripId, itemId) {
+      return Number(deleteChecklistItem.run(tripId, itemId).changes) > 0;
+    },
+    reorderChecklistItems(tripId, orderedItemIds) {
+      const current = selectChecklistItems.all(tripId) as ChecklistItemRow[];
+      const currentIds = current.map(row => row.id);
+      if (!Array.isArray(orderedItemIds) || orderedItemIds.length !== currentIds.length
+        || new Set(orderedItemIds).size !== orderedItemIds.length
+        || orderedItemIds.some(id => !currentIds.includes(id))) {
+        throw new RangeError('Checklist order must include every item exactly once.');
+      }
+      if (orderedItemIds.length === 0) return [];
+      const offset = Math.max(...current.map(row => row.item_order)) + orderedItemIds.length + 1;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        offsetChecklistOrders.run(offset, tripId);
+        for (const [index, id] of orderedItemIds.entries()) setChecklistOrder.run(index + 1, tripId, id);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return (selectChecklistItems.all(tripId) as ChecklistItemRow[]).map(fromChecklistItemRow);
+    },
     applyItinerarySuggestion(tripId, expectedRevisionNumber, days) {
       const tripRow = selectTrip.get(tripId) as TripRow | undefined;
       if (!tripRow) throw new RangeError('Trip does not exist.');
