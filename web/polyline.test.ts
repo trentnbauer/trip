@@ -10,7 +10,7 @@ test('decodes a standard encoded route polyline', () => {
   runInNewContext(source, context);
   const points = context.window.decodeTripPolyline?.('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
   assert.ok(points);
-  assert.deepEqual(points.map(point => point.map(value => Number(value.toFixed(3)))), [
+  assert.deepEqual(Array.from(points, point => Array.from(point, value => Number(value.toFixed(3)))), [
     [38.5, -120.2],
     [40.7, -120.95],
     [43.252, -126.453],
@@ -20,6 +20,6 @@ test('decodes a standard encoded route polyline', () => {
 test('returns no points for malformed or oversized geometry', () => {
   const context = { window: {} as { decodeTripPolyline?: (encoded: string) => number[][] } };
   runInNewContext(source, context);
-  assert.deepEqual(context.window.decodeTripPolyline?.('bad!'), []);
-  assert.deepEqual(context.window.decodeTripPolyline?.('a'.repeat(200001)), []);
+  assert.equal(context.window.decodeTripPolyline?.('bad!')?.length, 0);
+  assert.equal(context.window.decodeTripPolyline?.('a'.repeat(200001))?.length, 0);
 });
