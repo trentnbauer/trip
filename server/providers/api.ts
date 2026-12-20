@@ -157,11 +157,11 @@ export async function handleProviderApi(
       result = await providers.routing!.route(input.from, input.to, input.options);
     } else {
       const input = parseRouteInput(body);
-      if (!providers.routing!.routeAlternatives) throw new UnsupportedProviderCapabilityError('The configured routing provider does not support route alternatives.');
       const maxAlternatives = isRecord(body) && body.maxAlternatives !== undefined ? body.maxAlternatives : 3;
       if (typeof maxAlternatives !== 'number' || !Number.isInteger(maxAlternatives) || maxAlternatives < 1 || maxAlternatives > 3) {
         throw new RequestError(400, tl('Validation failed: {field}', { field: 'maxAlternatives' }));
       }
+      if (!providers.routing!.routeAlternatives) throw new UnsupportedProviderCapabilityError('The configured routing provider does not support route alternatives.');
       result = await providers.routing!.routeAlternatives(input.from, input.to, input.options, maxAlternatives);
     }
     if (!isProviderResponse(result)) throw new Error('Provider returned an invalid response envelope.');
