@@ -698,6 +698,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       if (!selectTrip.get(tripId)) throw new RangeError('Trip does not exist.');
       const cleanText = typeof text === 'string' ? text.trim() : '';
       if (!cleanText || cleanText.length > 240) throw new TypeError('Checklist text must be between 1 and 240 characters.');
+      if ((selectChecklistItems.all(tripId) as ChecklistItemRow[]).length >= 200) throw new RangeError('A trip checklist cannot contain more than 200 items.');
       const maximum = selectMaxChecklistOrder.get(tripId) as { max_order: number | null };
       const order = (maximum.max_order ?? 0) + 1;
       const now = new Date().toISOString();
