@@ -8,6 +8,7 @@ One sentence on what __APP__ does. **[Live demo](https://__owner__.github.io/__A
 - [Provider integration](Provider-Integration): provider contracts, provenance and response caching.
 - [Export API](Export-API): download CSV and KML itinerary files.
 - [Revision API](Revision-API): create and inspect trip snapshots.
+- [AI suggestions](AI-Suggestions): candidate-only AI planning and locked-stop validation.
 - [Environment variables](Environment-variables): every setting you can put in `.env`.
 - [Versions and releases](Versions-and-releases): how versions are numbered and how to update.
 - [Translating](Translating): add a language, and write text that can be translated.
