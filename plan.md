@@ -60,7 +60,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
-- [ ] Connect the map-first interface to AI suggestion preview, warning review and explicit application.
+- [x] Connect the map-first interface to AI suggestion preview, warning review and explicit application (PR #60).
 
 ### Not started
 
