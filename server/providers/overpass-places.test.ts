@@ -18,7 +18,8 @@ test('queries nearby OSM elements and maps them into canonical places', async ()
   });
   const result = await provider.search({ query: 'viewpoint', near: { latitude: -37.8, longitude: 144.9 }, radiusMetres: 3000, categories: ['scenic_lookout', 'cafe'], limit: 5 });
   const query = new URLSearchParams(body).get('data') || '';
-  assert.match(query, /around:3000,-37.8,144.9/);\n  assert.match(query, /out center tags 5;/);
+  assert.match(query, /around:3000,-37.8,144.9/);
+  assert.match(query, /out center tags 5;/);
   assert.match(query, /"name"~"viewpoint",i/);
   assert.equal(headers?.get('user-agent'), 'TripPlanner/1.0');
   assert.equal(result.data.length, 2);
