@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
-import { isProviderResponse, UnsupportedProviderCapabilityError, type GeocodingProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider } from './contracts.ts';
+import { isProviderResponse, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider } from './contracts.ts';
 
 export interface ProviderApiOptions {
   geocoding?: GeocodingProvider;
   places?: PlacesProvider;
   routing?: RoutingProvider;
+  itinerary?: ItinerarySuggestionProvider;
 }
 const MAX_BODY_BYTES = 1024 * 1024;
 const categories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
