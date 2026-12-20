@@ -31,6 +31,9 @@ test('allows clearing optional date and locations with null', () => {
     assert.equal(result.value.date, undefined);
     assert.equal(result.value.startLocation, undefined);
     assert.equal(result.value.endLocation, undefined);
+    assert.equal('date' in result.value, true);
+    assert.equal('startLocation' in result.value, true);
+    assert.equal('endLocation' in result.value, true);
   }
 });
 
