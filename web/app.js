@@ -99,9 +99,70 @@ function renderMap(){
 }
 function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){state.map.flyTo(marker.getLatLng(),Math.max(11,state.map.getZoom()),{duration:.5});marker.openPopup();}}
 function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDays())for(const x of state.stops.get(d.id)||[])points.push([x.stop.location.latitude,x.stop.location.longitude]);if(points.length===1)state.map.setView(points[0],11);else if(points.length>1)state.map.fitBounds(points,{padding:[70,70],maxZoom:11});}
-function fields(items){return items.map(f=>'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+o.value+'">'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
+function fields(items){return items.map(f=>'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
 function openEditor(title,items,onSave){$('editor-title').textContent=tl(title);$('editor-fields').innerHTML=fields(items);$('editor-error').textContent='';$('editor').showModal();$('editor-form').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget).entries());try{await onSave(values);$('editor').close();}catch(error){$('editor-error').textContent=error.message;}};}
 function closeEditor(){if($('editor').open)$('editor').close();}
+function openTripSettings(){
+  if(!state.trip){showDrawer('Trip settings','<div class="empty-state">Create a trip before editing its settings.</div>');return;}
+  const trip=state.trip,p=trip.preferences;
+  openEditor('Trip settings',[
+    {name:'name',label:'Trip name',required:true,value:trip.name,full:true},
+    {name:'startDate',label:'Start date',type:'date',value:trip.startDate||''},
+    {name:'endDate',label:'End date',type:'date',value:trip.endDate||''},
+    {name:'startLabel',label:'Starting location',required:true,value:trip.startLocation.label,full:true},
+    {name:'startLatitude',label:'Start latitude',type:'number',step:'any',required:true,value:trip.startLocation.latitude},
+    {name:'startLongitude',label:'Start longitude',type:'number',step:'any',required:true,value:trip.startLocation.longitude},
+    {name:'endLabel',label:'Destination (optional)',value:trip.endLocation?.label||'',full:true},
+    {name:'endLatitude',label:'Destination latitude',type:'number',step:'any',value:trip.endLocation?.latitude??''},
+    {name:'endLongitude',label:'Destination longitude',type:'number',step:'any',value:trip.endLocation?.longitude??''},
+    {name:'dailyDrivingTargetMinutes',label:'Daily driving target (minutes)',type:'number',required:true,value:p.dailyDrivingTargetMinutes},
+    {name:'dailyDrivingMaxMinutes',label:'Daily driving maximum (minutes)',type:'number',required:true,value:p.dailyDrivingMaxMinutes},
+    {name:'roadSurface',label:'Road surface preference',type:'select',value:p.roadSurface,options:[{value:'any',label:'Any road surface'},{value:'sealed_preferred',label:'Prefer sealed roads'},{value:'sealed_only',label:'Sealed roads only'},{value:'unsealed_preferred',label:'Prefer unsealed roads'}]},
+    {name:'interests',label:'Interests (comma-separated)',value:p.interests.join(', '),full:true,placeholder:'scenic, photography, coastal'},
+    {name:'exclusions',label:'Exclude (one per line)',type:'textarea',value:p.exclusions.join('\n'),full:true},
+    {name:'requiredStops',label:'Required stops (one per line)',type:'textarea',value:p.requiredStops.join('\n'),full:true},
+    {name:'lunchStart',label:'Lunch window starts',type:'time',required:true,value:p.lunchWindow.start},
+    {name:'lunchEnd',label:'Lunch window ends',type:'time',required:true,value:p.lunchWindow.end},
+    {name:'dinnerStart',label:'Dinner window starts',type:'time',required:true,value:p.dinnerWindow.start},
+    {name:'dinnerEnd',label:'Dinner window ends',type:'time',required:true,value:p.dinnerWindow.end}
+  ],async v=>{
+    const interests=v.interests.split(',').map(value=>value.trim()).filter(Boolean);
+    const allowed=new Set(['scenic','coastal','photography','food','history','nature','architecture','wildlife']);
+    const invalid=interests.filter(value=>!allowed.has(value));
+    if(invalid.length)throw new Error('Unknown interests: '+invalid.join(', ')+'. Use scenic, coastal, photography, food, history, nature, architecture or wildlife.');
+    if(v.startDate&&v.endDate&&v.endDate<v.startDate)throw new Error('End date must not be before start date.');
+    const startLatitude=Number(v.startLatitude),startLongitude=Number(v.startLongitude);
+    if(!Number.isFinite(startLatitude)||startLatitude < -90||startLatitude>90||!Number.isFinite(startLongitude)||startLongitude < -180||startLongitude>180)throw new Error('Enter valid starting coordinates.');
+    let endLocation=null;
+    if(v.endLabel.trim()){
+      if(!v.endLatitude.trim()||!v.endLongitude.trim())throw new Error('Enter both destination coordinates or leave the destination blank.');
+      const latitude=Number(v.endLatitude),longitude=Number(v.endLongitude);
+      if(!Number.isFinite(latitude)||latitude < -90||latitude>90||!Number.isFinite(longitude)||longitude < -180||longitude>180)throw new Error('Enter valid destination coordinates.');
+      endLocation={label:v.endLabel.trim(),latitude,longitude};
+    }
+    const splitLines=value=>value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
+    const body={
+      name:v.name,
+      startDate:v.startDate||null,
+      endDate:v.endDate||null,
+      startLocation:{label:v.startLabel,latitude:startLatitude,longitude:startLongitude},
+      endLocation,
+      preferences:{
+        dailyDrivingTargetMinutes:Number(v.dailyDrivingTargetMinutes),
+        dailyDrivingMaxMinutes:Number(v.dailyDrivingMaxMinutes),
+        roadSurface:v.roadSurface,
+        interests,
+        exclusions:splitLines(v.exclusions),
+        requiredStops:splitLines(v.requiredStops),
+        lunchWindow:{start:v.lunchStart,end:v.lunchEnd},
+        dinnerWindow:{start:v.dinnerStart,end:v.dinnerEnd}
+      }
+    };
+    await api('/api/trips/'+encodeURIComponent(trip.id),json('PATCH',body));
+    await loadTrips();
+    toast('Trip settings updated');
+  });
+}
 function openNewTrip(){openEditor('New trip',[{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend'},{name:'startLabel',label:'Starting location',required:true,placeholder:'Town or address',full:true},{name:'latitude',label:'Start latitude',required:true,type:'number',step:'any',placeholder:'-37.8136'},{name:'longitude',label:'Start longitude',required:true,type:'number',step:'any',placeholder:'144.9631'}],async v=>{const trip=await api('/api/trips',json('POST',{name:v.name,startLocation:{label:v.startLabel,latitude:Number(v.latitude),longitude:Number(v.longitude)}}));await api('/api/trips/'+encodeURIComponent(trip.trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));await loadTrips();toast('Trip created');});}
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
 function openStopEditor(existing,dayId,coords){const day=state.days.find(d=>d.id===dayId)||dayForNewStop();if(!day){toast('Add a trip day first');return;}const s=existing?.stop;openEditor(s?'Edit stop':'Add stop',[{name:'name',label:'Stop name',required:true,value:s?.name||''},{name:'category',label:'Category',type:'select',value:s?.category||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},{name:'durationMinutes',label:'Visit duration (minutes)',type:'number',required:true,value:s?.durationMinutes??45},{name:'latitude',label:'Latitude',type:'number',step:'any',required:true,value:s?.location.latitude??coords?.lat??''},{name:'longitude',label:'Longitude',type:'number',step:'any',required:true,value:s?.location.longitude??coords?.lng??''},{name:'label',label:'Location label',required:true,full:true,value:s?.location.label||''},{name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}],async v=>{const body={name:v.name,category:v.category,durationMinutes:Number(v.durationMinutes),location:{label:v.label||v.name,latitude:Number(v.latitude),longitude:Number(v.longitude)},notes:v.notes||''};if(s){await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops/'+encodeURIComponent(s.id),json('PATCH',body));}else{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops',json('POST',body));}await selectTrip(state.trip.id);toast(s?'Stop updated':'Stop added');});}
@@ -196,6 +257,7 @@ $('add-stop').addEventListener('click',()=>{if(!state.trip){openNewTrip();return
 $('stop-search').addEventListener('input',renderSidebar);
 $('history-button').addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));
 $('ai-button').addEventListener('click',openAi);
+$('trip-settings').addEventListener('click',openTripSettings);
 $('export-button').addEventListener('click',exportTrip);
 $('close-drawer').addEventListener('click',()=>$('drawer').classList.add('hidden'));
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
