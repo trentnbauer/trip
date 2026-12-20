@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { inLang, lang, langContext, localeFor, resolveLang, tl } from '../lib/i18n.ts';
+import { handleTripApi } from './trips/api.ts';
+import type { TripStore } from './trips/store.ts';
 
 // The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
 export const version = process.env.APP_VERSION || 'dev';
@@ -12,18 +14,37 @@ langContext({ get: () => als.getStore(), run: (pair, fn) => als.run(pair, fn) })
 /** The browser's languages, best first, from an Accept-Language header such as "de-DE,de;q=0.9,en;q=0.8". */
 export const acceptLangs = (h = ''): string[] => h.split(',').map((x) => x.split(';')[0].trim()).filter(Boolean);
 
-export function handle(req: IncomingMessage, res: ServerResponse): void {
-  // shortcut: the browser's languages only; once there are accounts, use the person's saved choice first (langOf in lib/i18n.ts).
-  const langs = acceptLangs(req.headers['accept-language']), l = resolveLang(undefined, langs);
-  inLang(l, localeFor(l, langs), () => route(req, res));
+export interface AppOptions {
+  tripStore?: TripStore;
 }
 
-function route(req: IncomingMessage, res: ServerResponse): void {
+export function createHandler(options: AppOptions = {}) {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    // shortcut: the browser's languages only; once there are accounts, use the person's saved choice first (langOf in lib/i18n.ts).
+    const langs = acceptLangs(req.headers['accept-language']), l = resolveLang(undefined, langs);
+    inLang(l, localeFor(l, langs), () => {
+      void route(req, res, options.tripStore).catch(() => {
+        if (res.headersSent) {
+          res.destroy();
+          return;
+        }
+        const body = JSON.stringify({ error: tl('Internal server error') });
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(body);
+      });
+    });
+  };
+}
+
+/** Default handler retained for health checks and tests that do not need a trip database. */
+export const handle = createHandler();
+
+async function route(req: IncomingMessage, res: ServerResponse, tripStore?: TripStore): Promise<void> {
   const path = (req.url ?? '/').split('?')[0];
   if (path === '/healthz') {
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
+  if (await handleTripApi(req, res, tripStore)) return;
   if (path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-language': lang() }).end(`<!doctype html><html lang="${lang()}"><title>App</title><p>${tl('Running version {version}.', { version })}</p></html>`);
     return;
