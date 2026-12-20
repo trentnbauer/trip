@@ -57,7 +57,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
     suggest: async input => {
       capturedRequest = input;
       return {
-        data: { days: [{ dayNumber: 1, placeIds: input.requiredPlaceIds }], warnings: [] },
+        data: { days: [{ dayNumber: 1, placeIds: input.requiredPlaceIds.length ? input.requiredPlaceIds : [input.candidates[0].placeId] }], warnings: [] },
         metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' },
       };
     },
