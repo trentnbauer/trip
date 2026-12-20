@@ -42,6 +42,6 @@ An optional bounded in-memory provider cache can retain validated suggestions fo
 
 The server gathers candidates from the configured places provider using the trip's start/day/end locations and interests. It filters configured exclusions, adds saved stops as required candidates, resolves named required stops where possible, and passes only provider-backed candidate IDs to the AI adapter. The response is validated again at the HTTP boundary.
 
-The endpoint returns the suggestion, candidate place records, source metadata and unresolved required stops. It does not persist changes. Existing stops are included in the required-place set; explicitly locked associations are also passed with their day and order position.
+The endpoint returns the suggestion, candidate place records, source metadata and unresolved required stops. It does not persist changes. Existing stops are included as required candidates with saved-stop provenance; they are not represented as newly provider-verified places. Explicitly locked associations are also passed with their day and order position.
 
 Route feasibility, opening hours and daily schedule calculations are not yet part of this endpoint. The response includes a warning to make that limitation explicit. A later workflow step must calculate routes and schedules before the suggestion can be treated as verified.
