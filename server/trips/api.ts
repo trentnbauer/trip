@@ -5,6 +5,7 @@ import { parseTripCreate } from './validation.ts';
 import { parseTripUpdate } from './update-validation.ts';
 import { parseTripDayCreate } from './day-validation.ts';
 import { parseTripDayUpdate } from './day-update-validation.ts';
+import { buildDaySchedule } from './schedule.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -130,6 +131,46 @@ export async function handleTripApi(
         return true;
       }
       methodNotAllowed(res, ['GET', 'POST']);
+      return true;
+    }
+
+    if (parts.length === 4 && parts[1] === 'days' && parts[3] === 'schedule') {
+      if (req.method !== 'GET') {
+        methodNotAllowed(res, ['GET']);
+        return true;
+      }
+      let dayId: string;
+      try {
+        dayId = decodeURIComponent(parts[2]);
+      } catch {
+        sendJson(res, 400, { error: tl('Invalid trip ID') });
+        return true;
+      }
+      const trip = store.get(tripId);
+      const day = store.getDay(tripId, dayId);
+      if (!trip || !day) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
+      const startTime = new URL(req.url ?? '/', 'http://localhost').searchParams.get('startTime');
+      if (!startTime || !/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(startTime)) {
+        sendJson(res, 400, { error: tl('Validation failed') });
+        return true;
+      }
+      const dayStops = store.listDayStops(dayId).map(({ association, stop }) => ({
+        association: { order: association.order },
+        stop: { id: stop.id, name: stop.name, category: stop.category, durationMinutes: stop.durationMinutes },
+      }));
+      const routeLegs = store.listRouteLegs(dayId);
+      const drivingLegs = routeLegs
+        .filter((leg): leg is typeof leg & { toStopId: string } => typeof leg.toStopId === 'string')
+        .map(leg => ({ toStopId: leg.toStopId, durationSeconds: leg.durationSeconds }));
+      try {
+        const schedule = buildDaySchedule(startTime, dayStops, drivingLegs, trip.preferences);
+        sendJson(res, 200, { schedule, routeLegs });
+      } catch {
+        sendJson(res, 422, { error: tl('Validation failed') });
+      }
       return true;
     }
 
