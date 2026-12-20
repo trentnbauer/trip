@@ -92,7 +92,9 @@ test('generates a non-persistent suggestion from real candidates and preserves s
   assert.ok(request);
   assert.equal(request.trip.preferences.interests[0], 'scenic');
   assert.equal(request.candidates.length, 2);
-  assert.ok(request.requiredPlaceIds.includes('saved-stop:' + request.candidates.find(candidate => candidate.place.name === 'Saved Stop')?.placeId.replace('saved-stop:', '')));
+  const savedStop = request.candidates.find(candidate => candidate.place.name === 'Saved Stop');
+  assert.ok(savedStop);
+  assert.ok(request.requiredPlaceIds.includes(savedStop.placeId));
   assert.ok(request.requiredPlaceIds.includes('osm:node:1'));
   assert.equal(body.candidates.some(candidate => candidate.name === 'Closed Cafe'), false);
   assert.deepEqual(body.unresolvedRequiredStops, []);
