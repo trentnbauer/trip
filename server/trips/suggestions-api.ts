@@ -257,20 +257,21 @@ export async function handleItinerarySuggestionApi(
   providers: ItinerarySuggestionProviders = {},
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
+  const applyMatch = pathname.match(/^\/api\/trips\/([^/]+)\/apply-suggestion$/);
   const match = pathname.match(/^\/api\/trips\/([^/]+)\/suggest-itinerary$/);
-  if (!match) return false;
+  if (!match && !applyMatch) return false;
   if (req.method !== 'POST') {
     res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
     res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
-  if (!store || !providers.places || !providers.itinerary) {
-    sendJson(res, 503, { error: tl('Internal server error') });
+  if (!store) {
+    sendJson(res, 503, { error: tl('Trip storage is unavailable') });
     return true;
   }
 
   let tripId: string;
-  try { tripId = decodeURIComponent(match[1]); }
+  try { tripId = decodeURIComponent((applyMatch ?? match)![1]); }
   catch {
     sendJson(res, 400, { error: tl('Invalid trip ID') });
     return true;
@@ -278,6 +279,14 @@ export async function handleItinerarySuggestionApi(
   const trip = store.get(tripId);
   if (!trip) {
     sendJson(res, 404, { error: tl('Not found') });
+    return true;
+  }
+  if (applyMatch) {
+    await handleApplySuggestion(req, res, tripId, store);
+    return true;
+  }
+  if (!providers.places || !providers.itinerary) {
+    sendJson(res, 503, { error: tl('Internal server error') });
     return true;
   }
 
@@ -324,15 +333,17 @@ export async function handleItinerarySuggestionApi(
 
     const requiredPlaceIds: string[] = [];
     const savedStopDurations = new Map<string, number>();
+    const existingStopIdsByPlaceId = new Map<string, string>();
     const lockedStops: AiItineraryRequest['lockedStops'] = [];
     for (const day of days) {
       for (const { association, stop } of store.listDayStops(day.id)) {
         const candidate = savedStopCandidate(stop);
-        addCandidate(candidates, candidate.place);
+        candidates.set(candidate.placeId, candidate);
         savedStopDurations.set(candidate.placeId, stop.durationMinutes);
-        // Existing stops are preserved by default; explicitly locked stops also retain their exact position.
+        existingStopIdsByPlaceId.set(candidate.placeId, stop.id);
+        // Preserve every existing stop at its current day and position when a suggestion is applied.
         if (!requiredPlaceIds.includes(candidate.placeId)) requiredPlaceIds.push(candidate.placeId);
-        if (association.locked) lockedStops.push({ placeId: candidate.placeId, dayNumber: day.dayNumber, order: association.order });
+        lockedStops.push({ placeId: candidate.placeId, dayNumber: day.dayNumber, order: association.order });
       }
     }
 
