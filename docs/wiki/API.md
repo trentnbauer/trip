@@ -193,3 +193,16 @@ A successful response has the shape:
 Provider responses may include different data types and optional metadata. Respect attribution and expiry information when displaying results.
 
 Provider-specific errors return `502 Bad Gateway`; unsupported provider capabilities return `422 Unprocessable Content`; an unconfigured provider returns `503 Service Unavailable`.
+
+## Day schedule
+
+`GET /api/trips/:tripId/days/:dayId/schedule?startTime=08:00`
+
+Calculates a read-only day schedule from the saved day-stop order, stop visit durations, trip meal/driving preferences and persisted route-leg durations. The `startTime` query parameter is required and must use 24-hour `HH:mm` format.
+
+The response includes:
+
+- `schedule`: arrival/departure times, total driving and stop minutes, and warnings for meal windows or daily driving targets.
+- `routeLegs`: the saved route estimates used for the calculation, including provider and calculation timestamps.
+
+The endpoint does not recalculate routes, alter the itinerary or persist schedule times. It returns `422` when the day does not have exactly one usable incoming route estimate per stop, when preferences are invalid, or when the calculated day extends past midnight. Route estimates may be stale; inspect each leg's `calculatedAt` and provider metadata.
