@@ -54,3 +54,20 @@ Adapters should choose retry and timeout settings appropriate to each provider's
 - This is an adapter only. It is not yet wired into trip APIs, automatic route recalculation, provider caching or the web UI.
 
 Deployments should use an OSRM-compatible endpoint whose capacity and data/licensing terms are appropriate for their use. Route results are estimates and should be shown with their provider and retrieval time.
+
+## Nominatim geocoding adapter
+
+`NominatimGeocodingProvider` in `server/providers/nominatim-geocoding.ts` implements text-to-coordinate search against a configured Nominatim-compatible endpoint.
+
+- The endpoint and descriptive application `User-Agent` are mandatory constructor settings; no public endpoint is selected automatically.
+- Results are mapped to canonical `Location` records with OpenStreetMap object IDs where available.
+- The adapter serializes requests and enforces at least one second between request starts per process.
+- Response metadata includes OpenStreetMap attribution.
+- Proximity bias is explicitly rejected because this adapter does not implement it.
+- This adapter is not wired to the web UI, a public search endpoint, provider caching or a shared multi-instance rate limiter.
+
+### Public Nominatim service restrictions
+
+The public `nominatim.openstreetmap.org` service has a strict usage policy: no more than one request per second across the whole application, a descriptive `User-Agent` or `Referer`, and visible OpenStreetMap attribution. Client-side autocomplete and systematic/bulk querying are not allowed. Periodic geocoding is discouraged; scheduled scripts running longer than a day are limited to four requests per minute. The process-local limiter here is not sufficient for a multi-instance deployment; use a shared proxy/limiter or a suitable hosted/self-hosted service in that case.
+
+Read the [official Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/) before deliberately configuring the public service. Its policy applies to that public server, not to self-hosted or other independently operated Nominatim services.
