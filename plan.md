@@ -79,7 +79,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
-- [ ] Include provider-backed overnight accommodation candidates in multi-day AI suggestions and warn when none are found.
+- [x] Include provider-backed overnight accommodation candidates in multi-day AI suggestions and warn when none are found (PR #96).
 
 - [x] Add per-day stop visit tracking with timestamps and revision history (PR #89).
 - [x] Add visited/unvisited controls and trip progress summary to the map-first interface (PR #90).
@@ -447,8 +447,8 @@ or multi-day trip without relying on manual database changes.
 ### Phase 2 --- Improve planning quality
 
 -   Add alternative routes and itinerary comparisons.
--   Improve scheduling and opening-hours checks.
--   Add overnight accommodation planning.
+-   Improve scheduling and opening-hours checks (implemented in PRs #52, #72, #75 and #80).
+-   Add overnight accommodation planning (initial provider-backed candidate support implemented in PR #96; richer overnight planning remains a follow-up).
 -   Improve photography-specific discovery and time allocation.
 -   Add additional export formats.
 
@@ -458,7 +458,7 @@ be met.
 
 ### Phase 3 --- On-trip features
 
--   Mobile-friendly trip view.
+-   Mobile-friendly trip view (implemented in PR #39).
 -   Open stops in external navigation apps (Google Maps links implemented in PR #87).
 -   Trip progress and visited-stop tracking (implemented in PRs #89 and #90).
 -   Notes, checklists and optional expense records.
