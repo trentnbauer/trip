@@ -35,16 +35,15 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add CSV and KML itinerary download endpoints (PR #23).
 - [x] Persist immutable trip revision snapshots (PR #24).
 - [x] Restore trip state from a selected revision and snapshot the pre-restore state (PR #26).
+- [x] Add HTTP endpoints to create and inspect revision snapshots (PR #27).
 
 ### In progress or awaiting merge
 
 - [ ] Add provider HTTP retries and timeouts (PR #25, awaiting merge).
-- [ ] Restore trip state from a selected revision (PR #26, awaiting merge).
-- [ ] Add HTTP endpoints to create and inspect revision snapshots (PR #27, awaiting merge).
+- [ ] Capture revisions automatically before normal trip, day, stop and route edits (PR #28, awaiting merge).
 
 ### Not started
 
-- [ ] Automatically capture revisions before normal trip, day and stop edits.
 - [ ] Geocoding, places and routing provider implementations.
 - [ ] Wire provider caching and request execution into adapters with source freshness, attribution and failure handling.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
