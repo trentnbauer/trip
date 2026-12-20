@@ -133,3 +133,28 @@ test('rejects invalid stop input and unsupported methods', async t => {
   assert.equal((await fetch(collection, { method: 'DELETE' })).status, 405);
   assert.equal((await fetch(`${collection}/missing`, { method: 'GET' })).status, 404);
 });
+
+test('marks a stop visited and allows clearing its visit state', async t => {
+  const { collection } = await startApi(t);
+  const created = await fetch(collection, json(stopInput('Visited lookout')));
+  assert.equal(created.status, 201);
+  const { stop } = await created.json() as { stop: { id: string } };
+  const endpoint = collection + '/' + encodeURIComponent(stop.id) + '/visited';
+
+  const visited = await fetch(endpoint, json({ visited: true }, 'PATCH'));
+  assert.equal(visited.status, 200);
+  const marked = await visited.json() as { association: { visitedAt?: string } };
+  assert.ok(marked.association.visitedAt);
+  assert.ok(!Number.isNaN(Date.parse(marked.association.visitedAt)));
+
+  const unvisited = await fetch(endpoint, json({ visited: false }, 'PATCH'));
+  assert.equal(unvisited.status, 200);
+  const cleared = await unvisited.json() as { association: { visitedAt?: string } };
+  assert.equal(cleared.association.visitedAt, undefined);
+
+  const invalid = await fetch(endpoint, json({ visited: 'yes' }, 'PATCH'));
+  assert.equal(invalid.status, 400);
+  const wrongMethod = await fetch(endpoint, { method: 'GET' });
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.headers.get('allow'), 'PATCH');
+});

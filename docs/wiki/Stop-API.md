@@ -49,3 +49,18 @@ Every stop currently associated with the day must appear exactly once. The serve
 - `DELETE /api/trips/{tripId}/days/{dayId}/stops/{stopId}` removes the stop from this day and returns `204 No Content`.
 
 Stop IDs and origins are server-controlled. Optional `placeId`, `description` and `notes` can be cleared with `null`. Removing an association does not delete the stop record; a stop may be associated with another day.
+
+
+## Mark a stop visited
+
+`PATCH /api/trips/{tripId}/days/{dayId}/stops/{stopId}/visited`
+
+Send:
+
+```json
+{ "visited": true }
+```
+
+The server records the visit timestamp in the stop's day association and creates a trip revision before changing the state. Send `{ "visited": false }` to clear it. The response is `200 OK` with the updated `association`; invalid values return `400 Bad Request`, and missing associations return `404 Not Found`.
+
+Visited state is attached to the trip-day association, not the reusable stop record. This allows the same stop to be visited on one trip day without marking another association visited.
