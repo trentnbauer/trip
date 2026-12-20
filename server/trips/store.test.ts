@@ -199,3 +199,144 @@ test('enforces unique trip days and unique stop positions within a day', (t) => 
   assert.throws(() => store.addStopToDay(day.id, first.id, 2));
   assert.throws(() => store.addStopToDay(day.id, second.id, 0), /positive whole number/i);
 });
+
+
+test('migrates a version 2 database to version 3', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-v2-'));
+  const databasePath = join(directory, 'trips.sqlite');
+  const db = new DatabaseSync(databasePath);
+  db.exec(`
+    CREATE TABLE trips (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+      status TEXT NOT NULL CHECK (status IN ('draft', 'planned', 'completed', 'archived')),
+      start_date TEXT, end_date TEXT, start_location TEXT NOT NULL, end_location TEXT,
+      preferences TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX trips_updated_at_idx ON trips(updated_at DESC);
+    CREATE TABLE trip_days (
+      id TEXT PRIMARY KEY NOT NULL, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      day_number INTEGER NOT NULL CHECK (day_number BETWEEN 1 AND 366), date TEXT,
+      start_location TEXT, end_location TEXT, notes TEXT NOT NULL DEFAULT '', UNIQUE (trip_id, day_number)
+    );
+    CREATE INDEX trip_days_trip_idx ON trip_days(trip_id, day_number);
+    CREATE TABLE stops (
+      id TEXT PRIMARY KEY NOT NULL, place_id TEXT,
+      name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+      category TEXT NOT NULL CHECK (category IN ('attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest')),
+      location TEXT NOT NULL, description TEXT,
+      duration_minutes INTEGER NOT NULL CHECK (duration_minutes BETWEEN 0 AND 1440),
+      notes TEXT, origin TEXT NOT NULL CHECK (origin IN ('manual', 'generated', 'imported'))
+    );
+    CREATE INDEX stops_place_idx ON stops(place_id);
+    CREATE TABLE trip_day_stops (
+      id TEXT PRIMARY KEY NOT NULL,
+      trip_day_id TEXT NOT NULL REFERENCES trip_days(id) ON DELETE CASCADE,
+      stop_id TEXT NOT NULL REFERENCES stops(id) ON DELETE CASCADE,
+      visit_order INTEGER NOT NULL CHECK (visit_order > 0),
+      planned_arrival TEXT, planned_departure TEXT,
+      locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1)),
+      UNIQUE (trip_day_id, stop_id), UNIQUE (trip_day_id, visit_order)
+    );
+    CREATE INDEX trip_day_stops_day_idx ON trip_day_stops(trip_day_id, visit_order);
+    PRAGMA user_version = 2;
+  `);
+  db.close();
+
+  const store = openTripStore(databasePath);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const check = new DatabaseSync(databasePath);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 3);
+  check.close();
+  assert.deepEqual(store.listRouteLegs('no-day'), []);
+});
+
+test('persists ordered route legs and replaces the current route atomically', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-routes-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const trip = store.create(validInput());
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const first = store.createStop({
+    name: 'First', category: 'attraction', location: { label: 'First', latitude: -37.7, longitude: 144.8 },
+    durationMinutes: 10, origin: 'manual',
+  });
+  const second = store.createStop({
+    name: 'Second', category: 'attraction', location: { label: 'Second', latitude: -37.8, longitude: 144.9 },
+    durationMinutes: 15, origin: 'manual',
+  });
+  store.addStopToDay(day.id, first.id, 1);
+  store.addStopToDay(day.id, second.id, 2);
+  const endLocation = { label: 'Example finish', latitude: -38, longitude: 145 };
+
+  const route = [
+    { order: 1, toStopId: first.id, fromLocation: trip.startLocation, toLocation: first.location, distanceMetres: 2500, durationSeconds: 300, provider: 'test-router', calculatedAt: '2027-01-01T00:00:00.000Z' },
+    { order: 2, fromStopId: first.id, toStopId: second.id, fromLocation: first.location, toLocation: second.location, distanceMetres: 5000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2027-01-01T00:00:00.000Z', geometry: 'encoded-route' },
+    { order: 3, fromStopId: second.id, fromLocation: second.location, toLocation: endLocation, distanceMetres: 3200, durationSeconds: 420, provider: 'test-router', calculatedAt: '2027-01-01T00:00:00.000Z' },
+  ];
+  const saved = store.replaceRouteLegs(day.id, route);
+  assert.deepEqual(saved.map(item => item.order), [1, 2, 3]);
+  assert.deepEqual(store.listRouteLegs(day.id), saved);
+  assert.equal(saved[1].geometry, 'encoded-route');
+
+  const replacement = store.replaceRouteLegs(day.id, [route[1]]);
+  assert.equal(replacement.length, 1);
+  assert.equal(store.listRouteLegs(day.id).length, 1);
+  assert.equal(replacement[0].fromStopId, first.id);
+});
+
+test('rejects route legs with invalid order, stop references or measurements', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-route-validation-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const trip = store.create(validInput());
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const stop = store.createStop({
+    name: 'Associated', category: 'rest', location: { label: 'Here', latitude: 1, longitude: 2 },
+    durationMinutes: 5, origin: 'manual',
+  });
+  store.addStopToDay(day.id, stop.id, 1);
+  const leg = {
+    order: 1, toStopId: stop.id, fromLocation: trip.startLocation, toLocation: stop.location,
+    distanceMetres: 100, durationSeconds: 60, provider: 'test', calculatedAt: '2027-01-01T00:00:00.000Z',
+  };
+  assert.throws(() => store.replaceRouteLegs(day.id, [{ ...leg, order: 2 }]), /contiguous sequence/i);
+  assert.throws(() => store.replaceRouteLegs(day.id, [{ ...leg, toStopId: 'other-day-stop' }]), /belong to the selected trip day/i);
+  assert.throws(() => store.replaceRouteLegs(day.id, [{ ...leg, distanceMetres: -1 }]), /finite non-negative/i);
+  assert.throws(() => store.replaceRouteLegs('missing-day', []), /Trip day does not exist/i);
+  assert.deepEqual(store.listRouteLegs(day.id), []);
+});
+
+test('keeps route endpoint location snapshots when a referenced stop is deleted', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-route-delete-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const trip = store.create(validInput());
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const first = store.createStop({
+    name: 'First', category: 'rest', location: { label: 'First', latitude: 1, longitude: 2 },
+    durationMinutes: 5, origin: 'manual',
+  });
+  const second = store.createStop({
+    name: 'Second', category: 'rest', location: { label: 'Second', latitude: 2, longitude: 3 },
+    durationMinutes: 5, origin: 'manual',
+  });
+  store.addStopToDay(day.id, first.id, 1);
+  store.addStopToDay(day.id, second.id, 2);
+  store.replaceRouteLegs(day.id, [{
+    order: 1, fromStopId: first.id, toStopId: second.id,
+    fromLocation: first.location, toLocation: second.location,
+    distanceMetres: 100, durationSeconds: 60, provider: 'test', calculatedAt: '2027-01-01T00:00:00.000Z',
+  }]);
+
+  assert.equal(store.deleteStop(first.id), true);
+  const saved = store.listRouteLegs(day.id)[0];
+  assert.equal(saved.fromStopId, undefined);
+  assert.equal(saved.toStopId, second.id);
+  assert.deepEqual(saved.fromLocation, first.location);
+  assert.equal(store.deleteDay(trip.id, day.id), true);
+  assert.deepEqual(store.listRouteLegs(day.id), []);
+});
