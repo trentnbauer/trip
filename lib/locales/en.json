@@ -16,7 +16,6 @@
  "Required stop could not be matched to a verified place candidate: {stop}": "Required stop could not be matched to a verified place candidate: {stop}",
  "Route estimates are not configured; route feasibility has not been checked.": "Route estimates are not configured; route feasibility has not been checked.",
  "Route estimates could not be completed for day {dayNumber}.": "Route estimates could not be completed for day {dayNumber}.",
- "Route feasibility, opening hours and day schedules have not yet been verified for this suggestion.": "Route feasibility, opening hours and day schedules have not yet been verified for this suggestion.",
  "Running version {version}.": "Running version {version}.",
  "The configured routing provider cannot honour the trip road-surface preference.": "The configured routing provider cannot honour the trip road-surface preference.",
  "The existing itinerary contains too many stops to generate safely in one request.": "The existing itinerary contains too many stops to generate safely in one request.",
