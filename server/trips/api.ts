@@ -93,7 +93,7 @@ export async function handleTripApi(
     try {
       id = decodeURIComponent(parts[0]);
     } catch {
-      sendJson(res, 400, { error: tl('Invalid JSON request body') });
+      sendJson(res, 400, { error: tl('Invalid trip ID') });
       return true;
     }
 
