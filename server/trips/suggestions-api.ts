@@ -315,6 +315,9 @@ export async function handleItinerarySuggestionApi(
     const candidateSources: ProviderMetadata[] = [];
     const perCenterLimit = Math.max(1, Math.ceil(candidateLimit / searchCenters.length));
     const exclusions = trip.preferences.exclusions;
+    const searchCategories = trip.preferences.interests.length
+      ? ['lunch'] as const
+      : ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch'] as const;
 
     for (const near of searchCenters) {
       const response = await providers.places.search({
@@ -322,6 +325,7 @@ export async function handleItinerarySuggestionApi(
         near,
         radiusMetres,
         interests: trip.preferences.interests,
+        categories: [...searchCategories],
         limit: perCenterLimit,
       });
       if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
