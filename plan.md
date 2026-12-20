@@ -60,6 +60,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
+- [ ] Connect the map-first interface to AI suggestion preview, warning review and explicit application.
+
 - [ ] Configure optional geocoding, places, routing and AI providers from environment variables at server startup.
 
 ### Not started
