@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { OsrmRoutingProvider } from './osrm-routing.ts';
+import type { Location } from '../trips/model.ts';
+const origin: Location = { label: 'Origin', latitude: -37.8136, longitude: 144.9631 };
+const destination: Location = { label: 'Destination', latitude: -37.8199, longitude: 144.9680 };
+const options = { avoidTolls: false, roadSurface: 'any' as const };
+function response(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+}
+test('maps OSRM driving route distance, duration, geometry and provenance', async () => {
+  let requested: URL | undefined;
+  const provider = new OsrmRoutingProvider({
+    baseUrl: 'https://routing.example/route', now: () => new Date('2027-01-02T03:04:05.000Z'),
+    request: { maxRetries: 0, fetchImpl: async input => {
+      requested = new URL(String(input));
+      return response({ code: 'Ok', routes: [{ distance: 1234.5, duration: 321, geometry: 'encoded-polyline' }] });
+    } },
+  });
+  const result = await provider.route(origin, destination, options);
+  assert.equal(requested?.pathname, '/route/route/v1/driving/144.9631,-37.8136;144.968,-37.8199');
+  assert.equal(requested?.searchParams.get('overview'), 'full');
+  assert.equal(requested?.searchParams.get('geometries'), 'polyline');
+  assert.deepEqual(result.data, { distanceMetres: 1234.5, durationSeconds: 321, geometry: 'encoded-polyline', provider: 'osrm', calculatedAt: '2027-01-02T03:04:05.000Z' });
+  assert.deepEqual(result.metadata, { provider: 'osrm', retrievedAt: '2027-01-02T03:04:05.000Z', attribution: '© OpenStreetMap contributors' });
+});
+test('supports a custom provider identifier', async () => {
+  const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', providerName: 'regional-osrm', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'Ok', routes: [{ distance: 1, duration: 2, geometry: 'x' }] }) } });
+  const result = await provider.route(origin, destination, options);
+  assert.equal(result.data.provider, 'regional-osrm');
+  assert.equal(result.metadata.provider, 'regional-osrm');
+});
+test('rejects toll avoidance and road-surface constraints it cannot guarantee', async () => {
+  const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { fetchImpl: async () => response({}) } });
+  await assert.rejects(provider.route(origin, destination, { ...options, avoidTolls: true }), /cannot guarantee toll avoidance/i);
+  await assert.rejects(provider.route(origin, destination, { ...options, roadSurface: 'sealed_only' }), /cannot guarantee the requested road-surface/i);
+  await assert.rejects(provider.route(origin, destination, { ...options, roadSurface: 'sealed_preferred' }), /cannot guarantee the requested road-surface/i);
+});
+test('validates the base URL and origin/destination coordinates', async () => {
+  assert.throws(() => new OsrmRoutingProvider({ baseUrl: 'file:///tmp/osrm' }), /HTTP or HTTPS/i);
+  assert.throws(() => new OsrmRoutingProvider({ baseUrl: '' }), /base URL is required/i);
+  const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { fetchImpl: async () => response({}) } });
+  await assert.rejects(provider.route({ ...origin, latitude: 91 }, destination, options), /Origin must contain valid/i);
+  await assert.rejects(provider.route(origin, { ...destination, longitude: 181 }, options), /Destination must contain valid/i);
+});
+test('rejects HTTP failures, invalid JSON and unusable routes', async () => {
+  const unavailable = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => new Response('unavailable', { status: 503 }) } });
+  await assert.rejects(unavailable.route(origin, destination, options), /HTTP 503/i);
+  const malformed = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'NoRoute', routes: [] }) } });
+  await assert.rejects(malformed.route(origin, destination, options), /did not return a usable route/i);
+  const invalidJson = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => new Response('not json') } });
+  await assert.rejects(invalidJson.route(origin, destination, options), /invalid JSON/i);
+});

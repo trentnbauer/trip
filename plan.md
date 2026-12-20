@@ -50,14 +50,14 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### Not started
 
-- [ ] Geocoding, places and routing provider implementations.
+- [ ] Implement geocoding and places provider adapters.
+- [ ] Implement an OSRM-compatible routing provider adapter.
 - [ ] Wire provider caching and request execution into geocoding, places and routing adapters with source freshness, attribution and failure handling.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [ ] Integrate AI suggestions into a complete verified itinerary-generation workflow.
 - [ ] Automate scheduled backups, retention and remote replication.
 - [x] Estimate trip fuel consumption and cost from route distance, vehicle consumption and fuel price (PR #37).
 - [x] Add a map-first web interface for trip, day and stop management, history and exports (PR #39).
-- [ ] Add a map-first web interface for trip, day and stop management, history and exports.
 
 ## 1. Product direction
 

@@ -42,3 +42,15 @@ Adapters remain responsible for respecting provider-specific cache restrictions,
 
 Adapters should choose retry and timeout settings appropriate to each provider's rate limits and service terms. Do not retry non-idempotent requests unless the provider supports idempotency.
 
+## OSRM routing adapter
+
+`OsrmRoutingProvider` in `server/providers/osrm-routing.ts` implements the routing contract against an OSRM-compatible HTTP endpoint.
+
+- Configure the endpoint explicitly with `baseUrl`; the adapter does not select or call a public demo server by default.
+- Returns route distance in metres, duration in seconds, encoded polyline geometry, provider ID and calculation timestamp.
+- Uses the shared bounded-timeout/retry request helper.
+- Includes OpenStreetMap contributor attribution in response metadata.
+- Rejects `avoidTolls: true` and every road-surface preference other than `any`. The standard OSRM driving response does not prove those constraints, so the adapter does not silently claim to honour them.
+- This is an adapter only. It is not yet wired into trip APIs, automatic route recalculation, provider caching or the web UI.
+
+Deployments should use an OSRM-compatible endpoint whose capacity and data/licensing terms are appropriate for their use. Route results are estimates and should be shown with their provider and retrieval time.
