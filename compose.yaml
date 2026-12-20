@@ -97,7 +97,7 @@ services:
       retries: 3
     volumes:
       - backups:/backups:ro
-      - ./rclone-config:/config/rclone:ro
+      - ./rclone-config:/config/rclone
 
 volumes:
   data:
