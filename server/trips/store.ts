@@ -68,6 +68,7 @@ export interface ApplyItineraryDayInput {
 
 export interface TripStore {
   create(input: TripCreateInput): Trip;
+  duplicateTrip(id: string): Trip | undefined;
   get(id: string): Trip | undefined;
   list(): Trip[];
   update(trip: Trip): boolean;
@@ -383,6 +384,72 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         JSON.stringify(trip.preferences), trip.createdAt, trip.updatedAt,
       );
       return trip;
+    },
+    duplicateTrip(id) {
+      const source = buildSnapshot(id);
+      const now = new Date().toISOString();
+      const trip: Trip = {
+        ...source.trip,
+        id: randomUUID(),
+        name: ('Copy of ' + source.trip.name).slice(0, 120),
+        status: 'draft',
+        createdAt: now,
+        updatedAt: now,
+      };
+      const stopIds = new Map<string, string>();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        insertTrip.run(
+          trip.id, trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
+          JSON.stringify(trip.startLocation), trip.endLocation ? JSON.stringify(trip.endLocation) : null,
+          JSON.stringify(trip.preferences), trip.createdAt, trip.updatedAt,
+        );
+        for (const item of source.days) {
+          const dayId = randomUUID();
+          insertDay.run(
+            dayId, trip.id, item.day.dayNumber, item.day.date ?? null,
+            item.day.startLocation ? JSON.stringify(item.day.startLocation) : null,
+            item.day.endLocation ? JSON.stringify(item.day.endLocation) : null,
+            item.day.notes,
+          );
+          for (const entry of item.stops) {
+            let stopId = stopIds.get(entry.stop.id);
+            if (!stopId) {
+              stopId = randomUUID();
+              stopIds.set(entry.stop.id, stopId);
+              insertStop.run(
+                stopId, entry.stop.placeId ?? null, entry.stop.name, entry.stop.category,
+                JSON.stringify(entry.stop.location), entry.stop.description ?? null,
+                entry.stop.durationMinutes, entry.stop.notes ?? null, entry.stop.origin,
+              );
+            }
+            insertAssociationSnapshot.run(
+              randomUUID(), dayId, stopId, entry.association.order,
+              entry.association.plannedArrival ?? null, entry.association.plannedDeparture ?? null,
+              entry.association.locked ? 1 : 0,
+            );
+          }
+          for (const leg of item.routeLegs) {
+            const fromStopId = leg.fromStopId ? stopIds.get(leg.fromStopId) : undefined;
+            const toStopId = leg.toStopId ? stopIds.get(leg.toStopId) : undefined;
+            if ((leg.fromStopId && !fromStopId) || (leg.toStopId && !toStopId)) {
+              throw new RangeError('A source route leg references a stop that is not part of its trip.');
+            }
+            insertRouteLeg.run(
+              randomUUID(), dayId, leg.order, fromStopId ?? null, toStopId ?? null,
+              JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
+              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null,
+            );
+          }
+        }
+        const snapshot = buildSnapshot(trip.id);
+        insertRevision.run(randomUUID(), trip.id, 1, now, 'Trip duplicated', JSON.stringify(snapshot));
+        db.exec('COMMIT');
+        return trip;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
     get(id) {
       const row = selectTrip.get(id) as TripRow | undefined;
