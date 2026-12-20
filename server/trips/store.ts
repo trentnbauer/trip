@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -27,7 +27,7 @@ type StopRow = {
 };
 type TripDayStopRow = {
   id: string; trip_day_id: string; stop_id: string; visit_order: number;
-  planned_arrival: string | null; planned_departure: string | null; locked: number;
+  planned_arrival: string | null; planned_departure: string | null; visited_at: string | null; locked: number;
 };
 type RouteLegRow = {
   id: string; trip_day_id: string; leg_order: number; from_stop_id: string | null; to_stop_id: string | null;
@@ -83,6 +83,7 @@ export interface TripStore {
   updateStop(stop: Stop): boolean;
   deleteStop(id: string): boolean;
   addStopToDay(tripDayId: string, stopId: string, order: number): TripDayStop;
+  setStopVisited(tripDayId: string, stopId: string, visited: boolean): TripDayStop | undefined;
   listDayStops(tripDayId: string): Array<{ association: TripDayStop; stop: Stop }>;
   reorderDayStops(tripDayId: string, orderedStopIds: readonly string[]): TripDayStop[];
   removeStopFromDay(tripDayId: string, stopId: string): boolean;
@@ -203,6 +204,14 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 5) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE trip_day_stops ADD COLUMN visited_at TEXT;
+      PRAGMA user_version = 5;
+      COMMIT;
+    `);
+  }
 }
 
 function fromTripRow(row: TripRow): Trip {
@@ -247,6 +256,7 @@ function fromAssociationRow(row: TripDayStopRow): TripDayStop {
     id: row.id, tripDayId: row.trip_day_id, stopId: row.stop_id, order: row.visit_order,
     ...(row.planned_arrival ? { plannedArrival: row.planned_arrival } : {}),
     ...(row.planned_departure ? { plannedDeparture: row.planned_departure } : {}),
+    ...(row.visited_at ? { visitedAt: row.visited_at } : {}),
     locked: row.locked === 1,
   };
 }
@@ -310,8 +320,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const deleteStop = db.prepare('DELETE FROM stops WHERE id = ?');
 
   const insertAssociation = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, locked) VALUES (?, ?, ?, ?, 0)');
-  const insertAssociationSnapshot = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, planned_arrival, planned_departure, locked) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const insertAssociationSnapshot = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, planned_arrival, planned_departure, visited_at, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   const updateAssociationSchedule = db.prepare('UPDATE trip_day_stops SET visit_order = ?, planned_arrival = ?, planned_departure = ? WHERE trip_day_id = ? AND stop_id = ?');
+  const updateAssociationVisited = db.prepare('UPDATE trip_day_stops SET visited_at = ? WHERE trip_day_id = ? AND stop_id = ?');
   const selectAssociations = db.prepare('SELECT * FROM trip_day_stops WHERE trip_day_id = ? ORDER BY visit_order ASC, id ASC');
   const deleteAssociation = db.prepare('DELETE FROM trip_day_stops WHERE trip_day_id = ? AND stop_id = ?');
   const offsetOrders = db.prepare('UPDATE trip_day_stops SET visit_order = visit_order + ? WHERE trip_day_id = ?');
