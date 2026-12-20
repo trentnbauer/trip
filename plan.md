@@ -42,10 +42,10 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add KMZ packaging and itinerary download endpoint (PR #32).
 - [x] Add a configurable OpenAI-compatible itinerary suggestion adapter (PR #33).
 - [x] Connect AI suggestions to shared retries, timeouts and validated-response caching (PR #35).
+- [x] Add HTTP endpoints to persist and retrieve route legs (PR #34).
 
 ### In progress or awaiting merge
 
-- [x] Add HTTP endpoints to persist and retrieve route legs (PR #34).
 - [ ] Add verified SQLite backup and restore utilities and CLI (PR #36, awaiting merge).
 
 ### Not started
