@@ -35,3 +35,13 @@ The adapter requests JSON output, parses the completion and runs `validateAiItin
 The adapter uses the shared provider request executor with a 60-second default timeout. AI chat-completion requests use POST and are not retried unless the configured provider explicitly supports idempotent retries.
 
 An optional bounded in-memory provider cache can retain validated suggestions for a caller-selected TTL (five minutes when a cache is supplied and no TTL is specified). Only successfully validated suggestions are cached. Cache keys include the model and request parameters, not API credentials.
+
+## Suggestion API workflow
+
+`POST /api/trips/:tripId/suggest-itinerary` is the server-side entry point for generating a draft from a saved trip.
+
+The server gathers candidates from the configured places provider using the trip's start/day/end locations and interests. It filters configured exclusions, adds saved stops as required candidates, resolves named required stops where possible, and passes only provider-backed candidate IDs to the AI adapter. The response is validated again at the HTTP boundary.
+
+The endpoint returns the suggestion, candidate place records, source metadata and unresolved required stops. It does not persist changes. Existing stops are included in the required-place set; explicitly locked associations are also passed with their day and order position.
+
+Route feasibility, opening hours and daily schedule calculations are not yet part of this endpoint. The response includes a warning to make that limitation explicit. A later workflow step must calculate routes and schedules before the suggestion can be treated as verified.
