@@ -63,7 +63,7 @@ export async function handleTripFuelApi(
   res: ServerResponse,
   store?: TripStore,
 ): Promise<boolean> {
-  const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\\/+$/, '') || '/';
+  const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
   if (parts.length !== 2 || parts[1] !== 'fuel-estimate') return false;
