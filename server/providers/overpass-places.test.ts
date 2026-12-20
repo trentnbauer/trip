@@ -105,7 +105,7 @@ test('caches places results and refreshes them after the configured TTL', async 
       ] }));
     } },
   });
-  const search = { query: '', near: { latitude: 1, longitude: 2 }, categories: ['scenic_lookout'] as const };
+  const search: Parameters<OverpassPlacesProvider['search']>[0] = { query: '', near: { latitude: 1, longitude: 2 }, categories: ['scenic_lookout'] };
   const first = await provider.search(search);
   const second = await provider.search(search);
   assert.equal(calls, 1);
