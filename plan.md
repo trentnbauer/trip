@@ -64,10 +64,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add nearby provider-backed place search to the stop editor, saving provider place references (PR #68).
 - [x] Add Nominatim-backed location search for trip start and destination fields (PR #70).
 - [x] Improve AI geographic day grouping prompts and meal-window schedule warnings (PR #72).
-
-### In progress or awaiting merge
-
-- [ ] Ensure AI place discovery returns default attraction and meal candidates when no interests are selected.
+- [x] Provide default attraction and meal candidate categories for AI suggestions when no trip interests are selected (PR #73).
 
 ### Not started
 
