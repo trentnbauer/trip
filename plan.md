@@ -60,6 +60,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
+- [ ] Connect the map-first interface to AI suggestion preview, warning review and explicit application.
+
 ### Not started
 
 - [ ] Day-by-day itinerary generation and constraint scheduling.

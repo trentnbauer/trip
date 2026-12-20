@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { Script } from 'node:vm';
+
+const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+
+test('browser application script parses as JavaScript', () => {
+  try { new Script(source, { filename: 'web/app.js' }); }
+  catch (error) { throw new Error(error instanceof Error ? error.stack : String(error)); }
+});
+
+test('AI itinerary controls call the draft and apply endpoints', () => {
+  assert.match(source, /\/suggest-itinerary/);
+  assert.match(source, /\/apply-suggestion/);
+  assert.match(source, /confirmWarnings/);
+});
