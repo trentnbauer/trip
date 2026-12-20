@@ -66,6 +66,10 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Improve AI geographic day grouping prompts and meal-window schedule warnings (PR #72).
 - [x] Provide default attraction and meal candidate categories for AI suggestions when no trip interests are selected (PR #73).
 
+### In progress or awaiting merge
+
+- [ ] Require explicit confirmation before applying AI drafts with missed meal windows or daily driving target warnings.
+
 ### Not started
 
 - [ ] Day-by-day itinerary generation and constraint scheduling.

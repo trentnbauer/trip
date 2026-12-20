@@ -221,8 +221,14 @@ async function handleApplySuggestion(
     sendJson(res, 409, { error: tl('The trip changed after this suggestion was generated. Generate a new suggestion before applying it.') });
     return;
   }
+  const scheduleWarnings = draft.daySchedules.days.flatMap(day => day.schedule.warnings);
+  const requiresScheduleConfirmation = scheduleWarnings.some(warning =>
+    warning.code === 'daily_driving_target_exceeded'
+    || warning.code === 'meal_window_missed'
+    || warning.code === 'meal_stop_missing');
   const requiresConfirmation = draft.routeVerification.withinDailyMax === false
-    || draft.openingHoursChecks.checks.some(check => check.status === 'closed');
+    || draft.openingHoursChecks.checks.some(check => check.status === 'closed')
+    || requiresScheduleConfirmation;
   if (requiresConfirmation && body.confirmWarnings !== true) {
     sendJson(res, 409, {
       error: tl('This suggestion has warnings that need confirmation before applying.'),
@@ -230,6 +236,7 @@ async function handleApplySuggestion(
       warnings: [
         ...(draft.routeVerification.withinDailyMax === false ? [tl('The suggested itinerary exceeds the configured daily driving maximum.')] : []),
         ...draft.openingHoursChecks.warnings,
+        ...(requiresScheduleConfirmation ? draft.daySchedules.warnings.slice(1) : []),
       ],
     });
     return;
