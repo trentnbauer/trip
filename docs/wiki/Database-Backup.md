@@ -63,6 +63,7 @@ An optional `remote-backup` Compose profile copies completed backup files to a r
    ```sh
    mkdir -p rclone-config
    sudo chown 1000:1000 rclone-config
+chmod 700 rclone-config
    ```
 
 2. Create an rclone remote named `trip-remote` using the pinned rclone image:
@@ -71,7 +72,7 @@ An optional `remote-backup` Compose profile copies completed backup files to a r
    docker run --rm -it --user 1000:1000 -v "$PWD/rclone-config:/config/rclone" rclone/rclone:1.76.1 config
    ```
 
-   Configure the remote for your storage provider and protect the resulting `rclone-config/rclone.conf` file. It contains access credentials and is excluded from Git.
+   Configure the remote for your storage provider and protect the resulting `rclone-config/rclone.conf` file (for example, `chmod 600 rclone-config/rclone.conf`). It contains access credentials and is excluded from Git.
 
 3. Enable replication:
 
