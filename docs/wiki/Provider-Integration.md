@@ -87,3 +87,19 @@ Read the [official Nominatim Usage Policy](https://operations.osmfoundation.org/
 Results are candidate places, not a complete or authoritative directory. OSM tags and opening-hours data may be absent or stale. Search responses use a configurable in-memory cache (15-minute default). Cache hits do not consume the per-process request interval. The adapter is available through `POST /api/providers/places` when injected into `createHandler({ providers })`. The default server configuration does not select an endpoint, and its process-local request limiter is not shared across replicas.
 
 Public Overpass instances have shared capacity and apply resource/load-shedding limits; policies and limits vary by instance. Configure an endpoint whose terms and capacity suit the deployment, keep queries geographically bounded, and consider a self-hosted or contracted service for sustained usage. See the [Overpass public-instance guidance](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) and [Overpass QL settings](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL).
+
+## Runtime configuration
+
+The production entry point (`server/index.ts`) calls `createProvidersFromEnv()` and injects the resulting adapters into the HTTP handler. Configuration is read from environment variables:
+
+- `NOMINATIM_BASE_URL` enables geocoding.
+- `OVERPASS_ENDPOINT` enables place search.
+- `OSRM_BASE_URL` enables routing.
+- `AI_BASE_URL` and `AI_MODEL` together enable OpenAI-compatible itinerary suggestions.
+- `AI_API_KEY` is optional and is used only as a bearer token for the AI endpoint.
+- `PROVIDER_USER_AGENT` is required if either Nominatim or Overpass is enabled.
+- `AI_PROVIDER_NAME` optionally sets the AI provider identifier in response metadata.
+
+Unset values disable the corresponding adapter. No public endpoint is selected automatically. Incomplete AI configuration or missing required User-Agent settings cause startup to fail rather than silently disabling a partially configured provider.
+
+See [Environment variables](Environment-variables) for the deployment settings. Provider configuration is process-local; caches and Nominatim/Overpass rate limiters are not shared across multiple replicas.
