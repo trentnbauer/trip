@@ -1,0 +1,100 @@
+import type { Coordinates, Location, Place, RouteLeg, StopCategory, Trip, TripInterest, TripPreferences } from '../trips/model.ts';
+
+/** Provenance attached to data returned by an external provider. */
+export interface ProviderMetadata {
+  provider: string;
+  retrievedAt: string;
+  /** Optional cache expiry supplied by the provider adapter, not an assertion of factual accuracy. */
+  expiresAt?: string;
+  /** When the underlying place or route information was last verified by its source. */
+  verifiedAt?: string;
+  attribution?: string;
+}
+
+export interface ProviderResponse<T> {
+  data: T;
+  metadata: ProviderMetadata;
+}
+
+export interface GeocodingSearch {
+  query: string;
+  near?: Coordinates;
+  limit?: number;
+}
+
+export interface GeocodingProvider {
+  search(input: GeocodingSearch): Promise<ProviderResponse<Location[]>>;
+}
+
+export interface PlacesSearch {
+  query: string;
+  near?: Coordinates;
+  radiusMetres?: number;
+  categories?: StopCategory[];
+  interests?: TripInterest[];
+  limit?: number;
+}
+
+export interface PlacesProvider {
+  search(input: PlacesSearch): Promise<ProviderResponse<Place[]>>;
+}
+
+export interface RouteOptions {
+  /** Providers must omit toll roads when this is true, or report that they cannot honour it. */
+  avoidTolls: boolean;
+  roadSurface: TripPreferences['roadSurface'];
+}
+
+export interface RoutingProvider {
+  route(from: Location, to: Location, options: RouteOptions): Promise<ProviderResponse<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>>;
+}
+
+export interface AiStopCandidate {
+  /** ID of a real place returned by the places provider; AI must not invent place identifiers. */
+  placeId: string;
+  place: Place;
+  /** Route estimate from the preceding itinerary location, when available. */
+  routeFromPrevious?: Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>;
+}
+
+export interface AiItineraryRequest {
+  trip: Pick<Trip, 'startDate' | 'endDate' | 'startLocation' | 'endLocation' | 'preferences'>;
+  candidates: AiStopCandidate[];
+  /** Existing stops that must remain in the itinerary. */
+  requiredPlaceIds: string[];
+  /** Existing user-edited stops that regeneration must leave untouched. */
+  lockedPlaceIds: string[];
+}
+
+export interface AiSuggestedDay {
+  dayNumber: number;
+  /** Ordered references to candidate place IDs only. */
+  placeIds: string[];
+  rationale?: string;
+}
+
+export interface AiItinerarySuggestion {
+  days: AiSuggestedDay[];
+  /** Human-readable trade-offs or constraints the model could not satisfy. */
+  warnings: string[];
+}
+
+export interface ItinerarySuggestionProvider {
+  suggest(input: AiItineraryRequest): Promise<ProviderResponse<AiItinerarySuggestion>>;
+}
+
+/** Minimal runtime check for provider envelopes before their metadata is persisted or exposed. */
+export function isProviderResponse(value: unknown): value is ProviderResponse<unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const response = value as Record<string, unknown>;
+  if (!('data' in response) || response.data === undefined) return false;
+  if (response.metadata === null || typeof response.metadata !== 'object' || Array.isArray(response.metadata)) return false;
+  const metadata = response.metadata as Record<string, unknown>;
+  if (typeof metadata.provider !== 'string' || metadata.provider.trim().length === 0) return false;
+  if (typeof metadata.retrievedAt !== 'string' || Number.isNaN(Date.parse(metadata.retrievedAt))) return false;
+  for (const key of ['expiresAt', 'verifiedAt'] as const) {
+    if (metadata[key] !== undefined && (typeof metadata[key] !== 'string' || Number.isNaN(Date.parse(metadata[key] as string)))) return false;
+  }
+  if (metadata.attribution !== undefined && typeof metadata.attribution !== 'string') return false;
+  return true;
+}
