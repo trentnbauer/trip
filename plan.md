@@ -65,21 +65,17 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add Nominatim-backed location search for trip start and destination fields (PR #70).
 - [x] Improve AI geographic day grouping prompts and meal-window schedule warnings (PR #72).
 - [x] Provide default attraction and meal candidate categories for AI suggestions when no trip interests are selected (PR #73).
+- [x] Generate and validate day-by-day AI itineraries with provider-backed places, route estimates, opening-hours checks, meal windows and explicit constraint warnings (PRs #47, #48, #50, #52, #54, #72, #73, #75, #77).
+- [x] Schedule verified SQLite backups and prune expired local snapshots with an isolated Docker Compose sidecar (PR #76; Docker packaging fix in PR #78).
 
 ### Completed implementation
 
 - [x] Require explicit confirmation before applying AI drafts with missed meal windows or daily driving target warnings (PR #75).
 - [x] Request toll-free routes during AI itinerary route verification and report unsupported providers clearly (PR #77).
 
-### In progress or awaiting merge
-
-- [ ] Add a Docker Compose backup sidecar with configurable schedule and local retention (PR #76; awaiting the image packaging fix in PR #78).
-- [ ] Fix Docker build context packaging for the scheduled backup sidecar (PR #78).
-
 ### Not started
 
-- [ ] Day-by-day itinerary generation and constraint scheduling.
-- [ ] Automate scheduled backups, retention and remote replication (including remote replication).
+- [ ] Add off-host replication for scheduled backups.
 
 ## 1. Product direction
 
