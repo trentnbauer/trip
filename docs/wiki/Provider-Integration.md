@@ -52,7 +52,7 @@ Adapters should choose retry and timeout settings appropriate to each provider's
 - Uses the shared bounded-timeout/retry request helper.
 - Includes OpenStreetMap contributor attribution in response metadata.
 - Rejects `avoidTolls: true` and every road-surface preference other than `any`. The standard OSRM driving response does not prove those constraints, so the adapter does not silently claim to honour them.
-- Route responses use a configurable in-memory cache (five-minute default) keyed by provider endpoint, origin, destination and route preferences. Cache hits do not make an upstream request.
+- Route responses use a configurable in-memory cache (24-hour default) keyed by provider endpoint, origin, destination and route preferences. Cache hits do not make an upstream request.
 
 Deployments should use an OSRM-compatible endpoint whose capacity and data/licensing terms are appropriate for their use. Route results are estimates and should be shown with their provider and retrieval time.
 
@@ -65,7 +65,7 @@ Deployments should use an OSRM-compatible endpoint whose capacity and data/licen
 - The adapter serializes requests and enforces at least one second between request starts per process.
 - Response metadata includes OpenStreetMap attribution.
 - Proximity bias is explicitly rejected because this adapter does not implement it.
-- Search responses use a configurable in-memory cache (five-minute default). Cache hits do not consume the per-process request interval. A shared multi-instance rate limiter is still required when deploying multiple replicas.
+- Search responses use a configurable in-memory cache (15-minute default). Cache hits do not consume the per-process request interval. A shared multi-instance rate limiter is still required when deploying multiple replicas.
 
 ### Public Nominatim service restrictions
 
