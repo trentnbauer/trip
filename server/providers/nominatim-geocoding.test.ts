@@ -77,3 +77,28 @@ test('surfaces HTTP and malformed JSON errors', async () => {
   });
   await assert.rejects(malformed.search({ query: 'test' }), /invalid JSON/i);
 });
+
+test('caches geocoding results and refreshes them after the configured TTL', async () => {
+  let clock = 1000;
+  let calls = 0;
+  const provider = new NominatimGeocodingProvider({
+    baseUrl: 'https://geo.example',
+    userAgent: 'TripPlanner/1.0',
+    now: () => clock,
+    cacheNow: () => clock,
+    cacheTtlMs: 500,
+    sleep: async ms => { clock += ms; },
+    request: { maxRetries: 0, fetchImpl: async () => {
+      calls++;
+      return new Response(JSON.stringify([result]));
+    } },
+  });
+  const first = await provider.search({ query: 'Melbourne' });
+  const second = await provider.search({ query: 'Melbourne' });
+  assert.equal(calls, 1);
+  assert.equal(first.metadata.expiresAt, new Date(1500).toISOString());
+  assert.deepEqual(second, first);
+  clock = 1500;
+  await provider.search({ query: 'Melbourne' });
+  assert.equal(calls, 2);
+});
