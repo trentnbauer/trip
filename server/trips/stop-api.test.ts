@@ -135,7 +135,7 @@ test('rejects invalid stop input and unsupported methods', async t => {
 });
 
 test('marks a stop visited and allows clearing its visit state', async t => {
-  const { base, collection } = await startApi(t);
+  const { collection } = await startApi(t);
   const created = await fetch(collection, json(stopInput('Visited lookout')));
   assert.equal(created.status, 201);
   const { stop } = await created.json() as { stop: { id: string } };
