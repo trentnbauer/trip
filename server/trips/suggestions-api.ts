@@ -31,7 +31,7 @@ function parseIntegerParameter(url: URL, name: string, fallback: number, minimum
 }
 function parseStartTime(url: URL): string {
   const value = url.searchParams.get('startTime') ?? '09:00';
-  if (!/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value)) throw new RequestError('Invalid startTime query parameter.');
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new RequestError('Invalid startTime query parameter.');
   return value;
 }
 function excluded(place: Place, exclusions: string[]): boolean {
