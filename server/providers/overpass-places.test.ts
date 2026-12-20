@@ -65,3 +65,24 @@ test('surfaces Overpass remarks, HTTP failures and malformed JSON', async () => 
   const invalid = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', request: { maxRetries: 0, fetchImpl: async () => new Response('{') } });
   await assert.rejects(invalid.search({ query: '', near: { latitude: 0, longitude: 0 } }), /invalid JSON/i);
 });
+
+test('maps restaurant candidates to the requested meal category and escapes name filters', async () => {
+  let query = '';
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter',
+    userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      query = new URLSearchParams(String(init?.body)).get('data') || '';
+      return new Response(JSON.stringify({ elements: [
+        { type: 'node', id: 77, lat: 1, lon: 2, tags: { name: 'Dinner House', amenity: 'restaurant' } },
+      ] }));
+    } },
+  });
+  const result = await provider.search({
+    query: 'Dinner");out;',
+    near: { latitude: 1, longitude: 2 },
+    categories: ['dinner'],
+  });
+  assert.equal(result.data[0].category, 'dinner');
+  assert.doesNotMatch(query, /Dinner");out;/);
+});
