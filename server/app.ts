@@ -4,6 +4,7 @@ import { inLang, lang, langContext, localeFor, resolveLang, tl } from '../lib/i1
 import { handleTripApi } from './trips/api.ts';
 import { handleTripStopApi } from './trips/stop-api.ts';
 import { handleTripExportApi } from './trips/export-api.ts';
+import { handleTripRevisionApi } from './trips/revision-api.ts';
 import type { TripStore } from './trips/store.ts';
 
 // The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
@@ -46,6 +47,7 @@ async function route(req: IncomingMessage, res: ServerResponse, tripStore?: Trip
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
+  if (await handleTripRevisionApi(req, res, tripStore)) return;
   if (await handleTripExportApi(req, res, tripStore)) return;
   if (await handleTripStopApi(req, res, tripStore)) return;
   if (await handleTripApi(req, res, tripStore)) return;

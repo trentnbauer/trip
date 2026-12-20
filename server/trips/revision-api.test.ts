@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createHandler } from '../app.ts';
+import { openTripStore } from './store.ts';
+import { parseTripCreate } from './validation.ts';
+
+async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-revision-api-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  const parsed = parseTripCreate({
+    name: 'Example weekend',
+    startLocation: { label: 'Example start', latitude: -37.8, longitude: 144.9 },
+  });
+  if (!parsed.ok) throw new Error('Test trip input is invalid.');
+  const trip = store.create(parsed.value);
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: 'Day notes' });
+  const stop = store.createStop({
+    name: 'Example lookout', category: 'scenic_lookout',
+    location: { label: 'Example ridge', latitude: -37.7, longitude: 144.8 },
+    durationMinutes: 25, origin: 'manual',
+  });
+  store.addStopToDay(day.id, stop.id, 1);
+  const server = createServer(createHandler({ tripStore: store })).listen(0);
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind to a TCP port.');
+  return {
+    base: `http://127.0.0.1:${address.port}`,
+    tripId: trip.id,
+  };
+}
+
+const json = (body: unknown, method = 'POST') => ({
+  method,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+test('creates, lists and retrieves trip revision snapshots', async t => {
+  const { base, tripId } = await startApi(t);
+  const collection = `${base}/api/trips/${tripId}/revisions`;
+  assert.deepEqual(await (await fetch(collection)).json(), { revisions: [] });
+
+  const created = await fetch(collection, json({ reason: 'Before route changes' }));
+  assert.equal(created.status, 201);
+  const location = created.headers.get('location') ?? '';
+  assert.match(location, /\/revisions\//);
+  const { revision } = await created.json() as { revision: { id: string; revisionNumber: number; snapshot: { trip: { id: string }; days: Array<{ day: { dayNumber: number }; stops: Array<{ stop: { name: string } }> }> } } };
+  assert.equal(revision.revisionNumber, 1);
+  assert.equal(revision.snapshot.trip.id, tripId);
+  assert.equal(revision.snapshot.days[0].day.dayNumber, 1);
+  assert.equal(revision.snapshot.days[0].stops[0].stop.name, 'Example lookout');
+
+  const list = await fetch(collection);
+  const revisions = (await list.json() as { revisions: Array<{ id: string; revisionNumber: number }> }).revisions;
+  assert.deepEqual(revisions.map(item => item.revisionNumber), [1]);
+  assert.equal('snapshot' in revisions[0], false);
+
+  const retrieved = await fetch(`${base}${location}`);
+  assert.equal(retrieved.status, 200);
+  assert.equal((await retrieved.json() as { revision: { id: string } }).revision.id, revision.id);
+});
+
+test('increments revision numbers and validates create requests', async t => {
+  const { base, tripId } = await startApi(t);
+  const collection = `${base}/api/trips/${tripId}/revisions`;
+  const first = await fetch(collection, json({}));
+  const second = await fetch(collection, json({ reason: 'Second snapshot' }));
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.equal((await second.json() as { revision: { revisionNumber: number } }).revision.revisionNumber, 2);
+
+  assert.equal((await fetch(collection, json({ reason: '  ' }))).status, 400);
+  assert.equal((await fetch(collection, json({ reason: 'x'.repeat(201) }))).status, 400);
+  assert.equal((await fetch(collection, json({ snapshot: {} }))).status, 400);
+});
+
+test('returns not found for missing trips and revisions and restricts methods', async t => {
+  const { base, tripId } = await startApi(t);
+  assert.equal((await fetch(`${base}/api/trips/missing/revisions`)).status, 404);
+  assert.equal((await fetch(`${base}/api/trips/${tripId}/revisions/missing`)).status, 404);
+  const collection = `${base}/api/trips/${tripId}/revisions`;
+  const method = await fetch(collection, { method: 'DELETE' });
+  assert.equal(method.status, 405);
+  assert.equal(method.headers.get('allow'), 'GET, POST');
+});
