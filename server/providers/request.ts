@@ -83,9 +83,7 @@ export async function requestProvider(
     if (externalSignal?.aborted) onExternalAbort();
     else externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
-    let timedOut = false;
     const timeout = setTimeout(() => {
-      timedOut = true;
       controller.abort(new DOMException('Provider request timed out.', 'TimeoutError'));
     }, settings.timeoutMs);
 
