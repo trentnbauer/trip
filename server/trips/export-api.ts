@@ -4,6 +4,7 @@ import { exportGoogleMyMapsCsv } from '../exports/google-my-maps.ts';
 import { exportKml } from '../exports/kml.ts';
 import { exportKmz } from '../exports/kmz.ts';
 import { exportGpx } from '../exports/gpx.ts';
+import { exportTripJson } from '../exports/json.ts';
 import type { TripStore } from './store.ts';
 
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
@@ -34,7 +35,7 @@ export async function handleTripExportApi(
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
   if (parts.length !== 3 || parts[1] !== 'exports'
-    || !['google-maps.csv', 'itinerary.kml', 'itinerary.kmz', 'itinerary.gpx'].includes(parts[2])) return false;
+    || !['google-maps.csv', 'itinerary.kml', 'itinerary.kmz', 'itinerary.gpx', 'itinerary.json'].includes(parts[2])) return false;
 
   if (!store) {
     sendJson(res, 503, { error: tl('Trip storage is unavailable') });
