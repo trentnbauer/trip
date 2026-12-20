@@ -36,4 +36,8 @@ test('AI itinerary controls call the draft and apply endpoints', () => {
   assert.match(source, /\/duplicate/);
   assert.match(source, /\/fuel-estimate/);
   assert.match(source, /fuel-estimate-form/);
+  assert.match(source, /google\.com\/maps\/dir/);
+  assert.match(source, /google\.com\/maps\/search/);
+  assert.match(source, /maxPoints=5/);
+  assert.match(source, /avoid','tolls/);
 });
