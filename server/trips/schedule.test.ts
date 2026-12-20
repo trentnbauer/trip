@@ -115,3 +115,13 @@ test('returns an empty schedule when a day has no stops', () => {
   assert.deepEqual(schedule.stops, []);
   assert.deepEqual(schedule.warnings, []);
 });
+
+test('includes the final return journey in finish time and daily driving totals', () => {
+  const schedule = buildDaySchedule('08:00', stops().filter(item => item.stop.id === 'lookout'), [
+    { toStopId: 'lookout', durationSeconds: 1800 },
+  ], preferences, 3600);
+  assert.equal(schedule.stops[0].arrivalTime, '08:30');
+  assert.equal(schedule.stops[0].departureTime, '09:00');
+  assert.equal(schedule.totalDrivingMinutes, 90);
+  assert.equal(schedule.finishTime, '10:00');
+});
