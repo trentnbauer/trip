@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import { exportGoogleMyMapsCsv } from '../exports/google-my-maps.ts';
 import { exportKml } from '../exports/kml.ts';
+import { exportKmz } from '../exports/kmz.ts';
 import type { TripStore } from './store.ts';
 
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
@@ -32,7 +33,7 @@ export async function handleTripExportApi(
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
   if (parts.length !== 3 || parts[1] !== 'exports'
-    || !['google-maps.csv', 'itinerary.kml'].includes(parts[2])) return false;
+    || !['google-maps.csv', 'itinerary.kml', 'itinerary.kmz'].includes(parts[2])) return false;
 
   if (!store) {
     sendJson(res, 503, { error: tl('Trip storage is unavailable') });
@@ -88,10 +89,20 @@ export async function handleTripExportApi(
   }
 
   const kml = exportKml(exportDays, { selectedDayNumbers });
+  if (parts[2] === 'itinerary.kml') {
+    res.writeHead(200, {
+      'content-type': 'application/vnd.google-earth.kml+xml; charset=utf-8',
+      'content-disposition': `attachment; filename="${slug}-itinerary.kml"`,
+      'cache-control': 'no-store',
+    }).end(kml);
+    return true;
+  }
+
+  const kmz = exportKmz(kml);
   res.writeHead(200, {
-    'content-type': 'application/vnd.google-earth.kml+xml; charset=utf-8',
-    'content-disposition': `attachment; filename="${slug}-itinerary.kml"`,
+    'content-type': 'application/vnd.google-earth.kmz',
+    'content-disposition': `attachment; filename="${slug}-itinerary.kmz"`,
     'cache-control': 'no-store',
-  }).end(kml);
+  }).end(kmz);
   return true;
 }

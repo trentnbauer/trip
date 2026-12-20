@@ -16,6 +16,12 @@ Returns a CSV attachment with stop names, descriptions, latitude/longitude, day 
 
 Returns a KML attachment with ordered stop placemarks grouped into folders by trip day. Each placemark includes its coordinates and stop metadata.
 
+## KMZ itinerary
+
+`GET /api/trips/{tripId}/exports/itinerary.kmz`
+
+Returns a compressed KMZ attachment containing a `doc.kml` entry with the same day folders and stop placemarks.
+
 ## Selecting days
 
 Both endpoints accept an optional comma-separated `days` query parameter:
