@@ -1,6 +1,9 @@
 {
  "A trip day with this day number already exists": "A trip day with this day number already exists",
  "Content-Type must be application/json": "Content-Type must be application/json",
+ "Day schedules are unavailable because a suggested day has no route estimate.": "Day schedules are unavailable because a suggested day has no route estimate.",
+ "Day schedules are unavailable because a suggested place is missing.": "Day schedules are unavailable because a suggested place is missing.",
+ "Day schedules are unavailable until every route estimate is complete.": "Day schedules are unavailable until every route estimate is complete.",
  "Estimated driving exceeds the configured daily maximum on day {dayNumber}.": "Estimated driving exceeds the configured daily maximum on day {dayNumber}.",
  "Internal server error": "Internal server error",
  "Invalid day selection": "Invalid day selection",
@@ -9,6 +12,7 @@
  "Invalid stop order": "Invalid stop order",
  "Invalid trip ID": "Invalid trip ID",
  "Method not allowed": "Method not allowed",
+ "New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.": "New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.",
  "No eligible place candidates were found for this trip.": "No eligible place candidates were found for this trip.",
  "Not found": "Not found",
  "Opening hours and stop-duration schedules have not been verified.": "Opening hours and stop-duration schedules have not been verified.",
