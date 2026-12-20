@@ -18,6 +18,7 @@
  "New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.": "New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.",
  "No {meal} stop was included for day {dayNumber}; the day overlaps the {windowStart}–{windowEnd} meal window.": "No {meal} stop was included for day {dayNumber}; the day overlaps the {windowStart}–{windowEnd} meal window.",
  "No accommodation candidates were found for this multi-day trip; add an overnight stop manually or adjust the search area.": "No accommodation candidates were found for this multi-day trip; add an overnight stop manually or adjust the search area.",
+ "No overnight accommodation is scheduled after day {dayNumber}. Add an accommodation stop before applying this itinerary.": "No overnight accommodation is scheduled after day {dayNumber}. Add an accommodation stop before applying this itinerary.",
  "No eligible place candidates were found for this trip.": "No eligible place candidates were found for this trip.",
  "Not found": "Not found",
  "Opening hours for {placeName} could not be checked ({reason}).": "Opening hours for {placeName} could not be checked ({reason}).",
