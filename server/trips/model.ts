@@ -48,6 +48,21 @@ export interface RouteLeg {
   id: string; fromStopId: string; toStopId: string; distanceMetres: number;
   durationSeconds: number; provider: string; calculatedAt: string; geometry?: string;
 }
+/** A route estimate attached to a day. Locations are snapshotted so deleting a stop does not erase the route record. */
+export interface TripDayRouteLeg {
+  id: string;
+  tripDayId: string;
+  order: number;
+  fromStopId?: string;
+  toStopId?: string;
+  fromLocation: Location;
+  toLocation: Location;
+  distanceMetres: number;
+  durationSeconds: number;
+  provider: string;
+  calculatedAt: string;
+  geometry?: string;
+}
 export interface TripExport {
   id: string; tripId: string; format: 'google_my_maps_csv' | 'kml';
   createdAt: string; selectedDayNumbers?: number[];

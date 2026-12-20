@@ -3,10 +3,10 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { reorderTripDayStops } from './order.ts';
-import type { Stop, StopCategory, Trip, TripDay, TripDayStop, TripStatus } from './model.ts';
+import type { Location, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -29,6 +29,11 @@ type TripDayStopRow = {
   id: string; trip_day_id: string; stop_id: string; visit_order: number;
   planned_arrival: string | null; planned_departure: string | null; locked: number;
 };
+type RouteLegRow = {
+  id: string; trip_day_id: string; leg_order: number; from_stop_id: string | null; to_stop_id: string | null;
+  from_location: string; to_location: string; distance_metres: number; duration_seconds: number;
+  provider: string; calculated_at: string; geometry: string | null;
+};
 
 export interface TripStore {
   create(input: TripCreateInput): Trip;
@@ -49,6 +54,8 @@ export interface TripStore {
   listDayStops(tripDayId: string): Array<{ association: TripDayStop; stop: Stop }>;
   reorderDayStops(tripDayId: string, orderedStopIds: readonly string[]): TripDayStop[];
   removeStopFromDay(tripDayId: string, stopId: string): boolean;
+  replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[]): TripDayRouteLeg[];
+  listRouteLegs(tripDayId: string): TripDayRouteLeg[];
   close(): void;
 }
 
@@ -119,6 +126,29 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 3) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE trip_day_route_legs (
+        id TEXT PRIMARY KEY NOT NULL,
+        trip_day_id TEXT NOT NULL REFERENCES trip_days(id) ON DELETE CASCADE,
+        leg_order INTEGER NOT NULL CHECK (leg_order > 0),
+        from_stop_id TEXT REFERENCES stops(id) ON DELETE SET NULL,
+        to_stop_id TEXT REFERENCES stops(id) ON DELETE SET NULL,
+        from_location TEXT NOT NULL,
+        to_location TEXT NOT NULL,
+        distance_metres REAL NOT NULL CHECK (distance_metres >= 0),
+        duration_seconds REAL NOT NULL CHECK (duration_seconds >= 0),
+        provider TEXT NOT NULL CHECK (length(provider) > 0),
+        calculated_at TEXT NOT NULL,
+        geometry TEXT,
+        UNIQUE (trip_day_id, leg_order)
+      );
+      CREATE INDEX trip_day_route_legs_day_idx ON trip_day_route_legs(trip_day_id, leg_order);
+      PRAGMA user_version = 3;
+      COMMIT;
+    `);
+  }
 }
 
 function fromTripRow(row: TripRow): Trip {
@@ -167,6 +197,27 @@ function fromAssociationRow(row: TripDayStopRow): TripDayStop {
   };
 }
 
+function fromRouteLegRow(row: RouteLegRow): TripDayRouteLeg {
+  return {
+    id: row.id, tripDayId: row.trip_day_id, order: row.leg_order,
+    ...(row.from_stop_id ? { fromStopId: row.from_stop_id } : {}),
+    ...(row.to_stop_id ? { toStopId: row.to_stop_id } : {}),
+    fromLocation: JSON.parse(row.from_location),
+    toLocation: JSON.parse(row.to_location),
+    distanceMetres: row.distance_metres,
+    durationSeconds: row.duration_seconds,
+    provider: row.provider,
+    calculatedAt: row.calculated_at,
+    ...(row.geometry ? { geometry: row.geometry } : {}),
+  };
+}
+
+function validLocation(location: Location): boolean {
+  return typeof location.label === 'string' && location.label.trim().length > 0
+    && Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90
+    && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180;
+}
+
 /** Opens the app's SQLite database and applies any pending schema migrations. */
 export function openTripStore(databasePath = join(process.env.DATA_DIR || resolve('data'), 'trips.sqlite')): TripStore {
   mkdirSync(dirname(databasePath), { recursive: true, mode: 0o700 });
@@ -193,6 +244,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
 
   const insertDay = db.prepare('INSERT INTO trip_days (id, trip_id, day_number, date, start_location, end_location, notes) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const selectDay = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? AND id = ?');
+  const selectDayById = db.prepare('SELECT id FROM trip_days WHERE id = ?');
   const selectDays = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? ORDER BY day_number ASC, id ASC');
   const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ? WHERE trip_id = ? AND id = ?');
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
@@ -207,6 +259,12 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const deleteAssociation = db.prepare('DELETE FROM trip_day_stops WHERE trip_day_id = ? AND stop_id = ?');
   const offsetOrders = db.prepare('UPDATE trip_day_stops SET visit_order = visit_order + ? WHERE trip_day_id = ?');
   const setOrder = db.prepare('UPDATE trip_day_stops SET visit_order = ? WHERE trip_day_id = ? AND id = ?');
+  const deleteRouteLegs = db.prepare('DELETE FROM trip_day_route_legs WHERE trip_day_id = ?');
+  const insertRouteLeg = db.prepare(`INSERT INTO trip_day_route_legs
+    (id, trip_day_id, leg_order, from_stop_id, to_stop_id, from_location, to_location,
+     distance_metres, duration_seconds, provider, calculated_at, geometry)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const selectRouteLegs = db.prepare('SELECT * FROM trip_day_route_legs WHERE trip_day_id = ? ORDER BY leg_order ASC');
 
   return {
     create(input) {
@@ -332,6 +390,51 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     removeStopFromDay(tripDayId, stopId) {
       return Number(deleteAssociation.run(tripDayId, stopId).changes) > 0;
+    },
+    replaceRouteLegs(tripDayId, legs) {
+      if (!selectDayById.get(tripDayId)) throw new RangeError('Trip day does not exist.');
+      const associatedStopIds = new Set((selectAssociations.all(tripDayId) as TripDayStopRow[]).map(row => row.stop_id));
+      for (const [index, leg] of legs.entries()) {
+        if (!Number.isInteger(leg.order) || leg.order !== index + 1) {
+          throw new RangeError('Route leg order must be a contiguous sequence starting at one.');
+        }
+        if ((!leg.fromStopId && !leg.toStopId)
+          || (leg.fromStopId && !associatedStopIds.has(leg.fromStopId))
+          || (leg.toStopId && !associatedStopIds.has(leg.toStopId))) {
+          throw new RangeError('Route leg stop references must belong to the selected trip day.');
+        }
+        if (!validLocation(leg.fromLocation) || !validLocation(leg.toLocation)) {
+          throw new TypeError('Route leg endpoints must contain valid locations.');
+        }
+        if (!Number.isFinite(leg.distanceMetres) || leg.distanceMetres < 0
+          || !Number.isFinite(leg.durationSeconds) || leg.durationSeconds < 0) {
+          throw new TypeError('Route leg distance and duration must be finite non-negative values.');
+        }
+        if (typeof leg.provider !== 'string' || !leg.provider.trim()
+          || typeof leg.calculatedAt !== 'string' || Number.isNaN(Date.parse(leg.calculatedAt))
+          || (leg.geometry !== undefined && (typeof leg.geometry !== 'string' || leg.geometry.length > 200000))) {
+          throw new TypeError('Route leg provider metadata is invalid.');
+        }
+      }
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        deleteRouteLegs.run(tripDayId);
+        for (const leg of legs) {
+          insertRouteLeg.run(
+            randomUUID(), tripDayId, leg.order, leg.fromStopId ?? null, leg.toStopId ?? null,
+            JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
+            leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null,
+          );
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return (selectRouteLegs.all(tripDayId) as RouteLegRow[]).map(fromRouteLegRow);
+    },
+    listRouteLegs(tripDayId) {
+      return (selectRouteLegs.all(tripDayId) as RouteLegRow[]).map(fromRouteLegRow);
     },
     close() {
       db.close();
