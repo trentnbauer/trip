@@ -9,6 +9,7 @@ export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
   itinerary?: ItinerarySuggestionProvider;
 }
+const validCategories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
 class RequestError extends Error {
   readonly status = 400;
 }
@@ -47,8 +48,8 @@ function isValidPlace(value: unknown): value is Place {
   const location = place.location;
   return typeof place.id === 'string' && !!place.id.trim()
     && typeof place.name === 'string' && !!place.name.trim()
-    && typeof place.category === 'string'
-    && !!location && typeof location.label === 'string'
+    && typeof place.category === 'string' && validCategories.has(place.category)
+    && !!location && typeof location.label === 'string' && !!location.label.trim()
     && Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90
     && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180
     && !!place.source && typeof place.source.provider === 'string' && !!place.source.provider.trim();
@@ -212,7 +213,7 @@ export async function handleItinerarySuggestionApi(
     });
     return true;
   } catch (error) {
-    if (error instanceof TypeError || error instanceof RangeError) {
+    if (error instanceof RequestError) {
       sendJson(res, 400, { error: tl('Validation failed') });
     } else {
       sendJson(res, 502, { error: tl('Internal server error') });
