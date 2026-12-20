@@ -1,6 +1,6 @@
 # Trip API
 
-The HTTP API currently supports trip and trip-day records. Stop management, routing, places, AI planning and export-download endpoints are not available yet.
+The HTTP API supports trip, day, stop, route-leg, revision and export operations. Provider search and route-estimation endpoints are available when provider adapters are injected into the server. AI itinerary generation is not exposed through an HTTP endpoint yet.
 
 **Authentication is not implemented yet.** Keep the service bound to localhost or an otherwise trusted network. Do not expose this API to the public internet.
 
@@ -116,3 +116,78 @@ A day number already used by another day in the same trip returns `409 Conflict`
 | `500` | Unexpected server error. |
 
 Trip records are persisted in the SQLite database under the configured data directory.
+
+## Provider operations
+
+These endpoints proxy requests to configured provider adapters and return their `ProviderResponse` envelope:
+
+```
+POST /api/providers/geocode
+POST /api/providers/places
+POST /api/providers/route
+```
+
+All requests use `Content-Type: application/json`.
+
+### Geocoding
+
+`POST /api/providers/geocode`
+
+```json
+{ "query": "Melbourne, Victoria", "limit": 5 }
+```
+
+Optional `near` coordinates can be supplied by providers that support proximity bias. The bundled Nominatim adapter does not support that option and returns `422` when it is requested.
+
+### Places
+
+`POST /api/providers/places`
+
+```json
+{
+  "query": "",
+  "near": { "latitude": -37.8, "longitude": 144.9 },
+  "radiusMetres": 5000,
+  "categories": ["scenic_lookout", "cafe"],
+  "interests": ["photography"],
+  "limit": 20
+}
+```
+
+A nearby coordinate is required. Radius is limited to 100–20,000 metres and the result limit to 1–50.
+
+### Route estimate
+
+`POST /api/providers/route`
+
+```json
+{
+  "from": { "label": "Origin", "latitude": -37.8, "longitude": 144.9 },
+  "to": { "label": "Destination", "latitude": -37.9, "longitude": 145.0 },
+  "options": { "avoidTolls": false, "roadSurface": "any" }
+}
+```
+
+The bundled OSRM adapter can only honour `avoidTolls: false` and `roadSurface: "any"`; unsupported preferences return `422`.
+
+### Provider configuration
+
+Provider adapters are injected through `createHandler({ providers })`. The default `server/index.ts` configuration does not select or configure external providers, so these endpoints return `503` until a deployment supplies them. No public geocoding, places or routing endpoint is selected automatically.
+
+A successful response has the shape:
+
+```json
+{
+  "data": [],
+  "metadata": {
+    "provider": "provider-id",
+    "retrievedAt": "2026-12-20T00:00:00.000Z",
+    "expiresAt": "2026-12-20T00:05:00.000Z",
+    "attribution": "Provider attribution"
+  }
+}
+```
+
+Provider responses may include different data types and optional metadata. Respect attribution and expiry information when displaying results.
+
+Provider-specific errors return `502 Bad Gateway`; unsupported provider capabilities return `422 Unprocessable Content`; an unconfigured provider returns `503 Service Unavailable`.
