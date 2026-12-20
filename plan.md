@@ -74,7 +74,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Expose route-based fuel estimates through the API using user-supplied vehicle consumption and fuel price (PR #84).
 - [x] Add fuel estimate controls to the map-first interface, remembering user-entered consumption and price per trip (PR #85).
 - [x] Add Google Maps links for individual stops and day routes, splitting longer routes within mobile waypoint limits (PR #87).
-- [ ] Allow a configurable longer visit duration for photography stops during itinerary scheduling.
+- [x] Allow a configurable longer visit duration for photography stops during itinerary scheduling (PR #99).
+- [ ] Warn when a multi-day AI suggestion omits an overnight accommodation stop, even when accommodation candidates were found.
 - [x] Expand photography-interest discovery with photo-relevant OpenStreetMap place categories (PR #97).
 - [x] Add GPX export for ordered trip-day route points (PR #95).
 - [x] Add provider-backed route alternatives and a comparison API for route choices (PR #93).
