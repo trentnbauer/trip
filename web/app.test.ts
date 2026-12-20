@@ -6,7 +6,8 @@ import { Script } from 'node:vm';
 const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 
 test('browser application script parses as JavaScript', () => {
-  assert.doesNotThrow(() => new Script(source));
+  try { new Script(source, { filename: 'web/app.js' }); }
+  catch (error) { throw new Error(error instanceof Error ? error.stack : String(error)); }
 });
 
 test('AI itinerary controls call the draft and apply endpoints', () => {
