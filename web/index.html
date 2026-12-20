@@ -12,12 +12,13 @@
   <link rel="stylesheet" href="/styles.css">
   <script>(()=>{const saved=localStorage.getItem('trip-theme');document.documentElement.dataset.theme=saved||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');})();</script>
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="/polyline.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
   <main class="app-shell">
     <div id="map" aria-label="Trip map"></div>
-    <div class="map-note">Map pins show stop order · driving routes are not yet available</div>
+    <div class="map-note">Map pins show stop order · solid lines are routed geometry, dashed lines are straight-line estimates</div>
     <header class="topbar">
       <a class="brand" href="/" aria-label="trip home"><span class="brand-mark">↗</span><span>trip</span></a>
       <div class="trip-picker"><select id="trip-select" aria-label="Choose trip"></select><button id="new-trip" class="icon-button" title="New trip">＋</button></div>
