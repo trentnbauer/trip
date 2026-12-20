@@ -67,7 +67,7 @@ export interface AiItineraryRequest {
   candidates: AiStopCandidate[];
   /** Existing stops that must remain in the itinerary. */
   requiredPlaceIds: string[];
-  /** Existing user-edited stops that regeneration must retain at the same day and position. */
+  /** Existing saved stops that regeneration must retain at the same day and position. */
   lockedStops: Array<{ placeId: string; dayNumber: number; order: number }>;
 }
 
