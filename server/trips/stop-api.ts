@@ -66,8 +66,8 @@ export async function handleTripStopApi(
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
-  if (parts.length !== 4 && parts.length !== 5) return false;
-  if (parts[1] !== 'days' || parts[3] !== 'stops') return false;
+  if (parts.length !== 4 && parts.length !== 5 && parts.length !== 6) return false;
+  if (parts[1] !== 'days' || parts[3] !== 'stops' || (parts.length === 6 && parts[5] !== 'visited')) return false;
   if (!store) {
     sendJson(res, 503, { error: tl('Trip storage is unavailable') });
     return true;
@@ -77,7 +77,7 @@ export async function handleTripStopApi(
   try {
     tripId = decodeURIComponent(parts[0]);
     dayId = decodeURIComponent(parts[2]);
-    stopId = parts.length === 5 ? decodeURIComponent(parts[4]) : undefined;
+    stopId = parts.length >= 5 ? decodeURIComponent(parts[4]) : undefined;
   } catch {
     sendJson(res, 400, { error: tl('Invalid trip ID') });
     return true;
@@ -148,6 +148,25 @@ export async function handleTripStopApi(
     }
 
     const entry = store.listDayStops(dayId).find(item => item.stop.id === stopId);
+    if (parts.length === 6) {
+      if (req.method !== 'PATCH') {
+        methodNotAllowed(res, ['PATCH']);
+        return true;
+      }
+      if (!entry) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
+      const body = await readJsonBody(req);
+      if (!isRecord(body) || Object.keys(body).length !== 1 || typeof body.visited !== 'boolean') {
+        sendJson(res, 400, { error: tl('Validation failed'), issues: [{ path: 'visited', message: 'Expected a boolean value.' }] });
+        return true;
+      }
+      const association = store.setStopVisited(dayId, stopId!, body.visited);
+      if (!association) sendJson(res, 404, { error: tl('Not found') });
+      else sendJson(res, 200, { association });
+      return true;
+    }
     if (req.method === 'GET') {
       if (!entry) sendJson(res, 404, { error: tl('Not found') });
       else sendJson(res, 200, entry);
