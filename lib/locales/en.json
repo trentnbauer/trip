@@ -1,4 +1,5 @@
 {
+ "A trip day with this day number already exists": "A trip day with this day number already exists",
  "Content-Type must be application/json": "Content-Type must be application/json",
  "Internal server error": "Internal server error",
  "Invalid JSON request body": "Invalid JSON request body",

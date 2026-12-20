@@ -1,6 +1,6 @@
 # Trip API
 
-The HTTP API currently supports trip records. It does not yet expose trip-day, stop, routing, places, AI-planning or export-download endpoints.
+The HTTP API currently supports trip and trip-day records. Stop management, routing, places, AI planning and export-download endpoints are not available yet.
 
 **Authentication is not implemented yet.** Keep the service bound to localhost or an otherwise trusted network. Do not expose this API to the public internet.
 
@@ -81,12 +81,34 @@ A successful update returns `200 OK` with the updated trip.
 
 Returns `204 No Content` when deleted, or `404 Not Found` when the ID does not exist.
 
+## Trip days
+
+Trip days belong to a trip and have a unique `dayNumber` within that trip.
+
+### List and create trip days
+
+- `GET /api/trips/{tripId}/days` returns `{ "days": [...] }`.
+- `POST /api/trips/{tripId}/days` creates a day and returns `201 Created`, a `Location` header and `{ "day": ... }`.
+
+A day can include `dayNumber`, an optional `date`, optional `startLocation` and `endLocation`, and `notes`. The owning `tripId` is taken from the URL, not the request body.
+
+### Retrieve, update and delete a trip day
+
+- `GET /api/trips/{tripId}/days/{dayId}` returns `{ "day": ... }`.
+- `PATCH /api/trips/{tripId}/days/{dayId}` updates only supplied fields.
+- `DELETE /api/trips/{tripId}/days/{dayId}` returns `204 No Content`.
+
+Set `date`, `startLocation` or `endLocation` to `null` in a PATCH request to clear that optional field. The server controls the trip and day IDs.
+
+A day number already used by another day in the same trip returns `409 Conflict`.
+
 ## Error responses
 
 | Status | Meaning |
 |---|---|
 | `400` | Invalid JSON, trip ID or validation failure. Validation failures include an `issues` array. |
-| `404` | Trip or API path not found. |
+| `404` | Trip, trip day or API path not found. |
+| `409` | A trip day number is already in use within the trip. |
 | `405` | Method not supported; the response includes an `Allow` header. |
 | `413` | Request body exceeds 1 MiB. |
 | `415` | Request body is not sent as JSON. |
