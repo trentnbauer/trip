@@ -91,7 +91,7 @@ async function applyAiDraft(){
   const draft=state.aiDraft;if(!draft||!state.trip)return;
   const path='/api/trips/'+encodeURIComponent(state.trip.id)+'/apply-suggestion';
   const send=async confirmWarnings=>{
-    const response=await fetch(path,json('POST',{draftId:draft.draftId,...(confirmWarnings?{confirmWarnings:true}:{})}));
+    const response=await fetch(path,{...json('POST',{draftId:draft.draftId,...(confirmWarnings?{confirmWarnings:true}:{})}),headers:{'content-type':'application/json'}});
     let payload={};try{payload=await response.json();}catch{}
     return {response,payload};
   };
