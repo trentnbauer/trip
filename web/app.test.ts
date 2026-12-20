@@ -44,6 +44,5 @@ test('AI itinerary controls call the draft and apply endpoints', () => {
   assert.match(source, /visitedCount/);
   assert.match(source, /data-visited/);
   assert.match(source, /visited-badge/);
-  assert.match(source, /visitedCount/);
   assert.match(source, /avoid','tolls/);
 });
