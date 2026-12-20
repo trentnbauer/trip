@@ -11,6 +11,10 @@ test('browser application script parses as JavaScript', () => {
   catch (error) { throw new Error(error instanceof Error ? error.stack : String(error)); }
 });
 
+test('fuel estimate action is present in the trip toolbar', () => {
+  assert.match(html, /id="fuel-button"/);
+});
+
 test('trip selector exposes a disabled-until-selected duplicate action', () => {
   assert.match(html, /id="duplicate-trip"/);
   assert.match(html, /title="Duplicate selected trip"/);
@@ -30,4 +34,6 @@ test('AI itinerary controls call the draft and apply endpoints', () => {
   assert.match(source, /data-geocode-index/);
   assert.match(source, /duplicate-trip/);
   assert.match(source, /\/duplicate/);
+  assert.match(source, /\/fuel-estimate/);
+  assert.match(source, /fuel-estimate-form/);
 });

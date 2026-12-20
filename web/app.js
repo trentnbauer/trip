@@ -346,6 +346,28 @@ async function applyAiDraft(){
   $('drawer').classList.add('hidden');
   toast('AI itinerary applied');
 }
+function openFuelEstimate(){
+  if(!state.trip){showDrawer('Fuel estimate','<div class="empty-state">Create a trip before estimating fuel.</div>');return;}
+  const tripId=state.trip.id,key='trip-fuel:'+tripId;
+  let saved={};
+  try{const parsed=JSON.parse(localStorage.getItem(key)||'{}');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))saved=parsed;}catch{}
+  const consumption=Number.isFinite(saved.consumptionLitresPer100Km)?saved.consumptionLitresPer100Km:'';
+  const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:'';
+  showDrawer('Fuel estimate','<p class="muted">Enter your vehicle consumption and the fuel price. The estimate uses the saved route distances across all trip days.</p><form id="fuel-estimate-form" class="ai-controls"><label>Vehicle consumption (L/100 km)<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(consumption)+'" placeholder="e.g. 8.5"></label><label>Fuel price per litre<input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
+  $('fuel-estimate-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const consumption=Number($('fuel-consumption').value),fuelPrice=Number($('fuel-price').value);
+    if(!Number.isFinite(consumption)||consumption<=0||!Number.isFinite(fuelPrice)||fuelPrice<0){$('fuel-estimate-error').textContent='Enter a positive consumption value and a non-negative fuel price.';return;}
+    const button=$('fuel-estimate-submit'),errorElement=$('fuel-estimate-error'),resultElement=$('fuel-estimate-result');button.disabled=true;button.textContent='Calculating…';errorElement.textContent='';
+    try{
+      const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));
+      try{localStorage.setItem(key,JSON.stringify({consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));}catch{}
+      const estimate=result.fuelEstimate;
+      resultElement.innerHTML='<div class="history-item"><strong>Estimated trip fuel</strong><p>'+Number(estimate.distanceKm).toFixed(1)+' km across '+estimate.routeLegCount+' route legs</p><p>'+Number(estimate.estimatedLitres).toFixed(1)+' L estimated fuel</p><p><strong>Estimated cost: '+Number(estimate.estimatedCost).toFixed(2)+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
+    }catch(error){errorElement.textContent=error.message;}
+    finally{button.disabled=false;button.textContent='Estimate fuel';}
+  });
+}
 function exportTrip(){if(!state.trip)return;const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/exports/';showDrawer('Export itinerary','<div class="history-item"><strong>Google My Maps CSV</strong><p>Ordered stop pins for import into Google My Maps.</p><a class="export-link" href="'+base+'google-maps.csv">Download CSV ↗</a></div><div class="history-item"><strong>KML</strong><p>Trip stops and itinerary structure.</p><a class="export-link" href="'+base+'itinerary.kml">Download KML ↗</a></div><div class="history-item"><strong>KMZ</strong><p>Packaged KML itinerary.</p><a class="export-link" href="'+base+'itinerary.kmz">Download KMZ ↗</a></div>');}
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">The map library could not be loaded. Check your network connection.</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OpenStreetMap © CARTO'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
 $('trip-select').addEventListener('change',e=>selectTrip(e.target.value).catch(err=>toast(err.message)));
@@ -358,6 +380,7 @@ $('history-button').addEventListener('click',()=>openHistory().catch(err=>toast(
 $('ai-button').addEventListener('click',openAi);
 $('trip-settings').addEventListener('click',openTripSettings);
 $('export-button').addEventListener('click',exportTrip);
+$('fuel-button').addEventListener('click',openFuelEstimate);
 $('close-drawer').addEventListener('click',()=>$('drawer').classList.add('hidden'));
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
 $('show-panel').addEventListener('click',()=>{$('itinerary').classList.remove('hidden');$('show-panel').classList.add('hidden');});
