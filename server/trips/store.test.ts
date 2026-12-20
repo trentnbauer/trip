@@ -665,6 +665,7 @@ test('duplicates a trip with new IDs while preserving days, stops, route legs an
   });
   store.addStopToDay(firstDay.id, stop.id, 1);
   store.addStopToDay(secondDay.id, stop.id, 1);
+  store.setStopVisited(firstDay.id, stop.id, true);
   const raw = new DatabaseSync(join(directory, 'trips.sqlite'));
   raw.prepare('UPDATE trip_day_stops SET planned_arrival = ?, planned_departure = ?, locked = 1 WHERE trip_day_id = ? AND stop_id = ?')
     .run('11:15', '11:55', firstDay.id, stop.id);
@@ -715,6 +716,8 @@ test('duplicates a trip with new IDs while preserving days, stops, route legs an
   assert.equal(copiedFirstStops[0].association.plannedArrival, '11:15');
   assert.equal(copiedFirstStops[0].association.plannedDeparture, '11:55');
   assert.equal(copiedFirstStops[0].association.locked, true);
+  assert.equal(copiedFirstStops[0].association.visitedAt, undefined);
+  assert.ok(store.listDayStops(firstDay.id)[0].association.visitedAt);
 
   const copiedLegs = store.listRouteLegs(copiedDays[0].id);
   assert.equal(copiedLegs.length, 1);
