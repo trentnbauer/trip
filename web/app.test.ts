@@ -15,4 +15,7 @@ test('AI itinerary controls call the draft and apply endpoints', () => {
   assert.match(source, /\/apply-suggestion/);
   assert.match(source, /confirmWarnings/);
   assert.match(source, /decodeTripPolyline/);
+  assert.match(source, /trip-settings/);
+  assert.match(source, /lunchWindow/);
+  assert.match(source, /requiredStops/);
 });
