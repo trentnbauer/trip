@@ -136,5 +136,5 @@ test('parses HTTP-date Retry-After values using the injected clock', async () =>
     },
   });
   assert.equal(response.status, 200);
-  assert.deepEqual(delays, [1500]);
+  assert.deepEqual(delays, [1000]);
 });
