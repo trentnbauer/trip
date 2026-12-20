@@ -66,6 +66,7 @@ test('sends the candidate-only request and returns a validated provider response
   assert.ok(requestBody.messages[0].content.includes('dailyDrivingTargetMinutes'));
   assert.ok(requestBody.messages[0].content.includes('lunch or dinner candidates'));
   assert.ok(requestBody.messages[0].content.includes('geographically coherent'));
+  assert.ok(requestBody.messages[0].content.includes('suitable accommodation candidate as the final stop of a day'));
   const sentRequest = JSON.parse(requestBody.messages[1].content);
   assert.deepEqual(sentRequest.candidates.map((item: { placeId: string }) => item.placeId), ['place-1', 'place-2']);
   assert.deepEqual(sentRequest.lockedStops, [{ placeId: 'place-2', dayNumber: 2, order: 1 }]);
