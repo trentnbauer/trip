@@ -1,12 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Place, Stop, StopCategory, Trip } from './model.ts';
-import type { TripStore } from './store.ts';
-import { isProviderResponse, type AiItineraryRequest, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider } from '../providers/contracts.ts';
+import type { ApplyItineraryDayInput, TripStore } from './store.ts';
+import { isProviderResponse, type AiItineraryRequest, type AiItinerarySuggestion, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider } from '../providers/contracts.ts';
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
-import { verifySuggestionRoutes } from './route-verification.ts';
-import { buildSuggestionSchedules } from './suggestion-schedule.ts';
-import { assessSuggestionOpeningHours } from './opening-hours.ts';
+import { verifySuggestionRoutes, type SuggestionRouteVerification } from './route-verification.ts';
+import { buildSuggestionSchedules, type SuggestionSchedules } from './suggestion-schedule.ts';
+import { assessSuggestionOpeningHours, type SuggestionOpeningHoursResult } from './opening-hours.ts';
 
 export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
@@ -15,7 +16,46 @@ export interface ItinerarySuggestionProviders {
 }
 const validCategories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
 class RequestError extends Error {
-  readonly status = 400;
+  constructor(message: string, readonly status = 400) { super(message); }
+}
+
+interface StoredSuggestionDraft {
+  id: string;
+  tripId: string;
+  createdAt: number;
+  revisionNumber: number;
+  suggestion: AiItinerarySuggestion;
+  candidates: Place[];
+  existingStopIdsByPlaceId: Map<string, string>;
+  routeVerification: SuggestionRouteVerification;
+  daySchedules: SuggestionSchedules;
+  openingHoursChecks: SuggestionOpeningHoursResult;
+  unresolvedRequiredStops: string[];
+  defaultVisitDurationMinutes: number;
+}
+const suggestionDrafts = new Map<string, StoredSuggestionDraft>();
+const SUGGESTION_DRAFT_TTL_MS = 15 * 60 * 1000;
+const MAX_SUGGESTION_DRAFTS = 50;
+function storeSuggestionDraft(draft: Omit<StoredSuggestionDraft, 'id' | 'createdAt'>): string {
+  const now = Date.now();
+  for (const [id, item] of suggestionDrafts) if (now - item.createdAt > SUGGESTION_DRAFT_TTL_MS) suggestionDrafts.delete(id);
+  while (suggestionDrafts.size >= MAX_SUGGESTION_DRAFTS) {
+    const oldest = suggestionDrafts.keys().next().value as string | undefined;
+    if (!oldest) break;
+    suggestionDrafts.delete(oldest);
+  }
+  const id = randomUUID();
+  suggestionDrafts.set(id, { ...draft, id, createdAt: now });
+  return id;
+}
+function getSuggestionDraft(id: string): StoredSuggestionDraft | undefined {
+  const draft = suggestionDrafts.get(id);
+  if (!draft) return undefined;
+  if (Date.now() - draft.createdAt > SUGGESTION_DRAFT_TTL_MS) {
+    suggestionDrafts.delete(id);
+    return undefined;
+  }
+  return draft;
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
