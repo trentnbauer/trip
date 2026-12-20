@@ -8,7 +8,7 @@ import { createHandler } from '../app.ts';
 import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
 import type { Place } from './model.ts';
-import type { AiItineraryRequest, ItinerarySuggestionProvider, PlacesProvider } from '../providers/contracts.ts';
+import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type ItinerarySuggestionProvider, type PlacesProvider, type RoutingProvider } from '../providers/contracts.ts';
 
 const place = (id: string, name: string): Place => ({
   id, name, category: 'scenic_lookout',
@@ -22,6 +22,8 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
   includeSavedStop?: boolean;
   places?: PlacesProvider;
   itinerary?: ItinerarySuggestionProvider;
+  routing?: RoutingProvider;
+  dailyDrivingMaxMinutes?: number;
 } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'trip-suggestions-api-'));
   const store = openTripStore(join(directory, 'trips.sqlite'));
@@ -35,7 +37,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
       exclusions: ['Closed'],
       requiredStops: options.requiredStops ?? ['Scenic View'],
       dailyDrivingTargetMinutes: 180,
-      dailyDrivingMaxMinutes: 300,
+      dailyDrivingMaxMinutes: options.dailyDrivingMaxMinutes ?? 300,
     },
   });
   if (!parsed.ok) throw new Error('Test trip input was invalid.');
@@ -65,6 +67,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
   const server = createServer(createHandler({ tripStore: store, providers: {
     places: options.places ?? defaultPlaces,
     itinerary: options.itinerary ?? defaultAi,
+    ...(options.routing ? { routing: options.routing } : {}),
   } }));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
