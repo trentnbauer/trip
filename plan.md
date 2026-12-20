@@ -77,6 +77,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
+- [ ] Include provider-backed overnight accommodation candidates in multi-day AI suggestions and warn when none are found.
+
 - [x] Add per-day stop visit tracking with timestamps and revision history (PR #89).
 - [x] Add visited/unvisited controls and trip progress summary to the map-first interface (PR #90).
 
