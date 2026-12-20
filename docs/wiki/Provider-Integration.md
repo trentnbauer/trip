@@ -23,6 +23,7 @@ Provider metadata describes retrieval and source provenance. It does not by itse
 - The cache uses least-recently-used eviction when it reaches its configured capacity.
 - Values are cloned on write and read so callers cannot mutate the cached value.
 - Cache entries are lost when the server process restarts; this is not persistent storage.
+- `ProviderResponseCache<T>` adds a configurable five-minute default TTL, cache expiry metadata and in-flight request de-duplication. Successful responses only are cached.
 - No background timer is created.
 
 Use `createProviderCacheKey(provider, operation, input)` to create a stable opaque key. Object property order does not affect the key, while array order does. Only include JSON request parameters that affect the result. Never include API credentials or user secrets.
@@ -51,7 +52,7 @@ Adapters should choose retry and timeout settings appropriate to each provider's
 - Uses the shared bounded-timeout/retry request helper.
 - Includes OpenStreetMap contributor attribution in response metadata.
 - Rejects `avoidTolls: true` and every road-surface preference other than `any`. The standard OSRM driving response does not prove those constraints, so the adapter does not silently claim to honour them.
-- This is an adapter only. It is not yet wired into trip APIs, automatic route recalculation, provider caching or the web UI.
+- Route responses use a configurable in-memory cache (five-minute default) keyed by provider endpoint, origin, destination and route preferences. Cache hits do not make an upstream request.
 
 Deployments should use an OSRM-compatible endpoint whose capacity and data/licensing terms are appropriate for their use. Route results are estimates and should be shown with their provider and retrieval time.
 
@@ -64,7 +65,7 @@ Deployments should use an OSRM-compatible endpoint whose capacity and data/licen
 - The adapter serializes requests and enforces at least one second between request starts per process.
 - Response metadata includes OpenStreetMap attribution.
 - Proximity bias is explicitly rejected because this adapter does not implement it.
-- This adapter is not wired to the web UI, a public search endpoint, provider caching or a shared multi-instance rate limiter.
+- Search responses use a configurable in-memory cache (24-hour default). Cache hits do not consume the per-process request interval. A shared multi-instance rate limiter is still required when deploying multiple replicas.
 
 ### Public Nominatim service restrictions
 
@@ -83,6 +84,6 @@ Read the [official Nominatim Usage Policy](https://operations.osmfoundation.org/
 - Detects Overpass `remark` errors even when the HTTP response is successful.
 - Uses an explicit endpoint and descriptive application `User-Agent`; no public endpoint is selected automatically.
 
-Results are candidate places, not a complete or authoritative directory. OSM tags and opening-hours data may be absent or stale. The adapter is not wired into an application route or UI and does not yet use the shared response cache. Its process-local request limiter is not shared across replicas.
+Results are candidate places, not a complete or authoritative directory. OSM tags and opening-hours data may be absent or stale. Search responses use a configurable in-memory cache (15-minute default). Cache hits do not consume the per-process request interval. The adapter is not wired into an application route or UI, and its process-local request limiter is not shared across replicas.
 
 Public Overpass instances have shared capacity and apply resource/load-shedding limits; policies and limits vary by instance. Configure an endpoint whose terms and capacity suit the deployment, keep queries geographically bounded, and consider a self-hosted or contracted service for sustained usage. See the [Overpass public-instance guidance](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) and [Overpass QL settings](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL).

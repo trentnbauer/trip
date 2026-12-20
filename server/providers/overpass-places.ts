@@ -1,6 +1,7 @@
 import type { Place, StopCategory } from '../trips/model.ts';
 import type { PlacesProvider, PlacesSearch, ProviderResponse } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
+import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
 export interface OverpassPlacesProviderOptions {
   endpoint: string;
@@ -8,6 +9,9 @@ export interface OverpassPlacesProviderOptions {
   request?: ProviderRequestOptions;
   now?: () => Date;
   sleep?: (milliseconds: number) => Promise<void>;
+  responseCache?: ProviderResponseCache<Place[]>;
+  cacheTtlMs?: number;
+  cacheNow?: () => number;
 }
 interface Selector { key: string; value?: string }
 interface Element {
@@ -157,6 +161,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
   private readonly requestOptions: ProviderRequestOptions;
   private readonly now: () => number;
   private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly responseCache: ProviderResponseCache<Place[]>;
   private queue: Promise<void> = Promise.resolve();
   private lastRequestStartedAt = Number.NEGATIVE_INFINITY;
 
@@ -175,6 +180,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     this.requestOptions = { timeoutMs: 20_000, ...options.request };
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? this.requestOptions.sleep ?? defaultSleep;
+    this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs ?? 15 * 60 * 1000, now: options.cacheNow });
   }
 
   private async waitForRateLimit(): Promise<void> {
@@ -199,6 +205,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
       throw new RangeError('Overpass result limits must be between 1 and 50.');
     }
     const query = buildQuery(input, limit);
+    return this.responseCache.getOrLoad('overpass:' + createProviderEndpointScope(this.endpoint), 'search', input, async () => {
     await this.waitForRateLimit();
     const response = await requestProvider(this.endpoint, {
       method: 'POST',
@@ -226,5 +233,6 @@ export class OverpassPlacesProvider implements PlacesProvider {
         attribution: '© OpenStreetMap contributors, ODbL',
       },
     };
+    });
   }
 }

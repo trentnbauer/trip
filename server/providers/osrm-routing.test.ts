@@ -12,6 +12,7 @@ test('maps OSRM driving route distance, duration, geometry and provenance', asyn
   let requested: URL | undefined;
   const provider = new OsrmRoutingProvider({
     baseUrl: 'https://routing.example/route', now: () => new Date('2027-01-02T03:04:05.000Z'),
+    cacheNow: () => Date.parse('2027-01-02T03:04:05.000Z'),
     request: { maxRetries: 0, fetchImpl: async input => {
       requested = new URL(String(input));
       return response({ code: 'Ok', routes: [{ distance: 1234.5, duration: 321, geometry: 'encoded-polyline' }] });
@@ -22,7 +23,7 @@ test('maps OSRM driving route distance, duration, geometry and provenance', asyn
   assert.equal(requested?.searchParams.get('overview'), 'full');
   assert.equal(requested?.searchParams.get('geometries'), 'polyline');
   assert.deepEqual(result.data, { distanceMetres: 1234.5, durationSeconds: 321, geometry: 'encoded-polyline', provider: 'osrm', calculatedAt: '2027-01-02T03:04:05.000Z' });
-  assert.deepEqual(result.metadata, { provider: 'osrm', retrievedAt: '2027-01-02T03:04:05.000Z', attribution: '© OpenStreetMap contributors' });
+  assert.deepEqual(result.metadata, { provider: 'osrm', retrievedAt: '2027-01-02T03:04:05.000Z', expiresAt: '2027-01-02T03:09:05.000Z', attribution: '© OpenStreetMap contributors' });
 });
 test('supports a custom provider identifier', async () => {
   const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', providerName: 'regional-osrm', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'Ok', routes: [{ distance: 1, duration: 2, geometry: 'x' }] }) } });
@@ -50,4 +51,27 @@ test('rejects HTTP failures, invalid JSON and unusable routes', async () => {
   await assert.rejects(malformed.route(origin, destination, options), /did not return a usable route/i);
   const invalidJson = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => new Response('not json') } });
   await assert.rejects(invalidJson.route(origin, destination, options), /invalid JSON/i);
+});
+
+test('caches successful route results until their configured TTL expires', async () => {
+  let clock = 1000;
+  let calls = 0;
+  const provider = new OsrmRoutingProvider({
+    baseUrl: 'https://routing.example',
+    now: () => new Date(clock),
+    cacheNow: () => clock,
+    cacheTtlMs: 500,
+    request: { maxRetries: 0, fetchImpl: async () => {
+      calls++;
+      return response({ code: 'Ok', routes: [{ distance: 100, duration: 20, geometry: 'encoded' }] });
+    } },
+  });
+  const first = await provider.route(origin, destination, options);
+  const second = await provider.route(origin, destination, options);
+  assert.equal(calls, 1);
+  assert.equal(first.metadata.expiresAt, new Date(1500).toISOString());
+  assert.deepEqual(second, first);
+  clock = 1500;
+  await provider.route(origin, destination, options);
+  assert.equal(calls, 2);
 });
