@@ -61,12 +61,6 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Connect the map-first interface to AI suggestion preview, warning review and explicit application (PR #60).
 - [x] Render persisted driving-route geometry on the map and align route-leg summaries with their stop endpoints (PR #63).
 
-### In progress or awaiting merge
-
-- [x] Render persisted driving-route geometry on the map and align route-leg summaries with their stop endpoints (PR #63).
-
-- [x] Connect the map-first interface to AI suggestion preview, warning review and explicit application (PR #60).
-
 ### Not started
 
 - [ ] Day-by-day itinerary generation and constraint scheduling.
