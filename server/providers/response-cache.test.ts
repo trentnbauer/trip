@@ -47,3 +47,11 @@ test('does not cache failed loads and validates cache TTL and response envelopes
   const good = await cache.getOrLoad('example', 'lookup', {}, async () => ({ data: 2, metadata: { provider: 'example', retrievedAt: new Date().toISOString() } }));
   assert.equal(good.data, 2);
 });
+
+test('endpoint cache scopes do not expose credentials or query secrets', async () => {
+  const { createProviderEndpointScope } = await import('./response-cache.ts');
+  const scope = createProviderEndpointScope(new URL('https://user:password@example.test/api?token=secret'));
+  assert.equal(scope.includes('password'), false);
+  assert.equal(scope.includes('secret'), false);
+  assert.match(scope, /^provider-endpoint:scope:/);
+});
