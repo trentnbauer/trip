@@ -64,3 +64,8 @@ The schedule preview reports when a day overlaps a lunch or dinner window but ha
 ## Applying schedule warnings
 
 Applying an AI draft requires explicit confirmation when its calculated day schedule misses a configured lunch or dinner window, omits a meal stop during an overlapping meal window, or exceeds the daily driving target. The preview response includes the relevant warning text. A caller must resubmit the apply request with `confirmWarnings: true` to proceed. This is separate from the configured daily driving maximum and opening-hours checks, which already have their own confirmation requirements.
+
+
+## Multi-day accommodation candidates
+
+For a trip spanning multiple dates, the suggestion endpoint requests accommodation places in addition to the usual interest and meal categories. The AI prompt asks for a provider-backed accommodation candidate at the end of a day when suitable, so the next day can begin from that location. No accommodation is invented. If the places provider returns no accommodation candidate, the draft includes a warning so the user can add an overnight stop manually or widen the search area.
