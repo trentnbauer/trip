@@ -7,6 +7,7 @@ test('queries nearby OSM elements and maps them into canonical places', async ()
   let headers: Headers | undefined;
   const provider = new OverpassPlacesProvider({
     endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0', now: () => 1_800_000_000_000,
+    cacheNow: () => 1_800_000_000_000,
     request: { maxRetries: 0, fetchImpl: async (_input, init) => {
       body = String(init?.body ?? ''); headers = new Headers(init?.headers);
       return new Response(JSON.stringify({ elements: [
@@ -26,7 +27,7 @@ test('queries nearby OSM elements and maps them into canonical places', async ()
   assert.equal(result.data[0].category, 'scenic_lookout');
   assert.equal(result.data[0].location.providerPlaceId, 'node:12');
   assert.equal(result.data[1].address, 'Main Road, Example');
-  assert.deepEqual(result.metadata, { provider: 'overpass', retrievedAt: new Date(1_800_000_000_000).toISOString(), attribution: '© OpenStreetMap contributors, ODbL' });
+  assert.deepEqual(result.metadata, { provider: 'overpass', retrievedAt: new Date(1_800_000_000_000).toISOString(), expiresAt: new Date(1_800_000_900_000).toISOString(), attribution: '© OpenStreetMap contributors, ODbL' });
 });
 test('searches by category without a name filter', async () => {
   let query = '';
@@ -45,7 +46,7 @@ test('serializes concurrent requests with a one-second minimum interval', async 
     now: () => now, sleep: async ms => { delays.push(ms); now += ms; },
     request: { maxRetries: 0, fetchImpl: async () => { calls++; return new Response(JSON.stringify({ elements: [] })); } },
   });
-  await Promise.all([1, 2, 3].map(() => provider.search({ query: '', near: { latitude: 0, longitude: 0 } })));
+  await Promise.all([1, 2, 3].map(index => provider.search({ query: String(index), near: { latitude: 0, longitude: 0 } })));
   assert.equal(calls, 3);
   assert.deepEqual(delays, [1000, 1000]);
 });
