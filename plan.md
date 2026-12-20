@@ -40,7 +40,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### In progress or awaiting merge
 
-- [ ] Add provider HTTP retries and timeouts (PR #25, awaiting merge).
+- [ ] Add provider HTTP retries and timeouts (PR #30, awaiting merge).
 - [x] Validate AI suggestions against real candidate IDs, required places and locked stop positions (PR #29).
 
 ### Not started
