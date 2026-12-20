@@ -36,12 +36,13 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Persist immutable trip revision snapshots (PR #24).
 - [x] Restore trip state from a selected revision and snapshot the pre-restore state (PR #26).
 - [x] Add HTTP endpoints to create and inspect revision snapshots (PR #27).
+- [x] Capture revisions automatically before normal trip, day, stop and route edits (PR #28).
 
 ### In progress or awaiting merge
 
-- [ ] Add provider HTTP retries and timeouts (PR #25, awaiting merge).
-- [ ] Capture revisions automatically before normal trip, day, stop and route edits (PR #28, awaiting merge).
-- [ ] Validate AI suggestions against real candidate IDs, required places and locked stop positions (PR #29, awaiting merge).
+- [ ] Add provider HTTP retries and timeouts (PR #30, awaiting merge).
+- [ ] Add a configurable OpenAI-compatible itinerary suggestion adapter (PR #31, awaiting merge).
+- [x] Validate AI suggestions against real candidate IDs, required places and locked stop positions (PR #29).
 
 ### Not started
 
