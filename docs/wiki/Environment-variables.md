@@ -10,3 +10,20 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `TZ` | `Etc/UTC` | Time zone, for times in logs and schedules. |
 | `APP_SECRET_KEY` | empty | Encrypts every API key, secret and token the app stores. Generate one with `openssl rand -hex 32` and keep it here, **outside the data volume**, so a copy of the data alone cannot read the secrets. Empty: a random key is made on first start and kept in the data volume. Never in the env export, a backup or a log. |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy, so each visitor's own address is used for rate limits and blocking. |
+| `PROVIDER_USER_AGENT` | empty | Descriptive application User-Agent required when Nominatim or Overpass is configured. |
+| `NOMINATIM_BASE_URL` | empty | Explicit Nominatim-compatible geocoding endpoint; empty disables geocoding. |
+| `OVERPASS_ENDPOINT` | empty | Explicit Overpass interpreter endpoint; empty disables place search. |
+| `OSRM_BASE_URL` | empty | Explicit OSRM-compatible routing endpoint; empty disables routing. |
+| `AI_BASE_URL` | empty | OpenAI-compatible API base URL. Configure together with `AI_MODEL`. |
+| `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. |
+| `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |
+| `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. |
+
+
+## External providers
+
+All provider integrations are disabled by default. Set only the endpoints you operate or have permission to use; the app does not select public Nominatim, Overpass or OSRM services automatically.
+
+Nominatim and Overpass both require `PROVIDER_USER_AGENT`. Use a descriptive value that identifies the app and provides a contact route. Read the relevant provider's usage policy before configuring a public service. OSRM and the AI provider are independently optional.
+
+To enable AI suggestions, set both `AI_BASE_URL` and `AI_MODEL`. Set `AI_API_KEY` only when the service requires bearer authentication. Local OpenAI-compatible servers can omit the key.
