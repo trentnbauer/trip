@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { parseBackupSchedulerConfig, pruneOldTripBackups } from './backup-scheduler.ts';
 
 test('uses conservative defaults for scheduled backups', () => {
-  assert.deepEqual(parseBackupSchedulerConfig({}), {
+  assert.deepEqual(parseBackupSchedulerConfig([], {}), {
     databasePath: '/data/trips.sqlite',
     backupDirectory: '/backups',
     intervalHours: 24,
@@ -16,16 +16,10 @@ test('uses conservative defaults for scheduled backups', () => {
 });
 
 test('validates backup interval, retention and startup configuration', () => {
-  assert.equal(parseBackupSchedulerConfig({
-    DATA_DIR: '/srv/trip-data',
-    BACKUP_DIR: '/srv/trip-backups',
-    BACKUP_INTERVAL_HOURS: '12',
-    BACKUP_RETENTION_DAYS: '14',
-    BACKUP_RUN_ON_START: 'false',
-  }).intervalHours, 12);
-  assert.throws(() => parseBackupSchedulerConfig({ BACKUP_INTERVAL_HOURS: '0' }), /between 1 and 8760/);
-  assert.throws(() => parseBackupSchedulerConfig({ BACKUP_RETENTION_DAYS: 'many' }), /whole number/);
-  assert.throws(() => parseBackupSchedulerConfig({ BACKUP_RUN_ON_START: 'sometimes' }), /true or false/);
+  assert.equal(parseBackupSchedulerConfig(['--interval-hours=12', '--retention-days=14', '--run-on-start=false'], { DATA_DIR: '/srv/trip-data', BACKUP_DIR: '/srv/trip-backups' }).intervalHours, 12);
+  assert.throws(() => parseBackupSchedulerConfig(['--interval-hours=0'], {}), /between 1 and 8760/);
+  assert.throws(() => parseBackupSchedulerConfig(['--retention-days=many'], {}), /whole number/);
+  assert.throws(() => parseBackupSchedulerConfig(['--run-on-start=sometimes'], {}), /true or false/);
 });
 
 test('prunes only expired regular Trip backups and leaves unrelated files untouched', t => {
