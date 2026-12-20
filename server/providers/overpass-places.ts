@@ -52,7 +52,7 @@ function escapeRegex(value: string): string {
     .replace(/"/g, '\\"');
 }
 
-function buildQuery(input: PlacesSearch): string {
+function buildQuery(input: PlacesSearch, limit: number): string {
   if (!input.near) throw new TypeError('An approximate location is required for an Overpass places search.');
   const { latitude, longitude } = input.near;
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90
@@ -87,7 +87,7 @@ function buildQuery(input: PlacesSearch): string {
       : '["' + selector.key + '"="' + selector.value + '"]';
     return 'nwr' + around + tag + nameFilter + ';';
   });
-  return '[out:json][timeout:15][maxsize:67108864];(' + clauses.join('') + ');out center tags;';
+  return '[out:json][timeout:15][maxsize:67108864];(' + clauses.join('') + ');out center tags ' + limit + ';';
 }
 
 function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = []): StopCategory | undefined {
@@ -198,7 +198,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
       throw new RangeError('Overpass result limits must be between 1 and 50.');
     }
-    const query = buildQuery(input);
+    const query = buildQuery(input, limit);
     await this.waitForRateLimit();
     const response = await requestProvider(this.endpoint, {
       method: 'POST',
