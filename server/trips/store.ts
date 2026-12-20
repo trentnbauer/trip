@@ -437,7 +437,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             insertAssociationSnapshot.run(
               randomUUID(), dayId, stopId, entry.association.order,
               entry.association.plannedArrival ?? null, entry.association.plannedDeparture ?? null,
-              entry.association.locked ? 1 : 0,
+              null, entry.association.locked ? 1 : 0,
             );
           }
           for (const leg of item.routeLegs) {
@@ -555,6 +555,19 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       };
       insertAssociation.run(association.id, tripDayId, stopId, order);
       return association;
+    },
+    setStopVisited(tripDayId, stopId, visited) {
+      if (typeof visited !== 'boolean') throw new TypeError('Visited state must be a boolean.');
+      const currentRow = (selectAssociations.all(tripDayId) as TripDayStopRow[]).find(row => row.stop_id === stopId);
+      if (!currentRow) return undefined;
+      const current = fromAssociationRow(currentRow);
+      if (Boolean(current.visitedAt) === visited) return current;
+      const day = selectTripIdForDay.get(tripDayId) as { trip_id: string } | undefined;
+      if (!day) return undefined;
+      createRevisionSnapshot(day.trip_id, visited ? 'Before stop marked visited' : 'Before stop marked unvisited');
+      updateAssociationVisited.run(visited ? new Date().toISOString() : null, tripDayId, stopId);
+      const updatedRow = (selectAssociations.all(tripDayId) as TripDayStopRow[]).find(row => row.stop_id === stopId);
+      return updatedRow ? fromAssociationRow(updatedRow) : undefined;
     },
     listDayStops(tripDayId) {
       const rows = selectAssociations.all(tripDayId) as TripDayStopRow[];
@@ -763,7 +776,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
                 item.place.description ?? null, item.durationMinutes, null, 'generated',
               );
               insertAssociationSnapshot.run(
-                randomUUID(), dayId, stopId, index + 1, item.plannedArrival ?? null, item.plannedDeparture ?? null, 0,
+                randomUUID(), dayId, stopId, index + 1, item.plannedArrival ?? null, item.plannedDeparture ?? null, null, 0,
               );
             }
             stopIdsByPlace.set(item.placeId, stopId);
@@ -869,7 +882,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             }
             insertAssociationSnapshot.run(
               association.id, day.id, entry.stop.id, association.order,
-              association.plannedArrival ?? null, association.plannedDeparture ?? null, association.locked ? 1 : 0,
+              association.plannedArrival ?? null, association.plannedDeparture ?? null, association.visitedAt ?? null, association.locked ? 1 : 0,
             );
           }
           for (const leg of item.routeLegs) {
