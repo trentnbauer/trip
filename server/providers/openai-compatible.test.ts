@@ -131,3 +131,99 @@ test('supports local endpoints without API keys and validates configuration', as
   assert.throws(() => new OpenAICompatibleItineraryProvider({ baseUrl: 'file:///tmp', model: 'model' }), /HTTP or HTTPS/i);
   assert.throws(() => new OpenAICompatibleItineraryProvider({ baseUrl: 'https://llm.example/v1', model: ' ' }), /model is required/i);
 });
+
+
+test('caches only validated suggestions and expires them at the configured TTL', async () => {
+  const { MemoryProviderCache } = await import('./cache.ts');
+  let now = 1000;
+  let calls = 0;
+  const provider = new OpenAICompatibleItineraryProvider({
+    baseUrl: 'https://llm.example/v1',
+    model: 'example-model',
+    cache: new MemoryProviderCache({ now: () => now }),
+    cacheTtlMs: 500,
+    fetchImpl: async () => {
+      calls++;
+      return completion(JSON.stringify(suggestion));
+    },
+  });
+
+  const first = await provider.suggest(request);
+  const cached = await provider.suggest(request);
+  assert.equal(calls, 1);
+  assert.deepEqual(cached, first);
+  assert.ok(first.metadata.expiresAt);
+
+  now += 501;
+  await provider.suggest(request);
+  assert.equal(calls, 2);
+});
+
+test('does not cache invalid AI output', async () => {
+  const { MemoryProviderCache } = await import('./cache.ts');
+  let calls = 0;
+  const provider = new OpenAICompatibleItineraryProvider({
+    baseUrl: 'https://llm.example/v1',
+    model: 'example-model',
+    cache: new MemoryProviderCache(),
+    fetchImpl: async () => {
+      calls++;
+      const output = calls === 1
+        ? { days: [{ dayNumber: 1, placeIds: ['invented'] }], warnings: [] }
+        : suggestion;
+      return completion(JSON.stringify(output));
+    },
+  });
+  await assert.rejects(provider.suggest(request), AiSuggestionValidationError);
+  const valid = await provider.suggest(request);
+  assert.deepEqual(valid.data, suggestion);
+  assert.equal(calls, 2);
+});
+
+test('uses the shared request executor and only retries AI POSTs when explicitly enabled', async () => {
+  let calls = 0;
+  const noRetry = new OpenAICompatibleItineraryProvider({
+    baseUrl: 'https://llm.example/v1',
+    model: 'example-model',
+    requestOptions: { maxRetries: 2 },
+    fetchImpl: async () => {
+      calls++;
+      return new Response('unavailable', { status: 503 });
+    },
+  });
+  await assert.rejects(noRetry.suggest(request), ProviderHttpError);
+  assert.equal(calls, 1);
+
+  calls = 0;
+  const retry = new OpenAICompatibleItineraryProvider({
+    baseUrl: 'https://llm.example/v1',
+    model: 'example-model',
+    requestOptions: { maxRetries: 1, allowUnsafeMethodRetries: true, sleep: async () => undefined },
+    fetchImpl: async () => {
+      calls++;
+      return calls === 1 ? new Response('retry', { status: 503 }) : completion(JSON.stringify(suggestion));
+    },
+  });
+  assert.deepEqual((await retry.suggest(request)).data, suggestion);
+  assert.equal(calls, 2);
+});
+
+test('applies the configured provider request timeout', async () => {
+  const provider = new OpenAICompatibleItineraryProvider({
+    baseUrl: 'https://llm.example/v1',
+    model: 'example-model',
+    requestOptions: { timeoutMs: 5, maxRetries: 0 },
+    fetchImpl: async (_url, init) => await new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    }),
+  });
+  await assert.rejects(provider.suggest(request), /timed out/i);
+});
+
+test('requires a cache when a cache TTL is configured', () => {
+  assert.throws(() => new OpenAICompatibleItineraryProvider({
+    baseUrl: 'https://llm.example/v1',
+    model: 'example-model',
+    cacheTtlMs: 1000,
+  }), /cache is required/i);
+});

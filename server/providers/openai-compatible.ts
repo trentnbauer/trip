@@ -1,6 +1,8 @@
 import type { AiItineraryRequest, AiItinerarySuggestion, ItinerarySuggestionProvider, ProviderResponse } from './contracts.ts';
 import { validateAiItinerarySuggestion } from './ai-validation.ts';
 import type { ValidationIssue } from '../trips/validation.ts';
+import { MemoryProviderCache, createProviderCacheKey } from './cache.ts';
+import { requestProvider, type ProviderRequestOptions } from './request.ts';
 
 const MAX_RESPONSE_CHARS = 1_000_000;
 
@@ -12,6 +14,11 @@ export interface OpenAICompatibleProviderOptions {
   apiKey?: string;
   providerName?: string;
   fetchImpl?: typeof fetch;
+  /** Optional bounded cache for validated suggestions. The caller chooses the provider-appropriate TTL. */
+  cache?: MemoryProviderCache<ProviderResponse<AiItinerarySuggestion>>;
+  cacheTtlMs?: number;
+  /** AI POST requests are not retried unless the provider explicitly supports idempotency. */
+  requestOptions?: Omit<ProviderRequestOptions, 'fetchImpl'>;
 }
 
 export class ProviderHttpError extends Error {
@@ -46,6 +53,9 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
   private readonly apiKey?: string;
   private readonly providerName: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly cache?: MemoryProviderCache<ProviderResponse<AiItinerarySuggestion>>;
+  private readonly cacheTtlMs?: number;
+  private readonly requestOptions: Omit<ProviderRequestOptions, 'fetchImpl'>;
 
   constructor(options: OpenAICompatibleProviderOptions) {
     if (typeof options.baseUrl !== 'string' || !options.baseUrl.trim()) {
@@ -65,13 +75,28 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
     this.apiKey = options.apiKey?.trim() || undefined;
     this.providerName = providerName.trim();
     this.fetchImpl = options.fetchImpl ?? fetch;
+    if (options.cacheTtlMs !== undefined && (!Number.isFinite(options.cacheTtlMs) || options.cacheTtlMs <= 0)) {
+      throw new RangeError('AI provider cache TTL must be a positive finite number.');
+    }
+    if (options.cacheTtlMs !== undefined && !options.cache) {
+      throw new TypeError('An AI provider cache is required when a cache TTL is configured.');
+    }
+    this.cache = options.cache;
+    this.cacheTtlMs = options.cache ? options.cacheTtlMs ?? 300_000 : undefined;
+    this.requestOptions = { timeoutMs: 60_000, maxRetries: 0, ...options.requestOptions };
   }
 
   async suggest(input: AiItineraryRequest): Promise<ProviderResponse<AiItinerarySuggestion>> {
+    const cacheKey = this.cache
+      ? createProviderCacheKey(this.providerName, 'itinerary-suggestion', JSON.parse(JSON.stringify({ model: this.model, request: input })))
+      : undefined;
+    const cached = cacheKey ? this.cache?.get(cacheKey) : undefined;
+    if (cached) return cached;
+
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
 
-    const response = await this.fetchImpl(this.endpoint, {
+    const response = await requestProvider(this.endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -93,7 +118,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
           { role: 'user', content: JSON.stringify(input) },
         ],
       }),
-    });
+    }, { ...this.requestOptions, fetchImpl: this.fetchImpl });
 
     if (!response.ok) throw new ProviderHttpError(response.status);
     const raw = await response.text();
@@ -119,12 +144,16 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
     const validated = validateAiItinerarySuggestion(input, suggestion);
     if (!validated.ok) throw new AiSuggestionValidationError(validated.issues);
 
-    return {
+    const retrievedAt = new Date();
+    const result: ProviderResponse<AiItinerarySuggestion> = {
       data: validated.value,
       metadata: {
         provider: this.providerName,
-        retrievedAt: new Date().toISOString(),
+        retrievedAt: retrievedAt.toISOString(),
+        ...(this.cacheTtlMs ? { expiresAt: new Date(retrievedAt.getTime() + this.cacheTtlMs).toISOString() } : {}),
       },
     };
+    if (cacheKey && this.cache && this.cacheTtlMs) this.cache.set(cacheKey, result, this.cacheTtlMs);
+    return result;
   }
 }
