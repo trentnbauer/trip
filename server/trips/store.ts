@@ -2,23 +2,32 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Trip, TripStatus } from './model.ts';
+import { reorderTripDayStops } from './order.ts';
+import type { Stop, StopCategory, Trip, TripDay, TripDayStop, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
+const STOP_CATEGORIES = new Set<StopCategory>([
+  'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
+]);
+const STOP_ORIGINS = new Set<Stop['origin']>(['manual', 'generated', 'imported']);
 
 type TripRow = {
-  id: string;
-  name: string;
-  status: string;
-  start_date: string | null;
-  end_date: string | null;
-  start_location: string;
-  end_location: string | null;
-  preferences: string;
-  created_at: string;
-  updated_at: string;
+  id: string; name: string; status: string; start_date: string | null; end_date: string | null;
+  start_location: string; end_location: string | null; preferences: string; created_at: string; updated_at: string;
+};
+type TripDayRow = {
+  id: string; trip_id: string; day_number: number; date: string | null;
+  start_location: string | null; end_location: string | null; notes: string;
+};
+type StopRow = {
+  id: string; place_id: string | null; name: string; category: string; location: string;
+  description: string | null; duration_minutes: number; notes: string | null; origin: string;
+};
+type TripDayStopRow = {
+  id: string; trip_day_id: string; stop_id: string; visit_order: number;
+  planned_arrival: string | null; planned_departure: string | null; locked: number;
 };
 
 export interface TripStore {
@@ -27,6 +36,19 @@ export interface TripStore {
   list(): Trip[];
   update(trip: Trip): boolean;
   delete(id: string): boolean;
+  createDay(tripId: string, input: Omit<TripDay, 'id' | 'tripId'>): TripDay;
+  getDay(tripId: string, dayId: string): TripDay | undefined;
+  listDays(tripId: string): TripDay[];
+  updateDay(day: TripDay): boolean;
+  deleteDay(tripId: string, dayId: string): boolean;
+  createStop(input: Omit<Stop, 'id'>): Stop;
+  getStop(id: string): Stop | undefined;
+  updateStop(stop: Stop): boolean;
+  deleteStop(id: string): boolean;
+  addStopToDay(tripDayId: string, stopId: string, order: number): TripDayStop;
+  listDayStops(tripDayId: string): Array<{ association: TripDayStop; stop: Stop }>;
+  reorderDayStops(tripDayId: string, orderedStopIds: readonly string[]): TripDayStop[];
+  removeStopFromDay(tripDayId: string, stopId: string): boolean;
   close(): void;
 }
 
@@ -35,41 +57,113 @@ function migrate(db: DatabaseSync): void {
   if (row.user_version > SCHEMA_VERSION) {
     throw new Error(`Trip database schema version ${row.user_version} is newer than this app supports.`);
   }
-  if (row.user_version === SCHEMA_VERSION) return;
-
-  db.exec(`
-    BEGIN IMMEDIATE;
-    CREATE TABLE trips (
-      id TEXT PRIMARY KEY NOT NULL,
-      name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
-      status TEXT NOT NULL CHECK (status IN ('draft', 'planned', 'completed', 'archived')),
-      start_date TEXT,
-      end_date TEXT,
-      start_location TEXT NOT NULL,
-      end_location TEXT,
-      preferences TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX trips_updated_at_idx ON trips(updated_at DESC);
-    PRAGMA user_version = ${SCHEMA_VERSION};
-    COMMIT;
-  `);
+  if (row.user_version < 1) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE trips (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+        status TEXT NOT NULL CHECK (status IN ('draft', 'planned', 'completed', 'archived')),
+        start_date TEXT,
+        end_date TEXT,
+        start_location TEXT NOT NULL,
+        end_location TEXT,
+        preferences TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX trips_updated_at_idx ON trips(updated_at DESC);
+      PRAGMA user_version = 1;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 2) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE trip_days (
+        id TEXT PRIMARY KEY NOT NULL,
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        day_number INTEGER NOT NULL CHECK (day_number BETWEEN 1 AND 366),
+        date TEXT,
+        start_location TEXT,
+        end_location TEXT,
+        notes TEXT NOT NULL DEFAULT '',
+        UNIQUE (trip_id, day_number)
+      );
+      CREATE INDEX trip_days_trip_idx ON trip_days(trip_id, day_number);
+      CREATE TABLE stops (
+        id TEXT PRIMARY KEY NOT NULL,
+        place_id TEXT,
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+        category TEXT NOT NULL CHECK (category IN ('attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest')),
+        location TEXT NOT NULL,
+        description TEXT,
+        duration_minutes INTEGER NOT NULL CHECK (duration_minutes BETWEEN 0 AND 1440),
+        notes TEXT,
+        origin TEXT NOT NULL CHECK (origin IN ('manual', 'generated', 'imported'))
+      );
+      CREATE INDEX stops_place_idx ON stops(place_id);
+      CREATE TABLE trip_day_stops (
+        id TEXT PRIMARY KEY NOT NULL,
+        trip_day_id TEXT NOT NULL REFERENCES trip_days(id) ON DELETE CASCADE,
+        stop_id TEXT NOT NULL REFERENCES stops(id) ON DELETE CASCADE,
+        visit_order INTEGER NOT NULL CHECK (visit_order > 0),
+        planned_arrival TEXT,
+        planned_departure TEXT,
+        locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1)),
+        UNIQUE (trip_day_id, stop_id),
+        UNIQUE (trip_day_id, visit_order)
+      );
+      CREATE INDEX trip_day_stops_day_idx ON trip_day_stops(trip_day_id, visit_order);
+      PRAGMA user_version = 2;
+      COMMIT;
+    `);
+  }
 }
 
-function fromRow(row: TripRow): Trip {
+function fromTripRow(row: TripRow): Trip {
   if (!STATUSES.has(row.status as TripStatus)) throw new Error('Trip database contains an unsupported status.');
   return {
-    id: row.id,
-    name: row.name,
-    status: row.status as TripStatus,
+    id: row.id, name: row.name, status: row.status as TripStatus,
     ...(row.start_date ? { startDate: row.start_date } : {}),
     ...(row.end_date ? { endDate: row.end_date } : {}),
     startLocation: JSON.parse(row.start_location),
     ...(row.end_location ? { endLocation: JSON.parse(row.end_location) } : {}),
     preferences: JSON.parse(row.preferences),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+function fromDayRow(row: TripDayRow): TripDay {
+  return {
+    id: row.id, tripId: row.trip_id, dayNumber: row.day_number,
+    ...(row.date ? { date: row.date } : {}),
+    ...(row.start_location ? { startLocation: JSON.parse(row.start_location) } : {}),
+    ...(row.end_location ? { endLocation: JSON.parse(row.end_location) } : {}),
+    notes: row.notes,
+  };
+}
+
+function fromStopRow(row: StopRow): Stop {
+  if (!STOP_CATEGORIES.has(row.category as StopCategory) || !STOP_ORIGINS.has(row.origin as Stop['origin'])) {
+    throw new Error('Trip database contains an unsupported stop category or origin.');
+  }
+  return {
+    id: row.id, ...(row.place_id ? { placeId: row.place_id } : {}),
+    name: row.name, category: row.category as StopCategory, location: JSON.parse(row.location),
+    ...(row.description ? { description: row.description } : {}),
+    durationMinutes: row.duration_minutes,
+    ...(row.notes ? { notes: row.notes } : {}),
+    origin: row.origin as Stop['origin'],
+  };
+}
+
+function fromAssociationRow(row: TripDayStopRow): TripDayStop {
+  return {
+    id: row.id, tripDayId: row.trip_day_id, stopId: row.stop_id, order: row.visit_order,
+    ...(row.planned_arrival ? { plannedArrival: row.planned_arrival } : {}),
+    ...(row.planned_departure ? { plannedDeparture: row.planned_departure } : {}),
+    locked: row.locked === 1,
   };
 }
 
@@ -85,34 +179,47 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     throw error;
   }
 
-  const insert = db.prepare(`
+  const insertTrip = db.prepare(`
     INSERT INTO trips (id, name, status, start_date, end_date, start_location, end_location, preferences, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const selectById = db.prepare('SELECT * FROM trips WHERE id = ?');
-  const selectAll = db.prepare('SELECT * FROM trips ORDER BY updated_at DESC, id ASC');
-  const update = db.prepare(`
+  const selectTrip = db.prepare('SELECT * FROM trips WHERE id = ?');
+  const selectTrips = db.prepare('SELECT * FROM trips ORDER BY updated_at DESC, id ASC');
+  const updateTrip = db.prepare(`
     UPDATE trips SET name = ?, status = ?, start_date = ?, end_date = ?, start_location = ?,
       end_location = ?, preferences = ?, updated_at = ? WHERE id = ?
   `);
-  const remove = db.prepare('DELETE FROM trips WHERE id = ?');
+  const deleteTrip = db.prepare('DELETE FROM trips WHERE id = ?');
+
+  const insertDay = db.prepare('INSERT INTO trip_days (id, trip_id, day_number, date, start_location, end_location, notes) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const selectDay = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? AND id = ?');
+  const selectDays = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? ORDER BY day_number ASC, id ASC');
+  const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ? WHERE trip_id = ? AND id = ?');
+  const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
+
+  const insertStop = db.prepare('INSERT INTO stops (id, place_id, name, category, location, description, duration_minutes, notes, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const selectStop = db.prepare('SELECT * FROM stops WHERE id = ?');
+  const updateStop = db.prepare('UPDATE stops SET place_id = ?, name = ?, category = ?, location = ?, description = ?, duration_minutes = ?, notes = ?, origin = ? WHERE id = ?');
+  const deleteStop = db.prepare('DELETE FROM stops WHERE id = ?');
+
+  const insertAssociation = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, locked) VALUES (?, ?, ?, ?, 0)');
+  const selectAssociations = db.prepare('SELECT * FROM trip_day_stops WHERE trip_day_id = ? ORDER BY visit_order ASC, id ASC');
+  const deleteAssociation = db.prepare('DELETE FROM trip_day_stops WHERE trip_day_id = ? AND stop_id = ?');
+  const offsetOrders = db.prepare('UPDATE trip_day_stops SET visit_order = visit_order + ? WHERE trip_day_id = ?');
+  const setOrder = db.prepare('UPDATE trip_day_stops SET visit_order = ? WHERE trip_day_id = ? AND id = ?');
 
   return {
     create(input) {
       const now = new Date().toISOString();
       const trip: Trip = {
-        id: randomUUID(),
-        name: input.name,
-        status: 'draft',
+        id: randomUUID(), name: input.name, status: 'draft',
         ...(input.startDate ? { startDate: input.startDate } : {}),
         ...(input.endDate ? { endDate: input.endDate } : {}),
         startLocation: structuredClone(input.startLocation),
         ...(input.endLocation ? { endLocation: structuredClone(input.endLocation) } : {}),
-        preferences: structuredClone(input.preferences),
-        createdAt: now,
-        updatedAt: now,
+        preferences: structuredClone(input.preferences), createdAt: now, updatedAt: now,
       };
-      insert.run(
+      insertTrip.run(
         trip.id, trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
         JSON.stringify(trip.startLocation), trip.endLocation ? JSON.stringify(trip.endLocation) : null,
         JSON.stringify(trip.preferences), trip.createdAt, trip.updatedAt,
@@ -120,14 +227,14 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return trip;
     },
     get(id) {
-      const row = selectById.get(id) as TripRow | undefined;
-      return row ? fromRow(row) : undefined;
+      const row = selectTrip.get(id) as TripRow | undefined;
+      return row ? fromTripRow(row) : undefined;
     },
     list() {
-      return (selectAll.all() as TripRow[]).map(fromRow);
+      return (selectTrips.all() as TripRow[]).map(fromTripRow);
     },
     update(trip) {
-      const result = update.run(
+      const result = updateTrip.run(
         trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
         JSON.stringify(trip.startLocation), trip.endLocation ? JSON.stringify(trip.endLocation) : null,
         JSON.stringify(trip.preferences), new Date().toISOString(), trip.id,
@@ -135,7 +242,96 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return Number(result.changes) > 0;
     },
     delete(id) {
-      return Number(remove.run(id).changes) > 0;
+      return Number(deleteTrip.run(id).changes) > 0;
+    },
+    createDay(tripId, input) {
+      const day: TripDay = {
+        id: randomUUID(), tripId, dayNumber: input.dayNumber,
+        ...(input.date ? { date: input.date } : {}),
+        ...(input.startLocation ? { startLocation: structuredClone(input.startLocation) } : {}),
+        ...(input.endLocation ? { endLocation: structuredClone(input.endLocation) } : {}),
+        notes: input.notes,
+      };
+      insertDay.run(day.id, day.tripId, day.dayNumber, day.date ?? null,
+        day.startLocation ? JSON.stringify(day.startLocation) : null,
+        day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes);
+      return day;
+    },
+    getDay(tripId, dayId) {
+      const row = selectDay.get(tripId, dayId) as TripDayRow | undefined;
+      return row ? fromDayRow(row) : undefined;
+    },
+    listDays(tripId) {
+      return (selectDays.all(tripId) as TripDayRow[]).map(fromDayRow);
+    },
+    updateDay(day) {
+      const result = updateDay.run(day.dayNumber, day.date ?? null,
+        day.startLocation ? JSON.stringify(day.startLocation) : null,
+        day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, day.tripId, day.id);
+      return Number(result.changes) > 0;
+    },
+    deleteDay(tripId, dayId) {
+      return Number(deleteDay.run(tripId, dayId).changes) > 0;
+    },
+    createStop(input) {
+      const stop: Stop = {
+        id: randomUUID(), ...(input.placeId ? { placeId: input.placeId } : {}),
+        name: input.name, category: input.category, location: structuredClone(input.location),
+        ...(input.description ? { description: input.description } : {}),
+        durationMinutes: input.durationMinutes,
+        ...(input.notes ? { notes: input.notes } : {}),
+        origin: input.origin,
+      };
+      insertStop.run(stop.id, stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
+        stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin);
+      return stop;
+    },
+    getStop(id) {
+      const row = selectStop.get(id) as StopRow | undefined;
+      return row ? fromStopRow(row) : undefined;
+    },
+    updateStop(stop) {
+      const result = updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
+        stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.id);
+      return Number(result.changes) > 0;
+    },
+    deleteStop(id) {
+      return Number(deleteStop.run(id).changes) > 0;
+    },
+    addStopToDay(tripDayId, stopId, order) {
+      if (!Number.isInteger(order) || order < 1) throw new RangeError('Stop order must be a positive whole number.');
+      const association: TripDayStop = {
+        id: randomUUID(), tripDayId, stopId, order, locked: false,
+      };
+      insertAssociation.run(association.id, tripDayId, stopId, order);
+      return association;
+    },
+    listDayStops(tripDayId) {
+      const rows = selectAssociations.all(tripDayId) as TripDayStopRow[];
+      return rows.map(row => {
+        const stop = selectStop.get(row.stop_id) as StopRow | undefined;
+        if (!stop) throw new Error('Trip-day stop references a missing stop.');
+        return { association: fromAssociationRow(row), stop: fromStopRow(stop) };
+      });
+    },
+    reorderDayStops(tripDayId, orderedStopIds) {
+      const current = (selectAssociations.all(tripDayId) as TripDayStopRow[]).map(fromAssociationRow);
+      const reordered = reorderTripDayStops(current, orderedStopIds);
+      if (!reordered.length) return reordered;
+      const offset = Math.max(...current.map(item => item.order)) + reordered.length + 1;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        offsetOrders.run(offset, tripDayId);
+        for (const item of reordered) setOrder.run(item.order, tripDayId, item.id);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return reordered;
+    },
+    removeStopFromDay(tripDayId, stopId) {
+      return Number(deleteAssociation.run(tripDayId, stopId).changes) > 0;
     },
     close() {
       db.close();
