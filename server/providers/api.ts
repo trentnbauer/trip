@@ -50,17 +50,17 @@ function parseCoordinates(value: unknown, field: string): Coordinates {
   if (!isRecord(value) || typeof value.latitude !== 'number' || !Number.isFinite(value.latitude)
     || value.latitude < -90 || value.latitude > 90 || typeof value.longitude !== 'number'
     || !Number.isFinite(value.longitude) || value.longitude < -180 || value.longitude > 180) {
-    throw new RequestError(400, tl('Validation failed') + ': ' + field);
+    throw new RequestError(400, tl('Validation failed: {field}', { field }));
   }
   return { latitude: value.latitude, longitude: value.longitude };
 }
 function parseLocation(value: unknown, field: string): Location {
   const coordinates = parseCoordinates(value, field);
   if (!isRecord(value) || typeof value.label !== 'string' || !value.label.trim() || value.label.length > 200) {
-    throw new RequestError(400, tl('Validation failed') + ': ' + field + '.label');
+    throw new RequestError(400, tl('Validation failed: {field}', { field }) + '.label');
   }
   if (value.providerPlaceId !== undefined && (typeof value.providerPlaceId !== 'string' || value.providerPlaceId.length > 256)) {
-    throw new RequestError(400, tl('Validation failed') + ': ' + field + '.providerPlaceId');
+    throw new RequestError(400, tl('Validation failed: {field}', { field }) + '.providerPlaceId');
   }
   return {
     ...coordinates,
@@ -71,13 +71,13 @@ function parseLocation(value: unknown, field: string): Location {
 function parseLimit(value: unknown, fallback: number, max: number): number {
   const limit = value === undefined ? fallback : value;
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > max) {
-    throw new RequestError(400, tl('Validation failed') + ': limit');
+    throw new RequestError(400, tl('Validation failed: {field}', { field: 'limit' }));
   }
   return limit;
 }
 function parseGeocodingInput(value: unknown) {
   if (!isRecord(value) || typeof value.query !== 'string' || !value.query.trim() || value.query.length > 200) {
-    throw new RequestError(400, tl('Validation failed') + ': query');
+    throw new RequestError(400, tl('Validation failed: {field}', { field: 'query' }));
   }
   return {
     query: value.query.trim(),
@@ -87,17 +87,17 @@ function parseGeocodingInput(value: unknown) {
 }
 function parsePlacesInput(value: unknown) {
   if (!isRecord(value) || typeof value.query !== 'string' || value.query.length > 120) {
-    throw new RequestError(400, tl('Validation failed') + ': query');
+    throw new RequestError(400, tl('Validation failed: {field}', { field: 'query' }));
   }
   const near = parseCoordinates(value.near, 'near');
   const radiusMetres = value.radiusMetres === undefined ? 5000 : value.radiusMetres;
   if (typeof radiusMetres !== 'number' || !Number.isInteger(radiusMetres) || radiusMetres < 100 || radiusMetres > 20_000) {
-    throw new RequestError(400, tl('Validation failed') + ': radiusMetres');
+    throw new RequestError(400, tl('Validation failed: {field}', { field: 'radiusMetres' }));
   }
   const parseEnumList = <T extends string>(items: unknown, allowed: Set<T>, field: string): T[] | undefined => {
     if (items === undefined) return undefined;
     if (!Array.isArray(items) || items.length > 30 || items.some(item => typeof item !== 'string' || !allowed.has(item as T))) {
-      throw new RequestError(400, tl('Validation failed') + ': ' + field);
+      throw new RequestError(400, tl('Validation failed: {field}', { field }));
     }
     return [...new Set(items as T[])];
   };
@@ -113,7 +113,7 @@ function parsePlacesInput(value: unknown) {
 function parseRouteInput(value: unknown): { from: Location; to: Location; options: RouteOptions } {
   if (!isRecord(value) || !isRecord(value.options) || typeof value.options.avoidTolls !== 'boolean'
     || typeof value.options.roadSurface !== 'string' || !roadSurfaces.has(value.options.roadSurface as RoadSurfacePreference)) {
-    throw new RequestError(400, tl('Validation failed') + ': options');
+    throw new RequestError(400, tl('Validation failed: {field}', { field: 'options' }));
   }
   return {
     from: parseLocation(value.from, 'from'),
