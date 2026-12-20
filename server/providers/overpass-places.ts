@@ -1,7 +1,7 @@
 import type { Place, StopCategory } from '../trips/model.ts';
 import type { PlacesProvider, PlacesSearch, ProviderResponse } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
-import { ProviderResponseCache } from './response-cache.ts';
+import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
 export interface OverpassPlacesProviderOptions {
   endpoint: string;
@@ -205,7 +205,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
       throw new RangeError('Overpass result limits must be between 1 and 50.');
     }
     const query = buildQuery(input, limit);
-    return this.responseCache.getOrLoad('overpass@' + this.endpoint.href, 'search', input, async () => {
+    return this.responseCache.getOrLoad('overpass:' + createProviderEndpointScope(this.endpoint), 'search', input, async () => {
     await this.waitForRateLimit();
     const response = await requestProvider(this.endpoint, {
       method: 'POST',
