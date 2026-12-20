@@ -440,7 +440,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     addStopToDay(tripDayId, stopId, order) {
       if (!Number.isInteger(order) || order < 1) throw new RangeError('Stop order must be a positive whole number.');
       const day = selectTripIdForDay.get(tripDayId) as { trip_id: string } | undefined;
-      if (day) createRevisionSnapshot(day.trip_id, 'Before stop added to day');
+      if (!day) throw new RangeError('Trip day does not exist.');
+      if (!selectStop.get(stopId)) throw new RangeError('Stop does not exist.');
+      createRevisionSnapshot(day.trip_id, 'Before stop added to day');
       const association: TripDayStop = {
         id: randomUUID(), tripDayId, stopId, order, locked: false,
       };
