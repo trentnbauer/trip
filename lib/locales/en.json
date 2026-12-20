@@ -8,9 +8,14 @@
  "Invalid stop order": "Invalid stop order",
  "Invalid trip ID": "Invalid trip ID",
  "Method not allowed": "Method not allowed",
+ "No eligible place candidates were found for this trip.": "No eligible place candidates were found for this trip.",
  "Not found": "Not found",
  "Request body is too large": "Request body is too large",
+ "Required stop could not be matched to a verified place candidate: {stop}": "Required stop could not be matched to a verified place candidate: {stop}",
+ "Route feasibility, opening hours and day schedules have not yet been verified for this suggestion.": "Route feasibility, opening hours and day schedules have not yet been verified for this suggestion.",
  "Running version {version}.": "Running version {version}.",
+ "The existing itinerary contains too many stops to generate safely in one request.": "The existing itinerary contains too many stops to generate safely in one request.",
  "Trip storage is unavailable": "Trip storage is unavailable",
- "Validation failed": "Validation failed"
+ "Validation failed": "Validation failed",
+ "Validation failed: {field}": "Validation failed: {field}"
 }
