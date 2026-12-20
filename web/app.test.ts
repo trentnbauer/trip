@@ -11,6 +11,10 @@ test('browser application script parses as JavaScript', () => {
   catch (error) { throw new Error(error instanceof Error ? error.stack : String(error)); }
 });
 
+test('fuel estimate action is present in the trip toolbar', () => {
+  assert.match(html, /id="fuel-button"/);
+});
+
 test('trip selector exposes a disabled-until-selected duplicate action', () => {
   assert.match(html, /id="duplicate-trip"/);
   assert.match(html, /title="Duplicate selected trip"/);
