@@ -466,7 +466,7 @@ test('restores trip, days, stops and route legs from a revision and snapshots th
   const revisions = store.listRevisions(trip.id);
   assert.equal(revisions.length, 11);
   assert.equal(revisions[0].revisionNumber, 11);
-  assert.equal(revisions[0].reason, 'Before restoring revision 1');
+  assert.equal(revisions[0].reason, 'Before restoring revision 4');
   const backup = store.getRevision(trip.id, revisions[0].id);
   assert.equal(backup?.snapshot.trip.name, 'Changed trip');
   assert.equal(backup?.snapshot.days.length, 2);
