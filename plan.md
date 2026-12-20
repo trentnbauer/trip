@@ -73,9 +73,13 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Require explicit confirmation before applying AI drafts with missed meal windows or daily driving target warnings (PR #75).
 - [x] Request toll-free routes during AI itinerary route verification and report unsupported providers clearly (PR #77).
 
+### In progress or awaiting merge
+
+- [ ] Add optional off-host backup replication using an rclone remote profile.
+
 ### Not started
 
-- [ ] Add off-host replication for scheduled backups.
+- [ ] Add an application-level backup restore workflow and restore verification from the UI.
 
 ## 1. Product direction
 
