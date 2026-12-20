@@ -101,6 +101,7 @@ test('generates a non-persistent suggestion from real candidates and preserves s
   const savedStop = request.candidates.find(candidate => candidate.place.name === 'Saved Stop');
   assert.ok(savedStop);
   assert.ok(request.requiredPlaceIds.includes(savedStop.placeId));
+  assert.deepEqual(request.lockedStops, [{ placeId: savedStop.placeId, dayNumber: 1, order: 1 }]);
   assert.ok(request.requiredPlaceIds.includes('osm:node:1'));
   assert.equal(body.candidates.some(candidate => candidate.name === 'Closed Cafe'), false);
   assert.deepEqual(body.unresolvedRequiredStops, []);
