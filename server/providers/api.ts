@@ -140,7 +140,10 @@ export async function handleProviderApi(
   }
   const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' ? providers.places : providers.routing;
   if (!provider) {
-    sendJson(res, 503, { error: tl('Internal server error') });
+    const message = operation === 'geocode' ? tl('Geocoding provider is not configured on this server.')
+      : operation === 'places' ? tl('Places provider is not configured on this server.')
+      : tl('Routing provider is not configured on this server.');
+    sendJson(res, 503, { error: message });
     return true;
   }
   try {
