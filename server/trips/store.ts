@@ -296,6 +296,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const selectRevision = db.prepare('SELECT * FROM trip_revisions WHERE trip_id = ? AND id = ?');
   const selectRevisions = db.prepare('SELECT id, trip_id, revision_number, created_at, reason FROM trip_revisions WHERE trip_id = ? ORDER BY revision_number DESC');
   const selectMaxRevision = db.prepare('SELECT MAX(revision_number) AS max_revision FROM trip_revisions WHERE trip_id = ?');
+  const selectTripIdForDay = db.prepare('SELECT trip_id FROM trip_days WHERE id = ?');
+  const selectTripIdsForStop = db.prepare('SELECT DISTINCT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.stop_id = ?');
+  const selectTripIdForAssociation = db.prepare('SELECT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.trip_day_id = ? AND a.stop_id = ?');
 
   const buildSnapshot = (tripId: string): TripSnapshot => {
     const tripRow = selectTrip.get(tripId) as TripRow | undefined;
@@ -311,6 +314,27 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return { day: fromDayRow(dayRow), stops, routeLegs };
     });
     return { trip, days };
+  };
+
+  const createRevisionSnapshot = (tripId: string, reason?: string): TripRevision => {
+    const cleanReason = reason?.trim();
+    if (reason !== undefined && (!cleanReason || cleanReason.length > 200)) {
+      throw new TypeError('Revision reason must be between 1 and 200 characters when supplied.');
+    }
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const snapshot = buildSnapshot(tripId);
+      const maximum = selectMaxRevision.get(tripId) as { max_revision: number | null };
+      const revisionNumber = (maximum.max_revision ?? 0) + 1;
+      const createdAt = new Date().toISOString();
+      const id = randomUUID();
+      insertRevision.run(id, tripId, revisionNumber, createdAt, cleanReason ?? null, JSON.stringify(snapshot));
+      db.exec('COMMIT');
+      return { id, tripId, revisionNumber, createdAt, ...(cleanReason ? { reason: cleanReason } : {}), snapshot };
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
   };
 
   return {
@@ -339,6 +363,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return (selectTrips.all() as TripRow[]).map(fromTripRow);
     },
     update(trip) {
+      if (selectTrip.get(trip.id)) createRevisionSnapshot(trip.id, 'Before trip update');
       const result = updateTrip.run(
         trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
         JSON.stringify(trip.startLocation), trip.endLocation ? JSON.stringify(trip.endLocation) : null,
@@ -350,6 +375,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return Number(deleteTrip.run(id).changes) > 0;
     },
     createDay(tripId, input) {
+      if (selectTrip.get(tripId)) createRevisionSnapshot(tripId, 'Before trip day creation');
       const day: TripDay = {
         id: randomUUID(), tripId, dayNumber: input.dayNumber,
         ...(input.date ? { date: input.date } : {}),
@@ -370,12 +396,15 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return (selectDays.all(tripId) as TripDayRow[]).map(fromDayRow);
     },
     updateDay(day) {
+      if (selectDay.get(day.tripId, day.id)) createRevisionSnapshot(day.tripId, 'Before trip day update');
       const result = updateDay.run(day.dayNumber, day.date ?? null,
         day.startLocation ? JSON.stringify(day.startLocation) : null,
         day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, day.tripId, day.id);
       return Number(result.changes) > 0;
     },
     deleteDay(tripId, dayId) {
+      if (!selectDay.get(tripId, dayId)) return false;
+      createRevisionSnapshot(tripId, 'Before trip day deletion');
       return Number(deleteDay.run(tripId, dayId).changes) > 0;
     },
     createStop(input) {
@@ -396,15 +425,24 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return row ? fromStopRow(row) : undefined;
     },
     updateStop(stop) {
+      const tripIds = (selectTripIdsForStop.all(stop.id) as Array<{ trip_id: string }>).map(row => row.trip_id);
+      for (const tripId of tripIds) createRevisionSnapshot(tripId, 'Before stop update');
       const result = updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
         stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.id);
       return Number(result.changes) > 0;
     },
     deleteStop(id) {
+      if (!selectStop.get(id)) return false;
+      const tripIds = (selectTripIdsForStop.all(id) as Array<{ trip_id: string }>).map(row => row.trip_id);
+      for (const tripId of tripIds) createRevisionSnapshot(tripId, 'Before stop deletion');
       return Number(deleteStop.run(id).changes) > 0;
     },
     addStopToDay(tripDayId, stopId, order) {
       if (!Number.isInteger(order) || order < 1) throw new RangeError('Stop order must be a positive whole number.');
+      const day = selectTripIdForDay.get(tripDayId) as { trip_id: string } | undefined;
+      if (!day) throw new RangeError('Trip day does not exist.');
+      if (!selectStop.get(stopId)) throw new RangeError('Stop does not exist.');
+      createRevisionSnapshot(day.trip_id, 'Before stop added to day');
       const association: TripDayStop = {
         id: randomUUID(), tripDayId, stopId, order, locked: false,
       };
@@ -424,6 +462,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       const reordered = reorderTripDayStops(current, orderedStopIds);
       if (!reordered.length) return reordered;
       const offset = Math.max(...current.map(item => item.order)) + reordered.length + 1;
+      const day = selectTripIdForDay.get(tripDayId) as { trip_id: string } | undefined;
+      if (day) createRevisionSnapshot(day.trip_id, 'Before stop reordering');
       db.exec('BEGIN IMMEDIATE');
       try {
         offsetOrders.run(offset, tripDayId);
@@ -436,6 +476,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return reordered;
     },
     removeStopFromDay(tripDayId, stopId) {
+      const day = selectTripIdForAssociation.get(tripDayId, stopId) as { trip_id: string } | undefined;
+      if (!day) return false;
+      createRevisionSnapshot(day.trip_id, 'Before stop removed from day');
       return Number(deleteAssociation.run(tripDayId, stopId).changes) > 0;
     },
     replaceRouteLegs(tripDayId, legs) {
@@ -463,6 +506,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           throw new TypeError('Route leg provider metadata is invalid.');
         }
       }
+      const day = selectTripIdForDay.get(tripDayId) as { trip_id: string } | undefined;
+      if (day) createRevisionSnapshot(day.trip_id, 'Before route recalculation');
       db.exec('BEGIN IMMEDIATE');
       try {
         deleteRouteLegs.run(tripDayId);
@@ -484,24 +529,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return (selectRouteLegs.all(tripDayId) as RouteLegRow[]).map(fromRouteLegRow);
     },
     createRevision(tripId, reason) {
-      const cleanReason = reason?.trim();
-      if (reason !== undefined && (!cleanReason || cleanReason.length > 200)) {
-        throw new TypeError('Revision reason must be between 1 and 200 characters when supplied.');
-      }
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        const snapshot = buildSnapshot(tripId);
-        const maximum = selectMaxRevision.get(tripId) as { max_revision: number | null };
-        const revisionNumber = (maximum.max_revision ?? 0) + 1;
-        const createdAt = new Date().toISOString();
-        const id = randomUUID();
-        insertRevision.run(id, tripId, revisionNumber, createdAt, cleanReason ?? null, JSON.stringify(snapshot));
-        db.exec('COMMIT');
-        return { id, tripId, revisionNumber, createdAt, ...(cleanReason ? { reason: cleanReason } : {}), snapshot };
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
+      return createRevisionSnapshot(tripId, reason);
     },
     listRevisions(tripId) {
       return (selectRevisions.all(tripId) as Array<Omit<RevisionRow, 'snapshot'>>).map(row => ({

@@ -363,7 +363,7 @@ test('creates immutable revision snapshots with increasing per-trip numbers', (t
   }]);
 
   const first = store.createRevision(trip.id, 'Initial itinerary');
-  assert.equal(first.revisionNumber, 1);
+  assert.equal(first.revisionNumber, 4);
   assert.equal(first.reason, 'Initial itinerary');
   assert.equal(first.snapshot.trip.name, trip.name);
   assert.equal(first.snapshot.days[0].day.notes, 'First version');
@@ -374,11 +374,11 @@ test('creates immutable revision snapshots with increasing per-trip numbers', (t
   store.updateStop({ ...stop, name: 'Renamed lookout' });
   store.updateDay({ ...day, notes: 'Second version' });
   const second = store.createRevision(trip.id);
-  assert.equal(second.revisionNumber, 2);
+  assert.equal(second.revisionNumber, 8);
   assert.equal(second.reason, undefined);
 
   const revisions = store.listRevisions(trip.id);
-  assert.deepEqual(revisions.map(item => item.revisionNumber), [2, 1]);
+  assert.deepEqual(revisions.map(item => item.revisionNumber), [8, 7, 6, 5, 4, 3, 2, 1]);
   assert.equal('snapshot' in revisions[0], false);
   const original = store.getRevision(trip.id, first.id);
   assert.equal(original?.snapshot.trip.name, trip.name);
@@ -464,8 +464,9 @@ test('restores trip, days, stops and route legs from a revision and snapshots th
   assert.equal(store.listRouteLegs(addedDay.id).length, 0);
 
   const revisions = store.listRevisions(trip.id);
-  assert.deepEqual(revisions.map(item => item.revisionNumber), [2, 1]);
-  assert.equal(revisions[0].reason, 'Before restoring revision 1');
+  assert.equal(revisions.length, 11);
+  assert.equal(revisions[0].revisionNumber, 11);
+  assert.equal(revisions[0].reason, 'Before restoring revision 4');
   const backup = store.getRevision(trip.id, revisions[0].id);
   assert.equal(backup?.snapshot.trip.name, 'Changed trip');
   assert.equal(backup?.snapshot.days.length, 2);
@@ -477,4 +478,58 @@ test('rejects restoring a revision that does not belong to the trip', (t) => {
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const trip = store.create(validInput());
   assert.throws(() => store.restoreRevision(trip.id, 'missing-revision'), /revision does not exist/i);
+});
+
+
+test('automatically snapshots the previous state before trip and itinerary mutations', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-auto-revisions-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const trip = store.create(validInput());
+  store.update({ ...trip, name: 'Updated trip' });
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const first = store.createStop({
+    name: 'First stop', category: 'attraction',
+    location: { label: 'First', latitude: -37.7, longitude: 144.8 },
+    durationMinutes: 10, origin: 'manual',
+  });
+  const second = store.createStop({
+    name: 'Second stop', category: 'attraction',
+    location: { label: 'Second', latitude: -37.8, longitude: 144.9 },
+    durationMinutes: 10, origin: 'manual',
+  });
+  store.addStopToDay(day.id, first.id, 1);
+  store.addStopToDay(day.id, second.id, 2);
+  store.updateStop({ ...first, name: 'Updated first stop' });
+  store.reorderDayStops(day.id, [second.id, first.id]);
+  store.replaceRouteLegs(day.id, [{
+    order: 1, toStopId: second.id, fromLocation: trip.startLocation, toLocation: second.location,
+    distanceMetres: 1000, durationSeconds: 180, provider: 'test-router',
+    calculatedAt: '2027-01-01T00:00:00.000Z',
+  }]);
+  store.removeStopFromDay(day.id, first.id);
+  store.deleteDay(trip.id, day.id);
+
+  const revisions = store.listRevisions(trip.id);
+  assert.deepEqual(revisions.map(item => item.revisionNumber), [9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  const beforeTripUpdate = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 1)!.id);
+  assert.equal(beforeTripUpdate?.snapshot.trip.name, trip.name);
+  const beforeDayCreate = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 2)!.id);
+  assert.equal(beforeDayCreate?.snapshot.days.length, 0);
+  const beforeFirstAssociation = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 3)!.id);
+  assert.equal(beforeFirstAssociation?.snapshot.days[0].stops.length, 0);
+  const beforeSecondAssociation = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 4)!.id);
+  assert.deepEqual(beforeSecondAssociation?.snapshot.days[0].stops.map(item => item.stop.id), [first.id]);
+  const beforeStopUpdate = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 5)!.id);
+  assert.equal(beforeStopUpdate?.snapshot.days[0].stops[0].stop.name, 'First stop');
+  const beforeReorder = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 6)!.id);
+  assert.deepEqual(beforeReorder?.snapshot.days[0].stops.map(item => item.stop.id), [first.id, second.id]);
+  const beforeRoute = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 7)!.id);
+  assert.equal(beforeRoute?.snapshot.days[0].routeLegs.length, 0);
+  const beforeRemove = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 8)!.id);
+  assert.equal(beforeRemove?.snapshot.days[0].stops.length, 2);
+  const beforeDayDelete = store.getRevision(trip.id, revisions.find(item => item.revisionNumber === 9)!.id);
+  assert.equal(beforeDayDelete?.snapshot.days[0].stops.length, 1);
+  assert.equal(store.listDays(trip.id).length, 0);
 });
