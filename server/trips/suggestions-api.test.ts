@@ -328,3 +328,86 @@ test('returns opening-hours checks alongside scheduled AI suggestions', async t 
   assert.equal(check.reason, 'within_hours');
   assert.equal(check.date, '2027-03-12');
 });
+
+test('applies a verified suggestion, preserves manual stops and stores route legs and schedule times', async t => {
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, { routing });
+  assert.ok(dayId);
+  const generated = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(generated.status, 200);
+  const draft = await generated.json() as { draftId: string };
+  assert.ok(draft.draftId);
+
+  const beforeRevision = store.listRevisions(tripId)[0]?.revisionNumber ?? 0;
+  const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ draftId: draft.draftId }),
+  });
+  assert.equal(applied.status, 200);
+  const body = await applied.json() as { snapshot: { days: Array<{ stops: Array<{ stop: { origin: string; durationMinutes: number }; association: { plannedArrival?: string; plannedDeparture?: string } }>; routeLegs: unknown[] }> };
+  const day = body.snapshot.days.find(item => item.day.dayNumber === 1);
+  assert.ok(day);
+  assert.equal(day.stops.length, 2);
+  assert.equal(day.stops[0].stop.origin, 'manual');
+  assert.equal(day.stops[0].association.plannedArrival, '09:10');
+  assert.equal(day.stops[1].stop.origin, 'generated');
+  assert.equal(day.stops[1].stop.durationMinutes, 45);
+  assert.equal(day.stops[1].association.plannedArrival, '09:50');
+  assert.equal(day.routeLegs.length, 2);
+  assert.deepEqual(store.listDayStops(dayId).map(item => item.stop.name), ['Saved Stop', 'Scenic View']);
+  assert.equal(store.listRevisions(tripId)[0]?.revisionNumber, beforeRevision + 1);
+});
+
+test('rejects stale suggestion drafts after the trip is edited', async t => {
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, { routing });
+  assert.ok(dayId);
+  const generated = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  const draft = await generated.json() as { draftId: string };
+  const saved = store.listDayStops(dayId)[0].stop;
+  store.updateStop({ ...saved, name: 'Changed after generation' });
+  const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ draftId: draft.draftId }),
+  });
+  assert.equal(applied.status, 409);
+  assert.equal(store.listDayStops(dayId).length, 1);
+  assert.equal(store.listDayStops(dayId)[0].stop.name, 'Changed after generation');
+});
+
+test('requires explicit confirmation before applying a suggestion over the daily driving maximum', async t => {
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 100_000, durationSeconds: 20_000, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, { routing });
+  assert.ok(dayId);
+  const generated = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  const draft = await generated.json() as { draftId: string; routeVerification: { withinDailyMax: boolean } };
+  assert.equal(draft.routeVerification.withinDailyMax, false);
+  const request = (confirmWarnings: boolean) => fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ draftId: draft.draftId, ...(confirmWarnings ? { confirmWarnings: true } : {}) }),
+  });
+  const unconfirmed = await request(false);
+  assert.equal(unconfirmed.status, 409);
+  assert.equal((await unconfirmed.json() as { confirmationRequired: boolean }).confirmationRequired, true);
+  const confirmed = await request(true);
+  assert.equal(confirmed.status, 200);
+  assert.equal(store.listDayStops(dayId).length, 2);
+});
