@@ -27,9 +27,11 @@ const metadata = { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.00
 
 test('estimates ordered route legs and aggregates distance and driving time', async () => {
   let calls = 0;
+  let requestedAvoidTolls: boolean | undefined;
   const provider: RoutingProvider = {
-    route: async () => {
+    route: async (_from, _to, options) => {
       calls++;
+      requestedAvoidTolls = options.avoidTolls;
       return {
         data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
         metadata,
@@ -38,6 +40,7 @@ test('estimates ordered route legs and aggregates distance and driving time', as
   };
   const result = await verifySuggestionRoutes(trip, [], suggestion, places, provider);
   assert.equal(calls, 2);
+  assert.equal(requestedAvoidTolls, true);
   assert.equal(result.status, 'complete');
   assert.equal(result.totalDistanceMetres, 2000);
   assert.equal(result.totalDrivingSeconds, 1200);
