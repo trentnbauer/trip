@@ -96,11 +96,12 @@ function isValidPlace(value: unknown): value is Place {
   const place = value as Partial<Place>;
   const location = place.location;
   return typeof place.id === 'string' && !!place.id.trim()
-    && typeof place.name === 'string' && !!place.name.trim()
+    && typeof place.name === 'string' && !!place.name.trim() && place.name.length <= 120
     && typeof place.category === 'string' && validCategories.has(place.category)
     && !!location && typeof location.label === 'string' && !!location.label.trim()
     && Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90
     && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180
+    && (place.description === undefined || typeof place.description === 'string' && place.description.length <= 2000)
     && !!place.source && typeof place.source.provider === 'string' && !!place.source.provider.trim();
 }
 
@@ -247,8 +248,8 @@ async function handleApplySuggestion(
 }
 
 /**
- * Builds a non-persistent AI suggestion from provider-sourced places and saved stops.
- * Routing feasibility, opening hours and final day schedules are deliberately not asserted here.
+ * Builds a validated AI suggestion draft from provider-sourced places and saved stops.
+ * Applying the returned draft is a separate, explicit operation.
  */
 export async function handleItinerarySuggestionApi(
   req: IncomingMessage,
