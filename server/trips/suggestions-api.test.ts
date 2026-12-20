@@ -246,3 +246,42 @@ test('reports unsupported routing preferences and daily driving limit warnings',
   assert.equal(limitedBody.routeVerification.withinDailyMax, false);
   assert.ok(limitedBody.suggestion.warnings.some(warning => warning.includes('daily maximum')));
 });
+
+test('returns day schedules using routed travel time and configured visit durations', async t => {
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const { origin, tripId } = await startSuggestionApi(t, { routing });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?startTime=08:30&visitDurationMinutes=60', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    daySchedules: {
+      status: string;
+      days: Array<{ dayNumber: number; schedule: { startTime: string; finishTime: string; totalDrivingMinutes: number; totalStopMinutes: number; stops: Array<{ arrivalTime: string; departureTime: string; visitDurationMinutes: number }> } }>;
+      warnings: string[];
+    };
+  };
+  assert.equal(body.daySchedules.status, 'complete');
+  assert.equal(body.daySchedules.days.length, 1);
+  const schedule = body.daySchedules.days[0].schedule;
+  assert.equal(schedule.startTime, '08:30');
+  assert.equal(schedule.finishTime, '10:20');
+  assert.equal(schedule.totalDrivingMinutes, 20);
+  assert.equal(schedule.totalStopMinutes, 90);
+  assert.deepEqual(schedule.stops.map(stop => [stop.arrivalTime, stop.departureTime, stop.visitDurationMinutes]), [
+    ['08:40', '09:10', 30],
+    ['09:20', '10:20', 60],
+  ]);
+  assert.ok(body.daySchedules.warnings.some(warning => warning.includes('default visit duration of 60 minutes')));
+});
+
+test('validates AI suggestion schedule start time and default visit duration', async t => {
+  const { origin, tripId } = await startSuggestionApi(t);
+  const invalidTime = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?startTime=8am', { method: 'POST' });
+  assert.equal(invalidTime.status, 400);
+  const invalidDuration = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?visitDurationMinutes=1441', { method: 'POST' });
+  assert.equal(invalidDuration.status, 400);
+});
