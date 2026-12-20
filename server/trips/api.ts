@@ -162,9 +162,9 @@ export async function handleTripApi(
         stop: { id: stop.id, name: stop.name, category: stop.category, durationMinutes: stop.durationMinutes },
       }));
       const routeLegs = store.listRouteLegs(dayId);
-      const drivingLegs = routeLegs
-        .filter((leg): leg is typeof leg & { toStopId: string } => typeof leg.toStopId === 'string')
-        .map(leg => ({ toStopId: leg.toStopId, durationSeconds: leg.durationSeconds }));
+      const drivingLegs = routeLegs.flatMap(leg => leg.toStopId
+        ? [{ toStopId: leg.toStopId, durationSeconds: leg.durationSeconds }]
+        : []);
       try {
         const schedule = buildDaySchedule(startTime, dayStops, drivingLegs, trip.preferences);
         sendJson(res, 200, { schedule, routeLegs });
