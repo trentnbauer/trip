@@ -386,19 +386,19 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return trip;
     },
     duplicateTrip(id) {
-      const source = buildSnapshot(id);
-      const now = new Date().toISOString();
-      const trip: Trip = {
-        ...source.trip,
-        id: randomUUID(),
-        name: ('Copy of ' + source.trip.name).slice(0, 120),
-        status: 'draft',
-        createdAt: now,
-        updatedAt: now,
-      };
-      const stopIds = new Map<string, string>();
       db.exec('BEGIN IMMEDIATE');
       try {
+        const source = buildSnapshot(id);
+        const now = new Date().toISOString();
+        const trip: Trip = {
+          ...source.trip,
+          id: randomUUID(),
+          name: ('Copy of ' + source.trip.name).slice(0, 120),
+          status: 'draft',
+          createdAt: now,
+          updatedAt: now,
+        };
+        const stopIds = new Map<string, string>();
         insertTrip.run(
           trip.id, trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
           JSON.stringify(trip.startLocation), trip.endLocation ? JSON.stringify(trip.endLocation) : null,
