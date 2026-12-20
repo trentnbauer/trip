@@ -180,7 +180,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     this.requestOptions = { timeoutMs: 20_000, ...options.request };
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? this.requestOptions.sleep ?? defaultSleep;
-    this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs, now: options.cacheNow });
+    this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs ?? 15 * 60 * 1000, now: options.cacheNow });
   }
 
   private async waitForRateLimit(): Promise<void> {
