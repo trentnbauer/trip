@@ -96,6 +96,7 @@ A traveller should be able to:
 -   Support loops and return-to-start journeys.
 -   Clearly identify estimates and information that has not been
     verified.
+-   Skip tolls
 
 #### Places and stop types
 
