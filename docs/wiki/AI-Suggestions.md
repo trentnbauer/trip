@@ -32,4 +32,6 @@ This validation does not prove route feasibility, opening hours or provider fres
 
 The adapter requests JSON output, parses the completion and runs `validateAiItinerarySuggestion()` before returning it. HTTP errors, malformed response envelopes, invalid JSON and constraint violations are surfaced as errors rather than accepted as itinerary data.
 
-The adapter does not currently apply the shared provider retry/timeout executor or cache responses. Those are separate integration steps.
+The adapter uses the shared provider request executor with a 60-second default timeout. AI chat-completion requests use POST and are not retried unless the configured provider explicitly supports idempotent retries.
+
+An optional bounded in-memory provider cache can retain validated suggestions for a caller-selected TTL (five minutes when a cache is supplied and no TTL is specified). Only successfully validated suggestions are cached. Cache keys include the model and request parameters, not API credentials.
