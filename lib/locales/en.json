@@ -2,6 +2,7 @@
  "A trip day with this day number already exists": "A trip day with this day number already exists",
  "Content-Type must be application/json": "Content-Type must be application/json",
  "Internal server error": "Internal server error",
+ "Invalid day selection": "Invalid day selection",
  "Invalid JSON request body": "Invalid JSON request body",
  "Invalid stop order": "Invalid stop order",
  "Invalid trip ID": "Invalid trip ID",
