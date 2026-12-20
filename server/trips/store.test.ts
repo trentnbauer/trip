@@ -201,7 +201,7 @@ test('enforces unique trip days and unique stop positions within a day', (t) => 
 });
 
 
-test('migrates a version 2 database to version 3', (t) => {
+test('migrates a version 2 database to the current schema', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'trip-store-v2-'));
   const databasePath = join(directory, 'trips.sqlite');
   const db = new DatabaseSync(databasePath);
@@ -246,7 +246,7 @@ test('migrates a version 2 database to version 3', (t) => {
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 3);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 4);
   check.close();
   assert.deepEqual(store.listRouteLegs('no-day'), []);
 });
