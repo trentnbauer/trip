@@ -42,7 +42,15 @@ export function buildSuggestionSchedules(
       stop: { id: place.id, name: place.name, category: place.category, durationMinutes: savedStopDurations.get(place.id) ?? defaultVisitDurationMinutes },
     }));
     const drivingLegs = resolvedPlaces.map(place => ({ toStopId: place.id, durationSeconds: incomingDurations.get(place.id) ?? 0 }));
-    const schedule = buildDaySchedule(startTime, stops, drivingLegs, trip.preferences, finalDrivingSeconds);
+    let schedule: DaySchedule;
+    try {
+      schedule = buildDaySchedule(startTime, stops, drivingLegs, trip.preferences, finalDrivingSeconds);
+    } catch (error) {
+      if (error instanceof RangeError && error.message.includes('extends beyond midnight')) {
+        return { status: 'unavailable', days: [], warnings: [tl('The suggested day schedule extends past midnight and needs a later start or shorter itinerary.')] };
+      }
+      throw error;
+    }
     days.push({ dayNumber: suggestedDay.dayNumber, schedule });
   }
   return {
