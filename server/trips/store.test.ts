@@ -95,7 +95,7 @@ test('migrates a version 1 database to the current schema without losing trips',
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 4);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5);
   check.close();
 });
 
@@ -246,7 +246,7 @@ test('migrates a version 2 database to the current schema', (t) => {
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 4);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5);
   check.close();
   assert.deepEqual(store.listRouteLegs('no-day'), []);
 });
