@@ -140,7 +140,7 @@ function openTripSettings(){
       if(!Number.isFinite(latitude)||latitude < -90||latitude>90||!Number.isFinite(longitude)||longitude < -180||longitude>180)throw new Error('Enter valid destination coordinates.');
       endLocation={label:v.endLabel.trim(),latitude,longitude};
     }
-    const splitLines=value=>value.split(/\r?\n|[,;]/).map(item=>item.trim()).filter(Boolean);
+    const splitLines=value=>value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
     const body={
       name:v.name,
       startDate:v.startDate||null,
