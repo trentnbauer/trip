@@ -9,7 +9,11 @@ export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
   itinerary?: ItinerarySuggestionProvider;
 }
-class RequestError extends Error {\n  readonly status = 400;\n}\n\nfunction sendJson(res: ServerResponse, status: number, body: unknown): void {
+class RequestError extends Error {
+  readonly status = 400;
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
 }
@@ -37,7 +41,20 @@ function savedStopCandidate(stop: Stop): AiStopCandidate {
   };
   return { placeId, place };
 }
-function isValidPlace(value: unknown): value is Place {\n  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;\n  const place = value as Partial<Place>;\n  const location = place.location;\n  return typeof place.id === 'string' && !!place.id.trim()\n    && typeof place.name === 'string' && !!place.name.trim()\n    && typeof place.category === 'string'\n    && !!location && typeof location.label === 'string'\n    && Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90\n    && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180\n    && !!place.source && typeof place.source.provider === 'string' && !!place.source.provider.trim();\n}\n\nfunction addCandidate(candidates: Map<string, AiStopCandidate>, place: Place): void {
+function isValidPlace(value: unknown): value is Place {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const place = value as Partial<Place>;
+  const location = place.location;
+  return typeof place.id === 'string' && !!place.id.trim()
+    && typeof place.name === 'string' && !!place.name.trim()
+    && typeof place.category === 'string'
+    && !!location && typeof location.label === 'string'
+    && Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90
+    && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180
+    && !!place.source && typeof place.source.provider === 'string' && !!place.source.provider.trim();
+}
+
+function addCandidate(candidates: Map<string, AiStopCandidate>, place: Place): void {
   if (!candidates.has(place.id)) candidates.set(place.id, { placeId: place.id, place });
 }
 function requiredCandidate(candidates: Map<string, AiStopCandidate>, required: string): AiStopCandidate | undefined {
