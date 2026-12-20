@@ -244,6 +244,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
 
   const insertDay = db.prepare('INSERT INTO trip_days (id, trip_id, day_number, date, start_location, end_location, notes) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const selectDay = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? AND id = ?');
+  const selectDayById = db.prepare('SELECT id FROM trip_days WHERE id = ?');
   const selectDays = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? ORDER BY day_number ASC, id ASC');
   const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ? WHERE trip_id = ? AND id = ?');
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
@@ -391,6 +392,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return Number(deleteAssociation.run(tripDayId, stopId).changes) > 0;
     },
     replaceRouteLegs(tripDayId, legs) {
+      if (!selectDayById.get(tripDayId)) throw new RangeError('Trip day does not exist.');
       const associatedStopIds = new Set((selectAssociations.all(tripDayId) as TripDayStopRow[]).map(row => row.stop_id));
       for (const [index, leg] of legs.entries()) {
         if (!Number.isInteger(leg.order) || leg.order !== index + 1) {
