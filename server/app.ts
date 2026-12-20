@@ -8,6 +8,7 @@ import { handleTripExportApi } from './trips/export-api.ts';
 import { handleTripRevisionApi } from './trips/revision-api.ts';
 import { handleTripRouteLegApi } from './trips/route-legs-api.ts';
 import { handleTripFuelApi } from './trips/fuel-api.ts';
+import { handleTripProgressApi } from './trips/progress-api.ts';
 import type { TripStore } from './trips/store.ts';
 import { handleProviderApi, type ProviderApiOptions } from './providers/api.ts';
 import { handleItinerarySuggestionApi } from './trips/suggestions-api.ts';
@@ -74,6 +75,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTripRevisionApi(req, res, tripStore)) return;
   if (await handleTripRouteLegApi(req, res, tripStore)) return;
   if (await handleTripFuelApi(req, res, tripStore)) return;
+  if (await handleTripProgressApi(req, res, tripStore)) return;
   if (await handleTripExportApi(req, res, tripStore)) return;
   if (await handleTripStopApi(req, res, tripStore)) return;
   if (await handleTripApi(req, res, tripStore)) return;
