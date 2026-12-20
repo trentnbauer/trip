@@ -206,3 +206,20 @@ The response includes:
 - `routeLegs`: the saved route estimates used for the calculation, including provider and calculation timestamps.
 
 The endpoint does not recalculate routes, alter the itinerary or persist schedule times. It returns `422` when the day does not have exactly one usable incoming route estimate per stop, when preferences are invalid, or when the calculated day extends past midnight. Route estimates may be stale; inspect each leg's `calculatedAt` and provider metadata.
+
+## AI itinerary suggestion
+
+`POST /api/trips/:tripId/suggest-itinerary?radiusMetres=20000&candidateLimit=50`
+
+This endpoint uses the trip's saved preferences and locations to gather place candidates, then asks the configured itinerary provider for an editable suggestion. It does not accept candidate places from the client.
+
+- Searches around the trip start, configured day start/end locations and trip end location (up to five unique search areas).
+- Applies the trip's exclusions to provider-sourced candidates.
+- Includes saved stops as required candidates so a suggestion does not silently drop existing itinerary entries.
+- Resolves required-stop names to real candidate IDs where possible; unresolved names are returned as warnings.
+- Validates the AI response against the exact candidate IDs, required places and locked positions before returning it.
+- Returns the candidate data and provider metadata used to create the suggestion.
+
+The response is a draft only. It is not saved to the trip, does not change day-stop order, and does not calculate route legs or verify opening hours. The response explicitly warns that route feasibility and day schedules have not yet been checked.
+
+Both a places provider and an itinerary suggestion provider must be injected into the server. The default server configuration does not select external providers and returns `503` until configured. Radius is limited to 100–20,000 metres; candidate limit is 1–50.
