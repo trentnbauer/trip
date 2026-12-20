@@ -168,7 +168,7 @@ function buildApplyDays(draft: StoredSuggestionDraft, store: TripStore): ApplyIt
         ...(scheduled ? { plannedArrival: scheduled.arrivalTime, plannedDeparture: scheduled.departureTime } : {}),
       };
     });
-    const routeLegs = route.segments.map((segment, index) => ({
+    const routeLegs = route.segments.filter(segment => segment.fromPlaceId || segment.toPlaceId).map((segment, index) => ({
       order: index + 1,
       ...(segment.fromPlaceId ? { fromPlaceId: segment.fromPlaceId } : {}),
       ...(segment.toPlaceId ? { toPlaceId: segment.toPlaceId } : {}),
