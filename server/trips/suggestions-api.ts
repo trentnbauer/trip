@@ -174,11 +174,11 @@ export async function handleItinerarySuggestionApi(
     }
 
     if (candidates.size === 0) {
-      sendJson(res, 422, { error: tl('Validation failed'), warnings: ['No eligible place candidates were found for this trip.'] });
+      sendJson(res, 422, { error: tl('Validation failed'), warnings: [tl('No eligible place candidates were found for this trip.')] });
       return true;
     }
     if (candidates.size > 100 || lockedStops.length > 100) {
-      sendJson(res, 422, { error: tl('Validation failed'), warnings: ['The existing itinerary contains too many stops to generate safely in one request.'] });
+      sendJson(res, 422, { error: tl('Validation failed'), warnings: [tl('The existing itinerary contains too many stops to generate safely in one request.')] });
       return true;
     }
 
@@ -201,8 +201,8 @@ export async function handleItinerarySuggestionApi(
 
     const warnings = [
       ...validation.value.warnings,
-      ...unresolvedRequiredStops.map(stop => 'Required stop could not be matched to a verified place candidate: ' + stop),
-      'Route feasibility, opening hours and day schedules have not yet been verified for this suggestion.',
+      ...unresolvedRequiredStops.map(stop => tl('Required stop could not be matched to a verified place candidate: {stop}', { stop })),
+      tl('Route feasibility, opening hours and day schedules have not yet been verified for this suggestion.'),
     ];
     sendJson(res, 200, {
       suggestion: { ...validation.value, warnings },
