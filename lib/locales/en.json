@@ -23,6 +23,7 @@
  "Running version {version}.": "Running version {version}.",
  "The configured routing provider cannot honour the trip road-surface preference.": "The configured routing provider cannot honour the trip road-surface preference.",
  "The existing itinerary contains too many stops to generate safely in one request.": "The existing itinerary contains too many stops to generate safely in one request.",
+ "The suggested day schedule extends past midnight and needs a later start or shorter itinerary.": "The suggested day schedule extends past midnight and needs a later start or shorter itinerary.",
  "Trip storage is unavailable": "Trip storage is unavailable",
  "Validation failed": "Validation failed",
  "Validation failed: {field}": "Validation failed: {field}"
