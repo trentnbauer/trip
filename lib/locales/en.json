@@ -3,6 +3,7 @@
  "Content-Type must be application/json": "Content-Type must be application/json",
  "Internal server error": "Internal server error",
  "Invalid JSON request body": "Invalid JSON request body",
+ "Invalid stop order": "Invalid stop order",
  "Invalid trip ID": "Invalid trip ID",
  "Method not allowed": "Method not allowed",
  "Not found": "Not found",
