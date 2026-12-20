@@ -95,7 +95,7 @@ test('migrates a version 1 database to the current schema without losing trips',
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 3);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 4);
   check.close();
 });
 
@@ -339,4 +339,83 @@ test('keeps route endpoint location snapshots when a referenced stop is deleted'
   assert.deepEqual(saved.fromLocation, first.location);
   assert.equal(store.deleteDay(trip.id, day.id), true);
   assert.deepEqual(store.listRouteLegs(day.id), []);
+});
+
+
+test('creates immutable revision snapshots with increasing per-trip numbers', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-revisions-'));
+  const databasePath = join(directory, 'trips.sqlite');
+  const store = openTripStore(databasePath);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const trip = store.create(validInput());
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: 'First version' });
+  const stop = store.createStop({
+    name: 'Original lookout', category: 'scenic_lookout',
+    location: { label: 'Ridge', latitude: -37.8, longitude: 144.9 },
+    durationMinutes: 20, origin: 'manual',
+  });
+  store.addStopToDay(day.id, stop.id, 1);
+  store.replaceRouteLegs(day.id, [{
+    order: 1, toStopId: stop.id, fromLocation: trip.startLocation, toLocation: stop.location,
+    distanceMetres: 1200, durationSeconds: 240, provider: 'test-router',
+    calculatedAt: '2027-01-01T00:00:00.000Z',
+  }]);
+
+  const first = store.createRevision(trip.id, 'Initial itinerary');
+  assert.equal(first.revisionNumber, 1);
+  assert.equal(first.reason, 'Initial itinerary');
+  assert.equal(first.snapshot.trip.name, trip.name);
+  assert.equal(first.snapshot.days[0].day.notes, 'First version');
+  assert.equal(first.snapshot.days[0].stops[0].stop.name, 'Original lookout');
+  assert.equal(first.snapshot.days[0].routeLegs[0].distanceMetres, 1200);
+
+  store.update({ ...trip, name: 'Changed itinerary' });
+  store.updateStop({ ...stop, name: 'Renamed lookout' });
+  store.updateDay({ ...day, notes: 'Second version' });
+  const second = store.createRevision(trip.id);
+  assert.equal(second.revisionNumber, 2);
+  assert.equal(second.reason, undefined);
+
+  const revisions = store.listRevisions(trip.id);
+  assert.deepEqual(revisions.map(item => item.revisionNumber), [2, 1]);
+  assert.equal('snapshot' in revisions[0], false);
+  const original = store.getRevision(trip.id, first.id);
+  assert.equal(original?.snapshot.trip.name, trip.name);
+  assert.equal(original?.snapshot.days[0].stops[0].stop.name, 'Original lookout');
+  assert.equal(original?.snapshot.days[0].day.notes, 'First version');
+});
+
+test('persists revision snapshots across database reopen', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-revision-reopen-'));
+  const databasePath = join(directory, 'trips.sqlite');
+  const firstStore = openTripStore(databasePath);
+  const trip = firstStore.create(validInput());
+  const revision = firstStore.createRevision(trip.id, 'Before edits');
+  firstStore.close();
+
+  const reopened = openTripStore(databasePath);
+  t.after(() => { reopened.close(); rmSync(directory, { recursive: true, force: true }); });
+  assert.equal(reopened.getRevision(trip.id, revision.id)?.snapshot.trip.name, trip.name);
+  assert.equal(reopened.listRevisions(trip.id)[0].revisionNumber, 1);
+});
+
+test('rejects missing trips and invalid revision reasons', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-revision-invalid-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  assert.throws(() => store.createRevision('missing-trip'), /Trip does not exist/i);
+  const trip = store.create(validInput());
+  assert.throws(() => store.createRevision(trip.id, ''), /between 1 and 200 characters/i);
+  assert.throws(() => store.createRevision(trip.id, 'x'.repeat(201)), /between 1 and 200 characters/i);
+});
+
+test('cascades revision history when its trip is deleted', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-revision-delete-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const trip = store.create(validInput());
+  store.createRevision(trip.id);
+  assert.equal(store.delete(trip.id), true);
+  assert.deepEqual(store.listRevisions(trip.id), []);
 });
