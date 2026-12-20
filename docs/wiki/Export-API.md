@@ -31,3 +31,12 @@ Both endpoints accept an optional comma-separated `days` query parameter:
 Only those day numbers are included. Duplicate, invalid or unknown day numbers return `400 Bad Request`. Omitting the parameter exports all trip days.
 
 A missing trip returns `404 Not Found`. Only `GET` is supported.
+
+
+## iCalendar export
+
+`GET /api/trips/{tripId}/exports/itinerary.ics`
+
+Returns an RFC 5545 calendar attachment with one event per stop. Saved day dates take precedence; otherwise dates are derived from the trip start date and day number. A selected day without a valid date cannot be exported.
+
+Stops with planned arrival/departure times become timed events using floating local times (no timezone conversion is applied). Stops without planned times become all-day events. Optional `days` selection works the same way as the other export endpoints.
