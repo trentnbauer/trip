@@ -57,6 +57,33 @@ test('downloads Google My Maps CSV with the ordered trip stops', async t => {
   assert.ok(csv.indexOf('"First lookout"') < csv.indexOf('"Second cafe"'));
 });
 
+
+test('downloads GPX with ordered route points grouped by trip day', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.gpx`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^application\/gpx\+xml/);
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Example-weekend-itinerary.gpx"');
+  const gpx = await response.text();
+  assert.ok(gpx.includes('<name>Example / weekend</name>'));
+  assert.ok(gpx.includes('<name>Day 1</name>'));
+  assert.ok(gpx.includes('<name>Day 2</name>'));
+  assert.ok(gpx.includes('<rtept lat="-37.7" lon="144.8">'));
+  assert.ok(gpx.indexOf('<name>First lookout</name>') < gpx.indexOf('<name>Second cafe</name>'));
+  assert.ok(gpx.includes('<type>scenic_lookout</type>'));
+});
+
+test('exports only selected GPX days and validates the day selection', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.gpx?days=2`);
+  assert.equal(response.status, 200);
+  const gpx = await response.text();
+  assert.ok(gpx.includes('Second cafe'));
+  assert.ok(!gpx.includes('First lookout'));
+  const invalid = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.gpx?days=1,99`);
+  assert.equal(invalid.status, 400);
+});
+
 test('downloads KML with day folders and stop coordinates', async t => {
   const { base, tripId } = await startApi(t);
   const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.kml`);
