@@ -52,3 +52,10 @@ If a routing provider is injected, the endpoint calculates route estimates betwe
 The apply endpoint requires the draft ID returned by generation. Drafts are held in memory for 15 minutes and are invalidated by a server restart or any intervening trip revision. Every existing stop is held at its current day and order, so applying a draft does not silently move a user's saved stops. New places become generated stops. When the draft has complete route estimates and day schedules, applying stores those route legs and planned arrival/departure times in the same transaction as the stop changes, with a revision snapshot taken first.
 
 An unresolved required stop, incomplete routing or unavailable day schedule blocks application. A daily-driving maximum breach or a planned visit outside published opening hours requires an explicit `confirmWarnings: true` on the apply request.
+
+
+## Day and meal-window constraints
+
+The AI prompt asks the model to keep each day geographically coherent, use only day numbers within the trip dates, respect the configured daily driving target and maximum, and place available lunch/dinner candidates within their configured windows. Coordinates are only a rough proximity signal to the model; server-calculated route estimates and schedules remain authoritative.
+
+The schedule preview reports when a day overlaps a lunch or dinner window but has no stop of the corresponding category, when a meal stop arrives outside its configured window, and when driving exceeds the daily target. The server does not invent or automatically insert meal places. If no suitable candidate was found, the warning is shown for the user to resolve.
