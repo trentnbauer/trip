@@ -2,12 +2,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Place, Stop, StopCategory, Trip } from './model.ts';
 import type { TripStore } from './store.ts';
-import { isProviderResponse, type AiItineraryRequest, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata } from '../providers/contracts.ts';
+import { isProviderResponse, type AiItineraryRequest, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider } from '../providers/contracts.ts';
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
+import { verifySuggestionRoutes } from './route-verification.ts';
 
 export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
   itinerary?: ItinerarySuggestionProvider;
+  routing?: RoutingProvider;
 }
 const validCategories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
 class RequestError extends Error {
@@ -197,18 +199,25 @@ export async function handleItinerarySuggestionApi(
     const response = await providers.itinerary.suggest(input);
     if (!isProviderResponse(response)) throw new Error('AI provider returned an invalid response envelope.');
     const validation = validateAiItinerarySuggestion(input, response.data);
-    if (!validation.ok) throw new Error('AI provider returned an invalid itinerary suggestion.');
+    if (!validation.ok || validation.value.days.length === 0 || validation.value.days.every(day => day.placeIds.length === 0)) {
+      throw new Error('AI provider returned an invalid or empty itinerary suggestion.');
+    }
+    const routeVerification = await verifySuggestionRoutes(
+      trip, days, validation.value, [...candidates.values()].map(candidate => candidate.place), providers.routing,
+    );
 
     const warnings = [
       ...validation.value.warnings,
       ...unresolvedRequiredStops.map(stop => tl('Required stop could not be matched to a verified place candidate: {stop}', { stop })),
-      tl('Route feasibility, opening hours and day schedules have not yet been verified for this suggestion.'),
+      ...routeVerification.warnings,
+      tl('Opening hours and stop-duration schedules have not been verified.'),
     ];
     sendJson(res, 200, {
       suggestion: { ...validation.value, warnings },
       candidates: [...candidates.values()].map(candidate => candidate.place),
       candidateSources,
       suggestionMetadata: response.metadata,
+      routeVerification,
       unresolvedRequiredStops,
     });
     return true;

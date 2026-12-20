@@ -220,6 +220,6 @@ This endpoint uses the trip's saved preferences and locations to gather place ca
 - Validates the AI response against the exact candidate IDs, required places and locked positions before returning it.
 - Returns the candidate data and provider metadata used to create the suggestion.
 
-The response is a draft only. It is not saved to the trip, does not change day-stop order, and does not calculate route legs or verify opening hours. The response explicitly warns that route feasibility and day schedules have not yet been checked.
+The response is a draft only. It is not saved to the trip and does not change day-stop order. If a routing provider is configured, the response includes per-day route estimates, distance/driving totals and a check against the trip's daily driving maximum. If routing is not configured or cannot honour the road-surface preference, the response reports that status rather than inventing route values. Opening hours and stop-duration schedules are still not verified.
 
 Both a places provider and an itinerary suggestion provider must be injected into the server. The default server configuration does not select external providers and returns `503` until configured. Radius is limited to 100–20,000 metres; candidate limit is 1–50.
