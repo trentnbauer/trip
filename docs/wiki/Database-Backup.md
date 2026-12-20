@@ -34,13 +34,13 @@ The backup is verified before replacement. If a target database already exists, 
 
 The `backup` service runs the same application image as a separate, unprivileged container. It waits for the app health check, mounts the SQLite data volume and the backup volume, and has no network access. It creates a backup when it starts (by default), then repeats at the configured interval.
 
-Configure these values in `.env`:
+Set the schedule in the `backup` service's `command` in `compose.yaml`:
 
 | Variable | Default | Meaning |
 | --- | ---: | --- |
-| `BACKUP_INTERVAL_HOURS` | `24` | Hours between backup runs (1–8760). |
-| `BACKUP_RETENTION_DAYS` | `30` | Remove Trip-managed backup files older than this many days (1–3650). |
-| `BACKUP_RUN_ON_START` | `true` | Create a backup immediately when the sidecar starts. |
+| `--interval-hours=24` | Hours between backup runs (1–8760). |
+| `--retention-days=30` | Remove Trip-managed backup files older than this many days (1–3650). |
+| `--run-on-start=true` | Create a backup immediately when the sidecar starts. |
 
 Backups are written to the Compose `backups` volume as timestamped `trip-*.sqlite` files. Retention only deletes regular files matching that naming convention; unrelated files and directories are left alone. A new backup is integrity-checked before old backups are pruned.
 
