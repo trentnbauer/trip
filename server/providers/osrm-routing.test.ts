@@ -12,6 +12,7 @@ test('maps OSRM driving route distance, duration, geometry and provenance', asyn
   let requested: URL | undefined;
   const provider = new OsrmRoutingProvider({
     baseUrl: 'https://routing.example/route', now: () => new Date('2027-01-02T03:04:05.000Z'),
+    cacheNow: () => Date.parse('2027-01-02T03:04:05.000Z'),
     request: { maxRetries: 0, fetchImpl: async input => {
       requested = new URL(String(input));
       return response({ code: 'Ok', routes: [{ distance: 1234.5, duration: 321, geometry: 'encoded-polyline' }] });
