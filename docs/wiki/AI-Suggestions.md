@@ -11,7 +11,7 @@ An AI suggestion request includes:
 - `requiredPlaceIds` that must appear in the suggestion.
 - `lockedStops` with each user-edited stop's `placeId`, `dayNumber` and `order`.
 
-Locked stops must remain at the same day and position. This gives the validator enough information to check placement rather than merely checking that a locked ID appears somewhere.
+Every existing saved stop is included as a locked stop and must remain at the same day and position. This gives the validator enough information to check placement rather than merely checking that a saved ID appears somewhere, and ensures applying a draft does not move manually arranged stops.
 
 ## Response validation
 
