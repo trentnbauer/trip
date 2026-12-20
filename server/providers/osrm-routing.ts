@@ -55,11 +55,11 @@ export class OsrmRoutingProvider implements RoutingProvider {
     this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs, now: options.cacheNow });
   }
   async route(from: Location, to: Location, options: RouteOptions): Promise<ProviderResponse<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>> {
-    return this.responseCache.getOrLoad(this.providerName + '@' + this.baseUrl.href, 'route', { from, to, options }, async () => {
     validateLocation(from, 'Origin');
     validateLocation(to, 'Destination');
     if (options.avoidTolls) throw new Error('The configured OSRM profile cannot guarantee toll avoidance.');
     if (options.roadSurface !== 'any') throw new Error('The configured OSRM profile cannot guarantee the requested road-surface preference.');
+    return this.responseCache.getOrLoad(this.providerName + '@' + this.baseUrl.href, 'route', { from, to, options }, async () => {
     const coordinates = [`${from.longitude},${from.latitude}`, `${to.longitude},${to.latitude}`].join(';');
     const url = new URL(`route/v1/driving/${coordinates}`, this.baseUrl);
     url.searchParams.set('overview', 'full');
