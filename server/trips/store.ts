@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { reorderTripDayStops } from './order.ts';
-import type { Location, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
+import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
 const SCHEMA_VERSION = 4;
@@ -39,6 +39,33 @@ type RevisionRow = {
   reason: string | null; snapshot: string;
 };
 
+export interface ApplyItineraryStopInput {
+  placeId: string;
+  place: Place;
+  existingStopId?: string;
+  durationMinutes: number;
+  plannedArrival?: string;
+  plannedDeparture?: string;
+}
+export interface ApplyItineraryRouteLegInput {
+  order: number;
+  fromPlaceId?: string;
+  toPlaceId?: string;
+  fromLocation: Location;
+  toLocation: Location;
+  distanceMetres: number;
+  durationSeconds: number;
+  provider: string;
+  calculatedAt: string;
+  geometry?: string;
+}
+export interface ApplyItineraryDayInput {
+  dayNumber: number;
+  date?: string;
+  stops: ApplyItineraryStopInput[];
+  routeLegs: ApplyItineraryRouteLegInput[];
+}
+
 export interface TripStore {
   create(input: TripCreateInput): Trip;
   get(id: string): Trip | undefined;
@@ -60,6 +87,7 @@ export interface TripStore {
   removeStopFromDay(tripDayId: string, stopId: string): boolean;
   replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[]): TripDayRouteLeg[];
   listRouteLegs(tripDayId: string): TripDayRouteLeg[];
+  applyItinerarySuggestion(tripId: string, expectedRevisionNumber: number, days: readonly ApplyItineraryDayInput[]): TripSnapshot;
   createRevision(tripId: string, reason?: string): TripRevision;
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
