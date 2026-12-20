@@ -301,3 +301,28 @@ test('returns an unavailable schedule warning instead of failing when the day ru
   assert.deepEqual(body.daySchedules.days, []);
   assert.ok(body.daySchedules.warnings.some(warning => warning.includes('extends past midnight')));
 });
+
+test('returns opening-hours checks alongside scheduled AI suggestions', async t => {
+  const candidate = { ...place('osm:node:1', 'Scenic View'), openingHours: ['Fr 09:00-18:00'] };
+  const places: PlacesProvider = {
+    search: async () => ({ data: [candidate], metadata: providerMetadata }),
+  };
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const { origin, tripId } = await startSuggestionApi(t, { places, routing });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    openingHoursChecks: { status: string; checks: Array<{ placeId: string; status: string; reason: string; date?: string }> };
+  };
+  assert.equal(body.openingHoursChecks.status, 'complete');
+  const check = body.openingHoursChecks.checks.find(item => item.placeId === 'osm:node:1');
+  assert.ok(check);
+  assert.equal(check.status, 'open');
+  assert.equal(check.reason, 'within_hours');
+  assert.equal(check.date, '2027-03-12');
+});
