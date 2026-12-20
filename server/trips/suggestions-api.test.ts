@@ -291,6 +291,29 @@ test('returns day schedules using routed travel time and configured visit durati
   assert.ok(body.daySchedules.warnings.some(warning => warning.includes('default visit duration of 60 minutes')));
 });
 
+
+test('uses the photography-specific visit duration when scheduling photography candidates', async t => {
+  const photo: Place = {
+    id: 'photo:1', name: 'Photo location', category: 'photography',
+    location: { label: 'Photo location', latitude: -37.81, longitude: 144.91 },
+    source: { provider: 'test-places' },
+  };
+  const places: PlacesProvider = {
+    search: async () => ({ data: [photo], metadata: providerMetadata }),
+  };
+  const { origin, tripId } = await startSuggestionApi(t, { requiredStops: [], places });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?visitDurationMinutes=45&photographyVisitDurationMinutes=90', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { daySchedules: { days: Array<{ dayNumber: number; schedule: { stops: Array<{ visitDurationMinutes: number }> } }> } };
+  assert.equal(body.daySchedules.days[0].schedule.stops[0].visitDurationMinutes, 90);
+});
+
+test('rejects invalid photography visit duration parameters', async t => {
+  const { origin, tripId } = await startSuggestionApi(t);
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?photographyVisitDurationMinutes=1441', { method: 'POST' });
+  assert.equal(response.status, 400);
+});
+
 test('validates AI suggestion schedule start time and default visit duration', async t => {
   const { origin, tripId } = await startSuggestionApi(t);
   const invalidTime = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?startTime=8am', { method: 'POST' });

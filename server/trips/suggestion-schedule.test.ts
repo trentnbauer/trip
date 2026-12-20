@@ -44,6 +44,42 @@ function routeFor(place: Place): SuggestionRouteVerification {
 }
 const suggestion = (id: string): AiItinerarySuggestion => ({ days: [{ dayNumber: 1, placeIds: [id] }], warnings: [] });
 
+
+test('allocates a separate default visit duration to photography stops', () => {
+  const photo = place('photo', 'photography');
+  const lookout = place('lookout', 'scenic_lookout');
+  const suggestion: AiItinerarySuggestion = { days: [{ dayNumber: 1, placeIds: [photo.id, lookout.id] }], warnings: [] };
+  const route = routeFor(photo);
+  const verification: SuggestionRouteVerification = {
+    ...route,
+    days: [{
+      ...route.days[0],
+      segments: [
+        ...route.days[0].segments,
+        {
+          from: photo.location, to: lookout.location, fromPlaceId: photo.id, toPlaceId: lookout.id,
+          distanceMetres: 1000, durationSeconds: 300, provider: 'test-router',
+          calculatedAt: '2026-12-20T00:00:00.000Z',
+          metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+        },
+      ],
+    }],
+    totalDistanceMetres: 11_000,
+    totalDrivingSeconds: 180 * 60 + 300,
+  };
+  const result = buildSuggestionSchedules('08:00', 45, trip, suggestion, [photo, lookout], verification, new Map(), 90);
+  assert.equal(result.status, 'complete');
+  assert.deepEqual(result.days[0].schedule.stops.map(stop => stop.visitDurationMinutes), [90, 45]);
+  assert.ok(result.warnings.some(warning => warning.includes('Photography stops use a default visit duration of 90 minutes')));
+});
+
+test('preserves saved photography stop durations over the photography default', () => {
+  const photo = place('photo', 'photography');
+  const result = buildSuggestionSchedules('08:00', 45, trip, suggestion(photo.id), [photo], routeFor(photo), new Map([[photo.id, 35]]), 90);
+  assert.equal(result.status, 'complete');
+  assert.equal(result.days[0].schedule.stops[0].visitDurationMinutes, 35);
+});
+
 test('surfaces missing meal stops in the AI suggestion warnings', () => {
   const lookout = place('lookout', 'scenic_lookout');
   const schedules = buildSuggestionSchedules('08:00', 45, trip, suggestion(lookout.id), [lookout], routeFor(lookout));

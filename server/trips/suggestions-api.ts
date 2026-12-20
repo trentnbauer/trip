@@ -305,6 +305,7 @@ export async function handleItinerarySuggestionApi(
     const candidateLimit = parseIntegerParameter(url, 'candidateLimit', 50, 1, 50);
     const startTime = parseStartTime(url);
     const defaultVisitDurationMinutes = parseIntegerParameter(url, 'visitDurationMinutes', 45, 0, 1440);
+    const photographyVisitDurationMinutes = parseIntegerParameter(url, 'photographyVisitDurationMinutes', 60, 0, 1440);
     const days = store.listDays(tripId);
     const centers = new Map<string, { latitude: number; longitude: number }>();
     const addCenter = (location: Trip['startLocation'] | undefined) => {
@@ -424,6 +425,7 @@ export async function handleItinerarySuggestionApi(
     const daySchedules = buildSuggestionSchedules(
       startTime, defaultVisitDurationMinutes, trip, validation.value,
       [...candidates.values()].map(candidate => candidate.place), routeVerification, savedStopDurations,
+      photographyVisitDurationMinutes,
     );
     const openingHoursChecks = daySchedules.status === 'complete'
       ? assessSuggestionOpeningHours(trip, days, validation.value, [...candidates.values()].map(candidate => candidate.place), daySchedules.days)
