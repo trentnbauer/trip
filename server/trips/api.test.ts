@@ -134,3 +134,24 @@ test('returns 404 for unknown trip API paths', async t => {
   const response = await fetch(`${base}/api/trips/not-a-trip/extra`);
   assert.equal(response.status, 404);
 });
+
+test('duplicates a trip through the API with a new ID and draft status', async t => {
+  const base = await startApi(t);
+  const created = await fetch(`${base}/api/trips`, json(validTrip()));
+  const { trip: source } = await created.json() as { trip: { id: string; name: string } };
+
+  const response = await fetch(`${base}/api/trips/${encodeURIComponent(source.id)}/duplicate`, json({}));
+  assert.equal(response.status, 201);
+  assert.match(response.headers.get('location') ?? '', /^\\/api\\/trips\\//);
+  const { trip: duplicate } = await response.json() as { trip: { id: string; name: string; status: string; startDate: string; preferences: { interests: string[] } } };
+  assert.notEqual(duplicate.id, source.id);
+  assert.equal(duplicate.name, 'Copy of ' + source.name);
+  assert.equal(duplicate.status, 'draft');
+  assert.equal(duplicate.startDate, '2027-03-12');
+  assert.deepEqual(duplicate.preferences.interests, ['scenic', 'photography']);
+
+  const missing = await fetch(`${base}/api/trips/missing/duplicate`, json({}));
+  assert.equal(missing.status, 404);
+  const wrongMethod = await fetch(`${base}/api/trips/${encodeURIComponent(source.id)}/duplicate`);
+  assert.equal(wrongMethod.status, 405);
+});
