@@ -66,6 +66,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Improve AI geographic day grouping prompts and meal-window schedule warnings (PR #72).
 - [x] Provide default attraction and meal candidate categories for AI suggestions when no trip interests are selected (PR #73).
 - [x] Generate and validate day-by-day AI itineraries with provider-backed places, route estimates, opening-hours checks, meal windows and explicit constraint warnings (PRs #47, #48, #50, #52, #54, #72, #73, #75, #77).
+- [ ] Require dated AI suggestions to include every calendar day, including days with no suitable candidate stops (PR #80; awaiting merge).
 - [x] Schedule verified SQLite backups and prune expired local snapshots with an isolated Docker Compose sidecar (PR #76; Docker packaging fix in PR #78).
 - [x] Add optional off-host backup replication to configured rclone remotes without deleting remote backups (PR #81).
 - [x] Add an API to duplicate complete trips while preserving itinerary, route and schedule metadata (PR #82).

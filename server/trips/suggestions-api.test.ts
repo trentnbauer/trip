@@ -66,7 +66,10 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
     suggest: async input => {
       capturedRequest = input;
       return {
-        data: { days: [{ dayNumber: 1, placeIds: input.requiredPlaceIds.length ? input.requiredPlaceIds : [input.candidates[0].placeId] }], warnings: [] },
+        data: { days: [
+          { dayNumber: 1, placeIds: input.requiredPlaceIds.length ? input.requiredPlaceIds : [input.candidates[0].placeId] },
+          { dayNumber: 2, placeIds: [] },
+        ], warnings: [] },
         metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' },
       };
     },
@@ -115,6 +118,7 @@ test('generates a non-persistent suggestion from real candidates and preserves s
   assert.equal(body.routeVerification.status, 'not_configured');
   assert.ok(body.suggestion.warnings.some(warning => warning.toLowerCase().includes('route feasibility')));
   assert.equal(body.suggestion.days[0].placeIds.length, 2);
+  assert.deepEqual(body.suggestion.days.map(day => day.placeIds.length), [2, 0]);
 });
 
 test('reports required stops that could not be matched to a place candidate', async t => {
@@ -273,7 +277,8 @@ test('returns day schedules using routed travel time and configured visit durati
     };
   };
   assert.equal(body.daySchedules.status, 'complete');
-  assert.equal(body.daySchedules.days.length, 1);
+  assert.deepEqual(body.daySchedules.days.map(day => day.dayNumber), [1, 2]);
+  assert.equal(body.daySchedules.days[1].schedule.stops.length, 0);
   const schedule = body.daySchedules.days[0].schedule;
   assert.equal(schedule.startTime, '08:30');
   assert.equal(schedule.finishTime, '10:20');
@@ -475,5 +480,7 @@ test('requires confirmation before applying a schedule that misses a meal window
 
   const confirmed = await request(true);
   assert.equal(confirmed.status, 200);
-  assert.equal(store.listDays(tripId).length, 1);
+  const appliedDays = store.listDays(tripId);
+  assert.deepEqual(appliedDays.map(day => day.dayNumber), [1, 2]);
+  assert.equal(store.listDayStops(appliedDays[1].id).length, 0);
 });
