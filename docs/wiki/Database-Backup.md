@@ -1,6 +1,6 @@
 # Database backup and restore
 
-The backend provides a verified SQLite backup utility and CLI. Docker Compose also runs a separate backup sidecar that creates scheduled backups and prunes expired Trip-managed backup files. Remote replication is not included yet.
+The backend provides a verified SQLite backup utility and CLI. Docker Compose runs a separate backup sidecar for scheduled local backups and retention. An optional rclone profile can copy completed backup files to an off-host remote.
 
 ## Create a backup
 
@@ -27,7 +27,8 @@ The backup is verified before replacement. If a target database already exists, 
 - Keep backups outside the live database directory where practical.
 - Store backup files on a separate volume or remote backup target for disaster recovery.
 - Test restores periodically; a backup file existing is not proof that an application-level recovery will succeed.
-- The utility does not encrypt, schedule, upload, prune or rotate backups. Those are deployment responsibilities and follow-up work.
+- The standalone CLI does not schedule backups. Docker Compose handles the local schedule and retention; the optional rclone profile handles off-host copies.
+- The app does not encrypt backup files itself. Configure an encrypted rclone remote (such as an rclone crypt remote) if encryption at the remote destination is required.
 
 
 ## Automatic backups with Docker Compose
