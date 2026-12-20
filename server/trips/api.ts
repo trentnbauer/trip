@@ -153,7 +153,7 @@ export async function handleTripApi(
         return true;
       }
       const startTime = new URL(req.url ?? '/', 'http://localhost').searchParams.get('startTime');
-      if (!startTime || !/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(startTime)) {
+      if (!startTime || !/^(?:[01]\d|2[0-3]):[0-5]\\d$/.test(startTime)) {
         sendJson(res, 400, { error: tl('Validation failed') });
         return true;
       }
