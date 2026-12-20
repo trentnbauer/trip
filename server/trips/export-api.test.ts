@@ -32,6 +32,12 @@ async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
   });
   store.addStopToDay(firstDay.id, firstStop.id, 1);
   store.addStopToDay(secondDay.id, secondStop.id, 1);
+  store.replaceRouteLegs(firstDay.id, [{
+    order: 1, toStopId: firstStop.id, fromLocation: trip.startLocation, toLocation: firstStop.location,
+    distanceMetres: 1000, durationSeconds: 120, provider: 'test-router',
+    calculatedAt: '2026-12-20T00:00:00.000Z',
+    geometry: '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
+  }]);
 
   const server = createServer(createHandler({ tripStore: store })).listen(0);
   await new Promise<void>(resolve => server.once('listening', resolve));
@@ -71,6 +77,9 @@ test('downloads GPX with ordered route points grouped by trip day', async t => {
   assert.ok(gpx.includes('<rtept lat="-37.7" lon="144.8">'));
   assert.ok(gpx.indexOf('<name>First lookout</name>') < gpx.indexOf('<name>Second cafe</name>'));
   assert.ok(gpx.includes('<type>scenic_lookout</type>'));
+  assert.ok(gpx.includes('<trk><name>Day 1 driving route</name>'));
+  assert.ok(gpx.includes('<trkpt lat="38.5" lon="-120.2"/>'));
+  assert.ok(gpx.includes('<trkpt lat="43.252" lon="-126.453"/>'));
 });
 
 test('exports only selected GPX days and validates the day selection', async t => {
