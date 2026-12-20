@@ -142,7 +142,7 @@ test('duplicates a trip through the API with a new ID and draft status', async t
 
   const response = await fetch(`${base}/api/trips/${encodeURIComponent(source.id)}/duplicate`, json({}));
   assert.equal(response.status, 201);
-  assert.match(response.headers.get('location') ?? '', /^\\/api\\/trips\\//);
+  assert.match(response.headers.get('location') ?? '', /^\/api\/trips\//);
   const { trip: duplicate } = await response.json() as { trip: { id: string; name: string; status: string; startDate: string; preferences: { interests: string[] } } };
   assert.notEqual(duplicate.id, source.id);
   assert.equal(duplicate.name, 'Copy of ' + source.name);
