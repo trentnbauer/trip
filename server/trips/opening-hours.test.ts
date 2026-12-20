@@ -62,7 +62,8 @@ test('uses a saved day date in preference to the trip start date', () => {
 });
 
 test('does not claim opening hours were checked when a trip date is missing', () => {
-  const noDate = { ...trip, startDate: undefined };
+  const noDate: Trip = { ...trip };
+  delete noDate.startDate;
   const result = assessSuggestionOpeningHours(noDate, [], { days: [{ dayNumber: 1, placeIds: ['open'] }], warnings: [] }, [
     makePlace('open', ['Mo-Su 00:00-24:00']),
   ], schedule);
