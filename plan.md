@@ -22,6 +22,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [ ] Persist trips in a versioned SQLite database (PR #7).
 - [ ] Define geocoding, places, routing and AI provider contracts (PR #8).
 - [ ] Assess daily driving time against itinerary preferences (PR #9).
+- [x] Serialize ordered itinerary stops as KML (PR #13).
 - [ ] Serialize ordered itinerary stops as Google My Maps CSV (PR #12, awaiting merge).
 
 ### Not started
@@ -32,7 +33,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [ ] Geocoding, places and routing provider implementations.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [ ] AI-assisted itinerary suggestions using verified provider data.
-- [ ] KML/KMZ export and export download endpoints.
+- [ ] KMZ packaging and export download endpoints.
 - [ ] Provider caching, freshness tracking, attribution and failure handling.
 - [ ] Backups, restore and operational reliability work.
 
