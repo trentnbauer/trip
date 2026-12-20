@@ -33,24 +33,23 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Persist ordered route legs and endpoint location snapshots (PR #20).
 - [x] Add bounded provider response caching and stable request keys (PR #21).
 - [x] Add CSV and KML itinerary download endpoints (PR #23).
-
-### Completed implementation
-
 - [x] Persist immutable trip revision snapshots (PR #24).
 
 ### In progress or awaiting merge
 
 - [ ] Add provider HTTP retries and timeouts (PR #25, awaiting merge).
+- [ ] Restore trip state from a selected revision (PR #26, awaiting merge).
+- [ ] Add HTTP endpoints to create and inspect revision snapshots (PR #27, awaiting merge).
 
 ### Not started
 
-- [ ] Restore trip state from a selected revision.
+- [ ] Automatically capture revisions before normal trip, day and stop edits.
 - [ ] Geocoding, places and routing provider implementations.
-- [ ] Wire provider caching into adapters with source freshness, attribution and failure handling.
+- [ ] Wire provider caching and request execution into adapters with source freshness, attribution and failure handling.
 - [ ] Day-by-day itinerary generation and constraint scheduling.
 - [ ] AI-assisted itinerary suggestions using verified provider data.
 - [ ] KMZ packaging.
-- [ ] Backups, restore and operational reliability work.
+- [ ] Backups and operational restore procedures.
 
 ## 1. Product direction
 
