@@ -5,6 +5,7 @@ import type { TripStore } from './store.ts';
 import { isProviderResponse, type AiItineraryRequest, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider } from '../providers/contracts.ts';
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
 import { verifySuggestionRoutes } from './route-verification.ts';
+import { buildSuggestionSchedules } from './suggestion-schedule.ts';
 
 export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
@@ -26,6 +27,11 @@ function parseIntegerParameter(url: URL, name: string, fallback: number, minimum
   if (!/^\d+$/.test(raw)) throw new RequestError('Invalid ' + name + ' query parameter.');
   const value = Number(raw);
   if (!Number.isInteger(value) || value < minimum || value > maximum) throw new RequestError('Invalid ' + name + ' query parameter.');
+  return value;
+}
+function parseStartTime(url: URL): string {
+  const value = url.searchParams.get('startTime') ?? '09:00';
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new RequestError('Invalid startTime query parameter.');
   return value;
 }
 function excluded(place: Place, exclusions: string[]): boolean {
@@ -105,6 +111,8 @@ export async function handleItinerarySuggestionApi(
     const url = new URL(req.url ?? '/', 'http://localhost');
     const radiusMetres = parseIntegerParameter(url, 'radiusMetres', 20_000, 100, 20_000);
     const candidateLimit = parseIntegerParameter(url, 'candidateLimit', 50, 1, 50);
+    const startTime = parseStartTime(url);
+    const defaultVisitDurationMinutes = parseIntegerParameter(url, 'visitDurationMinutes', 45, 0, 1440);
     const days = store.listDays(tripId);
     const centers = new Map<string, { latitude: number; longitude: number }>();
     const addCenter = (location: Trip['startLocation'] | undefined) => {
@@ -141,11 +149,13 @@ export async function handleItinerarySuggestionApi(
     }
 
     const requiredPlaceIds: string[] = [];
+    const savedStopDurations = new Map<string, number>();
     const lockedStops: AiItineraryRequest['lockedStops'] = [];
     for (const day of days) {
       for (const { association, stop } of store.listDayStops(day.id)) {
         const candidate = savedStopCandidate(stop);
         addCandidate(candidates, candidate.place);
+        savedStopDurations.set(candidate.placeId, stop.durationMinutes);
         // Existing stops are preserved by default; explicitly locked stops also retain their exact position.
         if (!requiredPlaceIds.includes(candidate.placeId)) requiredPlaceIds.push(candidate.placeId);
         if (association.locked) lockedStops.push({ placeId: candidate.placeId, dayNumber: day.dayNumber, order: association.order });
@@ -206,11 +216,16 @@ export async function handleItinerarySuggestionApi(
       trip, days, validation.value, [...candidates.values()].map(candidate => candidate.place), providers.routing,
     );
 
+    const daySchedules = buildSuggestionSchedules(
+      startTime, defaultVisitDurationMinutes, trip, validation.value,
+      [...candidates.values()].map(candidate => candidate.place), routeVerification, savedStopDurations,
+    );
     const warnings = [
       ...validation.value.warnings,
       ...unresolvedRequiredStops.map(stop => tl('Required stop could not be matched to a verified place candidate: {stop}', { stop })),
       ...routeVerification.warnings,
-      tl('Opening hours and stop-duration schedules have not been verified.'),
+      ...daySchedules.warnings,
+      tl('Opening hours have not been verified.'),
     ];
     sendJson(res, 200, {
       suggestion: { ...validation.value, warnings },
@@ -218,6 +233,7 @@ export async function handleItinerarySuggestionApi(
       candidateSources,
       suggestionMetadata: response.metadata,
       routeVerification,
+      daySchedules,
       unresolvedRequiredStops,
     });
     return true;
