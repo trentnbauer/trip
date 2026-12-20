@@ -415,7 +415,20 @@ export async function handleItinerarySuggestionApi(
       ...daySchedules.warnings,
       ...openingHoursChecks.warnings,
     ];
+    const draftId = storeSuggestionDraft({
+      tripId,
+      revisionNumber: store.listRevisions(tripId)[0]?.revisionNumber ?? 0,
+      suggestion: validation.value,
+      candidates: [...candidates.values()].map(candidate => candidate.place),
+      existingStopIdsByPlaceId,
+      routeVerification,
+      daySchedules,
+      openingHoursChecks,
+      unresolvedRequiredStops,
+      defaultVisitDurationMinutes,
+    });
     sendJson(res, 200, {
+      draftId,
       suggestion: { ...validation.value, warnings },
       candidates: [...candidates.values()].map(candidate => candidate.place),
       candidateSources,
@@ -428,7 +441,7 @@ export async function handleItinerarySuggestionApi(
     return true;
   } catch (error) {
     if (error instanceof RequestError) {
-      sendJson(res, 400, { error: tl('Validation failed') });
+      sendJson(res, error.status, { error: tl('Validation failed') });
     } else {
       sendJson(res, 502, { error: tl('Internal server error') });
     }
