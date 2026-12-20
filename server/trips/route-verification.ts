@@ -139,11 +139,15 @@ export async function verifySuggestionRoutes(
       warnings.push(error instanceof UnsupportedProviderCapabilityError
         ? tl('The configured routing provider cannot honour the trip road-surface preference.')
         : tl('Route estimates could not be completed for day {dayNumber}.', { dayNumber: suggestedDay.dayNumber }));
+      const partialDistance = segments.reduce((sum, segment) => sum + segment.distanceMetres, 0);
+      const partialDrivingSeconds = segments.reduce((sum, segment) => sum + segment.durationSeconds, 0);
+      totalDistanceMetres += partialDistance;
+      totalDrivingSeconds += partialDrivingSeconds;
       estimates.push({
         dayNumber: suggestedDay.dayNumber,
         segments,
-        totalDistanceMetres: segments.reduce((sum, segment) => sum + segment.distanceMetres, 0),
-        totalDrivingSeconds: segments.reduce((sum, segment) => sum + segment.durationSeconds, 0),
+        totalDistanceMetres: partialDistance,
+        totalDrivingSeconds: partialDrivingSeconds,
         withinDailyMax: null,
       });
       break;
