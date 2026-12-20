@@ -61,7 +61,7 @@ export function exportGoogleMyMapsCsv(
   const selected = options.selectedDayNumbers === undefined
     ? undefined
     : new Set(options.selectedDayNumbers);
-  const rows: string[][] = [];
+  const rows: Array<Array<string | number>> = [];
 
   const orderedDays = [...days].sort((a, b) => a.dayNumber - b.dayNumber);
   for (const day of orderedDays) {
@@ -77,12 +77,12 @@ export function exportGoogleMyMapsCsv(
       rows.push([
         item.stop.name.trim(),
         description,
-        String(item.stop.location.latitude),
-        String(item.stop.location.longitude),
-        String(day.dayNumber),
-        String(index + 1),
+        item.stop.location.latitude,
+        item.stop.location.longitude,
+        day.dayNumber,
+        index + 1,
         item.stop.category,
-        String(item.stop.durationMinutes),
+        item.stop.durationMinutes,
         item.association.plannedArrival ?? '',
         item.association.plannedDeparture ?? '',
       ]);
