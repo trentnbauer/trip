@@ -323,9 +323,11 @@ export async function handleItinerarySuggestionApi(
     const perCenterLimit = Math.max(1, Math.ceil(candidateLimit / searchCenters.length));
     const exclusions = trip.preferences.exclusions;
     const isMultiDay = days.length > 1 || Boolean(trip.startDate && trip.endDate && trip.startDate !== trip.endDate);
-    const searchCategories = trip.preferences.interests.length
-      ? ['lunch', ...(isMultiDay ? ['accommodation' as const] : [])]
-      : ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', ...(isMultiDay ? ['accommodation' as const] : [])];
+    const searchCategories: StopCategory[] = trip.preferences.interests.length
+      ? (isMultiDay ? ['accommodation', 'lunch'] : ['lunch'])
+      : (isMultiDay
+        ? ['accommodation', 'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch']
+        : ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch']);
 
     for (const near of searchCenters) {
       const response = await providers.places.search({
