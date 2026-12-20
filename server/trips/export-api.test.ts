@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { inflateRawSync } from 'node:zlib';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,4 +87,21 @@ test('rejects invalid day selections, missing trips and unsupported methods', as
   const method = await fetch(`${base}/api/trips/${tripId}/exports/google-maps.csv`, { method: 'POST' });
   assert.equal(method.status, 405);
   assert.equal(method.headers.get('allow'), 'GET');
+});
+
+
+test('downloads KMZ containing the itinerary KML document', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.kmz`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/vnd.google-earth.kmz');
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Example-weekend-itinerary.kmz"');
+  const archive = Buffer.from(await response.arrayBuffer());
+  assert.equal(archive.readUInt32LE(0), 0x04034b50);
+  const filenameLength = archive.readUInt16LE(26);
+  const compressedLength = archive.readUInt32LE(18);
+  assert.equal(archive.subarray(30, 30 + filenameLength).toString('utf8'), 'doc.kml');
+  const kml = inflateRawSync(archive.subarray(30 + filenameLength, 30 + filenameLength + compressedLength)).toString('utf8');
+  assert.ok(kml.includes('<name>First lookout</name>'));
+  assert.ok(kml.includes('<name>Second cafe</name>'));
 });
