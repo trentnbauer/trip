@@ -51,3 +51,26 @@ test('rejects HTTP failures, invalid JSON and unusable routes', async () => {
   const invalidJson = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => new Response('not json') } });
   await assert.rejects(invalidJson.route(origin, destination, options), /invalid JSON/i);
 });
+
+test('caches successful route results until their configured TTL expires', async () => {
+  let clock = 1000;
+  let calls = 0;
+  const provider = new OsrmRoutingProvider({
+    baseUrl: 'https://routing.example',
+    now: () => new Date(clock),
+    cacheNow: () => clock,
+    cacheTtlMs: 500,
+    request: { maxRetries: 0, fetchImpl: async () => {
+      calls++;
+      return response({ code: 'Ok', routes: [{ distance: 100, duration: 20, geometry: 'encoded' }] });
+    } },
+  });
+  const first = await provider.route(origin, destination, options);
+  const second = await provider.route(origin, destination, options);
+  assert.equal(calls, 1);
+  assert.equal(first.metadata.expiresAt, new Date(1500).toISOString());
+  assert.deepEqual(second, first);
+  clock = 1500;
+  await provider.route(origin, destination, options);
+  assert.equal(calls, 2);
+});
