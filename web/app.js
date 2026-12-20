@@ -21,6 +21,7 @@ function renderSidebar(){
   const trip=state.trip;
   const days=activeDays();
   const stats=totalStats(days);
+  $('duplicate-trip').disabled=!trip;
   $('trip-heading').textContent=trip?.name||'Your trips';
   $('trip-subtitle').textContent=trip?(trip.startLocation?.label||'Trip itinerary')+' · '+state.days.length+' days':'Create a trip to start planning';
   $('trip-stats').innerHTML=trip?'<span class="stat">'+stats.km+' km estimated</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+stats.count+' stops</span>':'';
@@ -196,6 +197,7 @@ function openTripSettings(){
     finally{button.disabled=false;button.textContent='Search';}
   });
 }
+async function duplicateTrip(){if(!state.trip)return;const sourceId=state.trip.id;const result=await api('/api/trips/'+encodeURIComponent(sourceId)+'/duplicate',json('POST',{}));state.trip=result.trip;await loadTrips();toast('Trip duplicated');}
 function openNewTrip(){openEditor('New trip',[{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend'},{name:'startLabel',label:'Starting location',required:true,placeholder:'Town or address',full:true},{name:'latitude',label:'Start latitude',required:true,type:'number',step:'any',placeholder:'-37.8136'},{name:'longitude',label:'Start longitude',required:true,type:'number',step:'any',placeholder:'144.9631'}],async v=>{const trip=await api('/api/trips',json('POST',{name:v.name,startLocation:{label:v.startLabel,latitude:Number(v.latitude),longitude:Number(v.longitude)}}));await api('/api/trips/'+encodeURIComponent(trip.trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));await loadTrips();toast('Trip created');});}
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
 function openStopEditor(existing,dayId,coords){
@@ -348,6 +350,7 @@ function exportTrip(){if(!state.trip)return;const base='/api/trips/'+encodeURICo
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">The map library could not be loaded. Check your network connection.</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OpenStreetMap © CARTO'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
 $('trip-select').addEventListener('change',e=>selectTrip(e.target.value).catch(err=>toast(err.message)));
 $('new-trip').addEventListener('click',openNewTrip);
+$('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
 $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
 $('add-stop').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}state.addPin=true;toast('Click the map to place the stop');});
 $('stop-search').addEventListener('input',renderSidebar);
