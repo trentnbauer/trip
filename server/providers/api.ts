@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
-import { UnsupportedProviderCapabilityError, type GeocodingProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider } from './contracts.ts';
+import { isProviderResponse, UnsupportedProviderCapabilityError, type GeocodingProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider } from './contracts.ts';
 
 export interface ProviderApiOptions {
   geocoding?: GeocodingProvider;
@@ -151,6 +151,7 @@ export async function handleProviderApi(
       const input = parseRouteInput(body);
       result = await providers.routing!.route(input.from, input.to, input.options);
     }
+    if (!isProviderResponse(result)) throw new Error('Provider returned an invalid response envelope.');
     sendJson(res, 200, result);
     return true;
   } catch (error) {
