@@ -1,0 +1,116 @@
+import { DatabaseSync } from 'node:sqlite';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  unlinkSync,
+} from 'node:fs';
+import { basename, dirname, resolve, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
+
+export interface RestoreResult {
+  databasePath: string;
+  /** The pre-restore database is retained here when a target database existed. */
+  previousDatabaseBackupPath?: string;
+}
+
+function verifyDatabase(path: string): void {
+  const db = new DatabaseSync(path);
+  try {
+    const integrity = db.prepare('PRAGMA integrity_check').get() as { integrity_check?: string };
+    if (integrity.integrity_check !== 'ok') {
+      throw new Error('Database integrity check failed.');
+    }
+    const version = db.prepare('PRAGMA user_version').get() as { user_version?: number };
+    if (!Number.isInteger(version.user_version) || (version.user_version as number) < 1) {
+      throw new Error('File is not a versioned trip database.');
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Creates a consistent SQLite backup using VACUUM INTO, including committed WAL data.
+ * The destination must not already exist.
+ */
+export function backupTripDatabase(sourcePath: string, destinationPath: string): string {
+  const source = resolve(sourcePath);
+  const destination = resolve(destinationPath);
+  if (source === destination) throw new TypeError('Backup destination must differ from the source database.');
+  if (!existsSync(source)) throw new RangeError('Source trip database does not exist.');
+  if (existsSync(destination)) throw new RangeError('Backup destination already exists.');
+  if (destination.includes('\0')) throw new TypeError('Backup destination path is invalid.');
+
+  mkdirSync(dirname(destination), { recursive: true });
+  let created = false;
+  try {
+    const db = new DatabaseSync(source);
+    try {
+      db.exec('PRAGMA busy_timeout = 5000');
+      const escapedDestination = destination.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escapedDestination}'`);
+      created = true;
+    } finally {
+      db.close();
+    }
+    verifyDatabase(destination);
+    return destination;
+  } catch (error) {
+    if (created && existsSync(destination)) unlinkSync(destination);
+    throw error;
+  }
+}
+
+/**
+ * Restores a verified backup into a stopped application's database path.
+ * WAL/SHM sidecars cause a refusal because they indicate an open or uncheckpointed database.
+ * The previous database is retained as a separate file before the atomic replacement.
+ */
+export function restoreTripDatabase(backupPath: string, targetPath: string): RestoreResult {
+  const backup = resolve(backupPath);
+  const target = resolve(targetPath);
+  if (backup === target) throw new TypeError('Restore source and target paths must differ.');
+  if (!existsSync(backup)) throw new RangeError('Trip database backup does not exist.');
+  if (existsSync(`${target}-wal`) || existsSync(`${target}-shm`)) {
+    throw new Error('Stop the application and close the database before restoring; SQLite sidecar files are present.');
+  }
+  verifyDatabase(backup);
+
+  mkdirSync(dirname(target), { recursive: true });
+  const temporary = resolve(dirname(target), `.${basename(target)}.restore-${randomUUID()}`);
+  copyFileSync(backup, temporary);
+  let previousDatabaseBackupPath: string | undefined;
+
+  try {
+    verifyDatabase(temporary);
+    if (existsSync(target)) {
+      previousDatabaseBackupPath = `${target}.before-restore-${Date.now()}-${randomUUID().slice(0, 8)}`;
+      renameSync(target, previousDatabaseBackupPath);
+    }
+    try {
+      renameSync(temporary, target);
+    } catch (error) {
+      if (previousDatabaseBackupPath && existsSync(previousDatabaseBackupPath)) {
+        renameSync(previousDatabaseBackupPath, target);
+        previousDatabaseBackupPath = undefined;
+      }
+      throw error;
+    }
+    return { databasePath: target, ...(previousDatabaseBackupPath ? { previousDatabaseBackupPath } : {}) };
+  } finally {
+    if (existsSync(temporary)) unlinkSync(temporary);
+  }
+}
+
+/** Resolve a database path while ensuring it stays within a designated backup directory. */
+export function resolveBackupPath(directory: string, filename: string): string {
+  if (!filename || filename.includes('\0') || filename.includes('/') || filename.includes('\\')) {
+    throw new TypeError('Backup filename must be a simple filename.');
+  }
+  const root = resolve(directory);
+  const path = resolve(root, filename);
+  if (!path.startsWith(`${root}${sep}`)) throw new TypeError('Backup path must remain inside the backup directory.');
+  return path;
+}
