@@ -21,16 +21,23 @@ function positiveInteger(value: string | undefined, fallback: number, name: stri
   return parsed;
 }
 
-export function parseBackupSchedulerConfig(env: Record<string, string | undefined> = process.env): BackupSchedulerConfig {
-  const runOnStartValue = (env.BACKUP_RUN_ON_START ?? 'true').toLowerCase();
+export function parseBackupSchedulerConfig(args: string[] = process.argv.slice(2), env: Record<string, string | undefined> = process.env): BackupSchedulerConfig {
+  const values = new Map<string, string>();
+  for (const arg of args) {
+    const match = arg.match(/^--(interval-hours|retention-days|run-on-start)=(.+)$/);
+    if (!match) throw new TypeError('Unknown backup scheduler option: ' + arg);
+    if (values.has(match[1])) throw new TypeError('Backup scheduler options must not be repeated.');
+    values.set(match[1], match[2]);
+  }
+  const runOnStartValue = (values.get('run-on-start') ?? 'true').toLowerCase();
   if (runOnStartValue !== 'true' && runOnStartValue !== 'false') {
-    throw new TypeError('BACKUP_RUN_ON_START must be true or false.');
+    throw new TypeError('--run-on-start must be true or false.');
   }
   return {
     databasePath: join(env.DATA_DIR || '/data', 'trips.sqlite'),
     backupDirectory: env.BACKUP_DIR || '/backups',
-    intervalHours: positiveInteger(env.BACKUP_INTERVAL_HOURS, 24, 'BACKUP_INTERVAL_HOURS', 8760),
-    retentionDays: positiveInteger(env.BACKUP_RETENTION_DAYS, 30, 'BACKUP_RETENTION_DAYS', 3650),
+    intervalHours: positiveInteger(values.get('interval-hours'), 24, '--interval-hours', 8760),
+    retentionDays: positiveInteger(values.get('retention-days'), 30, '--retention-days', 3650),
     runOnStart: runOnStartValue === 'true',
   };
 }
