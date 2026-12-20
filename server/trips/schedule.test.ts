@@ -20,7 +20,7 @@ const stops = (): ScheduleStopInput[] => [
 
 const preferences = {
   ...DEFAULT_TRIP_PREFERENCES,
-  dailyDrivingTargetMinutes: 180,
+  dailyDrivingTargetMinutes: 240,
   dailyDrivingMaxMinutes: 300,
 };
 
@@ -35,7 +35,7 @@ test('calculates ordered arrival and departure times from route durations', () =
     ['lunch', '11:00', '11:45'],
     ['dinner', '12:45', '13:45'],
   ]);
-  assert.equal(schedule.totalDrivingMinutes, 150);
+  assert.equal(schedule.totalDrivingMinutes, 210);
   assert.equal(schedule.totalStopMinutes, 135);
   assert.equal(schedule.finishTime, '13:45');
   assert.deepEqual(schedule.warnings, []);
