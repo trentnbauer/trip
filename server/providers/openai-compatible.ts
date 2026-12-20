@@ -88,7 +88,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
 
   async suggest(input: AiItineraryRequest): Promise<ProviderResponse<AiItinerarySuggestion>> {
     const cacheKey = this.cache
-      ? createProviderCacheKey(this.providerName, 'itinerary-suggestion', { model: this.model, request: input })
+      ? createProviderCacheKey(this.providerName, 'itinerary-suggestion', JSON.parse(JSON.stringify({ model: this.model, request: input })))
       : undefined;
     const cached = cacheKey ? this.cache?.get(cacheKey) : undefined;
     if (cached) return cached;
