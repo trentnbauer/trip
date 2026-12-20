@@ -350,7 +350,7 @@ test('applies a verified suggestion, preserves manual stops and stores route leg
     body: JSON.stringify({ draftId: draft.draftId }),
   });
   assert.equal(applied.status, 200);
-  const body = await applied.json() as { snapshot: { days: Array<{ stops: Array<{ stop: { origin: string; durationMinutes: number }; association: { plannedArrival?: string; plannedDeparture?: string } }>; routeLegs: unknown[] }> };
+  const body = await applied.json() as { snapshot: { days: Array<{ day: { dayNumber: number }; stops: Array<{ stop: { origin: string; durationMinutes: number }; association: { plannedArrival?: string; plannedDeparture?: string } }>; routeLegs: unknown[] }> };
   const day = body.snapshot.days.find(item => item.day.dayNumber === 1);
   assert.ok(day);
   assert.equal(day.stops.length, 2);
