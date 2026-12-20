@@ -70,7 +70,6 @@ test('refuses to open a database created by a newer schema version', (t) => {
 test('migrates a version 1 database to version 2 without losing trips', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'trip-store-v1-'));
   const databasePath = join(directory, 'trips.sqlite');
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
   const input = validInput();
   const db = new DatabaseSync(databasePath);
   db.exec(`
@@ -93,7 +92,7 @@ test('migrates a version 1 database to version 2 without losing trips', (t) => {
   db.close();
 
   const store = openTripStore(databasePath);
-  t.after(() => store.close());
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
   const check = new DatabaseSync(databasePath);
   assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 2);
