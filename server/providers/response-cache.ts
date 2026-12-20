@@ -54,3 +54,14 @@ export class ProviderResponseCache<T> {
     return structuredClone(await pending);
   }
 }
+
+/** Returns a non-secret cache namespace for a configured provider endpoint. */
+export function createProviderEndpointScope(endpoint: URL): string {
+  return createProviderCacheKey('provider-endpoint', 'scope', {
+    origin: endpoint.origin,
+    pathname: endpoint.pathname,
+    search: endpoint.search,
+    username: endpoint.username,
+    password: endpoint.password,
+  });
+}
