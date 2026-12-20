@@ -103,3 +103,13 @@ test('rejects a schedule that extends past midnight', () => {
     { toStopId: 'lookout', durationSeconds: 3600 },
   ], preferences), /extends beyond midnight/i);
 });
+
+test('returns an empty schedule when a day has no stops', () => {
+  const schedule = buildDaySchedule('08:00', [], [], preferences);
+  assert.equal(schedule.startTime, '08:00');
+  assert.equal(schedule.finishTime, '08:00');
+  assert.equal(schedule.totalDrivingMinutes, 0);
+  assert.equal(schedule.totalStopMinutes, 0);
+  assert.deepEqual(schedule.stops, []);
+  assert.deepEqual(schedule.warnings, []);
+});
