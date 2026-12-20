@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
-import type { Place, Stop, Trip } from './model.ts';
+import type { Place, Stop, StopCategory, Trip } from './model.ts';
 import type { TripStore } from './store.ts';
 import { isProviderResponse, type AiItineraryRequest, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata } from '../providers/contracts.ts';
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
@@ -160,10 +160,10 @@ export async function handleItinerarySuggestionApi(
           interests: trip.preferences.interests,
           limit: 10,
         });
-        if (!isProviderResponse(response)) throw new Error('Places provider returned an invalid response envelope.');
+        if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
         candidateSources.push(response.metadata);
         for (const place of response.data) {
-          if (!excluded(place, exclusions)) addCandidate(candidates, place);
+          if (isValidPlace(place) && !excluded(place, exclusions)) addCandidate(candidates, place);
         }
         candidate = requiredCandidate(candidates, required);
       }
