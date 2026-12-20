@@ -57,12 +57,9 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Apply verified AI itinerary drafts atomically with revision history and warning confirmation (PR #54).
 - [x] Estimate trip fuel consumption and cost from route distance, vehicle consumption and fuel price (PR #37).
 - [x] Add a map-first web interface for trip, day and stop management, history and exports (PR #39).
-
-### In progress or awaiting merge
-
-- [x] Render persisted driving-route geometry on the map and align route-leg summaries with their stop endpoints (PR #63).
-
+- [x] Configure optional geocoding, places, routing and AI providers from environment variables at server startup (PR #57).
 - [x] Connect the map-first interface to AI suggestion preview, warning review and explicit application (PR #60).
+- [x] Render persisted driving-route geometry on the map and align route-leg summaries with their stop endpoints (PR #63).
 
 ### Not started
 
