@@ -1,0 +1,59 @@
+/** Canonical trip-planning domain types. External provider payloads must be mapped into these types. */
+export type TripStatus = 'draft' | 'planned' | 'completed' | 'archived';
+export type RoadSurfacePreference = 'any' | 'sealed_preferred' | 'sealed_only' | 'unsealed_preferred';
+export type TripInterest = 'scenic' | 'coastal' | 'photography' | 'food' | 'history' | 'nature' | 'architecture' | 'wildlife';
+export type StopCategory = 'attraction' | 'scenic_lookout' | 'beach' | 'photography' | 'cafe' | 'lunch' | 'dinner' | 'accommodation' | 'fuel' | 'rest';
+export interface Coordinates { latitude: number; longitude: number }
+export interface Location extends Coordinates {
+  label: string;
+  providerPlaceId?: string;
+}
+export interface TripPreferences {
+  dailyDrivingTargetMinutes: number;
+  dailyDrivingMaxMinutes: number;
+  roadSurface: RoadSurfacePreference;
+  interests: TripInterest[];
+  exclusions: string[];
+  requiredStops: string[];
+  lunchWindow: { start: string; end: string };
+  dinnerWindow: { start: string; end: string };
+}
+export interface Trip {
+  id: string; name: string; status: TripStatus; startDate?: string; endDate?: string;
+  startLocation: Location; endLocation?: Location; preferences: TripPreferences;
+  createdAt: string; updatedAt: string;
+}
+export interface TripDay {
+  id: string; tripId: string; dayNumber: number; date?: string;
+  startLocation?: Location; endLocation?: Location; notes: string;
+}
+/** A reusable, provider-backed place record. AI-generated prose is not canonical place data. */
+export interface Place {
+  id: string; name: string; category: StopCategory; location: Location;
+  description?: string; address?: string; website?: string; openingHours?: string[];
+  source: { provider: string; providerPlaceId?: string; verifiedAt?: string };
+}
+export interface Stop {
+  id: string; placeId?: string; name: string; category: StopCategory; location: Location;
+  description?: string; durationMinutes: number; notes?: string;
+  origin: 'manual' | 'generated' | 'imported';
+}
+export interface TripDayStop {
+  id: string; tripDayId: string; stopId: string; order: number;
+  plannedArrival?: string; plannedDeparture?: string;
+  /** User edits are preserved when an AI-generated section is regenerated. */
+  locked: boolean;
+}
+export interface RouteLeg {
+  id: string; fromStopId: string; toStopId: string; distanceMetres: number;
+  durationSeconds: number; provider: string; calculatedAt: string; geometry?: string;
+}
+export interface TripExport {
+  id: string; tripId: string; format: 'google_my_maps_csv' | 'kml';
+  createdAt: string; selectedDayNumbers?: number[];
+}
+export const DEFAULT_TRIP_PREFERENCES: Readonly<TripPreferences> = Object.freeze({
+  dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, roadSurface: 'sealed_preferred',
+  interests: [], exclusions: [], requiredStops: [],
+  lunchWindow: { start: '11:00', end: '14:00' }, dinnerWindow: { start: '17:00', end: '20:00' },
+});
