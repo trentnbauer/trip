@@ -4,6 +4,7 @@ import { exportGoogleMyMapsCsv } from '../exports/google-my-maps.ts';
 import { exportKml } from '../exports/kml.ts';
 import { exportKmz } from '../exports/kmz.ts';
 import { exportGpx } from '../exports/gpx.ts';
+import { exportIcal } from '../exports/ical.ts';
 import type { TripStore } from './store.ts';
 
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
@@ -34,7 +35,7 @@ export async function handleTripExportApi(
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
   if (parts.length !== 3 || parts[1] !== 'exports'
-    || !['google-maps.csv', 'itinerary.kml', 'itinerary.kmz', 'itinerary.gpx'].includes(parts[2])) return false;
+    || !['google-maps.csv', 'itinerary.kml', 'itinerary.kmz', 'itinerary.gpx', 'itinerary.ics'].includes(parts[2])) return false;
 
   if (!store) {
     sendJson(res, 503, { error: tl('Trip storage is unavailable') });
@@ -75,6 +76,11 @@ export async function handleTripExportApi(
 
   const exportDays = days.map(day => ({
     dayNumber: day.dayNumber,
+    date: day.date ?? (trip.startDate ? (() => {
+      const date = new Date(trip.startDate + 'T00:00:00.000Z');
+      date.setUTCDate(date.getUTCDate() + day.dayNumber - 1);
+      return date.toISOString().slice(0, 10);
+    })() : undefined),
     stops: store.listDayStops(day.id).map(({ association, stop }) => ({ association, stop })),
   }));
   const slug = filenameSlug(trip.name);
@@ -86,6 +92,20 @@ export async function handleTripExportApi(
       'content-disposition': `attachment; filename="${slug}-google-maps.csv"`,
       'cache-control': 'no-store',
     }).end(csv);
+    return true;
+  }
+
+  if (parts[2] === 'itinerary.ics') {
+    try {
+      const calendar = exportIcal(exportDays, { name: trip.name, selectedDayNumbers });
+      res.writeHead(200, {
+        'content-type': 'text/calendar; charset=utf-8',
+        'content-disposition': `attachment; filename="${slug}-itinerary.ics"`,
+        'cache-control': 'no-store',
+      }).end(calendar);
+    } catch {
+      sendJson(res, 422, { error: tl('Validation failed') });
+    }
     return true;
   }
 
