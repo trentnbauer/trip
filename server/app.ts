@@ -9,6 +9,7 @@ import { handleTripRevisionApi } from './trips/revision-api.ts';
 import { handleTripRouteLegApi } from './trips/route-legs-api.ts';
 import type { TripStore } from './trips/store.ts';
 import { handleProviderApi, type ProviderApiOptions } from './providers/api.ts';
+import { handleItinerarySuggestionApi } from './trips/suggestions-api.ts';
 
 // The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
 export const version = process.env.APP_VERSION || 'dev';
@@ -66,6 +67,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
+  if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore)) return;
   if (await handleTripRouteLegApi(req, res, tripStore)) return;
