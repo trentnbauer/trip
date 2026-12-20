@@ -1,12 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Place, Stop, StopCategory, Trip } from './model.ts';
-import type { TripStore } from './store.ts';
-import { isProviderResponse, type AiItineraryRequest, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider } from '../providers/contracts.ts';
+import type { ApplyItineraryDayInput, TripStore } from './store.ts';
+import { isProviderResponse, type AiItineraryRequest, type AiItinerarySuggestion, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider } from '../providers/contracts.ts';
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
-import { verifySuggestionRoutes } from './route-verification.ts';
-import { buildSuggestionSchedules } from './suggestion-schedule.ts';
-import { assessSuggestionOpeningHours } from './opening-hours.ts';
+import { verifySuggestionRoutes, type SuggestionRouteVerification } from './route-verification.ts';
+import { buildSuggestionSchedules, type SuggestionSchedules } from './suggestion-schedule.ts';
+import { assessSuggestionOpeningHours, type SuggestionOpeningHoursResult } from './opening-hours.ts';
 
 export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
@@ -15,7 +16,47 @@ export interface ItinerarySuggestionProviders {
 }
 const validCategories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
 class RequestError extends Error {
-  readonly status = 400;
+  readonly status: number;
+  constructor(message: string, status = 400) { super(message); this.status = status; }
+}
+
+interface StoredSuggestionDraft {
+  id: string;
+  tripId: string;
+  createdAt: number;
+  revisionNumber: number;
+  suggestion: AiItinerarySuggestion;
+  candidates: Place[];
+  existingStopIdsByPlaceId: Map<string, string>;
+  routeVerification: SuggestionRouteVerification;
+  daySchedules: SuggestionSchedules;
+  openingHoursChecks: SuggestionOpeningHoursResult;
+  unresolvedRequiredStops: string[];
+  defaultVisitDurationMinutes: number;
+}
+const suggestionDrafts = new Map<string, StoredSuggestionDraft>();
+const SUGGESTION_DRAFT_TTL_MS = 15 * 60 * 1000;
+const MAX_SUGGESTION_DRAFTS = 50;
+function storeSuggestionDraft(draft: Omit<StoredSuggestionDraft, 'id' | 'createdAt'>): string {
+  const now = Date.now();
+  for (const [id, item] of suggestionDrafts) if (now - item.createdAt > SUGGESTION_DRAFT_TTL_MS) suggestionDrafts.delete(id);
+  while (suggestionDrafts.size >= MAX_SUGGESTION_DRAFTS) {
+    const oldest = suggestionDrafts.keys().next().value as string | undefined;
+    if (!oldest) break;
+    suggestionDrafts.delete(oldest);
+  }
+  const id = randomUUID();
+  suggestionDrafts.set(id, { ...draft, id, createdAt: now });
+  return id;
+}
+function getSuggestionDraft(id: string): StoredSuggestionDraft | undefined {
+  const draft = suggestionDrafts.get(id);
+  if (!draft) return undefined;
+  if (Date.now() - draft.createdAt > SUGGESTION_DRAFT_TTL_MS) {
+    suggestionDrafts.delete(id);
+    return undefined;
+  }
+  return draft;
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -56,11 +97,12 @@ function isValidPlace(value: unknown): value is Place {
   const place = value as Partial<Place>;
   const location = place.location;
   return typeof place.id === 'string' && !!place.id.trim()
-    && typeof place.name === 'string' && !!place.name.trim()
+    && typeof place.name === 'string' && !!place.name.trim() && place.name.length <= 120
     && typeof place.category === 'string' && validCategories.has(place.category)
     && !!location && typeof location.label === 'string' && !!location.label.trim()
     && Number.isFinite(location.latitude) && location.latitude >= -90 && location.latitude <= 90
     && Number.isFinite(location.longitude) && location.longitude >= -180 && location.longitude <= 180
+    && (place.description === undefined || typeof place.description === 'string' && place.description.length <= 2000)
     && !!place.source && typeof place.source.provider === 'string' && !!place.source.provider.trim();
 }
 
@@ -73,9 +115,142 @@ function requiredCandidate(candidates: Map<string, AiStopCandidate>, required: s
     candidate.placeId.toLocaleLowerCase() === normalized || candidate.place.name.trim().toLocaleLowerCase() === normalized);
 }
 
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+async function readApplyBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const contentType = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') throw new RequestError(tl('Content-Type must be application/json'), 415);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > 1024 * 1024) throw new RequestError(tl('Request body is too large'), 413);
+    chunks.push(buffer);
+  }
+  let parsed: unknown;
+  try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown; }
+  catch { throw new RequestError(tl('Invalid JSON request body')); }
+  if (!isRecord(parsed)) throw new RequestError(tl('Validation failed'));
+  return parsed;
+}
+
+function buildApplyDays(draft: StoredSuggestionDraft, store: TripStore): ApplyItineraryDayInput[] {
+  if (draft.routeVerification.status !== 'complete' || draft.daySchedules.status !== 'complete') {
+    throw new RangeError('Only suggestions with complete route estimates and day schedules can be applied.');
+  }
+  if (draft.unresolvedRequiredStops.length) {
+    throw new RangeError('Required stops must be resolved before an itinerary suggestion can be applied.');
+  }
+  const places = new Map(draft.candidates.map(place => [place.id, place]));
+  const schedules = new Map(draft.daySchedules.days.map(day => [day.dayNumber, day.schedule]));
+  const routes = new Map(draft.routeVerification.days.map(day => [day.dayNumber, day]));
+  const savedDays = store.listDays(draft.tripId);
+  return [...draft.suggestion.days].sort((a, b) => a.dayNumber - b.dayNumber).map(day => {
+    const schedule = schedules.get(day.dayNumber);
+    const route = routes.get(day.dayNumber);
+    if (!schedule || !route) throw new RangeError('A suggested day is missing its verified schedule or route.');
+    const scheduledStops = new Map(schedule.stops.map(stop => [stop.stopId, stop]));
+    const stops = day.placeIds.map(placeId => {
+      const place = places.get(placeId);
+      if (!place) throw new RangeError('A suggested place is no longer available in its draft.');
+      const existingStopId = draft.existingStopIdsByPlaceId.get(placeId);
+      const existingStop = existingStopId ? store.getStop(existingStopId) : undefined;
+      const scheduled = scheduledStops.get(placeId);
+      return {
+        placeId,
+        place,
+        ...(existingStopId ? { existingStopId } : {}),
+        durationMinutes: scheduled?.visitDurationMinutes ?? existingStop?.durationMinutes ?? draft.defaultVisitDurationMinutes,
+        ...(scheduled ? { plannedArrival: scheduled.arrivalTime, plannedDeparture: scheduled.departureTime } : {}),
+      };
+    });
+    const routeLegs = route.segments.filter(segment => segment.fromPlaceId || segment.toPlaceId).map((segment, index) => ({
+      order: index + 1,
+      ...(segment.fromPlaceId ? { fromPlaceId: segment.fromPlaceId } : {}),
+      ...(segment.toPlaceId ? { toPlaceId: segment.toPlaceId } : {}),
+      fromLocation: segment.from,
+      toLocation: segment.to,
+      distanceMetres: segment.distanceMetres,
+      durationSeconds: segment.durationSeconds,
+      provider: segment.provider,
+      calculatedAt: segment.calculatedAt,
+      ...(segment.geometry ? { geometry: segment.geometry } : {}),
+    }));
+    const existingDay = savedDays.find(item => item.dayNumber === day.dayNumber);
+    return {
+      dayNumber: day.dayNumber,
+      ...(existingDay?.date ? { date: existingDay.date } : {}),
+      stops,
+      routeLegs,
+    };
+  });
+}
+
+async function handleApplySuggestion(
+  req: IncomingMessage,
+  res: ServerResponse,
+  tripId: string,
+  store: TripStore,
+): Promise<void> {
+  let body: Record<string, unknown>;
+  try { body = await readApplyBody(req); }
+  catch (error) {
+    if (error instanceof RequestError) sendJson(res, error.status, { error: error.message });
+    else throw error;
+    return;
+  }
+  const unknownKeys = Object.keys(body).filter(key => key !== 'draftId' && key !== 'confirmWarnings');
+  if (unknownKeys.length || typeof body.draftId !== 'string' || !body.draftId.trim()
+    || (body.confirmWarnings !== undefined && typeof body.confirmWarnings !== 'boolean')) {
+    sendJson(res, 400, { error: tl('Validation failed') });
+    return;
+  }
+  const draft = getSuggestionDraft(body.draftId);
+  if (!draft || draft.tripId !== tripId) {
+    sendJson(res, 410, { error: tl('The itinerary suggestion draft has expired or is unavailable.') });
+    return;
+  }
+  const currentRevision = store.listRevisions(tripId)[0]?.revisionNumber ?? 0;
+  if (currentRevision !== draft.revisionNumber) {
+    suggestionDrafts.delete(draft.id);
+    sendJson(res, 409, { error: tl('The trip changed after this suggestion was generated. Generate a new suggestion before applying it.') });
+    return;
+  }
+  const requiresConfirmation = draft.routeVerification.withinDailyMax === false
+    || draft.openingHoursChecks.checks.some(check => check.status === 'closed');
+  if (requiresConfirmation && body.confirmWarnings !== true) {
+    sendJson(res, 409, {
+      error: tl('This suggestion has warnings that need confirmation before applying.'),
+      confirmationRequired: true,
+      warnings: [
+        ...(draft.routeVerification.withinDailyMax === false ? [tl('The suggested itinerary exceeds the configured daily driving maximum.')] : []),
+        ...draft.openingHoursChecks.warnings,
+      ],
+    });
+    return;
+  }
+  try {
+    const days = buildApplyDays(draft, store);
+    const snapshot = store.applyItinerarySuggestion(tripId, draft.revisionNumber, days);
+    suggestionDrafts.delete(draft.id);
+    sendJson(res, 200, { snapshot, appliedAt: new Date().toISOString() });
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof TypeError) {
+      sendJson(res, 422, { error: tl('The itinerary suggestion could not be applied safely.') });
+      return;
+    }
+    throw error;
+  }
+}
+
 /**
- * Builds a non-persistent AI suggestion from provider-sourced places and saved stops.
- * Routing feasibility, opening hours and final day schedules are deliberately not asserted here.
+ * Builds a validated AI suggestion draft from provider-sourced places and saved stops.
+ * Applying the returned draft is a separate, explicit operation.
  */
 export async function handleItinerarySuggestionApi(
   req: IncomingMessage,
@@ -84,20 +259,21 @@ export async function handleItinerarySuggestionApi(
   providers: ItinerarySuggestionProviders = {},
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
+  const applyMatch = pathname.match(/^\/api\/trips\/([^/]+)\/apply-suggestion$/);
   const match = pathname.match(/^\/api\/trips\/([^/]+)\/suggest-itinerary$/);
-  if (!match) return false;
+  if (!match && !applyMatch) return false;
   if (req.method !== 'POST') {
     res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
     res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
-  if (!store || !providers.places || !providers.itinerary) {
-    sendJson(res, 503, { error: tl('Internal server error') });
+  if (!store) {
+    sendJson(res, 503, { error: tl('Trip storage is unavailable') });
     return true;
   }
 
   let tripId: string;
-  try { tripId = decodeURIComponent(match[1]); }
+  try { tripId = decodeURIComponent((applyMatch ?? match)![1]); }
   catch {
     sendJson(res, 400, { error: tl('Invalid trip ID') });
     return true;
@@ -105,6 +281,14 @@ export async function handleItinerarySuggestionApi(
   const trip = store.get(tripId);
   if (!trip) {
     sendJson(res, 404, { error: tl('Not found') });
+    return true;
+  }
+  if (applyMatch) {
+    await handleApplySuggestion(req, res, tripId, store);
+    return true;
+  }
+  if (!providers.places || !providers.itinerary) {
+    sendJson(res, 503, { error: tl('Internal server error') });
     return true;
   }
 
@@ -151,15 +335,21 @@ export async function handleItinerarySuggestionApi(
 
     const requiredPlaceIds: string[] = [];
     const savedStopDurations = new Map<string, number>();
+    const existingStopIdsByPlaceId = new Map<string, string>();
     const lockedStops: AiItineraryRequest['lockedStops'] = [];
     for (const day of days) {
       for (const { association, stop } of store.listDayStops(day.id)) {
         const candidate = savedStopCandidate(stop);
-        addCandidate(candidates, candidate.place);
+        if (existingStopIdsByPlaceId.has(candidate.placeId)) {
+          sendJson(res, 422, { error: tl('The saved itinerary contains duplicate place references that cannot be safely regenerated.') });
+          return true;
+        }
+        candidates.set(candidate.placeId, candidate);
         savedStopDurations.set(candidate.placeId, stop.durationMinutes);
-        // Existing stops are preserved by default; explicitly locked stops also retain their exact position.
+        existingStopIdsByPlaceId.set(candidate.placeId, stop.id);
+        // Preserve every existing stop at its current day and position when a suggestion is applied.
         if (!requiredPlaceIds.includes(candidate.placeId)) requiredPlaceIds.push(candidate.placeId);
-        if (association.locked) lockedStops.push({ placeId: candidate.placeId, dayNumber: day.dayNumber, order: association.order });
+        lockedStops.push({ placeId: candidate.placeId, dayNumber: day.dayNumber, order: association.order });
       }
     }
 
@@ -231,7 +421,20 @@ export async function handleItinerarySuggestionApi(
       ...daySchedules.warnings,
       ...openingHoursChecks.warnings,
     ];
+    const draftId = storeSuggestionDraft({
+      tripId,
+      revisionNumber: store.listRevisions(tripId)[0]?.revisionNumber ?? 0,
+      suggestion: validation.value,
+      candidates: [...candidates.values()].map(candidate => candidate.place),
+      existingStopIdsByPlaceId,
+      routeVerification,
+      daySchedules,
+      openingHoursChecks,
+      unresolvedRequiredStops,
+      defaultVisitDurationMinutes,
+    });
     sendJson(res, 200, {
+      draftId,
       suggestion: { ...validation.value, warnings },
       candidates: [...candidates.values()].map(candidate => candidate.place),
       candidateSources,
@@ -244,7 +447,7 @@ export async function handleItinerarySuggestionApi(
     return true;
   } catch (error) {
     if (error instanceof RequestError) {
-      sendJson(res, 400, { error: tl('Validation failed') });
+      sendJson(res, error.status, { error: tl('Validation failed') });
     } else {
       sendJson(res, 502, { error: tl('Internal server error') });
     }

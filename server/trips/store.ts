@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { reorderTripDayStops } from './order.ts';
-import type { Location, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
+import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
 const SCHEMA_VERSION = 4;
@@ -39,6 +39,33 @@ type RevisionRow = {
   reason: string | null; snapshot: string;
 };
 
+export interface ApplyItineraryStopInput {
+  placeId: string;
+  place: Place;
+  existingStopId?: string;
+  durationMinutes: number;
+  plannedArrival?: string;
+  plannedDeparture?: string;
+}
+export interface ApplyItineraryRouteLegInput {
+  order: number;
+  fromPlaceId?: string;
+  toPlaceId?: string;
+  fromLocation: Location;
+  toLocation: Location;
+  distanceMetres: number;
+  durationSeconds: number;
+  provider: string;
+  calculatedAt: string;
+  geometry?: string;
+}
+export interface ApplyItineraryDayInput {
+  dayNumber: number;
+  date?: string;
+  stops: ApplyItineraryStopInput[];
+  routeLegs: ApplyItineraryRouteLegInput[];
+}
+
 export interface TripStore {
   create(input: TripCreateInput): Trip;
   get(id: string): Trip | undefined;
@@ -60,6 +87,7 @@ export interface TripStore {
   removeStopFromDay(tripDayId: string, stopId: string): boolean;
   replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[]): TripDayRouteLeg[];
   listRouteLegs(tripDayId: string): TripDayRouteLeg[];
+  applyItinerarySuggestion(tripId: string, expectedRevisionNumber: number, days: readonly ApplyItineraryDayInput[]): TripSnapshot;
   createRevision(tripId: string, reason?: string): TripRevision;
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
@@ -282,6 +310,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
 
   const insertAssociation = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, locked) VALUES (?, ?, ?, ?, 0)');
   const insertAssociationSnapshot = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, planned_arrival, planned_departure, locked) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const updateAssociationSchedule = db.prepare('UPDATE trip_day_stops SET visit_order = ?, planned_arrival = ?, planned_departure = ? WHERE trip_day_id = ? AND stop_id = ?');
   const selectAssociations = db.prepare('SELECT * FROM trip_day_stops WHERE trip_day_id = ? ORDER BY visit_order ASC, id ASC');
   const deleteAssociation = db.prepare('DELETE FROM trip_day_stops WHERE trip_day_id = ? AND stop_id = ?');
   const offsetOrders = db.prepare('UPDATE trip_day_stops SET visit_order = visit_order + ? WHERE trip_day_id = ?');
@@ -527,6 +556,165 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     listRouteLegs(tripDayId) {
       return (selectRouteLegs.all(tripDayId) as RouteLegRow[]).map(fromRouteLegRow);
+    },
+
+    applyItinerarySuggestion(tripId, expectedRevisionNumber, days) {
+      const tripRow = selectTrip.get(tripId) as TripRow | undefined;
+      if (!tripRow) throw new RangeError('Trip does not exist.');
+      if (!Number.isInteger(expectedRevisionNumber) || expectedRevisionNumber < 0) {
+        throw new TypeError('Expected revision number must be a non-negative whole number.');
+      }
+      const maximum = selectMaxRevision.get(tripId) as { max_revision: number | null };
+      if ((maximum.max_revision ?? 0) !== expectedRevisionNumber) {
+        throw new RangeError('Trip changed after this itinerary suggestion was generated.');
+      }
+      if (!Array.isArray(days) || days.length === 0 || days.length > 366) {
+        throw new RangeError('An applied itinerary must contain between 1 and 366 days.');
+      }
+
+      const dayRows = selectDays.all(tripId) as TripDayRow[];
+      const existingDays = new Map(dayRows.map(row => [row.day_number, row]));
+      const existingAssociations = new Map<string, { dayNumber: number; order: number }>();
+      for (const dayRow of dayRows) {
+        const associations = selectAssociations.all(dayRow.id) as TripDayStopRow[];
+        for (const row of associations) {
+          if (existingAssociations.has(row.stop_id)) {
+            throw new RangeError('A saved stop is associated with multiple trip days and cannot be applied safely.');
+          }
+          existingAssociations.set(row.stop_id, { dayNumber: dayRow.day_number, order: row.visit_order });
+        }
+      }
+
+      const suppliedExisting = new Set<string>();
+      const placeIds = new Set<string>();
+      const dayNumbers = new Set<number>();
+      for (const day of days) {
+        if (!Number.isInteger(day.dayNumber) || day.dayNumber < 1 || day.dayNumber > 366 || dayNumbers.has(day.dayNumber)) {
+          throw new TypeError('Applied itinerary day numbers must be unique whole numbers between 1 and 366.');
+        }
+        dayNumbers.add(day.dayNumber);
+        if (day.date !== undefined && (typeof day.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day.date)
+          || Number.isNaN(Date.parse(day.date + 'T00:00:00.000Z'))
+          || new Date(day.date + 'T00:00:00.000Z').toISOString().slice(0, 10) !== day.date)) {
+          throw new TypeError('Applied itinerary day dates must be real calendar dates.');
+        }
+        if (!Array.isArray(day.stops) || day.stops.length > 100 || !Array.isArray(day.routeLegs) || day.routeLegs.length > 500) {
+          throw new RangeError('Applied itinerary day contains too many stops or route legs.');
+        }
+        const dayPlaceIds = new Set<string>();
+        for (const [index, stop] of day.stops.entries()) {
+          if (typeof stop.placeId !== 'string' || !stop.placeId.trim() || stop.placeId.length > 500
+            || placeIds.has(stop.placeId) || stop.place?.id !== stop.placeId
+            || typeof stop.place.name !== 'string' || !stop.place.name.trim() || stop.place.name.length > 120
+            || !STOP_CATEGORIES.has(stop.place.category) || !validLocation(stop.place.location)
+            || !stop.place.source || typeof stop.place.source.provider !== 'string' || !stop.place.source.provider.trim()
+            || (stop.place.description !== undefined && (typeof stop.place.description !== 'string' || stop.place.description.length > 2000))
+            || !Number.isInteger(stop.durationMinutes) || stop.durationMinutes < 0 || stop.durationMinutes > 1440) {
+            throw new TypeError('Applied itinerary contains an invalid or duplicate place stop.');
+          }
+          if (stop.plannedArrival !== undefined && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(stop.plannedArrival)
+            || stop.plannedDeparture !== undefined && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(stop.plannedDeparture)
+            || (stop.plannedArrival === undefined) !== (stop.plannedDeparture === undefined)) {
+            throw new TypeError('Applied stop schedule times must both use valid 24-hour HH:mm values.');
+          }
+          placeIds.add(stop.placeId);
+          dayPlaceIds.add(stop.placeId);
+          if (stop.existingStopId) {
+            const existing = existingAssociations.get(stop.existingStopId);
+            if (!existing || existing.dayNumber !== day.dayNumber || existing.order !== index + 1
+              || suppliedExisting.has(stop.existingStopId)) {
+              throw new RangeError('Existing saved stops must remain in their original day and order.');
+            }
+            suppliedExisting.add(stop.existingStopId);
+          }
+        }
+        for (const [index, leg] of day.routeLegs.entries()) {
+          if (!Number.isInteger(leg.order) || leg.order !== index + 1
+            || (!leg.fromPlaceId && !leg.toPlaceId)
+            || (leg.fromPlaceId !== undefined && !dayPlaceIds.has(leg.fromPlaceId))
+            || (leg.toPlaceId !== undefined && !dayPlaceIds.has(leg.toPlaceId))
+            || !validLocation(leg.fromLocation) || !validLocation(leg.toLocation)
+            || !Number.isFinite(leg.distanceMetres) || leg.distanceMetres < 0
+            || !Number.isFinite(leg.durationSeconds) || leg.durationSeconds < 0
+            || typeof leg.provider !== 'string' || !leg.provider.trim() || leg.provider.length > 100
+            || typeof leg.calculatedAt !== 'string' || Number.isNaN(Date.parse(leg.calculatedAt))
+            || (leg.geometry !== undefined && (typeof leg.geometry !== 'string' || leg.geometry.length > 200000))) {
+            throw new TypeError('Applied itinerary contains an invalid route leg.');
+          }
+        }
+      }
+      if (suppliedExisting.size !== existingAssociations.size) {
+        throw new RangeError('An applied itinerary must preserve every existing saved stop.');
+      }
+
+      createRevisionSnapshot(tripId, 'Before AI itinerary suggestion was applied');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const stopIdsByPlace = new Map<string, string>();
+        const now = new Date().toISOString();
+        for (const day of [...days].sort((a, b) => a.dayNumber - b.dayNumber)) {
+          let dayRow = existingDays.get(day.dayNumber);
+          if (!dayRow) {
+            const dayId = randomUUID();
+            const date = day.date ?? (tripRow.start_date
+              ? new Date(Date.parse(tripRow.start_date + 'T00:00:00.000Z') + (day.dayNumber - 1) * 86_400_000).toISOString().slice(0, 10)
+              : undefined);
+            insertDay.run(dayId, tripId, day.dayNumber, date ?? null, null, null, '');
+            dayRow = selectDay.get(tripId, dayId) as TripDayRow;
+            existingDays.set(day.dayNumber, dayRow);
+          } else if (day.date !== undefined && day.date !== dayRow.date) {
+            throw new RangeError('An applied suggestion cannot change an existing trip-day date.');
+          }
+
+          const dayId = dayRow.id;
+          const current = selectAssociations.all(dayId) as TripDayStopRow[];
+          if (current.length) {
+            const offset = Math.max(...current.map(item => item.visit_order)) + day.stops.length + 1000;
+            offsetOrders.run(offset, dayId);
+          }
+
+          for (const [index, item] of day.stops.entries()) {
+            let stopId: string;
+            if (item.existingStopId) {
+              stopId = item.existingStopId;
+              updateAssociationSchedule.run(index + 1, item.plannedArrival ?? null, item.plannedDeparture ?? null, dayId, stopId);
+            } else {
+              stopId = randomUUID();
+              insertStop.run(
+                stopId, item.placeId, item.place.name, item.place.category, JSON.stringify(item.place.location),
+                item.place.description ?? null, item.durationMinutes, null, 'generated',
+              );
+              insertAssociationSnapshot.run(
+                randomUUID(), dayId, stopId, index + 1, item.plannedArrival ?? null, item.plannedDeparture ?? null, 0,
+              );
+            }
+            stopIdsByPlace.set(item.placeId, stopId);
+          }
+
+          deleteRouteLegs.run(dayId);
+          for (const leg of day.routeLegs) {
+            const fromStopId = leg.fromPlaceId ? stopIdsByPlace.get(leg.fromPlaceId) : undefined;
+            const toStopId = leg.toPlaceId ? stopIdsByPlace.get(leg.toPlaceId) : undefined;
+            if ((leg.fromPlaceId && !fromStopId) || (leg.toPlaceId && !toStopId)) {
+              throw new RangeError('Applied route leg references a place outside its day.');
+            }
+            insertRouteLeg.run(
+              randomUUID(), dayId, leg.order, fromStopId ?? null, toStopId ?? null,
+              JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
+              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null,
+            );
+          }
+        }
+        updateTrip.run(
+          tripRow.name, tripRow.status, tripRow.start_date, tripRow.end_date, tripRow.start_location,
+          tripRow.end_location, tripRow.preferences, now, tripId,
+        );
+        db.exec('COMMIT');
+        return buildSnapshot(tripId);
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
     createRevision(tripId, reason) {
       return createRevisionSnapshot(tripId, reason);

@@ -533,3 +533,102 @@ test('automatically snapshots the previous state before trip and itinerary mutat
   assert.equal(beforeDayDelete?.snapshot.days[0].stops.length, 1);
   assert.equal(store.listDays(trip.id).length, 0);
 });
+
+test('applies a generated itinerary atomically while preserving saved stops and revision history', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-apply-suggestion-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const trip = store.create(validInput());
+  const day = store.createDay(trip.id, { dayNumber: 1, date: '2027-03-12', notes: 'Keep this note.' });
+  const saved = store.createStop({
+    name: 'Saved lookout', category: 'scenic_lookout',
+    location: { label: 'Saved lookout', latitude: -37.7, longitude: 144.8 },
+    durationMinutes: 30, origin: 'manual',
+  });
+  store.addStopToDay(day.id, saved.id, 1);
+  const expectedRevision = store.listRevisions(trip.id)[0]?.revisionNumber ?? 0;
+  const savedPlaceId = 'saved-stop:' + saved.id;
+  const newPlaceId = 'overpass:node:123';
+  const applied = store.applyItinerarySuggestion(trip.id, expectedRevision, [{
+    dayNumber: 1,
+    date: '2027-03-12',
+    stops: [
+      {
+        placeId: savedPlaceId,
+        place: {
+          id: savedPlaceId, name: saved.name, category: saved.category, location: saved.location,
+          source: { provider: 'saved-stop' },
+        },
+        existingStopId: saved.id,
+        durationMinutes: 30,
+        plannedArrival: '09:10',
+        plannedDeparture: '09:40',
+      },
+      {
+        placeId: newPlaceId,
+        place: {
+          id: newPlaceId, name: 'New waterfall', category: 'attraction',
+          location: { label: 'Waterfall', latitude: -37.71, longitude: 144.81 },
+          source: { provider: 'overpass' },
+        },
+        durationMinutes: 45,
+        plannedArrival: '10:00',
+        plannedDeparture: '10:45',
+      },
+    ],
+    routeLegs: [
+      {
+        order: 1, toPlaceId: savedPlaceId, fromLocation: trip.startLocation, toLocation: saved.location,
+        distanceMetres: 2000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z',
+      },
+      {
+        order: 2, fromPlaceId: savedPlaceId, toPlaceId: newPlaceId, fromLocation: saved.location,
+        toLocation: { label: 'Waterfall', latitude: -37.71, longitude: 144.81 },
+        distanceMetres: 3000, durationSeconds: 900, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z',
+      },
+    ],
+  }]);
+
+  assert.equal(applied.trip.id, trip.id);
+  assert.equal(applied.days[0].day.notes, 'Keep this note.');
+  assert.deepEqual(applied.days[0].stops.map(item => [item.stop.id, item.stop.origin, item.association.order]), [
+    [saved.id, 'manual', 1],
+    [applied.days[0].stops[1].stop.id, 'generated', 2],
+  ]);
+  assert.equal(applied.days[0].stops[0].stop.durationMinutes, 30);
+  assert.equal(applied.days[0].stops[0].association.plannedArrival, '09:10');
+  assert.equal(applied.days[0].stops[1].stop.durationMinutes, 45);
+  assert.equal(applied.days[0].routeLegs.length, 2);
+  assert.equal(applied.days[0].routeLegs[1].fromStopId, saved.id);
+  assert.equal(applied.days[0].routeLegs[1].toStopId, applied.days[0].stops[1].stop.id);
+  assert.equal(store.listRevisions(trip.id)[0]?.revisionNumber, expectedRevision + 1);
+});
+
+test('rejects applying a stale suggestion or one that moves an existing saved stop', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-stale-suggestion-'));
+  const store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const trip = store.create(validInput());
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const saved = store.createStop({
+    name: 'Manual stop', category: 'attraction',
+    location: { label: 'Manual stop', latitude: 1, longitude: 2 },
+    durationMinutes: 20, origin: 'manual',
+  });
+  store.addStopToDay(day.id, saved.id, 1);
+  const expectedRevision = store.listRevisions(trip.id)[0]?.revisionNumber ?? 0;
+  store.createRevision(trip.id, 'Simulate an edit after suggestion generation');
+  const placeId = 'saved-stop:' + saved.id;
+  assert.throws(() => store.applyItinerarySuggestion(trip.id, expectedRevision, [{
+    dayNumber: 1,
+    stops: [{
+      placeId, place: { id: placeId, name: saved.name, category: saved.category, location: saved.location, source: { provider: 'saved-stop' } },
+      existingStopId: saved.id, durationMinutes: 20,
+    }],
+    routeLegs: [],
+  }]), /changed after this itinerary suggestion/i);
+  assert.equal(store.listDayStops(day.id).length, 1);
+  assert.equal(store.listDayStops(day.id)[0].stop.id, saved.id);
+});
