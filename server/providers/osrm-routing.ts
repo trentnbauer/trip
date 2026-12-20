@@ -1,6 +1,7 @@
 import type { Location, RouteLeg } from '../trips/model.ts';
 import type { ProviderResponse, RouteOptions, RoutingProvider } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
+import { ProviderResponseCache } from './response-cache.ts';
 
 export interface OsrmRoutingProviderOptions {
   /** Base URL of an OSRM-compatible routing service. Prefer a self-hosted or contracted endpoint. */
@@ -8,6 +9,9 @@ export interface OsrmRoutingProviderOptions {
   providerName?: string;
   request?: ProviderRequestOptions;
   now?: () => Date;
+  responseCache?: ProviderResponseCache<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>;
+  cacheTtlMs?: number;
+  cacheNow?: () => number;
 }
 interface OsrmRouteResponse {
   code?: unknown;
@@ -39,6 +43,7 @@ export class OsrmRoutingProvider implements RoutingProvider {
   private readonly providerName: string;
   private readonly requestOptions: ProviderRequestOptions;
   private readonly now: () => Date;
+  private readonly responseCache: ProviderResponseCache<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>;
   constructor(options: OsrmRoutingProviderOptions) {
     if (!options || typeof options.baseUrl !== 'string' || !options.baseUrl.trim()) throw new TypeError('An OSRM base URL is required.');
     this.baseUrl = new URL(options.baseUrl);
@@ -47,8 +52,10 @@ export class OsrmRoutingProvider implements RoutingProvider {
     this.providerName = options.providerName?.trim() || 'osrm';
     this.requestOptions = options.request ?? {};
     this.now = options.now ?? (() => new Date());
+    this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs, now: options.cacheNow });
   }
   async route(from: Location, to: Location, options: RouteOptions): Promise<ProviderResponse<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>> {
+    return this.responseCache.getOrLoad(this.providerName + '@' + this.baseUrl.href, 'route', { from, to, options }, async () => {
     validateLocation(from, 'Origin');
     validateLocation(to, 'Destination');
     if (options.avoidTolls) throw new Error('The configured OSRM profile cannot guarantee toll avoidance.');
@@ -68,5 +75,6 @@ export class OsrmRoutingProvider implements RoutingProvider {
       data: { ...route, provider: this.providerName, calculatedAt },
       metadata: { provider: this.providerName, retrievedAt: calculatedAt, attribution: '© OpenStreetMap contributors' },
     };
+    });
   }
 }
