@@ -50,7 +50,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 ### Not started
 
-- [ ] Implement a Nominatim-compatible geocoding provider adapter.
+- [x] Implement a Nominatim-compatible geocoding provider adapter (PR #42).
 - [ ] Implement a places provider adapter.
 - [x] Implement an OSRM-compatible routing provider adapter (PR #41).
 - [ ] Wire provider caching and request execution into geocoding, places and routing adapters with source freshness, attribution and failure handling.
