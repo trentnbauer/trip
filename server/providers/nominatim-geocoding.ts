@@ -1,7 +1,7 @@
 import type { Location } from '../trips/model.ts';
 import type { GeocodingProvider, GeocodingSearch, ProviderResponse } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
-import { ProviderResponseCache } from './response-cache.ts';
+import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
 export interface NominatimGeocodingProviderOptions {
   /** Base URL of a Nominatim-compatible service. No public endpoint is selected automatically. */
@@ -88,7 +88,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
     const limit = input.limit ?? 5;
     if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new RangeError('Nominatim result limits must be between 1 and 10.');
 
-    return this.responseCache.getOrLoad('nominatim@' + this.baseUrl.href, 'search', input, async () => {
+    return this.responseCache.getOrLoad('nominatim:' + createProviderEndpointScope(this.baseUrl), 'search', input, async () => {
     await this.waitForRateLimit();
     const url = new URL('search', this.baseUrl);
     url.searchParams.set('q', input.query.trim());
