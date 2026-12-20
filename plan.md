@@ -62,10 +62,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Render persisted driving-route geometry on the map and align route-leg summaries with their stop endpoints (PR #63).
 - [x] Add a trip settings editor for dates, destination, driving limits, road surface, interests, exclusions, required stops and meal windows (PR #66).
 - [x] Add nearby provider-backed place search to the stop editor, saving provider place references (PR #68).
-
-### In progress or awaiting merge
-
-- [ ] Add Nominatim-backed location search for trip start and destination fields.
+- [x] Add Nominatim-backed location search for trip start and destination fields (PR #70).
 
 ### Not started
 
