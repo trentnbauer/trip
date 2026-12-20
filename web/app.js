@@ -358,13 +358,13 @@ function openFuelEstimate(){
     event.preventDefault();
     const consumption=Number($('fuel-consumption').value),fuelPrice=Number($('fuel-price').value);
     if(!Number.isFinite(consumption)||consumption<=0||!Number.isFinite(fuelPrice)||fuelPrice<0){$('fuel-estimate-error').textContent='Enter a positive consumption value and a non-negative fuel price.';return;}
-    const button=$('fuel-estimate-submit');button.disabled=true;button.textContent='Calculating…';$('fuel-estimate-error').textContent='';
+    const button=$('fuel-estimate-submit'),errorElement=$('fuel-estimate-error'),resultElement=$('fuel-estimate-result');button.disabled=true;button.textContent='Calculating…';errorElement.textContent='';
     try{
       const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));
-      localStorage.setItem(key,JSON.stringify({consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));
+      try{localStorage.setItem(key,JSON.stringify({consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));}catch{}
       const estimate=result.fuelEstimate;
-      $('fuel-estimate-result').innerHTML='<div class="history-item"><strong>Estimated trip fuel</strong><p>'+Number(estimate.distanceKm).toFixed(1)+' km across '+estimate.routeLegCount+' route legs</p><p>'+Number(estimate.estimatedLitres).toFixed(1)+' L estimated fuel</p><p><strong>Estimated cost: '+Number(estimate.estimatedCost).toFixed(2)+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
-    }catch(error){$('fuel-estimate-error').textContent=error.message;}
+      resultElement.innerHTML='<div class="history-item"><strong>Estimated trip fuel</strong><p>'+Number(estimate.distanceKm).toFixed(1)+' km across '+estimate.routeLegCount+' route legs</p><p>'+Number(estimate.estimatedLitres).toFixed(1)+' L estimated fuel</p><p><strong>Estimated cost: '+Number(estimate.estimatedCost).toFixed(2)+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
+    }catch(error){errorElement.textContent=error.message;}
     finally{button.disabled=false;button.textContent='Estimate fuel';}
   });
 }
