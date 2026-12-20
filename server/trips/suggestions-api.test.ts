@@ -89,6 +89,7 @@ test('generates a non-persistent suggestion from real candidates and preserves s
     candidates: Place[];
     candidateSources: Array<{ provider: string }>;
     suggestionMetadata: { provider: string };
+    routeVerification: { status: string; totalDistanceMetres: number; withinDailyMax: boolean | null };
     unresolvedRequiredStops: string[];
   };
   const request = captured();
@@ -103,7 +104,8 @@ test('generates a non-persistent suggestion from real candidates and preserves s
   assert.deepEqual(body.unresolvedRequiredStops, []);
   assert.equal(body.candidateSources[0].provider, 'test-places');
   assert.equal(body.suggestionMetadata.provider, 'test-ai');
-  assert.ok(body.suggestion.warnings.some(warning => warning.includes('Route feasibility')));
+  assert.equal(body.routeVerification.status, 'not_configured');
+  assert.ok(body.suggestion.warnings.some(warning => warning.toLowerCase().includes('route feasibility')));
   assert.equal(body.suggestion.days[0].placeIds.length, 2);
 });
 
@@ -191,4 +193,56 @@ test('looks up named required stops when they are not in the initial candidate s
   assert.ok(request.requiredPlaceIds.includes('osm:node:9'));
   const body = await response.json() as { unresolvedRequiredStops: string[] };
   assert.deepEqual(body.unresolvedRequiredStops, []);
+});
+
+test('adds route estimates and daily driving checks when a routing provider is configured', async t => {
+  let calls = 0;
+  const routing: RoutingProvider = {
+    route: async () => {
+      calls++;
+      return {
+        data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+        metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z', expiresAt: '2026-12-20T00:05:00.000Z' },
+      };
+    },
+  };
+  const { origin, tripId } = await startSuggestionApi(t, { routing });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    routeVerification: { status: string; totalDistanceMetres: number; totalDrivingSeconds: number; withinDailyMax: boolean; days: Array<{ segments: Array<{ metadata: { provider: string } }> }> };
+    suggestion: { warnings: string[] };
+  };
+  assert.equal(calls, 2);
+  assert.equal(body.routeVerification.status, 'complete');
+  assert.equal(body.routeVerification.totalDistanceMetres, 2000);
+  assert.equal(body.routeVerification.totalDrivingSeconds, 1200);
+  assert.equal(body.routeVerification.withinDailyMax, true);
+  assert.equal(body.routeVerification.days[0].segments[0].metadata.provider, 'test-router');
+  assert.ok(body.suggestion.warnings.some(warning => warning.includes('Opening hours')));
+});
+
+test('reports unsupported routing preferences and daily driving limit warnings', async t => {
+  const unsupported: RoutingProvider = {
+    route: async () => { throw new UnsupportedProviderCapabilityError('Unsupported road surface.'); },
+  };
+  const unsupportedApi = await startSuggestionApi(t, { routing: unsupported });
+  const unsupportedResponse = await fetch(unsupportedApi.origin + '/api/trips/' + unsupportedApi.tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(unsupportedResponse.status, 200);
+  const unsupportedBody = await unsupportedResponse.json() as { routeVerification: { status: string }; suggestion: { warnings: string[] } };
+  assert.equal(unsupportedBody.routeVerification.status, 'unsupported');
+  assert.ok(unsupportedBody.suggestion.warnings.some(warning => warning.includes('routing provider')));
+
+  const overLimit: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 20_000, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const limitedApi = await startSuggestionApi(t, { routing: overLimit, dailyDrivingMaxMinutes: 300 });
+  const limitedResponse = await fetch(limitedApi.origin + '/api/trips/' + limitedApi.tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(limitedResponse.status, 200);
+  const limitedBody = await limitedResponse.json() as { routeVerification: { withinDailyMax: boolean }; suggestion: { warnings: string[] } };
+  assert.equal(limitedBody.routeVerification.withinDailyMax, false);
+  assert.ok(limitedBody.suggestion.warnings.some(warning => warning.includes('daily maximum')));
 });
