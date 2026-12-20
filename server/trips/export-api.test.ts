@@ -51,6 +51,32 @@ async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
   return { base: `http://127.0.0.1:${address.port}`, tripId: trip.id };
 }
 
+test('downloads a portable JSON itinerary with days and ordered stops', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.json`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^application\/json/);
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Example-weekend-itinerary.json"');
+  const document = await response.json() as {
+    format: string; formatVersion: number; trip: { name: string };
+    days: Array<{ dayNumber: number; stops: Array<{ stop: { name: string } }> }>;
+  };
+  assert.equal(document.format, 'trip-itinerary');
+  assert.equal(document.formatVersion, 1);
+  assert.equal(document.trip.name, 'Example / weekend');
+  assert.deepEqual(document.days.map(day => [day.dayNumber, day.stops[0].stop.name]), [
+    [1, 'First lookout'], [2, 'Second cafe'],
+  ]);
+});
+
+test('exports only selected days in portable JSON', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.json?days=2`);
+  assert.equal(response.status, 200);
+  const document = await response.json() as { days: Array<{ dayNumber: number }> };
+  assert.deepEqual(document.days.map(day => day.dayNumber), [2]);
+});
+
 test('downloads Google My Maps CSV with the ordered trip stops', async t => {
   const { base, tripId } = await startApi(t);
   const response = await fetch(`${base}/api/trips/${tripId}/exports/google-maps.csv`);
