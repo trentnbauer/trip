@@ -54,7 +54,7 @@ Make a saved trip useful in the car, on a phone.
 
 - [x] **Mark a trip done — backend.** Persist start, complete and reopen transitions; retain completion history and a plan revision; record visited/skipped stops and distance from a GPX track, odometer readings or planned route (PRs #136, #142, #150, #151).
 - [x] **Mark a trip done — UI.** Offer completion after the end date and add start, early-complete and reopen controls to the planner (PR #159).
-- [x] **Photos — backend upload and storage.** Extract bounded JPEG EXIF metadata, validate JPEG/PNG/WebP uploads, store originals and metadata in SQLite, and include them in normal backups (PRs #135, #138, #143).
+- [x] **Photos — backend upload and storage.** Validate JPEG/PNG/WebP uploads, extract bounded JPEG EXIF metadata (verified against a real Nikon COOLPIX P6000 sample), store originals and metadata in SQLite, and include them in normal backups (PRs #135, #138, #143, #186).
 - [x] **Photos — GPS placement foundation.** Match geotagged photos conservatively to nearby visited stops; allow explicit day/stop association (PRs #139, #143).
 - [x] **Recorded track — backend.** Parse and validate GPX, persist the original file and measurements in SQLite/backups, and use the latest track's distance and timestamps when completing a trip (PRs #150, #151).
 - [x] **Trip journal — text backend.** Persist day-associated journal entries with create/list/update/delete/search APIs and backup coverage (PRs #137, #141).
@@ -132,7 +132,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - **#111** Restyle and settings: done in PRs #112 and #113; what is left is in Phase 1.
 - **#127** Record completed trips: backend done (PRs #136, #142, #150, #151), screens done (PR #159). Can be closed.
 - **#128** Trip journal storage and API: done (PRs #137, #141). The journal screens are in Phase 3. Can be closed.
-- **#129** Photo upload and EXIF: done except thumbnails (PRs #135, #138, #139, #143). Thumbnails are in Phase 3; close the issue once they ship.
+- **#129** Photo upload and EXIF: implementation complete (PRs #135, #138, #139, #143, #172, #186), including bounded thumbnails, backup coverage, privacy documentation and a real camera EXIF fixture. Close after #186 merges.
 
 ## Done so far
 

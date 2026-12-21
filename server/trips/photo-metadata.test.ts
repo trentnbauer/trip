@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readJpegExif } from './photo-metadata.ts';
 
@@ -49,4 +50,14 @@ test('rejects invalid calendar dates and malformed EXIF safely', () => {
 test('distinguishes non-JPEG input and JPEG files without EXIF', () => {
   assert.equal(readJpegExif(Buffer.from('not a jpeg')), null);
   assert.deepEqual(readJpegExif(Buffer.from([0xff, 0xd8, 0xff, 0xd9])), {});
+});
+
+test('reads real camera EXIF date, GPS coordinates and orientation from a Nikon Coolpix P6000 JPEG', () => {
+  const sample = readFileSync(new URL('../../test/fixtures/exif/DSCN0010.jpg', import.meta.url));
+  assert.deepEqual(readJpegExif(sample), {
+    takenAt: '2008-10-22T16:28:39',
+    latitude: 43.46744833333334,
+    longitude: 11.885126666663888,
+    orientation: 1,
+  });
 });
