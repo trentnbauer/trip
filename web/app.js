@@ -18,8 +18,52 @@ function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===d
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trips-view').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));render();fitRoute(); }
-function render(){ renderFilters();renderSidebar();renderMap(); }
+async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);render();fitRoute(); }
+function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
+const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
+// Planned → under way → done, and back again. Hidden when the server has no completion store.
+function renderLifecycle(){
+  const box=$('trip-lifecycle'),life=state.lifecycle,trip=state.trip;
+  if(!trip||!life){box.classList.add('hidden');return;}
+  box.classList.remove('hidden');
+  const day=iso=>new Date(iso).toLocaleDateString();
+  const button=(id,label,kind='secondary-button')=>'<button id="'+id+'" class="'+kind+'">'+esc(tl(label))+'</button>';
+  let text,buttons='';
+  if(life.phase==='completed'){
+    const o=life.outcome,total=o?.stops?.length||0,visited=o?.stops?.filter(s=>s.outcome==='visited').length||0;
+    text='<strong>'+esc(life.completedAt?tl('Done on {date}.',{date:day(life.completedAt)}):tl('Done.'))+'</strong>'
+      +(o?.distanceMetres!==undefined&&distanceSources[o.distanceSource]?' '+esc(tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])})):'')
+      +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'');
+    buttons=button('lifecycle-reopen','Reopen');
+  }else if(life.phase==='archived'){text=esc(tl('This trip is archived.'));}
+  else if(life.phase==='underway'){
+    text='<strong>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+'</strong>';
+    buttons=button('lifecycle-complete','Mark trip done','primary-button');
+  }else{
+    const over=trip.endDate&&trip.endDate<localToday();
+    text=esc(over?tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'):tl('Not started yet.'));
+    buttons=over?button('lifecycle-complete','Mark trip done','primary-button'):button('lifecycle-start','Start trip')+button('lifecycle-complete','Mark trip done');
+  }
+  box.innerHTML='<p>'+text+'</p>'+(buttons?'<div class="lifecycle-actions">'+buttons+'</div>':'');
+  $('lifecycle-start')?.addEventListener('click',()=>startTrip().catch(err=>toast(err.message)));
+  $('lifecycle-complete')?.addEventListener('click',openCompleteTrip);
+  $('lifecycle-reopen')?.addEventListener('click',()=>reopenTrip().catch(err=>toast(err.message)));
+}
+const lifecycleUrl=action=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/'+action;
+async function startTrip(){await api(lifecycleUrl('start'),json('POST',{}));await loadTrips();toast('Trip started. Have a good drive.');}
+function openCompleteTrip(){
+  openEditor('Mark trip done',[
+    {name:'startOdometer',label:'Odometer at the start',type:'number',step:'any'},
+    {name:'endOdometer',label:'Odometer at the end',type:'number',step:'any'},
+    {name:'odometerUnit',label:'Odometer unit',type:'select',value:'km',options:[{value:'km',label:'Kilometres'},{value:'mi',label:'Miles'}]}],
+  async v=>{
+    if((v.startOdometer==='')!==(v.endOdometer===''))throw new Error(tl('Enter both odometer readings, or neither.'));
+    const body=v.startOdometer===''?{}:{startOdometer:Number(v.startOdometer),endOdometer:Number(v.endOdometer),odometerUnit:v.odometerUnit};
+    await api(lifecycleUrl('complete'),json('POST',body));await loadTrips();toast('Trip marked done.');
+  },'<p class="field full muted">'+esc(tl('Stops you did not mark visited are recorded as skipped. The distance comes from a recorded track if there is one, then the odometer readings, then the planned route. Your plan is not changed.'))+'</p>');
+}
+async function reopenTrip(){if(!(await askConfirm('Reopen this trip?',tl('It goes back to planned so you can change it. The record of the finished drive is kept in its history.'),'Reopen',false)))return;await api(lifecycleUrl('reopen'),json('POST',{}));await loadTrips();toast('Trip reopened.');}
 function renderFilters(){const html=['<button class="day-filter '+(state.filter==='all'?'active':'')+'" data-day="all">All days</button>'];state.days.forEach((d,i)=>html.push('<button class="day-filter '+(state.filter===d.id?'active':'')+'" data-day="'+esc(d.id)+'">Day '+(i+1)+'</button>'));$('day-filters').innerHTML=html.join('');$('day-filters').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.day;state.selected=null;render();fitRoute();}));}
 function legSummary(leg){const text=fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds);return leg.provider==='straight-line'?tl('≈ {estimate} · straight line',{estimate:text}):text;}
 // Recalculates driving legs for a day and the next one, which starts where this one ends. Never blocks the edit that caused it.
