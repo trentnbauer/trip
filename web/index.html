@@ -26,19 +26,13 @@
       <div class="trip-picker"><button id="trip-switch" class="trip-switch" title="All trips" aria-haspopup="menu" aria-expanded="false" aria-controls="trip-menu"><span id="trip-switch-name">Trips</span> ▾</button><div id="trip-menu" class="trip-menu hidden" role="menu" aria-label="Trips"></div><button id="new-trip" class="icon-button" title="New trip" aria-label="New trip">＋</button><button id="duplicate-trip" class="icon-button" title="Duplicate selected trip" aria-label="Duplicate selected trip" disabled>⧉</button></div>
       <nav id="day-filters" class="day-filters" aria-label="Filter by day"></nav>
       <div class="top-actions">
-        <button id="share-button" class="subtle-button" title="Who can see this trip">👥 <span>Share</span></button>
-        <button id="today-button" class="subtle-button" title="Today: the next stop and when to leave">☀ <span>Today</span></button>
         <button id="drive-button" class="subtle-button drive-button" title="Driving mode: a compass to the next stop">▲ <span>Drive</span></button>
-        <button id="gmaps-button" class="subtle-button" title="Open this trip in Google Maps">↗ <span>Google Maps</span></button>
-        <button id="trip-settings" class="subtle-button" title="Trip settings">✎ <span>Trip settings</span></button>
-        <button id="ai-button" class="subtle-button" title="AI suggestions">✦ <span>AI ideas</span></button>
-        <button id="photos-button" class="subtle-button" title="Photos on this trip">📷 <span>Photos</span></button>
-        <button id="journal-button" class="subtle-button" title="Finished trips and their photos">▤ <span>Journal</span></button>
-        <button id="history-button" class="subtle-button">◷ <span>History</span></button>
-        <button id="export-button" class="subtle-button">⇧ <span>Export</span></button>
-        <button id="checklist-button" class="subtle-button" title="Checklist">☑ <span>Checklist</span></button>
-        <button id="track-button" class="subtle-button" title="Recorded tracks: the route you actually drove">⤳ <span>Track</span></button>
-        <button id="fuel-button" class="subtle-button" title="Fuel estimate">⛽ <span>Fuel</span></button>
+        <button id="today-button" class="subtle-button" title="Today: the next stop and when to leave">☀ <span>Today</span></button>
+        <div class="tool-menu"><button class="subtle-button menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="plan-menu">✎ <span class="menu-label"><span>Plan</span> ▾</span></button><div id="plan-menu" class="trip-menu tool-menu-list hidden" role="menu" aria-label="Plan"><button id="trip-settings" class="menu-item" role="menuitem">✎ <span>Trip settings</span></button><button id="ai-button" class="menu-item" role="menuitem" title="AI suggestions">✦ <span>AI ideas</span></button><button id="checklist-button" class="menu-item" role="menuitem">☑ <span>Checklist</span></button><button id="fuel-button" class="menu-item" role="menuitem" title="Fuel estimate">⛽ <span>Fuel</span></button></div></div>
+        <div class="tool-menu"><button class="subtle-button menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="memories-menu">▤ <span class="menu-label"><span>Memories</span> ▾</span></button><div id="memories-menu" class="trip-menu tool-menu-list hidden" role="menu" aria-label="Memories"><button id="photos-button" class="menu-item" role="menuitem" title="Photos on this trip">📷 <span>Photos</span></button><button id="journal-button" class="menu-item" role="menuitem" title="Finished trips and their photos">▤ <span>Journal</span></button><button id="track-button" class="menu-item" role="menuitem" title="Recorded tracks: the route you actually drove">⤳ <span>Track</span></button><button id="history-button" class="menu-item" role="menuitem">◷ <span>History</span></button></div></div>
+        <div class="tool-menu"><button class="subtle-button menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu">↗ <span class="menu-label"><span>Share</span> ▾</span></button><div id="share-menu" class="trip-menu tool-menu-list hidden" role="menu" aria-label="Share"><button id="share-button" class="menu-item" role="menuitem" title="Who can see this trip">👥 <span>Who can see it</span></button><button id="gmaps-button" class="menu-item" role="menuitem" title="Open this trip in Google Maps">↗ <span>Google Maps</span></button><button id="export-button" class="menu-item" role="menuitem">⇧ <span>Export</span></button></div></div>
+      </div>
+      <div class="top-prefs">
         <button id="theme-button" class="icon-button" title="Toggle theme" aria-label="Toggle theme">◐</button>
         <button id="settings-button" class="icon-button" title="Settings" aria-label="Settings">⚙</button>
       </div>
