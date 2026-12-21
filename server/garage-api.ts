@@ -23,6 +23,7 @@ export async function handleGarageAdminApi(req: IncomingMessage, res: ServerResp
     if (path === '/api/admin/garage/status' && req.method === 'GET') { send(res, 200, service.status()); return true; }
     if (path === '/api/admin/garage/test' && req.method === 'POST') { send(res, 200, await service.test()); return true; }
     if (path === '/api/admin/garage/cars' && req.method === 'GET') { send(res, 200, { cars: await service.cars() }); return true; }
+    // Garage's public API does not expose its global unit setting, so callers must supply it.
     const fuel = /^\/api\/admin\/garage\/cars\/([^/]+)\/fuel-summary$/.exec(path);
     if (fuel && req.method === 'GET') {
       let id: string;
