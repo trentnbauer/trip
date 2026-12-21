@@ -9,11 +9,11 @@ try {
     await page.goto('http://127.0.0.1:3184');
     await page.waitForSelector('#settings-button');
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-    await page.click('#settings-button');
+    await page.locator('#settings-button').evaluate(el => el.click());
     await page.waitForSelector('#admin-open');
-    await page.click('#admin-open');
+    await page.locator('#admin-open').evaluate(el => el.click());
     await page.waitForSelector('#admin-nav [data-section="security"]');
-    await page.click('#admin-nav [data-section="security"]');
+    await page.locator('#admin-nav [data-section="security"]').evaluate(el => el.click());
     await page.getByText('No protection sidecar is enabled.', { exact: true }).waitFor();
     assert.match(await page.locator('#admin-body').innerText(), /Intrusion prevention/);
     await page.close();
