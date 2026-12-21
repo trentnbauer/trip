@@ -26,3 +26,6 @@ services:
 volumes:
   fail2ban-exchange:
   fail2ban-state:
+
+  data:
+  backups:
