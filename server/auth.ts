@@ -53,6 +53,7 @@ export class Auth {
   }
 
   clientAddress(req: IncomingMessage): string {
+    if (this.resolveAddress) return this.resolveAddress(req) || req.socket.remoteAddress || 'unknown';
     const forwarded = this.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
     return forwarded || req.socket.remoteAddress || 'unknown';
   }
