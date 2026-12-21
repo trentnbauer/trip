@@ -56,7 +56,8 @@ jobs:
             echo "Screenshots are already up to date."
           else
             git commit -m "Refresh README screenshots [skip ci]"
-            git push origin HEAD:main
+            # Main requires PRs; publish generated files to a review branch instead.
+            git push --force origin HEAD:refs/heads/docs/readme-screenshots-generated
           fi
       - uses: actions/upload-artifact@v7
         with:
