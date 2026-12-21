@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -32,7 +32,7 @@ type TripDayStopRow = {
 type RouteLegRow = {
   id: string; trip_day_id: string; leg_order: number; from_stop_id: string | null; to_stop_id: string | null;
   from_location: string; to_location: string; distance_metres: number; duration_seconds: number;
-  provider: string; calculated_at: string; geometry: string | null;
+  provider: string; calculated_at: string; geometry: string | null; toll_metres?: number | null;
 };
 type ChecklistItemRow = {
   id: string; trip_id: string; text: string; item_order: number; completed_at: string | null; created_at: string; updated_at: string;
@@ -61,6 +61,7 @@ export interface ApplyItineraryRouteLegInput {
   provider: string;
   calculatedAt: string;
   geometry?: string;
+  tollMetres?: number;
 }
 export interface ApplyItineraryDayInput {
   dayNumber: number;
@@ -306,7 +307,17 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 10) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE trip_day_route_legs ADD COLUMN toll_metres REAL;
+      PRAGMA user_version = 10;
+      COMMIT;
+    `);
+  }
 }
+/** How far a leg runs on toll roads, when the router said; anything else is stored as unknown. */
+const tollMetresOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 
 function fromChecklistItemRow(row: ChecklistItemRow): TripChecklistItem {
   return {
@@ -376,6 +387,7 @@ function fromRouteLegRow(row: RouteLegRow): TripDayRouteLeg {
     provider: row.provider,
     calculatedAt: row.calculated_at,
     ...(row.geometry ? { geometry: row.geometry } : {}),
+    ...(row.toll_metres != null ? { tollMetres: row.toll_metres } : {}),
   };
 }
 
@@ -433,8 +445,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const deleteRouteLegs = db.prepare('DELETE FROM trip_day_route_legs WHERE trip_day_id = ?');
   const insertRouteLeg = db.prepare(`INSERT INTO trip_day_route_legs
     (id, trip_day_id, leg_order, from_stop_id, to_stop_id, from_location, to_location,
-     distance_metres, duration_seconds, provider, calculated_at, geometry)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+     distance_metres, duration_seconds, provider, calculated_at, geometry, toll_metres)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const selectRouteLegs = db.prepare('SELECT * FROM trip_day_route_legs WHERE trip_day_id = ? ORDER BY leg_order ASC');
   const insertRevision = db.prepare('INSERT INTO trip_revisions (id, trip_id, revision_number, created_at, reason, snapshot) VALUES (?, ?, ?, ?, ?, ?)');
   const selectRevision = db.prepare('SELECT * FROM trip_revisions WHERE trip_id = ? AND id = ?');
@@ -561,7 +573,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             insertRouteLeg.run(
               randomUUID(), dayId, leg.order, fromStopId ?? null, toStopId ?? null,
               JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
-              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null,
+              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null, tollMetresOrNull(leg.tollMetres),
             );
           }
         }
@@ -758,7 +770,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           insertRouteLeg.run(
             randomUUID(), tripDayId, leg.order, leg.fromStopId ?? null, leg.toStopId ?? null,
             JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
-            leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null,
+            leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null, tollMetresOrNull(leg.tollMetres),
           );
         }
         db.exec('COMMIT');
@@ -969,7 +981,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             insertRouteLeg.run(
               randomUUID(), dayId, leg.order, fromStopId ?? null, toStopId ?? null,
               JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
-              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null,
+              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null, tollMetresOrNull(leg.tollMetres),
             );
           }
         }
@@ -1070,7 +1082,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             insertRouteLeg.run(
               leg.id, day.id, leg.order, leg.fromStopId ?? null, leg.toStopId ?? null,
               JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
-              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null,
+              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null, tollMetresOrNull(leg.tollMetres),
             );
           }
         }

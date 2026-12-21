@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OsrmRoutingProvider } from './osrm-routing.ts';
+import { OsrmRoutingProvider, tollMetres } from './osrm-routing.ts';
 import { UnsupportedProviderCapabilityError } from './contracts.ts';
 import type { Location } from '../trips/model.ts';
 const origin: Location = { label: 'Origin', latitude: -37.8136, longitude: 144.9631 };
@@ -154,4 +154,15 @@ test('returns turn steps for driving mode and drops malformed ones', async () =>
     { type: 'turn', modifier: 'right', name: 'Bellarine Hwy', distanceMetres: 500, at: [-38.25, 144.65] },
     { type: 'roundabout', modifier: 'left', exit: 2, name: '', distanceMetres: 0, at: [-38.24, 144.64] },
   ]);
+});
+
+test('counts the metres of steps that pass a toll intersection', async () => {
+  const step = (distance: number, classes?: string[]) => ({ distance, maneuver: { type: 'turn', location: [144.9, -37.8] }, intersections: [{ ...(classes ? { classes } : {}) }] });
+  const legs = [{ steps: [step(1000), step(2500.4, ['motorway', 'toll']), step(300, ['toll']), step(200, ['ferry'])] }];
+  assert.equal(tollMetres(legs), 2800);
+  assert.equal(tollMetres([{ steps: [step(500), step(100, ['motorway'])] }]), 0);
+  assert.equal(tollMetres([{ steps: [step(500)] }]), undefined, 'a router that sends no classes says nothing');
+  assert.equal(tollMetres([{}]), undefined);
+  const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'Ok', routes: [{ distance: 4000, duration: 300, geometry: 'g', legs }] }) } });
+  assert.equal((await provider.route(origin, destination, options)).data.tollMetres, 2800);
 });

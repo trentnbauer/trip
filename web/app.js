@@ -92,6 +92,12 @@ function rangeWarning(leg){
   const v=tripVehicle(),km=Number(v?.rangeKm);
   return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc(tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}))+'</span>':'';
 }
+// Toll roads a leg uses, from the router's step classes; unknown (no tollMetres) shows nothing.
+function tollNote(leg){
+  if(!(leg.tollMetres>0))return '';
+  const distance=fmtDist(leg.tollMetres);
+  return '<span class="leg-warn" role="note">'+esc(prefs.avoidTolls?tl('Uses {distance} of toll road: the routing server found no way around it.',{distance}):tl('Uses {distance} of toll road.',{distance}))+'</span>';
+}
 // Route alternatives: other ways between a leg's two ends, drawn on the map; picking one saves it as the leg.
 const ALT_COLOURS=['#2f63e0','#d9480f','#0f8a5f'];
 const altButton=(leg,day)=>' <button class="text-button alt-button" data-alt-leg="'+esc(leg.id)+'" data-alt-day="'+esc(day.id)+'">'+esc(tl('Other routes'))+'</button>';
@@ -182,14 +188,14 @@ function renderSidebar(){
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
       const incoming=legs.find(leg=>leg.toStopId===s.id);
-      if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+altButton(incoming,day)+rangeWarning(incoming)+'</div>');
+      if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+altButton(incoming,day)+rangeWarning(incoming)+tollNote(incoming)+'</div>');
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
       html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
-    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(tl('Return'))+' · '+legSummary(returnLeg)+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+'</div>');
+    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(tl('Return'))+' · '+legSummary(returnLeg)+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+tollNote(returnLeg)+'</div>');
   }
   $('stop-list').innerHTML=html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>';
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));

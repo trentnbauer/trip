@@ -70,3 +70,10 @@ test('rejects unknown route leg fields and malformed stop IDs', () => {
     assert.ok(result.issues.some(issue => issue.path === 'legs[0].fromStopId'));
   }
 });
+
+test('keeps a leg toll distance and rejects a nonsense one', () => {
+  const ok = parseRouteLegsReplace({ legs: [{ ...validLeg(1), tollMetres: 1800 }] });
+  assert.equal(ok.ok && ok.value.legs[0].tollMetres, 1800);
+  assert.equal(parseRouteLegsReplace({ legs: [{ ...validLeg(1), tollMetres: -1 }] }).ok, false);
+  assert.equal(parseRouteLegsReplace({ legs: [{ ...validLeg(1), tollMetres: 'lots' }] }).ok, false);
+});
