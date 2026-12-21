@@ -139,6 +139,12 @@ Trip works on its own, and Garage stays optional (§10). When an admin connects 
 - [ ] **What falls due during the trip.** Garage reminders due by distance within the trip's distance plus a margin, or by date before the trip ends, are added to the checklist as "due during this trip". For example, an oil change due in 25 km before a 250 km trip. The margin is a setting.
 - [ ] **After the trip, back to Garage.** When a trip is marked done, offer to send the odometer reading to Garage. Fill-ups logged during the trip can also be sent. Each is shown before it is sent.
 - [ ] **Trip journal tab in Garage.** A change in the Garage repository: a car's page gets a Trip journal tab, which opens Trip's journal filtered to that car (`/journal?car=<Garage car id>`). Trip lists the done trips for a car. Garage learns Trip's address from its own settings.
+- [ ] **Changes on Garage's side**, so Trip doesn't have to work things out from raw records. Garage is ours to change:
+  - each reminder's remaining distance and days, as Garage itself works them out;
+  - a fuel summary per car: recent economy, the last price paid per grade, and units;
+  - a web link for each job and reminder;
+  - a "changed since" query or a webhook, so closed jobs reach Trip without polling;
+  - an API key that can only read, plus write odometer readings and fill-ups.
 - [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
 
 ### In progress or awaiting merge
