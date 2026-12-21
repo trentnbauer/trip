@@ -87,6 +87,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add GPX export for ordered trip-day route points (PR #95).
 - [x] Add provider-backed route alternatives and a comparison API for route choices (PR #93).
 - [x] Add GPX, iCalendar and JSON downloads, per-day export and a trip checklist to the planner; restore the missing stop-removal confirmation and replace the CARTO basemap that now requires an API key.
+- [x] Restyle the planner to match Garage and add a personal Settings page (units, vehicle, planning defaults, meal windows, tolls, theme, accent).
 
 ### In progress or awaiting merge
 

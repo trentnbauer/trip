@@ -12,6 +12,7 @@
 - [Route legs API](Route-Legs-API)
 - [Checklist API](Checklist-API)
 - [Progress API](Progress-API)
+- [Settings](Settings)
 - [Environment variables](Environment-variables)
 - [Versions and releases](Versions-and-releases)
 - [Translating](Translating)

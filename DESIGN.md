@@ -46,4 +46,7 @@ Check visible changes in the real app, in both themes, with long names and on a 
 
 ## App-specific
 
-Add this app's own screens and patterns here.
+- **Look:** follows Garage. Neutral greys (near-black in dark, warm off-white in light), Geist for text, Newsreader for page and panel titles, JetBrains Mono for small uppercase labels and stats. Controls are pills; cards and panels have 20px corners.
+- **Accent:** `--accent` with `--accent-fg` for text on it. The person can pick one in Settings; light accents get dark text.
+- **Planner:** the map fills the screen; the itinerary panel, toolbar and tool drawers float over it. The map tiles are darkened in the dark theme.
+- **Settings:** a full-screen page in Garage's layout: title with a back button, "Saved automatically" label, two columns of cards with segmented controls, switches and labelled fields. One column on a phone.
