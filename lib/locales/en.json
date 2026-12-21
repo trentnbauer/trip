@@ -153,6 +153,7 @@
   "The {meal} stop on day {dayNumber} arrives at {arrivalTime}, outside the {windowStart}–{windowEnd} window.": "The {meal} stop on day {dayNumber} arrives at {arrivalTime}, outside the {windowStart}–{windowEnd} window.",
   "The configured routing provider cannot honour the trip road-surface preference.": "The configured routing provider cannot honour the trip road-surface preference.",
   "The existing itinerary contains too many stops to generate safely in one request.": "The existing itinerary contains too many stops to generate safely in one request.",
+  "The first backup has not run yet.": "The first backup has not run yet.",
   "The itinerary suggestion could not be applied safely.": "The itinerary suggestion could not be applied safely.",
   "The itinerary suggestion draft has expired or is unavailable.": "The itinerary suggestion draft has expired or is unavailable.",
   "The latest 100 sign-ins, settings changes, IP bans and backup events. Secret values are not recorded.": "The latest 100 sign-ins, settings changes, IP bans and backup events. Secret values are not recorded.",
