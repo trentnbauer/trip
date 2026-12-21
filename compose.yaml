@@ -28,9 +28,6 @@ services:
       TURNSTILE_FAILURE_ACTION: ${TURNSTILE_FAILURE_ACTION:-pass}
       TURNSTILE_DISABLE: ${TURNSTILE_DISABLE:-false}
       BACKUP_DIR: /backups
-      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
       BACKUP_STATUS_DIR: /backup-status
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
@@ -68,6 +65,9 @@ services:
       TZ: ${TZ:-Etc/UTC}
       DATA_DIR: /data
       BACKUP_DIR: /backups
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
     depends_on:
       app:
         condition: service_healthy
@@ -95,8 +95,8 @@ services:
           state=failed; echo "Remote backup copy failed; retrying in one hour" >&2;
         fi;
         tmp=/status/remote-copy-status.tmp;
-        { printf 'status=%s\\nlastAttemptAt=%s\\n' "$state" "$attempt"; if [ -n "$last_success" ]; then printf 'lastSuccessAt=%s\\n' "$last_success"; fi; } > "$tmp";
-        mv "$tmp" /status/remote-copy-status;
+        { printf 'status=%s\nlastAttemptAt=%s\n' "$state" "$attempt"; if [ -n "$last_success" ]; then printf 'lastSuccessAt=%s\n' "$last_success"; fi; } > "$tmp";
+        mv "${dollar}tmp" /status/remote-copy-status;
         sleep 3600;
       done
     init: true
