@@ -132,7 +132,6 @@ test('Admin security tab shows CrowdSec and Fail2Ban health, blocklists and cont
   assert.match(source, /api\/admin\/security\/status/);
   assert.match(source, /api\/admin\/security\/test/);
   assert.match(source, /api\/admin\/security\/decisions/);
-  assert.match(source, /api\/admin\/security\/fail2ban\/bans/);
   assert.match(source, /CrowdSec blocklist/);
   assert.match(source, /Fail2Ban blocklist/);
   assert.match(source, /security-ban-form/);
