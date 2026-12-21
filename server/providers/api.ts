@@ -184,9 +184,9 @@ export async function handleProviderApi(
       result = await providers.weather!.forecast(at, date);
     }
     else if (operation === 'unsealed-roads') {
-      const box = parseBoundingBox(body);
+      const area = isRecord(body) && 'path' in body ? parsePath(body) : parseBoundingBox(body);
       if (!providers.places!.unsealedRoads) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list unsealed roads.');
-      result = await providers.places!.unsealedRoads(box);
+      result = await providers.places!.unsealedRoads(area);
     }
     else if (operation === 'fuel-stations') {
       const path = parsePath(body);

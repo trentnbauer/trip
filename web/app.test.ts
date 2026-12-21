@@ -365,3 +365,19 @@ test('places to stay are offered nearest first, a dozen at most', async () => {
   assert.ok(Math.abs(out[0].metres - 1112) < 5);
   assert.equal((ctx.nearestFirst as Function)(Array.from({ length: 20 }, (_, i) => place('P' + i, -37.8 - i / 100)), at).length, 12);
 });
+
+test('unsealed distance counts roads the route runs along, not ones it only crosses', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));
+  const fn = (key: string) => { const start = source.indexOf(key); return source.slice(start, source.indexOf('\n}\n', start) + 2); };
+  const ctx: Record<string, unknown> = {};
+  runInNewContext([line('const toRad='), line('function metresBetween('), line('const pt='), fn('function metresToSegment('), fn('function unsealedMetres(')].join('\n') + ';this.f=unsealedMetres;', ctx);
+  // A route due east along latitude -37, a point every ~880 m (0.01°).
+  const path = Array.from({ length: 11 }, (_, i) => [-37, 144 + i / 100]);
+  const along = { points: [[-37.0001, 144.02], [-37.0001, 144.06]] };
+  const across = { points: [[-37.01, 144.08], [-36.99, 144.08]] };
+  const f = ctx.f as Function;
+  assert.ok(Math.abs(f(path, [along]) - 4 * 889) < 20, 'four steps along the gravel road');
+  assert.equal(f(path, [across]), 0, 'a crossing road touches one point only');
+  assert.equal(f(path, []), 0);
+});

@@ -210,10 +210,11 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
   }
 
-  /** Unsealed roads in a box: surfaces OpenStreetMap marks as unpaved, and tracks with no surface given. */
-  async unsealedRoads(box: BoundingBox): Promise<ProviderResponse<UnsealedRoad[]>> {
-    const b = `${box.south},${box.west},${box.north},${box.east}`;
-    const query = `[out:json][timeout:20];(way["highway"]["surface"~"^(unpaved|gravel|fine_gravel|dirt|earth|ground|compacted|sand|mud|grass|pebblestone)$"](${b});way["highway"="track"][!"surface"](${b}););out tags geom 400;`;
+  /** Unsealed roads in a box, or within 1 km of a path: surfaces OpenStreetMap marks as unpaved, and tracks with no surface given. */
+  async unsealedRoads(area: BoundingBox | Array<[number, number]>): Promise<ProviderResponse<UnsealedRoad[]>> {
+    const b = Array.isArray(area) ? 'around:1000,' + area.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') : `${area.south},${area.west},${area.north},${area.east}`;
+    const max = Array.isArray(area) ? 1500 : 400;
+    const query = `[out:json][timeout:25];(way["highway"]["surface"~"^(unpaved|gravel|fine_gravel|dirt|earth|ground|compacted|sand|mud|grass|pebblestone)$"](${b});way["highway"="track"][!"surface"](${b}););out tags geom ${max};`;
     await this.waitForRateLimit();
     const response = await requestProvider(this.endpoint, {
       method: 'POST',
@@ -225,7 +226,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
     const elements = payload && typeof payload === 'object' && Array.isArray((payload as ResponseData).elements) ? (payload as ResponseData).elements as unknown[] : [];
     const roads: UnsealedRoad[] = [];
-    for (const element of elements.slice(0, 400)) {
+    for (const element of elements.slice(0, max)) {
       const e = element as { tags?: Record<string, unknown>; geometry?: unknown };
       if (!Array.isArray(e.geometry)) continue;
       const points = e.geometry.filter((g): g is { lat: number; lon: number } => !!g && Number.isFinite(g.lat) && Number.isFinite(g.lon) && Math.abs(g.lat) <= 90 && Math.abs(g.lon) <= 180).slice(0, 500).map(g => [g.lat, g.lon] as [number, number]);

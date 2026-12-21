@@ -175,6 +175,8 @@ test('lists unsealed roads in a box as lines, with their surface', async () => {
     { surface: 'gravel', name: 'Ridge Road', points: [[-37.5, 144.1], [-37.51, 144.12]] },
     { surface: 'track', points: [[-37.6, 144.2], [-37.61, 144.21]] },
   ]);
+  await provider.unsealedRoads([[-37.5, 144.1], [-37.6, 144.2]]);
+  assert.match(new URLSearchParams(body).get('data') || '', /\(around:1000,-37\.50000,144\.10000,-37\.60000,144\.20000\)/);
 });
 
 test('lists fuel stations along a path, nodes and mapped areas alike', async () => {

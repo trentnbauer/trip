@@ -14,6 +14,8 @@
  "API key": "API key",
  "APP_HOSTNAME must be a public hostname such as trip.example.com.": "APP_HOSTNAME must be a public hostname such as trip.example.com.",
  "About": "About",
+ "About {distance} of this day's route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on its legs.": "About {distance} of this day's route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on its legs.",
+ "About {distance} of this day's route is on unsealed roads.": "About {distance} of this day's route is on unsealed roads.",
  "Accent colour": "Accent colour",
  "Accommodation": "Accommodation",
  "Account": "Account",
