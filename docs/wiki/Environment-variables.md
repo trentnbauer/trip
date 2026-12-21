@@ -4,7 +4,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 
 | Variable | Default | What it does |
 |---|---|---|
-| `APP_IMAGE` | `ghcr.io/__owner__/__app__:latest` | The image to run. Pin a release (`…:1.2.3`) to choose when you upgrade. |
+| `APP_IMAGE` | `ghcr.io/trentnbauer/trip:latest` | The image to run. Pin a release (`…:1.2.3`) to choose when you upgrade. |
 | `APP_BIND_ADDRESS` | `127.0.0.1` | Where the port is published. `0.0.0.0` reaches it from other devices; turn sign-in on first. |
 | `APP_PORT` | `3000` | The port on this machine. |
 | `TZ` | `Etc/UTC` | Time zone, for times in logs and schedules. |

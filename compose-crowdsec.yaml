@@ -1,27 +1,173 @@
-# Optional CrowdSec stack. Use instead of the base compose file's app service.
+# Trip with CrowdSec. Copy .env.example to .env, then:
+#   docker compose -f compose-crowdsec.yaml up -d
+#   docker compose -f compose-crowdsec.yaml exec crowdsec cscli bouncers add trip
+# Put the key it prints in .env as BOUNCER_KEY_trip, then run the first command again.
 services:
   app:
-    extends:
-      file: compose.yaml
-      service: app
+    image: ${APP_IMAGE:-ghcr.io/trentnbauer/trip:latest}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      # This machine only by default. Keep sign-in on (AUTH_DISABLE=false) before using 0.0.0.0 (every interface).
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
     environment:
+      TZ: ${TZ:-Etc/UTC}
+      BACKUP_DIR: /backups
+      BACKUP_STATUS_DIR: /backup-status
+      # Routing uses the osrm service below unless you set your own servers.
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-http://osrm:5000}
       CROWDSEC_LAPI_URL: http://crowdsec:8080
       CROWDSEC_LOG_FILE: /crowdsec-logs/auth.log
       CROWDSEC_MACHINE_FILE: /crowdsec-logs/machine.json
-      CROWDSEC_TRUSTED_PROXIES: ${CROWDSEC_TRUSTED_PROXIES:-}
+    env_file:
+      - path: .env
+        required: false
+    # Same check as the image's, so it holds whatever image APP_IMAGE points at.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     volumes:
+      - data:/data
+      - backups:/backups
+      - backup-status:/backup-status:ro
       - crowdsec-logs:/crowdsec-logs
-  crowdsec:
-    image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.2}
+
+  backup:
+    # Runs the same image as the app, sharing only its database and backup volumes.
+    image: ${APP_IMAGE:-ghcr.io/trentnbauer/trip:latest}
+    init: true
     restart: unless-stopped
-    entrypoint: ["/bin/bash", "/var/log/trip/config/start.sh"]
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    command: ["node", "scripts/trip-db-scheduler.ts"]
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      DATA_DIR: /data
+      BACKUP_DIR: /backups
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
     depends_on:
       app:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.kill(1,0)"]
+      interval: 1m
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     volumes:
-      - crowdsec-config:/etc/crowdsec
-      - crowdsec-data:/var/lib/crowdsec/data
-      - crowdsec-logs:/var/log/trip
+      - data:/data
+      - backups:/backups
+
+  osrm:
+    # Road routing for driving times, route lines and turn-by-turn. On first start it downloads OSRM_REGION
+    # from Geofabrik and prepares it (Australia: about 1 GB to download, several GB of memory and up to an hour),
+    # then answers on http://osrm:5000 inside the stack only. OSRM_REGION=off turns it off.
+    image: ${OSRM_IMAGE:-ghcr.io/project-osrm/osrm-backend:v6.0.0}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      OSRM_REGION: ${OSRM_REGION:-australia-oceania/australia}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        region="$${OSRM_REGION:-off}"
+        if [ "$$region" = off ]; then echo "OSRM_REGION=off: the routing service is off."; exec sleep 2147483647; fi
+        case "$$region" in
+          https://*) url="$$region" ;;
+          *[!a-z0-9/_-]*|'') echo "OSRM_REGION must be a Geofabrik path such as australia-oceania/australia, an https:// link to a .osm.pbf file, or off." >&2; exit 1 ;;
+          *) url="https://download.geofabrik.de/$$region-latest.osm.pbf" ;;
+        esac
+        cd /data
+        # shortcut: roads are prepared once per region; to refresh them, remove the osrm volume and restart.
+        if [ "$$(cat ready 2>/dev/null)" != "$$url" ]; then
+          echo "Preparing roads for $$region. The first start can take a long time."
+          echo preparing > ready
+          wget -q -O region.osm.pbf "$$url"
+          osrm-extract -p /opt/car.lua region.osm.pbf
+          osrm-partition region.osrm
+          osrm-customize region.osrm
+          echo "$$url" > ready
+        fi
+        exec osrm-routed --algorithm mld region.osrm
+    healthcheck:
+      # Healthy once it answers (an error about the point is still an answer). Off counts as healthy.
+      test: ["CMD-SHELL", "[ \"$${OSRM_REGION:-off}\" = off ] || wget -S -q -O /dev/null 'http://127.0.0.1:5000/nearest/v1/driving/0,0' 2>&1 | grep -q 'HTTP/1'"]
+      interval: 30s
+      timeout: 5s
+      start_period: 2h
+      retries: 3
+    volumes:
+      - osrm:/data
+
+  backup-replication:
+    profiles: ["remote-backup"]
+    image: rclone/rclone:1.76.1
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      while true; do
+        attempt="$(date -u +%Y-%m-%dT%H:%M:%SZ)";
+        last_success="$(sed -n 's/^lastSuccessAt=//p' /status/remote-copy-status 2>/dev/null || true)";
+        if rclone copy /backups trip-remote:trip-backups --config /config/rclone/rclone.conf --include "trip-*.sqlite" --log-level INFO; then
+          state=success; last_success="$$attempt"; echo "Remote backup copy completed";
+        else
+          state=failed; echo "Remote backup copy failed; retrying in one hour" >&2;
+        fi;
+        tmp=/status/remote-copy-status.tmp;
+        { printf 'status=%s\nlastAttemptAt=%s\n' "$$state" "$$attempt"; if [ -n "$$last_success" ]; then printf 'lastSuccessAt=%s\n' "$$last_success"; fi; } > "$$tmp";
+        mv "$$tmp" /status/remote-copy-status;
+        sleep 3600;
+      done
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "1000:1000"
+    depends_on:
+      backup:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 1m
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    volumes:
+      - backups:/backups:ro
+      - backup-status:/status
+      - ./rclone-config:/config/rclone
+
+  crowdsec:
+    image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.2}
+    restart: unless-stopped
+    # Trip puts its CrowdSec files in the shared volume at start. start.sh installs them, makes Trip a machine login, then starts CrowdSec.
+    entrypoint: ["/bin/bash", "/var/log/trip/config/start.sh"]
+    # Trip creates the log file when it starts. CrowdSec only reads a file that exists when it starts, so it waits for Trip.
+    depends_on:
+      app:
+        condition: service_healthy
     environment:
       DISABLE_LOCAL_API: "false"
       CUSTOM_HOSTNAME: "Trip"
@@ -31,17 +177,17 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
-  # Road routing, the same as in compose.yaml.
-  osrm:
-    extends:
-      file: compose.yaml
-      service: osrm
-volumes:
-  crowdsec-config:
-  crowdsec-data:
-  crowdsec-logs:
+    volumes:
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+      # Trip's auth log, and the files that tell CrowdSec how to read it (Trip puts them in config/ at start).
+      - crowdsec-logs:/var/log/trip
 
+volumes:
   data:
   backups:
   backup-status:
   osrm:
+  crowdsec-config:
+  crowdsec-data:
+  crowdsec-logs:

@@ -49,7 +49,7 @@ Everything the template repository should contain, gathered from QueueUp, Frames
 | Item | Source | Notes |
 |---|---|---|
 | Multi-stage Dockerfile | Frames/Garage | Runs as an unprivileged user; `/data` and `/backups` volumes; `ARG VERSION=dev` → `ENV APP_VERSION`; `HEALTHCHECK` on `/healthz`; optional build secret for a corporate/proxy CA; `cloudflared` pinned via `COPY --from`. |
-| `compose.yaml` | Ordarr + DropLink | Hardened: `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, `init`, `stop_grace_period`. Binds `${BIND_ADDRESS:-127.0.0.1}:${PORT}` by default. `${__APP___IMAGE}` override. Required settings use `${VAR:?set VAR in .env}`. `env_file` with `required: false`. |
+| `compose.yaml` | Ordarr + DropLink | Hardened: `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, `init`, `stop_grace_period`. Binds `${BIND_ADDRESS:-127.0.0.1}:${PORT}` by default. `${__APP___IMAGE}` override. Required settings use `${VAR:?set VAR in .env}`. `env_file` with `required: false`; `environment:` only wires the services together, every setting comes from `.env`. Each compose file stands alone (no `extends`), like Garage's; a test keeps the shared services identical. |
 | Compose overlays: `compose.crowdsec.yaml`, `compose.fail2ban.yaml` | Garage | |
 | `.env.example`, `.env.minimal.example`, `.env.recommended.example` | QueueUp | Opens with "copy to .env, never commit"; one comment line per variable; optional ones commented out. |
 | Health checks on every container | Ordarr/DropLink/QueueUp/Garage | Done for the app: `HEALTHCHECK` in the image and `healthcheck:` in compose, both via `node` on `/healthz` (works on any Node base image). Every sidecar gets one too (Garage's CrowdSec `cscli lapi status`, fail2ban `fail2ban-client status`). `/healthz` is never behind sign-in or blocking. The smoke test waits for *healthy*. |
@@ -180,7 +180,7 @@ Storage contract for these modules: three small interfaces (user store, secret s
 - PRs ready for review, squash auto-merge, exactly one release label, PR title written as the changelog line.
 - Wiki in `docs/wiki/`, updated in the same PR; never edit the wiki directly.
 - Before a PR is ready: type check, tests, build, try it in a browser, build the image if the Dockerfile or its dependencies changed.
-- A new or changed environment variable updates the wiki, `.env.example`, the compose files and the env export.
+- A new or changed environment variable updates the wiki, `.env.example`, the compose files (only if the stack sets it) and the env export.
 - Secrets are write-only; nothing credential-shaped in tests or docs (GitGuardian).
 - Mark live-service behaviour that was only tested against stand-ins as untested.
 - Never commit `.env`, databases or user data.

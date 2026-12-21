@@ -42,7 +42,7 @@ All of these, not a subset:
 - A new or changed environment variable is added to all of these in the same pull request:
   - the wiki's *Environment variables* page;
   - `.env.example`;
-  - the compose files;
+  - the compose files, only if the stack itself sets it (settings come from `.env`, as in Garage);
   - the env file export.
 
 ## Conventions

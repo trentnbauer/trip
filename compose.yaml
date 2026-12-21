@@ -1,9 +1,8 @@
 # Copy .env.example to .env and edit it, then: docker compose up -d
+# Every setting goes in .env; the environment blocks below only wire the services together.
 services:
   app:
-    # A published release by default. Set APP_IMAGE in .env to pin a version, or to app:local to run `docker compose up --build`.
-    image: ${APP_IMAGE:-ghcr.io/__owner__/__app__:latest}
-    build: .
+    image: ${APP_IMAGE:-ghcr.io/trentnbauer/trip:latest}
     init: true
     restart: unless-stopped
     stop_grace_period: 15s
@@ -16,34 +15,14 @@ services:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
     environment:
       TZ: ${TZ:-Etc/UTC}
-      # Encrypts every API key, secret and token the app stores. Keep it outside the data volume.
-      # Empty: a random key is made on first start and kept in the data volume (less safe).
-      APP_SECRET_KEY: ${APP_SECRET_KEY:-}
-      # true turns sign-in off (everyone is an admin). Only to get back in if you are locked out.
-      AUTH_DISABLE: ${AUTH_DISABLE:-false}
-      TRUST_PROXY: ${TRUST_PROXY:-false}
-      # false locks the env file export off (Admin settings › Env file).
-      ALLOW_ENV_EXPORT: ${ALLOW_ENV_EXPORT:-true}
-      # Cloudflare Turnstile (keys go in .env). pass lets sign-in through when Cloudflare can't be reached; true turns it off.
-      TURNSTILE_FAILURE_ACTION: ${TURNSTILE_FAILURE_ACTION:-pass}
-      TURNSTILE_DISABLE: ${TURNSTILE_DISABLE:-false}
-      # Requests one address may make a minute before it gets "Too many requests"; 0 turns the limit off.
-      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
       BACKUP_DIR: /backups
       BACKUP_STATUS_DIR: /backup-status
-      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
       # Routing uses the osrm service below unless you set your own servers.
       OSRM_BASE_URL: ${OSRM_BASE_URL:-http://osrm:5000}
-      OSRM_REGION: ${OSRM_REGION:-australia-oceania/australia}
-      # Weather forecasts per day, for example https://api.open-meteo.com. Empty: off (or set it in Admin settings).
-      WEATHER_BASE_URL: ${WEATHER_BASE_URL:-}
     env_file:
       - path: .env
         required: false
-    # Same check as the image's, stated here so it holds whatever image APP_IMAGE points at.
-    # Every service in a compose file (sidecars too: crowdsec, fail2ban) gets a healthcheck.
+    # Same check as the image's, so it holds whatever image APP_IMAGE points at.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
@@ -56,9 +35,8 @@ services:
       - backup-status:/backup-status:ro
 
   backup:
-    # Runs the same release image as the app, sharing only its database and backup volumes.
-    image: ${APP_IMAGE:-ghcr.io/__owner__/__app__:latest}
-    build: .
+    # Runs the same image as the app, sharing only its database and backup volumes.
+    image: ${APP_IMAGE:-ghcr.io/trentnbauer/trip:latest}
     init: true
     restart: unless-stopped
     stop_grace_period: 15s
