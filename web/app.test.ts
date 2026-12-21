@@ -64,6 +64,13 @@ test('checklist drawer calls the checklist API', () => {
   assert.match(source, /data-remove-check/);
 });
 
+test('checklist can start from a packing list and save one', () => {
+  for (const name of ['camping', 'photography', 'weekend']) assert.match(source, new RegExp(name + ':\\(\\)=>\\['));
+  assert.match(source, /id="packing-form"/);
+  assert.match(source, /savePref\('packingLists'/);
+  assert.match(source, /have\.has\(text\.trim\(\)\.toLowerCase\(\)\)/);
+});
+
 test('map uses a basemap that needs no API key', () => {
   assert.match(source, /tile\.openstreetmap\.org/);
   assert.doesNotMatch(source, /basemaps\.cartocdn\.com/);
