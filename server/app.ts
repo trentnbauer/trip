@@ -84,7 +84,7 @@ export interface AppOptions {
 const inlineScriptHashes = (() => {
   try {
     const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
-    return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
+    return [...html.matchAll(/<script>([\s\S]*?)<\/script\s*>/gi)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
   } catch { return ''; }
 })();
 /** Sent with every answer; a handler's own headers (a stricter CSP on shared pages and photos) replace these. */
