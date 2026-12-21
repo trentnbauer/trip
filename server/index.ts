@@ -31,9 +31,39 @@ const security = {
   blocked: async (ip: string) => crowdsecEnabled ? cs.decision(ip) : fail2banEnabled ? f2b.blocked(ip) : false,
   failure: (ip: string) => { if (crowdsecEnabled) cs.event(ip, 'trip_auth_failed'); else if (fail2banEnabled) f2b.failure(ip); },
 };
+const securityAdmin = {
+  async status(): Promise<Record<string, unknown>> {
+    if (crowdsecEnabled) {
+      const [engineError, machineError] = await Promise.all([cs.check(), cs.machineCheck()]);
+      let lastEvent: { type: string; source_ip: string; timestamp: string } | null = null;
+      try {
+        const line = readFileSync(crowdsecLogFile, 'utf8').trim().split(String.fromCharCode(10)).at(-1);
+        if (line) lastEvent = JSON.parse(line);
+      } catch { /* no auth event has been written yet */ }
+      let lastBan: { at: string; ip: string } | null = null;
+      if (!machineError) try { lastBan = await cs.lastAlert(); } catch { /* machine status is already reported separately */ }
+      return { provider: 'crowdsec', enabled: true, engineError, machineError, lastEvent, lastBan };
+    }
+    if (fail2banEnabled) {
+      const [bans, activity] = await Promise.all([f2b.list(), f2b.activity()]);
+      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity };
+    }
+    return { provider: 'off', enabled: false };
+  },
+  async test(): Promise<Record<string, unknown>> {
+    if (crowdsecEnabled) return { provider: 'crowdsec', engineError: await cs.check(), machineError: await cs.machineCheck() };
+    if (fail2banEnabled) return { provider: 'fail2ban', logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans: await f2b.list() };
+    return { provider: 'off', error: 'Neither CrowdSec nor Fail2Ban is enabled.' };
+  },
+  decisions: async () => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); return cs.list(); },
+  add: async (ip: string, duration: string, reason: string) => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); await cs.add(ip, duration, reason); },
+  remove: async (id: string) => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); await cs.remove(id); },
+  fail2banBans: async () => fail2banEnabled ? f2b.list() : [],
+  fail2banActivity: async () => fail2banEnabled ? f2b.activity() : [],
+};
 const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
   clientAddress: security.ipOf, onFailure: security.failure });
-const server = createServer(createHandler({ tripStore, providers: settings.providers, settings, auth, security })).listen(port, host, () => console.log(`Listening on ${host}:${port} (version ${version})`));
+const server = createServer(createHandler({ tripStore, providers: settings.providers, settings, auth, security, securityAdmin })).listen(port, host, () => console.log(`Listening on ${host}:${port} (version ${version})`));
 // docker stop sends SIGTERM: finish open requests, then close the database.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => {
   tripStore.close();
