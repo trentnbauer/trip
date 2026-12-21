@@ -43,7 +43,7 @@ const securityAdmin = {
       let lastBan: { at: string; ip: string } | null = null;
       if (!machineError) try { lastBan = await cs.lastAlert(); } catch { /* machine status is already reported separately */ }
       const decisions = !engineError ? await cs.list().catch(() => []) : [];
-      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions };
+      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions, trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass' };
     }
     if (fail2banEnabled) {
       const [bans, activity] = await Promise.all([f2b.list(), f2b.activity()]);
