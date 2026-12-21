@@ -30,6 +30,7 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: node --check scripts/capture-readme-screenshots.mjs
+      - run: node --check scripts/capture-readme-screenshots.mjs
       - run: npm test
       - run: docker compose config --quiet
       - run: docker compose -f compose-crowdsec.yaml config --quiet
@@ -124,6 +125,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: Install application dependencies
+        run: npm install --no-audit --no-fund
       - name: Test CrowdSec against the real engine
         run: bash docker/crowdsec/test.sh
       - name: Test Fail2Ban against the real sidecar
