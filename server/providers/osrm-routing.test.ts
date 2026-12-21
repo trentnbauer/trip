@@ -115,3 +115,27 @@ test('caches successful route results until their configured TTL expires', async
   await provider.route(origin, destination, options);
   assert.equal(calls, 2);
 });
+
+test('returns turn steps for driving mode and drops malformed ones', async () => {
+  let requested: URL | undefined;
+  const provider = new OsrmRoutingProvider({
+    baseUrl: 'https://routing.example',
+    request: { maxRetries: 0, fetchImpl: async input => {
+      requested = new URL(String(input));
+      return response({ code: 'Ok', routes: [{ distance: 900, duration: 90, geometry: 'g', legs: [{ steps: [
+        { name: 'Hesse St', distance: 400, maneuver: { type: 'depart', location: [144.66, -38.26] } },
+        { name: 'Bellarine Hwy', distance: 500, maneuver: { type: 'turn', modifier: 'right', location: [144.65, -38.25] } },
+        { name: 'Bad', distance: 1, maneuver: { type: '<script>', location: [144.65, -38.25] } },
+        { name: '', distance: 0, maneuver: { type: 'arrive', location: [999, -38.2] } },
+        { name: '', distance: 0, maneuver: { type: 'roundabout', modifier: 'left', exit: 2, location: [144.64, -38.24] } },
+      ] }] }] });
+    } },
+  });
+  const result = await provider.route(origin, destination, options);
+  assert.equal(requested?.searchParams.get('steps'), 'true');
+  assert.deepEqual((result.data as { steps?: unknown }).steps, [
+    { type: 'depart', name: 'Hesse St', distanceMetres: 400, at: [-38.26, 144.66] },
+    { type: 'turn', modifier: 'right', name: 'Bellarine Hwy', distanceMetres: 500, at: [-38.25, 144.65] },
+    { type: 'roundabout', modifier: 'left', exit: 2, name: '', distanceMetres: 0, at: [-38.24, 144.64] },
+  ]);
+});

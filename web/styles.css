@@ -144,3 +144,24 @@ path.drive-rough{stroke:var(--accent)}path.drive-unsealed{stroke:#b7791f}path.dr
 .drive-view[data-mode=nav] .drive-compass .compass{display:none}.drive-view[data-mode=nav] .drive-compass{justify-content:flex-start}
 .drive-view[data-mode=nav]{grid-template-rows:auto auto auto minmax(260px,1fr) auto auto}
 path.drive-route{stroke:var(--accent)}
+/* Navigation mode: a tilted, heading-up map (Leaflet can't tilt, so the whole map square is turned and tilted with CSS around your position). */
+.drive-turn,.drive-then,.drive-car,.drive-fab,.drive-sheet{display:none}
+.drive-view[data-mode=nav]{display:block;padding:0;overflow:hidden}
+.drive-view[data-mode=nav] :is(.drive-head,.drive-next,.drive-compass,.drive-legend){display:none}
+.drive-view[data-mode=nav] .drive-map{position:absolute;left:50%;top:70%;width:2000px;height:2000px;margin:-1000px 0 0 -1000px;border:0;border-radius:0;min-height:0;pointer-events:none;transform:perspective(1500px) rotateX(45deg) rotate(var(--drive-turn,0deg));transform-origin:50% 50%}
+.drive-view[data-mode=nav]::before{content:'';position:absolute;inset:0 0 auto;height:46%;z-index:1;pointer-events:none;background:linear-gradient(var(--page) 50%,transparent)}
+.drive-view[data-mode=nav] .drive-map .leaflet-control-attribution{display:none}
+.drive-attrib{display:none}.drive-view[data-mode=nav] .drive-attrib{display:block;position:absolute;z-index:2;left:10px;bottom:calc(150px + env(safe-area-inset-bottom));font-size:10px;color:var(--muted);background:color-mix(in srgb,var(--surface-solid) 70%,transparent);padding:2px 6px;border-radius:6px}
+.drive-view[data-mode=nav] .drive-turn:not(.hidden){display:flex;position:absolute;z-index:2;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;align-items:center;gap:14px;padding:14px 18px;border-radius:20px 20px 20px 20px;background:#0f6b55;color:#fff;box-shadow:var(--shadow)}
+.drive-turn-icon{font-size:44px;line-height:1;font-weight:600;width:44px;text-align:center}
+.drive-turn-text{display:flex;flex-direction:column;min-width:0}.drive-turn-text strong{font-size:26px;line-height:1.15;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.drive-turn-text span{font-size:15px;opacity:.85}
+.drive-view[data-mode=nav] .drive-then:not(.hidden){display:block;position:absolute;z-index:2;top:calc(max(12px,env(safe-area-inset-top)) + 86px);left:24px;right:24px;margin:0;padding:16px 16px 8px;border-radius:0 0 16px 16px;background:#0a4a3b;color:#d7f2ea;font-size:14px}
+.drive-view[data-mode=nav] .drive-turn:not(.hidden)+.drive-then:not(.hidden){top:calc(max(12px,env(safe-area-inset-top)) + 74px)}
+.drive-view[data-mode=nav] .drive-car{display:block;position:absolute;z-index:2;left:50%;top:70%;width:40px;height:40px;margin:-20px 0 0 -20px;filter:drop-shadow(0 3px 4px rgba(0,0,0,.4))}
+.drive-car path{fill:var(--accent);stroke:#fff;stroke-width:3;stroke-linejoin:round}
+.drive-view[data-mode=nav] .drive-fab{display:grid;place-items:center;position:absolute;z-index:2;right:14px;top:52%;width:54px;height:54px;border-radius:50%;border:1px solid var(--line);background:var(--surface-solid);color:var(--text);font-size:22px;box-shadow:var(--shadow);cursor:pointer}
+.drive-view[data-mode=nav] .drive-sheet{display:flex;position:absolute;z-index:2;left:0;right:0;bottom:0;align-items:center;gap:12px;padding:16px 18px 84px;padding-bottom:calc(84px + env(safe-area-inset-bottom));background:var(--surface-solid);border-radius:22px 22px 0 0;box-shadow:var(--shadow)}
+.drive-sheet>div{display:flex;flex-direction:column;flex:1;min-width:0;align-items:center}.drive-sheet strong{font-size:28px;line-height:1.1;font-weight:700;color:#1a9e6b}.drive-sheet .muted{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.drive-exit{min-width:72px;min-height:54px;border-radius:999px;border:0;background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger);font-size:16px;font-weight:600;font-family:inherit;cursor:pointer}
+.drive-view[data-mode=nav] .drive-actions{position:absolute;z-index:3;left:16px;right:16px;bottom:max(14px,env(safe-area-inset-bottom))}
+.drive-view[data-mode=nav] .drive-actions>*{min-height:54px}

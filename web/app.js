@@ -855,7 +855,7 @@ async function openDrive(){
   window.addEventListener('deviceorientationabsolute',drive.orient);window.addEventListener('deviceorientation',drive.orient);
   try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
   $('drive-gps').textContent=tl('Finding you…');
-  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);renderDrive();},
+  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.L&&!drive.map){drive.map=L.map('drive-map',{zoomControl:false,attributionControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(drive.map);drive.roads=L.layerGroup().addTo(drive.map);drive.layers=L.layerGroup().addTo(drive.map);}
   setTimeout(()=>drive.map?.invalidateSize(),50);
@@ -878,7 +878,7 @@ async function ensureDriveRoute(pos,stop,day){
   try{
     const res=await api('/api/providers/route',json('POST',{from:{label:tl('You'),latitude:pos.latitude,longitude:pos.longitude},to:stop.location,options:{avoidTolls:false,roadSurface:'any'}}));
     const shape=res?.data?.geometry&&window.decodeTripPolyline?decodeTripPolyline(res.data.geometry):[];
-    if(shape.length>1&&drive.route.stopId===stop.id)Object.assign(drive.route,{points:shape,source:'live',metres:res.data.distanceMetres,seconds:res.data.durationSeconds});
+    if(shape.length>1&&drive.route.stopId===stop.id)Object.assign(drive.route,{points:shape,source:'live',metres:res.data.distanceMetres,seconds:res.data.durationSeconds,steps:stepsOnRoute(res.data.steps,shape)});
   }catch{/* no routing server: keep the planned shape or a straight line */}
   renderDrive();
 }
@@ -889,7 +889,46 @@ function guide(pos,points,to){
   let best=0,bestD=Infinity;points.forEach((p,i)=>{const d=metresBetween(pos,{latitude:p[0],longitude:p[1]});if(d<bestD){bestD=d;best=i;}});
   let ahead=0,carrot=points[points.length-1],remaining=bestD;
   for(let i=best;i<points.length-1;i++){const d=metresBetween({latitude:points[i][0],longitude:points[i][1]},{latitude:points[i+1][0],longitude:points[i+1][1]});remaining+=d;if(ahead<1500){ahead+=d;carrot=points[i+1];}}
-  return {carrot:{latitude:carrot[0],longitude:carrot[1]},remaining,byRoad:true};
+  return {carrot:{latitude:carrot[0],longitude:carrot[1]},remaining,byRoad:true,idx:best,off:bestD};
+}
+// Each turn is pinned to its nearest point on the route line, so "the next turn" is the first one past where you are.
+function stepsOnRoute(steps,points){
+  if(!Array.isArray(steps))return [];
+  // "Continue onto the road you're already on" isn't a turn worth showing.
+  const kept=[];for(const st of steps){const prev=kept[kept.length-1]??steps[0];if(st.type==='depart'||((st.type==='continue'||st.type==='new name')&&st.name===prev?.name))continue;kept.push(st);}
+  return kept.map(st=>{let idx=0,bd=Infinity;points.forEach((p,i)=>{const d=metresBetween({latitude:st.at[0],longitude:st.at[1]},{latitude:p[0],longitude:p[1]});if(d<bd){bd=d;idx=i;}});return {...st,idx};});
+}
+const along=(points,from,to)=>{let m=0;for(let i=from;i<to&&i<points.length-1;i++)m+=metresBetween({latitude:points[i][0],longitude:points[i][1]},{latitude:points[i+1][0],longitude:points[i+1][1]});return m;};
+const TURN_ICON={left:'↰',right:'↱','slight left':'↖','slight right':'↗','sharp left':'↰','sharp right':'↱',uturn:'↶',straight:'↑'};
+function turnText(st,stopName){
+  if(st.type==='arrive')return tl('Arrive at {stop}',{stop:stopName});
+  if(st.type==='roundabout'||st.type==='rotary')return st.exit?tl('At the roundabout, take exit {n}',{n:st.exit}):tl('Go through the roundabout');
+  if(st.type==='roundabout turn'&&(!st.modifier||st.modifier==='straight'))return tl('Go straight at the roundabout');
+  return ({left:tl('Turn left'),right:tl('Turn right'),'slight left':tl('Keep left'),'slight right':tl('Keep right'),'sharp left':tl('Turn sharp left'),'sharp right':tl('Turn sharp right'),uturn:tl('Make a U-turn')})[st.modifier]||tl('Continue');
+}
+function shortDist(m){
+  if(prefs.distance==='mi')return m<320?tl('{n} ft',{n:Math.max(50,Math.round(m*3.28084/50)*50)}):fmtDist(m,1);
+  return m<1000?tl('{n} m',{n:Math.max(10,Math.round(m/(m<200?10:50))*(m<200?10:50))}):fmtDist(m,m<10000?1:0);
+}
+// Navigation mode: the map is tilted and turned so the way ahead points up, with the next turn on top.
+function renderNav(pos,points,g,stop,eta,here){
+  const route=drive.route?.stopId===stop.id?drive.route:null,steps=route?.steps||[];
+  const next=steps.find(st=>st.idx>g.idx||(st.idx===g.idx&&st.type==='arrive')),after=next?steps[steps.indexOf(next)+1]:null;
+  const ahead=points.length>1?points[Math.min(points.length-1,g.idx+3)]:null;
+  const course=pos.course??(ahead&&g.idx<points.length-1?bearingTo(pos,{latitude:ahead[0],longitude:ahead[1]}):drive.heading??0);
+  $('drive-map').style.setProperty('--drive-turn',(-course)+'deg');
+  $('drive-turn').classList.toggle('hidden',here||!next);
+  if(next&&!here){
+    const d=g.off+along(points,g.idx,next.idx),text=turnText(next,stop.name);
+    $('drive-turn-icon').textContent=next.type==='arrive'?'⚑':(next.type==='roundabout'||next.type==='rotary')?'⟳':TURN_ICON[next.modifier]||'↑';
+    $('drive-turn-road').textContent=next.name||text;$('drive-turn-dist').textContent=next.name?shortDist(d)+' · '+text:shortDist(d);
+    $('drive-turn').setAttribute('aria-label',next.name?tl('{action} onto {road} in {distance}',{action:text,road:next.name,distance:shortDist(d)}):tl('{action} in {distance}',{action:text,distance:shortDist(d)}));
+  }
+  $('drive-then').classList.toggle('hidden',!after||here);
+  if(after)$('drive-then').textContent=after.name?tl('Then {action} onto {road}',{action:turnText(after,stop.name).toLowerCase(),road:after.name}):tl('Then {action}',{action:turnText(after,stop.name).toLowerCase()});
+  const arrive=eta?new Date(Date.now()+eta*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):null;
+  $('drive-time').textContent=here?tl('You\'re here'):eta?(eta<3600?tl('{n} min',{n:Math.max(1,Math.round(eta/60))}):fmtMinutes(eta)):fmtDist(g.remaining,g.remaining<10000?1:0);
+  $('drive-sub').textContent=here?stop.name:[eta?fmtDist(g.remaining,g.remaining<10000?1:0):null,arrive,stop.name].filter(Boolean).join(' · ');
 }
 function renderDrive(){
   if($('drive-view').classList.contains('hidden'))return;
@@ -897,7 +936,7 @@ function renderDrive(){
   $('drive-view').dataset.mode=mode;
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
   const target=driveTarget(),pos=drive.pos;
-  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';['drive-skip','drive-visited','drive-navigate'].forEach(id=>$(id).classList.add('hidden'));return;}
+  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited','drive-navigate'].forEach(id=>$(id).classList.add('hidden'));return;}
   ['drive-skip','drive-visited','drive-navigate'].forEach(id=>$(id).classList.remove('hidden'));
   const {day,entry}=target,stop=entry.stop,to=stop.location;
   $('drive-day').textContent=tl('Next stop · Day {n}',{n:state.days.indexOf(day)+1});
@@ -905,7 +944,7 @@ function renderDrive(){
   $('drive-meta').textContent=[categories[stop.category]||stop.category,stop.details?.address].filter(Boolean).join(' · ');
   const nav=new URL('https://www.google.com/maps/dir/');nav.searchParams.set('api','1');nav.searchParams.set('destination',to.latitude+','+to.longitude);nav.searchParams.set('travelmode','driving');if(prefs.avoidTolls)nav.searchParams.set('avoid','tolls');
   $('drive-navigate').href=nav.toString();
-  if(!pos){$('drive-distance').textContent='—';$('drive-bearing').textContent=tl('Waiting for GPS');return;}
+  if(!pos){$('drive-distance').textContent='—';$('drive-bearing').textContent=tl('Waiting for GPS');$('drive-time').textContent=tl('Waiting for GPS');$('drive-sub').textContent=stop.name;['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));return;}
   if(drive.route?.stopId!==stop.id)ensureDriveRoute(pos,stop,day);
   const points=drive.route?.stopId===stop.id?drive.route.points:[];
   const g=guide(pos,points,to),straight=metresBetween(pos,to),here=straight<150;
@@ -920,10 +959,10 @@ function renderDrive(){
     drive.layers.clearLayers();
     // Navigation shows the road route; compass mode keeps it rough on purpose.
     const line=points.length>1?(mode==='nav'?points:points.filter((_,i)=>i%Math.ceil(points.length/12)===0).concat([points[points.length-1]])):[[pos.latitude,pos.longitude],[to.latitude,to.longitude]];
-    L.polyline(line,{className:mode==='nav'?'drive-route':'drive-rough',weight:mode==='nav'?6:5,opacity:.85,...(mode==='nav'?{}:{dashArray:'2 10'})}).addTo(drive.layers);
-    L.circleMarker([pos.latitude,pos.longitude],{radius:8,className:'drive-me',weight:3}).addTo(drive.layers);
+    L.polyline(line,{className:mode==='nav'?'drive-route':'drive-rough',weight:mode==='nav'?12:5,opacity:mode==='nav'?.95:.85,...(mode==='nav'?{}:{dashArray:'2 10'})}).addTo(drive.layers);
+    if(mode!=='nav')L.circleMarker([pos.latitude,pos.longitude],{radius:8,className:'drive-me',weight:3}).addTo(drive.layers);
     L.marker([to.latitude,to.longitude],{icon:L.divIcon({className:'',html:'<div class="map-pin" style="background:var(--accent)">'+esc(iconFor[stop.category]||'•')+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(drive.layers);
-    if(mode==='nav')drive.map.setView([pos.latitude,pos.longitude],Math.max(drive.map.getZoom()||0,14));
+    if(mode==='nav'){drive.map.setView([pos.latitude,pos.longitude],16,{animate:false});renderNav(pos,points,g,stop,eta,here);}
     else drive.map.fitBounds(L.latLngBounds([[pos.latitude,pos.longitude],[to.latitude,to.longitude]]).pad(.25),{maxZoom:15});
     loadUnsealed(pos,to);
   }
@@ -944,7 +983,8 @@ async function loadUnsealed(pos,to){
 }
 async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(t.day.id)+'/stops/'+encodeURIComponent(t.entry.stop.id)+'/visited',json('PATCH',{visited:true}));t.entry.association.visitedAt=new Date().toISOString();toast(tl('{name} visited',{name:t.entry.stop.name}));renderDrive();render();}catch(err){toast(err.message);}}
 $('drive-button').addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
-$('drive-exit').addEventListener('click',closeDrive);
+$('drive-exit').addEventListener('click',closeDrive);$('drive-exit-nav').addEventListener('click',closeDrive);
+$('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
 $('drive-visited').addEventListener('click',driveVisited);
 $('gmaps-button').addEventListener('click',openGoogleMaps);

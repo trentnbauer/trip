@@ -54,6 +54,12 @@
         <div class="drive-distance"><strong id="drive-distance">—</strong><span id="drive-bearing" class="muted"></span></div>
       </div>
       <div id="drive-map" class="drive-map" aria-label="Map around you"></div>
+      <div id="drive-turn" class="drive-turn" role="status"><span id="drive-turn-icon" class="drive-turn-icon" aria-hidden="true">↑</span><span class="drive-turn-text"><strong id="drive-turn-road"></strong><span id="drive-turn-dist"></span></span></div>
+      <p id="drive-then" class="drive-then"></p>
+      <svg class="drive-car" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 L34 35 L20 28 L6 35 Z"/></svg>
+      <button id="drive-to-compass" class="drive-fab" title="Compass mode" aria-label="Switch to compass mode">◎</button>
+      <small class="drive-attrib">© OpenStreetMap contributors</small>
+      <div class="drive-sheet"><div><strong id="drive-time"></strong><span id="drive-sub" class="muted"></span></div><button id="drive-exit-nav" class="drive-exit">Exit</button></div>
       <p id="drive-legend" class="drive-legend"><span class="legend-line rough"></span> <span>Rough way to the stop</span> <span class="legend-line unsealed"></span> <span>Unsealed road</span></p>
       <div class="drive-actions"><a id="drive-navigate" class="secondary-button" target="_blank" rel="noopener noreferrer">↗ Navigate</a><button id="drive-skip" class="secondary-button">Skip</button><button id="drive-visited" class="primary-button">✓ Visited</button></div>
     </section>

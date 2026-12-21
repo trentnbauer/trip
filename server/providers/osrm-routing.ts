@@ -16,7 +16,28 @@ export interface OsrmRoutingProviderOptions {
 }
 interface OsrmRouteResponse {
   code?: unknown;
-  routes?: Array<{ distance?: unknown; duration?: unknown; geometry?: unknown }>;
+  routes?: Array<{ distance?: unknown; duration?: unknown; geometry?: unknown; legs?: unknown }>;
+}
+/** One manoeuvre for turn-by-turn display: where it happens and the road you join. */
+export interface RouteStep { type: string; modifier?: string; exit?: number; name: string; distanceMetres: number; at: [number, number] }
+const word = (v: unknown) => typeof v === 'string' && /^[a-z ]{1,24}$/.test(v) ? v : undefined;
+function parseSteps(legs: unknown): RouteStep[] {
+  const raw = Array.isArray(legs) && legs[0] && typeof legs[0] === 'object' ? (legs[0] as { steps?: unknown }).steps : undefined;
+  if (!Array.isArray(raw)) return [];
+  const steps: RouteStep[] = [];
+  for (const step of raw.slice(0, 500)) {
+    const m = step?.maneuver, loc = m?.location;
+    const type = word(m?.type);
+    if (!type || !Array.isArray(loc) || !Number.isFinite(loc[0]) || !Number.isFinite(loc[1]) || Math.abs(loc[1]) > 90 || Math.abs(loc[0]) > 180) continue;
+    steps.push({
+      type, ...(word(m.modifier) ? { modifier: word(m.modifier) } : {}),
+      ...(Number.isInteger(m.exit) && m.exit > 0 && m.exit < 20 ? { exit: m.exit } : {}),
+      name: typeof step.name === 'string' ? step.name.slice(0, 120) : '',
+      distanceMetres: Number.isFinite(step.distance) && step.distance >= 0 ? step.distance : 0,
+      at: [loc[1], loc[0]],
+    });
+  }
+  return steps;
 }
 function validateLocation(location: Location, name: string): void {
   if (!location || typeof location !== 'object'
@@ -75,15 +96,16 @@ export class OsrmRoutingProvider implements RoutingProvider {
     const url = new URL(`route/v1/driving/${coordinates}`, this.baseUrl);
     url.searchParams.set('overview', 'full');
     url.searchParams.set('geometries', 'polyline');
-    url.searchParams.set('steps', 'false');
+    url.searchParams.set('steps', 'true');
     const response = await requestProvider(url, {}, this.requestOptions);
     if (!response.ok) throw new Error(`OSRM routing request failed (HTTP ${response.status}).`);
     let payload: unknown;
     try { payload = await response.json(); } catch { throw new Error('OSRM returned invalid JSON.'); }
     const route = parseRoute(payload);
+    const steps = parseSteps((payload as OsrmRouteResponse).routes?.[0]?.legs);
     const calculatedAt = this.now().toISOString();
     return {
-      data: { ...route, provider: this.providerName, calculatedAt },
+      data: { ...route, ...(steps.length ? { steps } : {}), provider: this.providerName, calculatedAt },
       metadata: { provider: this.providerName, retrievedAt: calculatedAt, attribution: '© OpenStreetMap contributors' },
     };
     });

@@ -190,3 +190,33 @@ test('people keep several vehicles, each with its own fuel economy, and can impo
   const factor = 235.214583;
   assert.equal(Math.round(factor / 30 * 100) / 100, 7.84);
 });
+
+test('driving mode: the compass follows the road, and navigation shows the next turn past where you are', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf('const toRad='), end = source.indexOf('// Navigation mode:');
+  const tl = (t: string, v: Record<string, unknown> = {}) => t.replace(/\{(\w+)\}/g, (_, k) => String(v[k]));
+  const ctx: Record<string, unknown> = { tl, prefs: {}, fmtDist: (m: number) => (m / 1000).toFixed(1) + ' km' };
+  runInNewContext(source.slice(start, end) + ';this.guide=guide;this.bearingTo=bearingTo;this.stepsOnRoute=stepsOnRoute;this.turnText=turnText;this.shortDist=shortDist;', ctx);
+  const { guide, bearingTo, stepsOnRoute, turnText, shortDist } = ctx as any;
+  // The stop is due north, but the road goes 3 km west first, then north: the compass says west.
+  const here = { latitude: -38.27, longitude: 144.66 }, stop = { latitude: -38.11, longitude: 144.66 };
+  const road: [number, number][] = [[-38.27, 144.66], [-38.27, 144.64], [-38.27, 144.625], [-38.20, 144.625], [-38.11, 144.66]];
+  const g = guide(here, road, stop);
+  assert.ok(g.byRoad);
+  assert.ok(Math.abs(bearingTo(here, g.carrot) - 270) < 5, 'heads west along the road');
+  assert.ok(Math.abs(bearingTo(here, stop)) < 5 || Math.abs(bearingTo(here, stop) - 360) < 5, 'the stop itself is north');
+  const steps = stepsOnRoute([
+    { type: 'depart', name: 'A St', at: road[0] },
+    { type: 'turn', modifier: 'right', name: 'B Rd', at: road[2] },
+    { type: 'continue', modifier: 'straight', name: 'B Rd', at: road[3] },
+    { type: 'arrive', name: '', at: road[4] },
+  ], road);
+  assert.deepEqual(JSON.parse(JSON.stringify(steps.map((s: any) => [s.type, s.idx]))), [['turn', 2], ['arrive', 4]], 'depart and "continue on the same road" are dropped');
+  assert.equal(turnText(steps[0], 'Pier'), 'Turn right');
+  assert.equal(turnText(steps[1], 'Pier'), 'Arrive at Pier');
+  assert.equal(turnText({ type: 'roundabout', exit: 2 }, 'Pier'), 'At the roundabout, take exit 2');
+  assert.equal(shortDist(437), '450 m');
+  assert.match(html, /id="drive-turn"/);
+  assert.match(source, /'\/api\/providers\/unsealed-roads'/);
+  assert.match(source, /https:\/\/www\.google\.com\/maps\/dir\//);
+});

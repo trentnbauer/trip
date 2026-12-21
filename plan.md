@@ -43,6 +43,8 @@ What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-don
 
 Make a saved trip useful in the car, on a phone.
 
+- [x] **Driving mode.** Follows the phone's GPS to the next stop. Navigation: a tilted, heading-up map with the next turn and time left. Compass: points along the road route, so it says west when the stop is north across water. Unsealed roads nearby are marked. Untested on a real phone's GPS and compass.
+- [x] **Send to Google Maps.** Each day opens in Google Maps, split into parts when it has more stops than Google allows.
 - [ ] **Recorded track — upload and map.** Upload a GPX file on a trip and draw the driven line next to the planned one. Backend done (PRs #150, #151).
 - [ ] **Today view on phones** *(suggested)*: the current day only, the next stop, "leave by" time, one tap to navigate, Mark visited. If you are running late, later stops show their new times.
 - [ ] **Offline trip** *(suggested)*: the current trip's itinerary and the map tiles along its route kept on the phone, for places with no signal. Only for the signed-in person, and cleared on sign-out.
@@ -119,6 +121,8 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - [ ] **Trip visibility per person** *(suggested)*: today every signed-in person sees every trip. Add an owner, and share a trip with named people, read-only or editing.
 - [ ] **Shareable read-only trip link** *(suggested; §4 "Next phase")*: send the plan, not just the journal, to someone without an account.
 - [ ] **Electric vehicles** *(suggested)*: charging stops and range instead of fuel, when the car is electric.
+
+- [ ] **Whole-UI review and standards.** Go over every screen on a phone and a desktop, in both themes, and set standards in DESIGN.md that every screen then follows: a small set of font sizes, button heights (touch targets at least 44 px), spacing, corner radii and icon style. Fix what doesn't match, and polish what looks unfinished.
 
 - [ ] **Security review: people, sharing and imports.** Once trips have owners and can be shared.
   - Access control tested for every trip route: someone who isn't the owner or a named person gets 404, not the trip, for every trip ID they try (no IDOR); read-only sharing can't write.
