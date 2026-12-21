@@ -14,4 +14,4 @@ for _ in $(seq 40); do
   sleep 1
 done
 curl -fsS http://127.0.0.1:3184/healthz >/dev/null || { cat "$dir/server.log"; exit 1; }
-node scripts/security-admin-browser-test.mjs
+node scripts/run-security-admin-browser.mjs
