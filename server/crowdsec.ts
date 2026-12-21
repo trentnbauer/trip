@@ -11,7 +11,7 @@ export interface CrowdSecConfig {
   enabled: boolean; lapiUrl: string; key: string; machineId: string; machinePass: string;
   trustedProxies: string; logFile: string; failureAction: 'pass' | 'ban';
 }
-export interface SecurityDecision { status: 'ban' | 'captcha' }
+export interface SecurityDecision { type: 'ban' | 'captcha' }
 
 export function crowdsec(config: () => CrowdSecConfig, request: typeof fetch = fetch) {
   const cache = new Map<string, { ban: boolean; until: number }>();
