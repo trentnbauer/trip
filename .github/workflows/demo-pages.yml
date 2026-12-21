@@ -6,7 +6,7 @@ name: Publish demo
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'server/**', 'lib/**', 'scripts/build-demo.ts', '.github/workflows/demo-pages.yml']
+    paths: ['web/**', 'server/**', 'lib/**', 'scripts/build-demo.ts', '.github/workflows/demo-pages.yml', 'scripts/capture-readme-screenshots.mjs', '.github/workflows/readme-screenshots.yml']
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -34,6 +34,8 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/build-demo.ts
+      - name: Stamp the deployed demo commit
+        run: printf '%s' "$GITHUB_SHA" > dist-demo/build-sha.txt
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
