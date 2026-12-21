@@ -8,6 +8,9 @@ export class GarageError extends Error {
 export class GarageClient {
   private readonly config: () => GarageConfig;
   private readonly request: typeof fetch;
+  /** When Garage last answered, and the last error, so Admin can show whether data is flowing. In memory only. */
+  lastOkAt: string | null = null;
+  lastError: { at: string; message: string } | null = null;
   constructor(config: () => GarageConfig, request: typeof fetch = fetch) {
     this.config = config;
     this.request = request;
@@ -26,6 +29,17 @@ export class GarageClient {
   }
 
   private async get(path: string): Promise<Record<string, unknown>> {
+    try {
+      const value = await this.fetchJson(path);
+      this.lastOkAt = new Date().toISOString();
+      return value;
+    } catch (error) {
+      this.lastError = { at: new Date().toISOString(), message: error instanceof Error ? error.message : 'Garage request failed.' };
+      throw error;
+    }
+  }
+
+  private async fetchJson(path: string): Promise<Record<string, unknown>> {
     const { url, key } = this.endpoint(path);
     let response: Response;
     try {

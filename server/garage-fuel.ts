@@ -25,7 +25,7 @@ const validDate = (value: unknown): value is string => typeof value === 'string'
 
 /** Summarises Garage Fuel records. Garage stores volume in gallons for both units: litres when units=km, gallons when units=mi. */
 export function summariseGarageFuel(records: readonly GarageFuelRecord[], units: 'km' | 'mi'): GarageFuelSummary {
-  const fuel = records.filter(r => r.type === 'Fuel' && r.fuelMode === true && !r.missed
+  const fuel = records.filter(r => r.type === 'Fuel' && r.fuelMode !== false && !r.missed
     && numberValue(r.gallons) !== undefined && numberValue(r.gallons)! > 0
     && validDate(r.date));
   const ordered = [...fuel].sort((a, b) => Date.parse(a.date!) - Date.parse(b.date!));

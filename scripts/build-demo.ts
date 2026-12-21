@@ -93,7 +93,7 @@ try {
     for (const d of days) { await keep(`${tp}/days/${encodeURIComponent(d.id)}/stops`); await keep(`${tp}/days/${encodeURIComponent(d.id)}/route-legs`); }
     for (const sub of ['lifecycle', 'checklist', 'revisions', 'photos', 'journal', 'costs']) await keep(`${tp}/${sub}`);
   }
-  for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env']) await keep(path);
+  for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env', '/api/admin/garage/status']) await keep(path);
 
   let version = 'dev';
   try { version = execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
