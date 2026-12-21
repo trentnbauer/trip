@@ -1,0 +1,84 @@
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const baseUrl = (process.env.TRIP_DEMO_URL || 'https://trentnbauer.github.io/trip/').replace(/\/$/, '') + '/';
+const output = 'docs/screenshots';
+mkdirSync(output, { recursive: true });
+
+const browser = await chromium.launch({ headless: true });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 });
+  page.setDefaultTimeout(20_000);
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.waitForSelector('#trip-switch');
+  await page.waitForFunction(() => {
+    const heading = document.querySelector('#trip-heading')?.textContent?.trim() || '';
+    return heading.length > 0 && heading !== 'Your trips';
+  });
+  await page.waitForSelector('#trip-menu');
+  await page.waitForTimeout(900);
+
+  const capture = (name) => page.screenshot({
+    path: `${output}/${name}.png`,
+    animations: 'disabled',
+    caret: 'hide',
+  });
+  const selectTrip = async (name) => {
+    await page.locator('#trip-switch').click();
+    const item = page.locator('#trip-menu [data-trip]').filter({ hasText: name }).first();
+    await item.waitFor({ state: 'visible' });
+    await item.click();
+    await page.waitForFunction(expected => document.querySelector('#trip-heading')?.textContent?.trim() === expected, name);
+    await page.waitForTimeout(700);
+  };
+  const closeDrawer = async () => {
+    if (await page.locator('#drawer').isVisible()) await page.locator('#close-drawer').click();
+  };
+
+  // Trip overview: the real demo's trip selector and sample trips.
+  await page.locator('#trip-switch').click();
+  await page.locator('#trip-menu [data-trip]').first().waitFor({ state: 'visible' });
+  await capture('dashboard');
+  await page.locator('#trip-switch').click();
+
+  await selectTrip('Coast and hills weekend');
+  await page.waitForSelector('article.stop-card');
+  await capture('planner');
+
+  // Stop details drawer.
+  await page.locator('article.stop-card').first().click();
+  await page.locator('#drawer').waitFor({ state: 'visible' });
+  await capture('stop-details');
+  await closeDrawer();
+
+  // The two most-used planner drawers, also useful for the issue #111 review.
+  await page.locator('#export-button').click();
+  await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Export itinerary');
+  await capture('export-drawer');
+  await closeDrawer();
+
+  await page.locator('#checklist-button').click();
+  await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Checklist');
+  await capture('checklist-drawer');
+  await closeDrawer();
+
+  // Dark theme and a narrow phone viewport for visual review.
+  await page.locator('#theme-button').click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await capture('planner-dark');
+  await page.locator('#theme-button').click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  await capture('planner-mobile');
+  await page.setViewportSize({ width: 1440, height: 960 });
+
+  // A seeded, completed trip in the demo.
+  await selectTrip('Lakes day loop');
+  await page.locator('#journal-button').click();
+  await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Journal');
+  await capture('finished-trip');
+} finally {
+  await browser.close();
+}
