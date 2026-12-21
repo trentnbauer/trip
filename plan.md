@@ -124,7 +124,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - [x] **Packing list templates** *(suggested)*: start a checklist from a saved list (camping, photography, a weekend away).
 - [x] **Trip visibility per person**: a new trip belongs to whoever made it, who shares it with named people (view or edit) from 👥 Share. Admins see every trip; trips made before this stay open to everyone until someone saves their sharing. One server-side check guards every /api/trips/:id route: a trip you can't see answers 404, a view-only one refuses changes.
 - [x] **Shareable read-only trip link**: 👥 Share → "Make a link" gives a secret `/shared/<token>` page (days, stops, distances, Google Maps links; no notes, journal or photos) that opens without an account. Only a hash is stored, so the link is shown once; a new link replaces it, and it can be turned off. Cloudflare Access lets `/shared` through; untested against real Cloudflare.
-- [ ] **Electric vehicles** *(suggested)*: charging stops and range instead of fuel, when the car is electric.
+- [x] **Electric vehicles**: a vehicle with a kWh economy unit (kWh/100 km or mi/kWh) is electric. Its days warn about stretches with no charging station near the road (OpenStreetMap `amenity=charging_station`), range warnings say "charging stop", and the fuel estimate prices kWh. Charger speed, plug type and charging time are not modelled.
 
 - [ ] **Whole-UI review and standards.** Go over every screen on a phone and a desktop, in both themes, and set standards in DESIGN.md that every screen then follows: a small set of font sizes, button heights (touch targets at least 44 px), spacing, corner radii and icon style. Fix what doesn't match, and polish what looks unfinished.
 

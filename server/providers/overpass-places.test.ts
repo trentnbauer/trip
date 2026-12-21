@@ -191,4 +191,6 @@ test('lists fuel stations along a path, nodes and mapped areas alike', async () 
   const result = await provider.fuelStations([[-37.5, 144.1], [-38.123456, 144.9]]);
   assert.match(query, /nwr\["amenity"="fuel"\]\(around:3000,-37\.50000,144\.10000,-38\.12346,144\.90000\);out center/);
   assert.deepEqual(result.data, [[-37.5, 144.1], [-37.6, 144.2]]);
+  await provider.fuelStations([[-37.5, 144.1], [-38, 144.9]], 'charging');
+  assert.match(query, /nwr\["amenity"="charging_station"\]\(around:3000,/);
 });

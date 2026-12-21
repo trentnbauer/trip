@@ -240,13 +240,13 @@ export class OverpassPlacesProvider implements PlacesProvider {
   }
 
   /** Fuel stations (OpenStreetMap amenity=fuel) within 3 km of a path, for spotting long stretches with none. */
-  async fuelStations(path: Array<[number, number]>): Promise<ProviderResponse<Array<[number, number]>>> {
+  async fuelStations(path: Array<[number, number]>, kind: 'fuel' | 'charging' = 'fuel'): Promise<ProviderResponse<Array<[number, number]>>> {
     const around = '(around:3000,' + path.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') + ')';
     await this.waitForRateLimit();
     const response = await requestProvider(this.endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
-      body: new URLSearchParams({ data: '[out:json][timeout:25];nwr["amenity"="fuel"]' + around + ';out center 2000;' }).toString(),
+      body: new URLSearchParams({ data: '[out:json][timeout:25];nwr["amenity"="' + (kind === 'charging' ? 'charging_station' : 'fuel') + '"]' + around + ';out center 2000;' }).toString(),
     }, this.requestOptions);
     if (!response.ok) throw new Error('Overpass fuel stations request failed (HTTP ' + response.status + ').');
     let payload: unknown;
