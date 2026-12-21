@@ -477,12 +477,31 @@ function fuelGap(day){
     ?tl('Up to {distance} of this day\'s drive has no fuel station near the road, close to the {vehicle}\'s range of {range}. Fill up before it.',{distance:fmtDist(known,0),vehicle:v.name,range:fmtDist(range,0)})
     :tl('Up to {distance} of this day\'s drive has no fuel station near the road. Fill up before it.',{distance:fmtDist(known,0)}))+'</div>';
 }
+// Photos close together on screen share one framed pin: the newest, with a count. Regrouped on every zoom.
+function renderPhotoPins(){
+  if(!state.photoLayer)return;
+  state.photoLayer.clearLayers();
+  const small=state.map.getZoom()<9,cell=small?48:64,groups=new Map();
+  for(const p of state.photos){
+    if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude)||(state.filter!=='all'&&photoDay(p)!==state.filter))continue;
+    const pt=state.map.project([p.latitude,p.longitude]),key=Math.round(pt.x/cell)+':'+Math.round(pt.y/cell);
+    (groups.get(key)||groups.set(key,[]).get(key)).push(p);
+  }
+  for(const list of groups.values()){
+    list.sort((a,b)=>String(b.takenAt||b.createdAt||'').localeCompare(String(a.takenAt||a.createdAt||'')));
+    const p=list[0],w=small?44:58,h=small?58:76;
+    const marker=L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'photo-pin'+(small?' small':''),html:'<span class="photo-frame"><img src="'+esc(photoUrl(p))+'" alt=""></span>'+(list.length>1?'<span class="photo-count">'+list.length+'</span>':''),iconSize:[w,h+11],iconAnchor:[w/2,h+11],popupAnchor:[0,-h-11]}),
+      title:list.length>1?tl('{n} photos here',{n:list.length}):photoAlt(p),riseOnHover:true});
+    if(list.length>1)marker.on('click',()=>state.map.fitBounds(L.latLngBounds(list.map(x=>[x.latitude,x.longitude])).pad(.5),{maxZoom:Math.max(state.map.getZoom()+2,15)}));
+    else marker.bindPopup('<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img class="photo-pop" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>')
+      .on('popupopen',()=>marker.getElement()?.classList.add('selected')).on('popupclose',()=>marker.getElement()?.classList.remove('selected'));
+    marker.addTo(state.photoLayer);
+  }
+}
 function renderMap(){
   if(!state.map||!state.layers)return;
   state.layers.clearLayers();state.markers.clear();
-  for(const p of state.photos)if(Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&(state.filter==='all'||photoDay(p)===state.filter))
-    L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'photo-pin',html:'<img src="'+esc(photoUrl(p))+'" alt="">',iconSize:[34,34],iconAnchor:[17,17]}),title:photoAlt(p)})
-      .bindPopup('<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img class="photo-pop" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>').addTo(state.layers);
+  renderPhotoPins();
   for(const t of state.tracks)if(t.points.length>1)L.polyline(t.points,{className:'track-line',weight:4,opacity:.9}).bindTooltip(esc(tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)}))).addTo(state.layers);
   const drawLine=(points,day,dashed=false)=>{
     if(!points||points.length<2)return;
@@ -1339,7 +1358,7 @@ async function openTracks(){
   $('track-form').addEventListener('submit',async e=>{e.preventDefault();const file=$('track-file').files[0];if(!file)return;try{await api(trackBase(),{method:'POST',body:file,headers:{'content-type':'application/gpx+xml'}});toast(tl('Track uploaded.'));await loadTracks();await openTracks();}catch(err){toast(err.message);}});
   document.querySelectorAll('[data-remove-track]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove track?',tl('This removes the uploaded GPX file from the trip. It can\'t be undone.'))))return;await api(trackBase()+'/'+encodeURIComponent(b.dataset.removeTrack),{method:'DELETE'});await loadTracks();await openTracks();}catch(err){toast(err.message);}}));
 }
-function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
+function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
 // Plan, Memories and Share: one open at a time; a pick, a click elsewhere or Escape closes it.

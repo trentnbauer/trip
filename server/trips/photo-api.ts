@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
-import { readJpegExif } from './photo-metadata.ts';
+import { readImageExif } from './photo-metadata.ts';
 import { createPhotoThumbnail, PHOTO_THUMBNAIL_MIME_TYPE } from './photo-thumbnail.ts';
 import { matchPhotoPlacement } from './photo-placement.ts';
 import { validatePhotoUpload } from './photo-upload.ts';
@@ -95,7 +95,7 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
       if (usage.totalBytes >= MAX_PHOTO_STORAGE_BYTES) { send(res, 413, { error: tl('Photo storage on this server is full. Remove some photos first.') }); return true; }
       const data = await readPhoto(req);
       const upload = validatePhotoUpload(data, header(req, 'content-type'), MAX_BYTES);
-      const metadata = upload.mimeType === 'image/jpeg' ? readJpegExif(data) ?? {} : {};
+      const metadata = readImageExif(data);
       let dayId = header(req, 'x-trip-day-id'), stopId = header(req, 'x-trip-stop-id');
       if (dayId && !trips.getDay(tripId, dayId)) { send(res, 400, { error: tl('Photo day must belong to this trip.') }); return true; }
       if (stopId && (!dayId || !trips.listDayStops(dayId).some(item => item.stop.id === stopId))) {
