@@ -43,18 +43,18 @@ const securityAdmin = {
       let lastBan: { at: string; ip: string } | null = null;
       if (!machineError) try { lastBan = await cs.lastAlert(); } catch { /* machine status is already reported separately */ }
       const decisions = !engineError ? await cs.list().catch(() => []) : [];
-      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions, trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass' };
+      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions, trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass', turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
     }
     if (fail2banEnabled) {
       const [bans, activity, lastEvent] = await Promise.all([f2b.list(), f2b.activity(), f2b.lastEvent()]);
-      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity, lastEvent };
+      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity, lastEvent, turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
     }
-    return { provider: 'off', enabled: false };
+    return { provider: 'off', enabled: false, turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
   },
   async test(): Promise<Record<string, unknown>> {
-    if (crowdsecEnabled) return { provider: 'crowdsec', engineError: await cs.check(), machineError: await cs.machineCheck() };
-    if (fail2banEnabled) return { provider: 'fail2ban', logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans: await f2b.list() };
-    return { provider: 'off', error: 'Neither CrowdSec nor Fail2Ban is enabled.' };
+    if (crowdsecEnabled) return { provider: 'crowdsec', engineError: await cs.check(), machineError: await cs.machineCheck(), turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
+    if (fail2banEnabled) return { provider: 'fail2ban', logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans: await f2b.list(), turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
+    return { provider: 'off', error: 'Neither CrowdSec nor Fail2Ban is enabled.', turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
   },
   decisions: async () => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); return cs.list(); },
   add: async (ip: string, duration: string, reason: string) => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); await cs.add(ip, duration, reason); },
