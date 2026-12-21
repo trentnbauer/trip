@@ -602,18 +602,56 @@ function renderTrips(){
 async function openTrips(){renderTrips();$('trip-menu').classList.remove('hidden');$('trip-switch').setAttribute('aria-expanded','true');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};state.access=d.access||{};renderTrips();}catch(err){toast(err.message);}}
 function closeTrips(){$('trip-menu').classList.add('hidden');$('trip-switch').setAttribute('aria-expanded','false');}
 // Journal: finished trips, newest first, with the photos taken on them.
+// The selected trip's story, day by day: what was visited and when, the drive, photos and notes written during or after it.
+async function journalTimeline(){
+  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal',[notes]=await Promise.all([api(base).catch(()=>[]),loadPhotos().catch(()=>{})]);
+  state.journal=Array.isArray(notes)?notes:[];
+  const time=iso=>new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  const note=n=>'<div class="jt-note">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body)+'</p><span class="muted">'+esc(new Date(n.occurredAt).toLocaleString())+'</span>'
+    +(viewOnly()?'':'<span class="jt-note-actions"><button class="mini-button" data-note-edit="'+esc(n.id)+'">'+esc(tl('Edit'))+'</button><button class="mini-button danger" data-note-remove="'+esc(n.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</div>';
+  const add=dayId=>viewOnly()?'':'<button class="text-button" data-note-add="'+esc(dayId||'')+'">'+esc(tl('＋ Write a note'))+'</button>';
+  const days=state.days.map((day,i)=>{
+    const entries=state.stops.get(day.id)||[],legs=state.legs.get(day.id)||[],photos=state.photos.filter(p=>photoDay(p)===day.id);
+    const metres=legs.reduce((n,l)=>n+l.distanceMetres,0),seconds=legs.reduce((n,l)=>n+l.durationSeconds,0);
+    return '<section class="jt-day"><h3>'+esc(tl('Day {n}',{n:i+1}))+(day.date?' <span class="muted">'+esc(fmtDate(day.date))+'</span>':'')+'</h3>'
+      +(legs.length?'<p class="muted">'+esc(tl('{distance} driving, {time}',{distance:fmtDist(metres),time:fmtMinutes(seconds)}))+'</p>':'')
+      +(entries.length?'<ol class="jt-stops">'+entries.map(({stop,association})=>'<li class="'+(association.visitedAt?'visited':'')+'">'+esc(stop.name)+(association.visitedAt?' <span class="muted">'+esc(tl('visited {time}',{time:time(association.visitedAt)}))+'</span>':'')+'</li>').join('')+'</ol>':'')
+      +(photos.length?'<div class="journal-photos">'+photos.map(p=>'<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>').join('')+'</div>':'')
+      +state.journal.filter(n=>n.dayId===day.id).map(note).join('')+add(day.id)+'</section>';
+  }).join('');
+  const loose=state.journal.filter(n=>!n.dayId||!state.days.some(d=>d.id===n.dayId));
+  return '<p class="eyebrow">'+esc(tl('This trip'))+'</p>'+(days||'<p class="muted">'+esc(tl('No days planned yet.'))+'</p>')
+    +'<section class="jt-day"><h3>'+esc(tl('Other notes'))+'</h3>'+loose.map(note).join('')+add('')+'</section>';
+}
+function noteEditor(existing,dayId){
+  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal';
+  openEditor(existing?'Edit note':'Write a note',[{name:'title',label:'Title',value:existing?.title||'',full:true},{name:'body',label:'Note',type:'textarea',value:existing?.body||'',full:true}],async values=>{
+    if(!String(values.body||'').trim())throw new Error(tl('Write something first.'));
+    const body={title:String(values.title||''),body:String(values.body),occurredAt:existing?.occurredAt||new Date().toISOString(),...((existing?existing.dayId:dayId)?{dayId:existing?existing.dayId:dayId}:{})};
+    await api(existing?base+'/'+encodeURIComponent(existing.id):base,json(existing?'PATCH':'POST',body));
+    await openJournal();
+  });
+}
 async function openJournal(){
-  const done=state.trips.filter(t=>tripGroup(t)==='done').sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
-  if(!done.length){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>');return;}
+  const done=state.trips.filter(t=>tripGroup(t)==='done'&&t.id!==state.trip?.id).sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
+  const current=state.trip?await journalTimeline():'';
+  if(!done.length&&!current){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>');return;}
   const photos=await Promise.all(done.map(t=>api('/api/trips/'+encodeURIComponent(t.id)+'/photos').catch(()=>[])));
-  showDrawer('Journal',done.map((t,i)=>{
+  showDrawer('Journal',current+(done.length?'<p class="eyebrow jt-others">'+esc(tl('Other finished trips'))+'</p>':'')+done.map((t,i)=>{
     const list=Array.isArray(photos[i])?photos[i]:[],shown=list.slice(0,12),base='/api/trips/'+encodeURIComponent(t.id)+'/photos/';
     // shortcut: loads full-size originals, switch to thumbnails once they exist (issue #129).
     const grid=shown.length?'<div class="journal-photos">'+shown.map(ph=>'<a href="'+base+encodeURIComponent(ph.id)+'/original" target="_blank" rel="noopener"><img loading="lazy" src="'+base+encodeURIComponent(ph.id)+'/original" alt="'+esc(ph.takenAt?tl('Photo taken {date}',{date:new Date(ph.takenAt).toLocaleString()}):tl('Trip photo'))+'"></a>').join('')+'</div>'+(list.length>shown.length?'<p class="muted">'+esc(tl('{n} more photos',{n:list.length-shown.length}))+'</p>':'')
       :'<p class="muted">'+esc(tl('No photos from this trip yet.'))+'</p>';
     return '<div class="journal-entry">'+tripCard(t)+grid+'</div>';
   }).join(''));
-  $('drawer-content').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
+  const content=$('drawer-content');
+  content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
+  content.querySelectorAll('[data-note-add]').forEach(b=>b.addEventListener('click',()=>noteEditor(null,b.dataset.noteAdd)));
+  content.querySelectorAll('[data-note-edit]').forEach(b=>b.addEventListener('click',()=>noteEditor(state.journal.find(n=>n.id===b.dataset.noteEdit))));
+  content.querySelectorAll('[data-note-remove]').forEach(b=>b.addEventListener('click',async()=>{
+    if(!await askConfirm('Remove this note?',tl('The note is deleted from the journal. It can\'t be undone.')))return;
+    try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/journal/'+encodeURIComponent(b.dataset.noteRemove),{method:'DELETE'});await openJournal();}catch(err){toast(err.message);}
+  }));
 }
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';applyMe();

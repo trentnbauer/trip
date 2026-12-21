@@ -187,3 +187,5 @@ path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff
 .day-photos{display:flex;gap:4px;align-items:center;margin:0 5px 6px 21px;padding:0;border:0;background:transparent;cursor:pointer;color:var(--muted);font:600 11px inherit}.day-photos img{width:34px;height:34px;object-fit:cover;border-radius:7px}
 .photo-pin{background:none;border:0}.photo-pin img{width:34px!important;height:34px!important;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 2px 8px #0006;display:block}.photo-pop{max-width:220px;max-height:220px;border-radius:8px;display:block}
 .picking{cursor:crosshair}
+.jt-day{border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0 12px}.jt-day h3{margin:0 0 4px;font-size:13px}.jt-stops{margin:8px 0;padding-left:20px;font-size:12px}.jt-stops li{margin:3px 0;color:var(--muted)}.jt-stops li.visited{color:var(--text)}
+.jt-note{margin:10px 0;padding:8px 10px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;font-size:12px}.jt-note p{margin:4px 0;white-space:pre-wrap}.jt-note-actions{display:inline-flex;gap:4px;margin-left:6px}.jt-others{margin-top:18px}
