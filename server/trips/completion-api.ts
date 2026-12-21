@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import { buildTripCompletionOutcome, type TripCompletionInput } from './completion.ts';
 import type { TripCompletionStore } from './completion-store.ts';
+import type { TripTrackStore } from './track-store.ts';
 import type { TripStore } from './store.ts';
 import type { TripSnapshot } from './model.ts';
 
@@ -37,7 +38,7 @@ function phase(state: { startedAt?: string; completedAt?: string }): 'planned' |
 }
 
 /** Completion routes run after normal sign-in middleware and never alter the planned stop list. */
-export async function handleTripCompletionApi(req: IncomingMessage, res: ServerResponse, completions?: TripCompletionStore, trips?: TripStore): Promise<boolean> {
+export async function handleTripCompletionApi(req: IncomingMessage, res: ServerResponse, completions?: TripCompletionStore, trips?: TripStore, tracks?: TripTrackStore): Promise<boolean> {
   const match = /^\/api\/trips\/([^/]+)\/(lifecycle|start|complete|reopen)$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
   if (!match) return false;
   if (!completions || !trips) { send(res, 503, { error: tl('Trip completion is unavailable.') }); return true; }
@@ -71,10 +72,12 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
       if (!snapshot) { send(res, 404, { error: tl('Trip not found.') }); return true; }
       const body = await readBody(req) as TripCompletionInput;
       const completedAt = body.completedAt ?? new Date().toISOString();
+      const latestTrack = tracks?.latest(tripId);
       const input: TripCompletionInput = {
         ...body, completedAt,
-        ...(body.actualStartedAt || state.startedAt ? { actualStartedAt: body.actualStartedAt ?? state.startedAt } : {}),
-        actualEndedAt: body.actualEndedAt ?? completedAt,
+        ...(body.trackDistanceMetres === undefined && latestTrack ? { trackDistanceMetres: latestTrack.distanceMetres } : {}),
+        ...(body.actualStartedAt || state.startedAt || latestTrack?.startedAt ? { actualStartedAt: body.actualStartedAt ?? state.startedAt ?? latestTrack?.startedAt } : {}),
+        actualEndedAt: body.actualEndedAt ?? latestTrack?.endedAt ?? completedAt,
       };
       const outcome = buildTripCompletionOutcome(snapshot, input);
       const revision = trips.createRevision(tripId, 'Trip completed');
