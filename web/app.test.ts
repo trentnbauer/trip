@@ -137,3 +137,11 @@ test('Admin security tab shows CrowdSec and Fail2Ban health, blocklists and cont
   assert.match(source, /security-ban-form/);
   assert.match(source, /data-security-unban/);
 });
+
+test('sign-in UI can render and submit a Cloudflare Turnstile challenge', () => {
+  assert.match(source, /turnstile\.render/);
+  assert.match(source, /turnstileToken/);
+  assert.match(source, /err\.challenge/);
+  assert.match(source, /turnstile-widget/);
+  assert.match(source, /turnstileSiteKey/);
+});
