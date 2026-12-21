@@ -146,7 +146,7 @@ export class SettingsService {
   }
 
   /** Validates and saves a change; throws RangeError with a reader-facing message. */
-  save(input: Record<string, unknown>): void {
+  save(input: Record<string, unknown>): string[] {
     const views = new Map(this.views().map(v => [v.key, v]));
     const changes: Record<string, string | null> = {};
     for (const [key, raw] of Object.entries(input)) {
@@ -187,6 +187,7 @@ export class SettingsService {
       && (changes.GARAGE_BASE_URL ?? '') !== (garageUrl?.value ?? '')) changes.GARAGE_API_KEY = null;
     this.store.saveAppSettings(changes);
     this.reload();
+    return Object.keys(changes);
   }
 
   /** Asks each configured address for any HTTP answer, to show whether it is reachable. Answers for the first, with every server listed. */
