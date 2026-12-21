@@ -98,10 +98,14 @@ try {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'demo'), { recursive: true });
   for (const file of ['app.js', 'polyline.js', 'styles.css']) cpSync(join(root, 'web', file), join(out, file));
+  cpSync(join(root, 'web/src/admin-panels.js'), join(out, 'admin-panels.js'));
+  cpSync(join(root, 'web/src/admin-panels.css'), join(out, 'admin-panels.css'));
   cpSync(join(root, 'web/demo/api.js'), join(out, 'demo/api.js'));
   writeFileSync(join(out, 'demo/data.js'), `window.TRIP_DEMO_DATA=${JSON.stringify({ version, repo: 'https://github.com/trentnbauer/trip', fixtures })};\n`);
   const html = readFileSync(join(root, 'web/index.html'), 'utf8')
     .replace('href="/styles.css"', 'href="styles.css"')
+    .replace('href="/admin-panels.css"', 'href="admin-panels.css"')
+    .replace('src="/admin-panels.js"', 'src="admin-panels.js"')
     .replace('href="/" aria-label', 'href="./" aria-label')
     .replace('<script defer src="/polyline.js"></script>', '<script defer src="demo/data.js"></script>\n  <script defer src="demo/api.js"></script>\n  <script defer src="polyline.js"></script>')
     .replace('src="/app.js"', 'src="app.js"');

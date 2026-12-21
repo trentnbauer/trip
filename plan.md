@@ -22,8 +22,8 @@ What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-don
 - [x] **Pages demo**: the real web app on GitHub Pages, its API answered in the browser from sample trips (`scripts/build-demo.ts` seeds the real server and records its answers; `web/demo/api.js` serves them). Stops, visits, routes, the checklist and starting or finishing a trip change in memory until a reload; sign-in, new trips, settings, exports and AI say they are switched off. `web/demo/api.test.ts` fails when the app calls a route the demo doesn't know. Published by `demo-pages.yml` on changes to main and daily.
 - [ ] **README screenshots** in `docs/screenshots/`, taken from the demo: dashboard, planner, stop details, a finished trip.
 - [ ] **Cloudflare Tunnel real-service test** in CI. The code is merged (PR #126); AGENTS.md counts a security integration as done only once the real loop is tested.
-- [ ] **Admin › Backups** section: last backup, next run, off-host copy status, "Back up now". The scheduler exists (PRs #36, #76, #81) but nothing shows it.
-- [ ] **Admin › Activity log**: sign-ins, setting changes, bans, backups. Listed in the Admin design (issue #111) and not built.
+- [x] **Admin › Backups** section: latest/recent backups, next run, retention, off-host copy status and "Back up now" (PR #181).
+- [x] **Admin › Activity log**: latest 100 sign-ins, account changes, setting changes, IP bans and backup events (PR #181).
 - [ ] **Close issue #111** (restyle and settings). Done in PRs #112 and #113; what is left of it is above and in DESIGN.md. The Light / Dark / System switch is in.
 - [ ] **Text that skips `tl()`** *(suggested)*: a pass over `web/app.js` for strings shown without `tl()` (for example the Turnstile load error), so translation is complete.
 - [ ] **Wiki catch-up** once the basics settle (skipped for now at the owner's request): sign-in, trip lifecycle, stop details, Turnstile, Tunnel.

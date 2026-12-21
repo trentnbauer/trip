@@ -22,6 +22,8 @@ test('serves the map-first trip application', async () => {
   assert.match(html, /\/app\.js/);
   assert.match(html, /\/styles\.css/);
   assert.match(html, /\/polyline\.js/);
+  assert.match(html, /\/admin-panels\.js/);
+  assert.match(html, /\/admin-panels\.css/);
 });
 
 test('serves browser assets with their content types', async () => {
@@ -36,6 +38,12 @@ test('serves browser assets with their content types', async () => {
   const styles = await fetch(origin + '/styles.css');
   assert.equal(styles.status, 200);
   assert.match(styles.headers.get('content-type') || '', /text\/css/);
+  const adminPanels = await fetch(origin + '/admin-panels.js');
+  assert.equal(adminPanels.status, 200);
+  assert.match(adminPanels.headers.get('content-type') || '', /javascript/);
+  const adminStyles = await fetch(origin + '/admin-panels.css');
+  assert.equal(adminStyles.status, 200);
+  assert.match(adminStyles.headers.get('content-type') || '', /text\/css/);
 });
 
 test('keeps the health endpoint independent of the web app', async () => {
