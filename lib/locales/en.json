@@ -858,6 +858,8 @@
  "{from} to {to}. Now: {now}.": "{from} to {to}. Now: {now}.",
  "{from} → {to}": "{from} → {to}",
  "{high} / {low}": "{high} / {low}",
+ "{key} cannot point at Trip itself.": "{key} cannot point at Trip itself.",
+ "{key} cannot point at a cloud metadata address.": "{key} cannot point at a cloud metadata address.",
  "{key} is not set.": "{key} is not set.",
  "{key} is set by the environment, which wins on restart.": "{key} is set by the environment, which wins on restart.",
  "{key} is too long.": "{key} is too long.",

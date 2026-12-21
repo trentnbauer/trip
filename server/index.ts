@@ -9,7 +9,7 @@ import { openTripTrackStore } from './trips/track-store.ts';
 import { openTripGarageVehicleStore } from './trips/garage-vehicle-store.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
 import { Auth } from './auth.ts';
-import { envBool } from './env.ts';
+import { envBool, securityIntegrations } from './env.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { crowdsec, shareConfig } from './crowdsec.ts';
 import { dirname, join, resolve } from 'node:path';
@@ -62,8 +62,9 @@ const garageAdmin = {
   },
   test: () => garage.test(),
 };
-const crowdsecEnabled = !envBool(process.env.CROWDSEC_DISABLE) && !!process.env.CROWDSEC_LAPI_URL?.trim() && !!process.env.BOUNCER_KEY_trip?.trim();
-const fail2banEnabled = !envBool(process.env.FAIL2BAN_DISABLE) && !!process.env.FAIL2BAN_DIR?.trim();
+const integrations = securityIntegrations(process.env);
+const crowdsecEnabled = integrations.crowdsec;
+const fail2banEnabled = integrations.fail2ban;
 if (crowdsecEnabled && fail2banEnabled) console.warn('Trip: CrowdSec and Fail2Ban are both configured; CrowdSec takes precedence.');
 const crowdsecLogFile = process.env.CROWDSEC_LOG_FILE || '';
 if (crowdsecLogFile) shareConfig(resolve('docker/crowdsec'), join(dirname(crowdsecLogFile), 'config'));
@@ -83,9 +84,7 @@ const security = {
   signal: (ip: string, type: 'trip_http_flood' | 'trip_http_probe') => { if (crowdsecEnabled) cs.event(ip, type); },
 };
 // TURNSTILE_DISABLE=true is the way back in: as if no keys were set.
-const turnstileOff = envBool(process.env.TURNSTILE_DISABLE);
-const turnstileSiteKey = turnstileOff ? '' : process.env.TURNSTILE_SITE_KEY?.trim() || '';
-const turnstileSecret = turnstileOff ? '' : process.env.TURNSTILE_SECRET_KEY?.trim() || '';
+const { turnstileSiteKey, turnstileSecret } = integrations;
 const securityAdmin = {
   async status(): Promise<Record<string, unknown>> {
     if (crowdsecEnabled) {
