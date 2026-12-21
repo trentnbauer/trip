@@ -392,3 +392,15 @@ test('electric economy units become kWh per 100 km, the same way MPG becomes lit
   assert.ok(Math.abs(toLitres(4, 'mi_kwh') - 15.53) < 0.01, '4 mi/kWh is about 15.5 kWh/100 km');
   assert.deepEqual([isElectric('kwh100'), isElectric('mi_kwh'), isElectric('l100'), isElectric(undefined)], [true, true, false, false]);
 });
+
+test('a photo belongs to the day it was added to, else the day it was taken on', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));
+  const ctx: Record<string, unknown> = { state: { days: [{ id: 'd1', date: '2027-01-10' }, { id: 'd2', date: '2027-01-11' }] } };
+  runInNewContext(line('function photoDay(') + ';this.photoDay=photoDay;', ctx);
+  const photoDay = ctx.photoDay as Function;
+  assert.equal(photoDay({ dayId: 'd1', takenAt: '2027-01-11T09:00:00' }), 'd1');
+  assert.equal(photoDay({ takenAt: '2027-01-11T09:00:00' }), 'd2');
+  assert.equal(photoDay({ takenAt: '2027-02-01T09:00:00' }), undefined);
+  assert.equal(photoDay({}), undefined);
+});

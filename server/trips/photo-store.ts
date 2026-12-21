@@ -22,6 +22,8 @@ export interface TripPhotoStore {
   get(tripId: string, photoId: string): StoredTripPhoto | undefined;
   getThumbnail(tripId: string, photoId: string): Uint8Array | undefined;
   delete(tripId: string, photoId: string): boolean;
+  /** Pins a photo where someone says it was taken, replacing any camera position. */
+  place(tripId: string, photoId: string, at: { latitude: number; longitude: number }): TripPhotoMetadata | undefined;
   close(): void;
 }
 type PhotoRow = {
@@ -98,6 +100,10 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
       return row?.thumbnail_data ?? undefined;
     },
     delete(tripId, photoId) { return remove.run(tripId, photoId).changes > 0; },
+    place(tripId, photoId, at) {
+      if (db.prepare("UPDATE trip_photos SET latitude = ?, longitude = ?, placement_method = 'manual' WHERE trip_id = ? AND id = ?").run(at.latitude, at.longitude, tripId, photoId).changes === 0) return undefined;
+      return metadataFromRow(select.get(tripId, photoId) as PhotoRow);
+    },
     close() { db.close(); },
   };
 }

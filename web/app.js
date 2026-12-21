@@ -6,7 +6,7 @@ const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key]
   for(const a of ['placeholder','aria-label','title'])document.querySelectorAll('body ['+a+']').forEach(el=>{const t=el.getAttribute(a).trim();if(/\p{L}/u.test(t))el.setAttribute(a,tl(t));});
 })();
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), fuel: new Map(), unsealed: new Map(), addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), fuel: new Map(), unsealed: new Map(), photos: [], addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' }; // i18n: labels
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
@@ -33,7 +33,7 @@ function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===d
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];render();fitRoute();loadTracks().catch(()=>{}); }
+async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.photos=[];render();fitRoute();loadTracks().catch(()=>{});loadPhotos().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
@@ -236,7 +236,7 @@ function renderSidebar(){
     const legs=state.legs.get(day.id)||[];
     const routeUrls=googleMapsRouteUrls(day);
     const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('');
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+dayPhotos(day));
     entries.forEach((entry,i)=>{
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
@@ -255,12 +255,57 @@ function renderSidebar(){
   }
   $('stop-list').innerHTML=html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>';
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
+  $('stop-list').querySelectorAll('[data-open-photos]').forEach(b=>b.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message))));
   $('stop-list').querySelectorAll('[data-stay]').forEach(b=>b.addEventListener('click',()=>openStay(b.dataset.stay).catch(err=>toast(err.message))));
   $('stop-list').querySelectorAll('[data-alt-leg]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();openAlternatives(b.dataset.altDay,b.dataset.altLeg).catch(err=>toast(err.message));}));
   $('stop-list').querySelectorAll('[data-visited]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();toggleStopVisited(b.dataset.dayId,b.dataset.visited).catch(err=>toast(err.message))}));
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
   $('stop-list').querySelectorAll('[data-up],[data-down]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();moveStop(b.dataset.dayId,b.dataset.up||b.dataset.down,b.hasAttribute('data-up')?-1:1)}));
+}
+// Photos: uploaded to the trip, placed on the map from the camera's GPS or pinned by hand, and shown under the day they were taken.
+const photoBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/photos';
+const photoUrl=(p,original=false)=>photoBase()+'/'+encodeURIComponent(p.id)+(original||!p.thumbnailByteLength?'/original':'/thumbnail');
+const photoAlt=p=>p.takenAt?tl('Photo taken {date}',{date:new Date(p.takenAt).toLocaleString()}):tl('Trip photo');
+// The day a photo belongs to: the one it was added to, else the day whose date it was taken on.
+function photoDay(p){return p.dayId||state.days.find(d=>d.date&&p.takenAt?.slice(0,10)===d.date)?.id;}
+async function loadPhotos(){if(!state.trip)return;const id=state.trip.id,list=await api(photoBase());if(state.trip?.id!==id)return;state.photos=Array.isArray(list)?list:[];renderSidebar();renderMap();}
+function dayPhotos(day){
+  const list=state.photos.filter(p=>photoDay(p)===day.id);
+  if(!list.length)return '';
+  return '<button class="day-photos" data-open-photos title="'+esc(tl('Photos'))+'">'+list.slice(0,4).map(p=>'<img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy">').join('')+(list.length>4?'<span>+'+(list.length-4)+'</span>':'')+'</button>';
+}
+async function openPhotos(){
+  if(!state.trip){showDrawer(tl('Photos'),'<div class="empty-state">'+esc(tl('Create a trip before adding photos.'))+'</div>');return;}
+  await loadPhotos();
+  const status=p=>Number.isFinite(p.latitude)?(p.placementMethod==='manual'?tl('Pinned by hand'):tl('On the map, from the camera')):tl('Not on the map yet');
+  showDrawer(tl('Photos'),(viewOnly()?'':'<label class="primary-button photo-upload">'+esc(tl('＋ Add photos'))+'<input id="photo-files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden></label><p class="muted">'+esc(tl('JPEG, PNG or WebP, up to 20 MB each. Photos with GPS go on the map by themselves; pin the others by hand.'))+'</p>')
+    +(state.photos.length?'<div class="photo-grid">'+state.photos.map(p=>'<figure><a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy"></a><figcaption>'+esc(status(p))+(viewOnly()?'':'<span><button class="mini-button" data-pin-photo="'+esc(p.id)+'">'+esc(Number.isFinite(p.latitude)?tl('Move pin'):tl('Pin on map'))+'</button><button class="mini-button danger" data-remove-photo="'+esc(p.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</figcaption></figure>').join('')+'</div>'
+      :'<div class="empty-state">'+esc(tl('No photos on this trip yet.'))+'</div>'));
+  $('photo-files')?.addEventListener('change',async e=>{
+    const files=[...e.target.files];let added=0;
+    for(const file of files){
+      toast(tl('Uploading {n} of {total}…',{n:added+1,total:files.length}));
+      try{await api(photoBase(),{method:'POST',headers:{'content-type':file.type},body:file});added++;}
+      catch(err){toast(tl('{file}: {error}',{file:file.name,error:err.message}));}
+    }
+    if(added)toast(tl('{n} photos added.',{n:added}));
+    await openPhotos();
+  });
+  $('drawer-content').querySelectorAll('[data-pin-photo]').forEach(b=>b.addEventListener('click',()=>{
+    const id=b.dataset.pinPhoto;
+    $('drawer').classList.add('hidden');toast(tl('Click the map where this photo was taken.'));
+    state.map.getContainer().classList.add('picking');
+    state.map.once('click',async e=>{
+      state.map.getContainer().classList.remove('picking');
+      try{await api(photoBase()+'/'+encodeURIComponent(id),json('PATCH',{latitude:e.latlng.lat,longitude:e.latlng.lng}));toast(tl('Photo pinned.'));await loadPhotos();}
+      catch(err){toast(err.message);}
+    });
+  }));
+  $('drawer-content').querySelectorAll('[data-remove-photo]').forEach(b=>b.addEventListener('click',async()=>{
+    if(!await askConfirm('Remove this photo?',tl('The photo is deleted from the trip. It can\'t be undone.')))return;
+    try{await api(photoBase()+'/'+encodeURIComponent(b.dataset.removePhoto),{method:'DELETE'});await openPhotos();renderSidebar();renderMap();}catch(err){toast(err.message);}
+  }));
 }
 // Sharing: a trip is seen by its owner, the people they pick (view or edit) and admins. Trips from before sharing are open to everyone.
 const viewOnly=()=>state.access?.[state.trip?.id]==='view';
@@ -432,6 +477,9 @@ function fuelGap(day){
 function renderMap(){
   if(!state.map||!state.layers)return;
   state.layers.clearLayers();state.markers.clear();
+  for(const p of state.photos)if(Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&(state.filter==='all'||photoDay(p)===state.filter))
+    L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'photo-pin',html:'<img src="'+esc(photoUrl(p))+'" alt="">',iconSize:[34,34],iconAnchor:[17,17]}),title:photoAlt(p)})
+      .bindPopup('<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img class="photo-pop" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>').addTo(state.layers);
   for(const t of state.tracks)if(t.points.length>1)L.polyline(t.points,{className:'track-line',weight:4,opacity:.9}).bindTooltip(esc(tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)}))).addTo(state.layers);
   const drawLine=(points,day,dashed=false)=>{
     if(!points||points.length<2)return;
@@ -1177,6 +1225,7 @@ $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu')
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
 document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();closeTrips();$('drawer').classList.add('hidden');fitRoute();});
 $('journal-button').addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
+$('photos-button').addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));
 $('new-trip').addEventListener('click',openNewTrip);
 $('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
 $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));

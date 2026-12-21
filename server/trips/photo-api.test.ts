@@ -40,6 +40,16 @@ test('uploads, lists, downloads and deletes a photo over HTTP', async t => {
   assert.equal(thumbnail.headers.get('content-type'), 'image/webp');
   assert.ok(Number(thumbnail.headers.get('content-length')) <= 512 * 1024);
   assert.ok((await thumbnail.arrayBuffer()).byteLength > 0);
+  const pin = (body: unknown) => fetch(endpoint + '/' + photo.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const pinned = await pin({ latitude: -38.5, longitude: 143.9 });
+  assert.equal(pinned.status, 200);
+  assert.equal((await pinned.json() as { id: string }).id, photo.id);
+  const listed = (await (await fetch(endpoint)).json() as Array<{ latitude: number; longitude: number; placementMethod: string }>)[0];
+  assert.deepEqual([listed.latitude, listed.longitude, listed.placementMethod], [-38.5, 143.9, 'manual'], 'pinned by hand');
+  assert.equal((await pin({ latitude: 91, longitude: 0 })).status, 400, 'off the map');
+  assert.equal((await pin({ latitude: -38, longitude: 143, dayId: 'x' })).status, 400, 'only a position');
+  assert.equal((await pin([1, 2])).status, 400);
+  assert.equal((await fetch(endpoint + '/no-such-photo', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ latitude: 1, longitude: 1 }) })).status, 404);
   assert.equal((await fetch(endpoint + '/' + photo.id, { method: 'DELETE' })).status, 200);
 });
 
