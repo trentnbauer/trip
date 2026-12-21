@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { accessPolicy, applyTunnel, hostOf, TunnelManager } from './tunnel.ts';
+import { accessPolicy, applyTunnel, hostOf, runner, TunnelManager } from './tunnel.ts';
 
 function fakeCloudflare({ records = [], tunnels = [] }: { records?: any[]; tunnels?: any[] } = {}) {
   const calls: string[] = [], account = { records, tunnels, policies: [] as any[], apps: [] as any[], config: null as any };
