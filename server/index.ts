@@ -68,10 +68,12 @@ let failoverCheckedAt = 0, failoverRequired = false;
 async function turnstileRequired(): Promise<boolean> {
   if (!turnstileSiteKey || !turnstileSecret) return false;
   if (Date.now() - failoverCheckedAt < 5000) return failoverRequired;
+  let required: boolean;
+  if (crowdsecEnabled) required = !!(await cs.check());
+  else if (fail2banEnabled) required = !f2b.healthy();
+  else required = true;
+  failoverRequired = required;
   failoverCheckedAt = Date.now();
-  if (crowdsecEnabled) failoverRequired = !!(await cs.check());
-  else if (fail2banEnabled) failoverRequired = !f2b.healthy();
-  else failoverRequired = true;
   return failoverRequired;
 }
 const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
