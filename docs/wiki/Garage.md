@@ -22,3 +22,8 @@ The initial integration exposes admin-only proxy endpoints:
 - `GET /api/admin/garage/cars/:id/fuel-summary?units=km|mi`: calculates weighted fuel economy from consecutive full-tank fills and the last price paid per grade. Pass the Garage distance unit explicitly; the response includes the exact fill-up record IDs used.
 
 Trip sends the key only as `Authorization: Bearer` to the configured Garage address. Redirects are not followed. The client has an eight-second timeout and bounded response size. This first slice is read-only; it does not send odometer readings, fill-ups, or other changes back to Garage.
+
+
+## Trip-specific car links
+
+A trip can store a reference to one Garage car with an explicit distance unit through `GET`, `PUT` and `DELETE /api/trips/:id/garage-vehicle`. The API verifies the car against the connected Garage instance, stores only its ID, a display-label snapshot and the selected `km`/`mi` unit, and reads current car details from Garage on demand. `GET /api/trips/:id/garage-vehicle/fuel-summary` uses that selected car and unit. If Garage is unavailable, the stored link remains available and the trip itself continues to work.
