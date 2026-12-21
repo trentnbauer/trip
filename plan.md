@@ -89,6 +89,8 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add GPX, iCalendar and JSON downloads, per-day export and a trip checklist to the planner; restore the missing stop-removal confirmation and replace the CARTO basemap that now requires an API key.
 - [x] Restyle the planner to match Garage and add a personal Settings page (units, vehicle, planning defaults, meal windows, tolls, theme, accent).
 - [x] Add Admin settings for maps, places, routing and AI providers: saved in the database, environment wins, encrypted write-only API key left out of backups, live provider reload and connection tests.
+- [x] Add sign-in: first admin from a setup code in the log, people and roles in Admin settings, one-time setup codes, password change, sessions, rate-limited sign-in and `AUTH_DISABLE`.
+- [ ] Security integrations from Garage and Frames (TEMPLATE.md §5): Turnstile, CrowdSec or fail2ban fed by failed sign-ins, and the Cloudflare tunnel, each with a real-service test in CI.
 
 ### In progress or awaiting merge
 

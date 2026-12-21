@@ -86,15 +86,20 @@ test('a secret sealed with another key reads as unreadable, not as a value', () 
   } finally { done(); }
 });
 
-test('backups leave secrets out', () => {
-  const { dir, service, done } = setup();
+test('backups leave secrets and sessions out', () => {
+  const { dir, service, store, done } = setup();
   try {
     service.save({ AI_BASE_URL: 'https://ai.example.org/v1', AI_MODEL: 'm', AI_API_KEY: fakeKey() });
+    const user = store.createUser({ name: 'Ada', role: 'admin' });
+    store.createSession('a'.repeat(64), user.id, new Date(Date.now() + 864e5).toISOString());
     const copy = backupTripDatabase(join(dir, 'trips.sqlite'), join(dir, 'backup.sqlite'));
     const db = new DatabaseSync(copy);
     const keys = (db.prepare('SELECT key FROM app_settings').all() as Array<{ key: string }>).map(r => r.key);
+    const sessions = (db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
+    const users = (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
     db.close();
     assert.deepEqual(keys.sort(), ['AI_BASE_URL', 'AI_MODEL']);
+    assert.deepEqual([sessions, users], [0, 1], 'sessions are left out; accounts are kept');
   } finally { done(); }
 });
 

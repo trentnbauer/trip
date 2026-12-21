@@ -96,3 +96,11 @@ test('admin settings screen reads and writes the admin settings API', () => {
   assert.match(source, /\/test'/);
   assert.match(source, /type="password" autocomplete="new-password"/);
 });
+
+test('sign-in screen covers first setup, sign-in and setup codes, and a 401 brings it back', () => {
+  assert.match(html, /id="auth-view"/);
+  for (const mode of ['setup', 'login', 'claim']) assert.match(source, new RegExp(`${mode}:\\{title:`));
+  assert.match(source, /if \(signIn\) showAuth\('login'\)/);
+  assert.match(source, /\/api\/auth\/me/);
+  assert.match(source, /\/api\/admin\/users/);
+});
