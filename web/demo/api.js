@@ -38,13 +38,14 @@
 
   function lifecycle(t, action, body) {
     const key = tripPath(t) + '/lifecycle', life = fx[key];
-    if (action === 'start') fx[key] = { ...life, phase: 'underway', startedAt: now() };
+    if (action === 'start') fx[key] = { ...life, phase: 'underway', startedAt: now(), ...(Number.isFinite(body.startOdometer) ? { startOdometer: body.startOdometer, odometerUnit: body.odometerUnit === 'mi' ? 'mi' : 'km' } : {}) };
     else if (action === 'reopen') { fx[key] = { phase: 'planned', tripId: t, history: [] }; setStatus(t, 'planned'); }
     else {
       const days = fx[tripPath(t) + '/days'].days;
       const stops = days.flatMap(d => (stopsOf(t, d.id) || []).map(({ association, stop }) => ({ tripDayId: d.id, stopId: stop.id, outcome: association.visitedAt ? 'visited' : 'skipped' })));
-      const odometer = Number.isFinite(body.startOdometer) && Number.isFinite(body.endOdometer);
-      const metres = odometer ? Math.round((body.endOdometer - body.startOdometer) * (body.odometerUnit === 'mi' ? 1609.344 : 1000)) : allLegs(t).reduce((n, l) => n + l.distanceMetres, 0);
+      const start = body.startOdometer ?? life.startOdometer, unit = body.odometerUnit ?? life.odometerUnit;
+      const odometer = Number.isFinite(start) && Number.isFinite(body.endOdometer);
+      const metres = odometer ? Math.round((body.endOdometer - start) * (unit === 'mi' ? 1609.344 : 1000)) : allLegs(t).reduce((n, l) => n + l.distanceMetres, 0);
       const completedAt = now();
       fx[key] = { ...life, phase: 'completed', completedAt, outcome: { tripId: t, completedAt, distanceMetres: metres, distanceSource: odometer ? 'odometer' : 'planned_route', stops } };
       setStatus(t, 'completed');
@@ -61,6 +62,7 @@
 
   function route(method, path, body) {
     const p = path.split('?')[0], parts = p.split('/').map(decodeURIComponent); // ['', 'api', 'trips', t, 'days', d, 'stops', s, ...]
+    if (p.startsWith('/api/garage/')) return refuse();
     if (method === 'GET') return fx[p] ? reply(200, structuredClone(fx[p])) : reply(404, { error: say('Not found.') });
     if (p === '/api/providers/geocode') return reply(200, { data: places(body.query).slice(0, body.limit || 5).map(s => s.location) });
     if (p === '/api/providers/places') return reply(200, { data: places(body.query).slice(0, body.limit || 10).map(s => ({ id: 'sample-' + s.id, name: s.name, category: s.category, location: s.location, ...(s.details || { source: { provider: 'sample' } }) })) });

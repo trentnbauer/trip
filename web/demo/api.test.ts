@@ -34,6 +34,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
   '/route-legs': 'answered', '/route-legs/refresh': 'answered', '/visited': 'answered', '/lifecycle': 'answered', '/checklist': 'answered',
   '/revisions': 'answered', '/fuel-estimate': 'answered', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered',
   '/api/admin/settings': 'answered', '/api/admin/users': 'answered', '/api/admin/security/status': 'answered', '/api/admin/tunnel': 'answered', '/api/admin/env': 'answered',
+  '/photos': 'answered', '/photos/': 'answered', '/original': 'answered',
   '/exports/': 'switched off', '/duplicate': 'switched off', '/apply-suggestion': 'switched off', '/test': 'switched off',
   '/api/auth/': 'switched off', '/api/auth/password': 'switched off', '/api/auth/logout': 'switched off',
   '/api/admin/settings/': 'switched off', '/api/admin/users/': 'switched off', '/api/admin/tunnel/test': 'switched off', '/api/admin/env/export': 'switched off',
@@ -42,7 +43,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
 
 test('every API path the app calls is known to the demo', () => {
   const app = readFileSync(join(root, 'web/app.js'), 'utf8');
-  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|fuel-estimate|exports|duplicate|apply-suggestion|test)[a-zA-Z/-]*)'/g)].map(m => m[1]));
+  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|fuel-estimate|exports|duplicate|apply-suggestion|test|photos|original)[a-zA-Z/-]*)'/g)].map(m => m[1]));
   const unknown = [...used].filter(path => !(path in ROUTES));
   assert.deepEqual(unknown, [], 'Add these to ROUTES in web/demo/api.test.ts and answer them in web/demo/api.js if the demo should.');
 });
@@ -58,7 +59,7 @@ test('the demo answers every read the app makes when it opens a trip', async () 
       assert.equal((await call(base + '/days/' + encodeURIComponent(day.id) + '/stops')).status, 200);
       assert.equal((await call(base + '/days/' + encodeURIComponent(day.id) + '/route-legs')).status, 200);
     }
-    for (const sub of ['/lifecycle', '/checklist', '/revisions']) assert.equal((await call(base + sub)).status, 200, base + sub);
+    for (const sub of ['/lifecycle', '/checklist', '/revisions', '/photos']) assert.equal((await call(base + sub)).status, 200, base + sub);
   }
   for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env']) assert.equal((await call(path)).status, 200, path);
 });
@@ -91,8 +92,8 @@ test('stops, visits, routes, the checklist and finishing a trip change in memory
   assert.ok((await call(base + '/checklist/' + item.id, 'PATCH', { completed: true })).body.item.completedAt);
   assert.equal((await call(base + '/checklist/' + item.id, 'DELETE')).status, 204);
 
-  assert.equal((await call(base + '/start', 'POST', {})).body.phase, 'underway');
-  const done = (await call(base + '/complete', 'POST', { startOdometer: 100, endOdometer: 350, odometerUnit: 'km' })).body;
+  assert.equal((await call(base + '/start', 'POST', { startOdometer: 100, odometerUnit: 'km' })).body.phase, 'underway');
+  const done = (await call(base + '/complete', 'POST', { endOdometer: 350 })).body;
   assert.equal(done.outcome.distanceMetres, 250000);
   assert.equal(done.outcome.distanceSource, 'odometer');
   assert.equal((await call('/api/trips')).body.trips.find((t: any) => t.id === trip.id).status, 'completed');

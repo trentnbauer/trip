@@ -5,6 +5,9 @@ import type { TripCompletionOutcome } from './completion.ts';
 export interface TripLifecycleState {
   tripId: string;
   startedAt?: string;
+  /** Read when the trip was started, so finishing it only needs the reading at the end. */
+  startOdometer?: number;
+  odometerUnit?: 'km' | 'mi';
   completedAt?: string;
   outcome?: TripCompletionOutcome;
 }
@@ -18,17 +21,18 @@ export interface TripCompletionHistory {
 }
 export interface TripCompletionStore {
   get(tripId: string): TripLifecycleState;
-  start(tripId: string, startedAt: string): TripLifecycleState;
+  start(tripId: string, startedAt: string, odometer?: { reading: number; unit: 'km' | 'mi' }): TripLifecycleState;
   complete(tripId: string, outcome: TripCompletionOutcome, revisionId?: string): TripLifecycleState;
   reopen(tripId: string): boolean;
   history(tripId: string): TripCompletionHistory[];
   close(): void;
 }
-type StateRow = { trip_id: string; started_at: string | null; completed_at: string | null; outcome_json: string | null };
+type StateRow = { trip_id: string; started_at: string | null; start_odometer: number | null; odometer_unit: string | null; completed_at: string | null; outcome_json: string | null };
 type HistoryRow = { id: string; trip_id: string; revision_id: string | null; completed_at: string; outcome_json: string; created_at: string };
 const validTimestamp = (value: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
 const stateFromRow = (row?: StateRow): TripLifecycleState => !row ? { tripId: '' } : ({
   tripId: row.trip_id, ...(row.started_at ? { startedAt: row.started_at } : {}),
+  ...(row.start_odometer !== null && row.start_odometer !== undefined ? { startOdometer: row.start_odometer, odometerUnit: row.odometer_unit === 'mi' ? 'mi' as const : 'km' as const } : {}),
   ...(row.completed_at ? { completedAt: row.completed_at } : {}),
   ...(row.completed_at && row.outcome_json ? { outcome: JSON.parse(row.outcome_json) as TripCompletionOutcome } : {}),
 });
@@ -59,7 +63,10 @@ export function openTripCompletionStore(databasePath: string): TripCompletionSto
       );
       CREATE INDEX IF NOT EXISTS trip_completion_history_trip_time_idx
         ON trip_completion_history(trip_id, completed_at DESC);`);
+    const columns = new Set((db.prepare('PRAGMA table_info(trip_lifecycle)').all() as { name: string }[]).map(c => c.name));
+    if (!columns.has('start_odometer')) db.exec('ALTER TABLE trip_lifecycle ADD COLUMN start_odometer REAL; ALTER TABLE trip_lifecycle ADD COLUMN odometer_unit TEXT;');
   } catch (error) { db.close(); throw error; }
+  const setOdometer = db.prepare('UPDATE trip_lifecycle SET start_odometer = ?, odometer_unit = ? WHERE trip_id = ?');
   const select = db.prepare('SELECT * FROM trip_lifecycle WHERE trip_id = ?');
   const insertState = db.prepare(`INSERT INTO trip_lifecycle (trip_id, started_at, completed_at, outcome_json, updated_at)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(trip_id) DO UPDATE SET
@@ -67,7 +74,7 @@ export function openTripCompletionStore(databasePath: string): TripCompletionSto
   const insertHistory = db.prepare(`INSERT INTO trip_completion_history (id, trip_id, revision_id, completed_at, outcome_json, created_at)
     VALUES (?, ?, ?, ?, ?, ?)`);
   const selectHistory = db.prepare('SELECT * FROM trip_completion_history WHERE trip_id = ? ORDER BY completed_at DESC, created_at DESC');
-  const updateReopen = db.prepare('UPDATE trip_lifecycle SET started_at = NULL, completed_at = NULL, outcome_json = NULL, updated_at = ? WHERE trip_id = ?');
+  const updateReopen = db.prepare('UPDATE trip_lifecycle SET started_at = NULL, start_odometer = NULL, odometer_unit = NULL, completed_at = NULL, outcome_json = NULL, updated_at = ? WHERE trip_id = ?');
   const transaction = <T>(fn: () => T): T => {
     db.exec('BEGIN IMMEDIATE');
     try { const result = fn(); db.exec('COMMIT'); return result; }
@@ -79,12 +86,14 @@ export function openTripCompletionStore(databasePath: string): TripCompletionSto
   };
   return {
     get: readState,
-    start(tripId, startedAt) {
+    start(tripId, startedAt, odometer) {
       if (!validTimestamp(startedAt)) throw new RangeError('Actual start time must be a valid ISO 8601 timestamp.');
+      if (odometer && !(Number.isFinite(odometer.reading) && odometer.reading >= 0 && (odometer.unit === 'km' || odometer.unit === 'mi'))) throw new RangeError('Odometer reading must be a non-negative number in km or mi.');
       return transaction(() => {
         const current = readState(tripId);
         if (current.completedAt) throw new RangeError('Completed trips must be reopened before starting again.');
         if (!current.startedAt) insertState.run(tripId, startedAt, null, null, new Date().toISOString());
+        if (odometer) setOdometer.run(odometer.reading, odometer.unit, tripId);
         return readState(tripId);
       });
     },

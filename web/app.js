@@ -11,13 +11,20 @@ const json = (method, body) => ({method, body:JSON.stringify(body)});
 const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', accent:'' };
 function loadPrefs(){ try{ const v=JSON.parse(localStorage.getItem('trip-prefs')||'{}'); return v&&typeof v==='object'&&!Array.isArray(v)?{...PREF_DEFAULTS,...v}:{...PREF_DEFAULTS}; }catch{ return {...PREF_DEFAULTS}; } }
 const prefs = loadPrefs();
+// Vehicles, each with its own fuel economy. The single consumption setting from before becomes the first one.
+const ECONOMY_UNITS=[['l100','L/100 km'],['mpg_us','MPG (US)'],['mpg_uk','MPG (UK)']];
+const MPG_FACTOR={mpg_us:235.214583,mpg_uk:282.480936};
+const toLitres=(value,unit)=>MPG_FACTOR[unit]?MPG_FACTOR[unit]/value:value;
+const fromLitres=(litres,unit)=>Math.round((MPG_FACTOR[unit]?MPG_FACTOR[unit]/litres:litres)*10)/10;
+if(!Array.isArray(prefs.vehicles)){prefs.vehicles=Number(prefs.consumption)>0?[{id:crypto.randomUUID(),name:tl('My vehicle'),economy:Number(prefs.consumption),unit:'l100'}]:[];}
+const vehicleLitres=v=>Number(v?.economy)>0?toLitres(Number(v.economy),v.unit):null;
 const fmtDist = (metres, digits=1) => prefs.distance==='mi' ? tl('{n} mi',{n:(metres/1609.344).toFixed(digits)}) : tl('{n} km',{n:(metres/1000).toFixed(digits)});
 function toast(message){ $('toast').textContent=tl(message); $('toast').classList.remove('hidden'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>$('toast').classList.add('hidden'),2600); }
 function activeDays(){ return state.filter==='all' ? state.days : state.days.filter(d=>d.id===state.filter); }
 function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===day.id))%colours.length]; }
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trips-view').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);render();fitRoute(); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
@@ -46,20 +53,27 @@ function renderLifecycle(){
     buttons=over?button('lifecycle-complete','Mark trip done','primary-button'):button('lifecycle-start','Start trip')+button('lifecycle-complete','Mark trip done');
   }
   box.innerHTML='<p>'+text+'</p>'+(buttons?'<div class="lifecycle-actions">'+buttons+'</div>':'');
-  $('lifecycle-start')?.addEventListener('click',()=>startTrip().catch(err=>toast(err.message)));
+  $('lifecycle-start')?.addEventListener('click',startTrip);
   $('lifecycle-complete')?.addEventListener('click',openCompleteTrip);
   $('lifecycle-reopen')?.addEventListener('click',()=>reopenTrip().catch(err=>toast(err.message)));
 }
 const lifecycleUrl=action=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/'+action;
-async function startTrip(){await api(lifecycleUrl('start'),json('POST',{}));await loadTrips();toast('Trip started. Have a good drive.');}
-function openCompleteTrip(){
-  openEditor('Mark trip done',[
-    {name:'startOdometer',label:'Odometer at the start',type:'number',step:'any'},
-    {name:'endOdometer',label:'Odometer at the end',type:'number',step:'any'},
+// The odometer is read when it's in front of you: the start reading when the trip starts, the end reading when it's done.
+function startTrip(){
+  openEditor('Start trip',[
+    {name:'startOdometer',label:'Odometer now (optional)',type:'number',step:'any'},
     {name:'odometerUnit',label:'Odometer unit',type:'select',value:'km',options:[{value:'km',label:'Kilometres'},{value:'mi',label:'Miles'}]}],
   async v=>{
-    if((v.startOdometer==='')!==(v.endOdometer===''))throw new Error(tl('Enter both odometer readings, or neither.'));
-    const body=v.startOdometer===''?{}:{startOdometer:Number(v.startOdometer),endOdometer:Number(v.endOdometer),odometerUnit:v.odometerUnit};
+    const body=v.startOdometer===''?{}:{startOdometer:Number(v.startOdometer),odometerUnit:v.odometerUnit};
+    await api(lifecycleUrl('start'),json('POST',body));await loadTrips();toast('Trip started. Have a good drive.');
+  },'<p class="field full muted">'+esc(tl('Add the odometer reading if you want the distance you actually drove. You\'ll be asked for the end reading when you finish.'))+'</p>');
+}
+function openCompleteTrip(){
+  const life=state.lifecycle,hasStart=life?.startOdometer!==undefined;
+  openEditor('Mark trip done',hasStart?[{name:'endOdometer',label:tl('Odometer now, in {unit} (optional)',{unit:life.odometerUnit||'km'}),type:'number',step:'any'}]:[],
+  async v=>{
+    if(hasStart&&v.endOdometer!==''&&Number(v.endOdometer)<life.startOdometer)throw new Error(tl('The reading is lower than the {start} it showed at the start.',{start:life.startOdometer}));
+    const body=hasStart&&v.endOdometer!==''?{endOdometer:Number(v.endOdometer)}:{};
     await api(lifecycleUrl('complete'),json('POST',body));await loadTrips();toast('Trip marked done.');
   },'<p class="field full muted">'+esc(tl('Stops you did not mark visited are recorded as skipped. The distance comes from a recorded track if there is one, then the odometer readings, then the planned route. Your plan is not changed.'))+'</p>');
 }
@@ -234,7 +248,7 @@ async function submitAuth(e){
   e.preventDefault();const form=$('auth-form');
   if(!form.checkValidity()){form.reportValidity();return;}
   const body=Object.fromEntries(new FormData(form));if(turnstileToken)body.turnstileToken=turnstileToken;const button=$('auth-submit');button.disabled=true;
-  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();openTrips();}
+  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
@@ -256,26 +270,43 @@ function tripCard(t){
   if(s.visited)stats.push(tl('{visited} of {stops} visited',{visited:s.visited,stops:s.stops}));
   return '<button type="button" class="trip-card'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-card-top"><span class="trip-card-dates">'+esc(dates)+'</span>'+(when?'<span class="status-pill on">'+esc(when)+'</span>':'')+'</span><span class="trip-card-name">'+esc(t.name)+'</span><span class="trip-card-route">'+esc(route)+'</span><span class="trip-card-stats">'+stats.map(x=>'<span>'+esc(x)+'</span>').join('')+'</span></button>';
 }
+function tripRow(t){
+  const g=tripGroup(t),dates=t.startDate?(t.endDate&&t.endDate!==t.startDate?fmtDate(t.startDate)+' – '+fmtDate(t.endDate):fmtDate(t.startDate)):tl('No dates yet');
+  return '<button type="button" role="menuitem" class="trip-row'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-row-name">'+esc(t.name)+'</span><span class="trip-row-meta">'+esc(dates)+'</span></button>';
+}
+// The trip dropdown: every trip, grouped by time, soonest first for what's ahead and most recent first for what's behind.
 function renderTrips(){
   const groups=new Map(TRIP_GROUPS.map(([k])=>[k,[]]));
   for(const t of state.trips)groups.get(tripGroup(t)).push(t);
-  // Soonest first for what's ahead, most recent first for what's behind.
   const by=(a,b)=>(a.startDate||'').localeCompare(b.startDate||'')||a.name.localeCompare(b.name);
   groups.get('upcoming').sort(by);groups.get('now').sort(by);groups.get('undated').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   for(const k of ['past','done'])groups.get(k).sort((a,b)=>by(b,a));
-  $('trips-kicker').textContent=state.trips.length===1?tl('1 trip'):tl('{n} trips',{n:state.trips.length});
-  $('trips-body').innerHTML=state.trips.length?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<section class="trip-group"><h2 class="label">'+esc(tl(label))+'</h2><div class="trip-grid">'+groups.get(k).map(tripCard).join('')+'</div></section>').join('')
-    :'<div class="set-card trips-empty"><h3>'+esc(tl('No trips yet'))+'</h3><p class="hint">'+esc(tl('Start with where you\'re leaving from. You can add stops, days and AI ideas after.'))+'</p><button type="button" class="primary-button" id="trips-empty-new">'+esc(tl('＋ Plan your first trip'))+'</button></div>';
-  $('trips-empty-new')?.addEventListener('click',openNewTrip);
-  $('trips-body').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
+  $('trip-menu').innerHTML=(state.trips.length?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(tl('No trips yet.'))+'</p>')
+    +'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-new">'+esc(tl('＋ New trip'))+'</button>';
+  $('trip-menu-new').addEventListener('click',()=>{closeTrips();openNewTrip();});
+  $('trip-menu').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
 }
-// Totals change with every edit, so the list is fetched fresh each time the dashboard opens.
-async function openTrips(){renderTrips();$('trips-view').classList.remove('hidden');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};renderTrips();}catch(err){toast(err.message);}}
-function closeTrips(){$('trips-view').classList.add('hidden');}
+// Totals change with every edit, so the list is fetched fresh each time the menu opens.
+async function openTrips(){renderTrips();$('trip-menu').classList.remove('hidden');$('trip-switch').setAttribute('aria-expanded','true');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};renderTrips();}catch(err){toast(err.message);}}
+function closeTrips(){$('trip-menu').classList.add('hidden');$('trip-switch').setAttribute('aria-expanded','false');}
+// Journal: finished trips, newest first, with the photos taken on them.
+async function openJournal(){
+  const done=state.trips.filter(t=>tripGroup(t)==='done').sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
+  if(!done.length){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>');return;}
+  const photos=await Promise.all(done.map(t=>api('/api/trips/'+encodeURIComponent(t.id)+'/photos').catch(()=>[])));
+  showDrawer('Journal',done.map((t,i)=>{
+    const list=Array.isArray(photos[i])?photos[i]:[],shown=list.slice(0,12),base='/api/trips/'+encodeURIComponent(t.id)+'/photos/';
+    // shortcut: loads full-size originals, switch to thumbnails once they exist (issue #129).
+    const grid=shown.length?'<div class="journal-photos">'+shown.map(ph=>'<a href="'+base+encodeURIComponent(ph.id)+'/original" target="_blank" rel="noopener"><img loading="lazy" src="'+base+encodeURIComponent(ph.id)+'/original" alt="'+esc(ph.takenAt?tl('Photo taken {date}',{date:new Date(ph.takenAt).toLocaleString()}):tl('Trip photo'))+'"></a>').join('')+'</div>'+(list.length>shown.length?'<p class="muted">'+esc(tl('{n} more photos',{n:list.length-shown.length}))+'</p>':'')
+      :'<p class="muted">'+esc(tl('No photos from this trip yet.'))+'</p>';
+    return '<div class="journal-entry">'+tripCard(t)+grid+'</div>';
+  }).join(''));
+  $('drawer-content').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
+}
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';applyMe();
   if(!r.user){showAuth(r.needsSetup?'setup':'login');return;}
-  await loadTrips();openTrips();
+  await loadTrips();
 }
 function accountCard(){
   if(me.authDisabled)return '<section class="set-card"><h3>'+esc(tl('Account'))+'</h3><p class="hint">'+esc(tl('Sign-in is turned off on this server (AUTH_DISABLE), so everyone who can reach it is an admin.'))+'</p></section>';
@@ -298,7 +329,10 @@ function renderSettings(){
   const meal=(label,a,b)=>row(label,'','<div class="time-pair"><input class="set-field mono" data-pref="'+a+'" type="time" required value="'+esc(prefs[a])+'" aria-label="'+esc(tl('{meal} starts',{meal:tl(label)}))+'"><span>–</span><input class="set-field mono" data-pref="'+b+'" type="time" required value="'+esc(prefs[b])+'" aria-label="'+esc(tl('{meal} ends',{meal:tl(label)}))+'"></div>');
   $('settings-body').innerHTML='<div class="set-col">'+accountCard()
     +'<section class="set-card"><h3>'+esc(tl('Units'))+'</h3>'+row('Distance','Routes, legs and daily totals',seg('distance',[['mi','mi'],['km','km']],prefs.distance,true))+row('Currency','Fuel cost estimates',seg('currency',[['$','$'],['€','€'],['£','£']],prefs.currency))+'</section>'
-    +'<section class="set-card"><h3>'+esc(tl('Your vehicle'))+'</h3><p class="hint">'+esc(tl('Starting values for a trip\'s fuel estimate. Values you enter on a trip are remembered for that trip.'))+'</p><div class="set-grid">'+field('consumption','Consumption (L/100 km)','number','min="0.1" step="any"')+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+'</div></section>'
+    +'<section class="set-card"><h3>'+esc(tl('Your vehicles'))+'</h3><p class="hint">'+esc(tl('Each vehicle has its own fuel economy. Pick one in a trip\'s fuel estimate; the first is used by default.'))+'</p>'
+      +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><input class="set-field" data-vfield="name" aria-label="'+esc(tl('Vehicle name'))+'" value="'+esc(v.name)+'" maxlength="80" required><input class="set-field mono" data-vfield="economy" type="number" min="0.1" step="any" aria-label="'+esc(tl('Fuel economy'))+'" placeholder="—" value="'+esc(v.economy??'')+'"><select class="set-field" data-vfield="unit" aria-label="'+esc(tl('Economy unit'))+'">'+ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(v.unit===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('')+'</select><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'+(v.garageId?'<span class="vehicle-source">'+esc(v.economy?tl('From Garage'):tl('From Garage, no fill-ups recorded yet'))+'</span>':'')+'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
+      +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button><button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button></div>'
+      +'<div class="set-grid">'+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+'</div></section>'
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))+'</section>'
     +'</div><div class="set-col">'
     +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Google Maps route links skip toll roads')+'</section>'
@@ -312,6 +346,34 @@ function renderSettings(){
   body.querySelectorAll('[data-accent]').forEach(b=>b.addEventListener('click',()=>{savePref('accent',b.dataset.accent);renderSettings();}));
   // Invalid input is reported and not saved, so a bad value never reaches a new trip.
   body.querySelectorAll('[data-pref]').forEach(input=>input.addEventListener('change',()=>{if(!input.checkValidity()){input.reportValidity();return;}savePref(input.dataset.pref,input.type==='number'&&input.value!==''?Number(input.value):input.value);}));
+  body.querySelectorAll('[data-vfield]').forEach(input=>input.addEventListener('change',()=>{
+    if(!input.checkValidity()){input.reportValidity();return;}
+    const v=prefs.vehicles[Number(input.closest('[data-vehicle]').dataset.vehicle)],f=input.dataset.vfield;
+    if(f==='unit'&&Number(v.economy)>0)v.economy=fromLitres(toLitres(Number(v.economy),v.unit),input.value); // same car, other unit
+    v[f]=f==='economy'?(input.value===''?'':Number(input.value)):input.value.trim()||v[f];
+    savePref('vehicles',prefs.vehicles);renderSettings();
+  }));
+  body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',()=>{prefs.vehicles.splice(Number(b.dataset.vremove),1);savePref('vehicles',prefs.vehicles);renderSettings();}));
+  $('vehicle-add').addEventListener('click',()=>{prefs.vehicles.push({id:crypto.randomUUID(),name:tl('Vehicle {n}',{n:prefs.vehicles.length+1}),economy:'',unit:prefs.distance==='mi'?'mpg_us':'l100'});savePref('vehicles',prefs.vehicles);renderSettings();body.querySelector('[data-vehicle]:last-child [data-vfield="economy"]')?.focus();});
+  $('vehicle-garage').addEventListener('click',importGarageVehicles);
+}
+// Garage doesn't say which units it records in, so ask once; each car's economy comes from its fill-ups.
+function importGarageVehicles(){
+  openEditor('Import from Garage',[{name:'units',label:'Garage records distance and fuel in',type:'select',full:true,value:prefs.garageUnits||(prefs.distance==='mi'?'mi:us_gal':'km:L'),options:[{value:'km:L',label:'Kilometres and litres'},{value:'mi:us_gal',label:'Miles and US gallons'},{value:'mi:imp_gal',label:'Miles and UK gallons'}]}],
+  async v=>{
+    const [units,volume]=v.units.split(':');
+    const {vehicles}=await api('/api/garage/vehicles?units='+units+'&volume='+volume);
+    const unit=volume==='us_gal'?'mpg_us':volume==='imp_gal'?'mpg_uk':'l100';
+    let added=0;
+    for(const car of vehicles){
+      const economy=car.consumptionLitresPer100Km?fromLitres(car.consumptionLitresPer100Km,unit):'';
+      const mine=prefs.vehicles.find(x=>x.garageId===car.id);
+      if(mine){mine.name=car.label;if(economy){mine.economy=economy;mine.unit=unit;}}
+      else{prefs.vehicles.push({id:crypto.randomUUID(),garageId:car.id,name:car.label,economy,unit});added++;}
+    }
+    savePref('garageUnits',v.units);savePref('vehicles',prefs.vehicles);renderSettings();
+    toast(vehicles.length?tl('{added} added and {updated} updated from Garage.',{added,updated:vehicles.length-added}):tl('Garage has no cars yet.'));
+  },'<p class="field full muted">'+esc(tl('Adds each Garage car with the fuel economy from its fill-ups. Importing again updates them.'))+'</p>');
 }
 // Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
 const ADMIN_SECTIONS=[['people','People & roles'],['maps','Maps & places'],['ai','AI ideas'],['security','Security'],['tunnel','Cloudflare Tunnel'],['env','Env file']];
@@ -526,7 +588,7 @@ function openNewTrip(){
     if(dates.length>60)throw new Error(tl('Plan up to 60 days at a time.'));
     const {trip}=await api('/api/trips',json('POST',{name:v.name,...(v.startDate?{startDate:v.startDate}:{}),...(v.endDate?{endDate:v.endDate}:{}),startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
     for(const [i,date] of dates.entries())await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:i+1,...(date?{date}:{}),notes:''}));
-    state.trip=trip;closeTrips();await loadTrips();toast('Trip created');
+    state.trip=trip;await loadTrips();toast('Trip created');
   },html);
   const getStart=bindPlacePicker('start'),getEnd=bindPlacePicker('end');
   $('f-name').focus();
@@ -701,17 +763,22 @@ function openFuelEstimate(){
   const tripId=state.trip.id,key='trip-fuel:'+tripId;
   let saved={};
   try{const parsed=JSON.parse(localStorage.getItem(key)||'{}');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))saved=parsed;}catch{}
-  const consumption=Number.isFinite(saved.consumptionLitresPer100Km)?saved.consumptionLitresPer100Km:prefs.consumption;
+  // What was used on this trip last time, else the first vehicle. Older saves held litres per 100 km only.
+  const vehicle=prefs.vehicles.find(v=>v.id===saved.vehicleId)||(saved.vehicleId||Number.isFinite(saved.consumptionLitresPer100Km)?null:prefs.vehicles[0]);
+  const unit=saved.unit||vehicle?.unit||'l100';
+  const economy=Number.isFinite(saved.economy)?saved.economy:Number.isFinite(saved.consumptionLitresPer100Km)?fromLitres(saved.consumptionLitresPer100Km,unit):vehicle?.economy??'';
   const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:prefs.fuelPrice;
-  showDrawer('Fuel estimate','<p class="muted">Enter your vehicle consumption and the fuel price. The estimate uses the saved route distances across all trip days.</p><form id="fuel-estimate-form" class="ai-controls"><label>Vehicle consumption (L/100 km)<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(consumption)+'" placeholder="e.g. 8.5"></label><label>Fuel price per litre<input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
+  const unitOptions=u=>ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(u===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('');
+  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label>Fuel price per litre<input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
+  $('fuel-vehicle').addEventListener('change',()=>{const v=prefs.vehicles.find(x=>x.id===$('fuel-vehicle').value);if(!v)return;$('fuel-consumption').value=v.economy??'';$('fuel-unit').value=v.unit;});
   $('fuel-estimate-form').addEventListener('submit',async event=>{
     event.preventDefault();
-    const consumption=Number($('fuel-consumption').value),fuelPrice=Number($('fuel-price').value);
+    const entered=Number($('fuel-consumption').value),unit=$('fuel-unit').value,consumption=toLitres(entered,unit),fuelPrice=Number($('fuel-price').value);
     if(!Number.isFinite(consumption)||consumption<=0||!Number.isFinite(fuelPrice)||fuelPrice<0){$('fuel-estimate-error').textContent='Enter a positive consumption value and a non-negative fuel price.';return;}
     const button=$('fuel-estimate-submit'),errorElement=$('fuel-estimate-error'),resultElement=$('fuel-estimate-result');button.disabled=true;button.textContent='Calculating…';errorElement.textContent='';
     try{
       const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));
-      try{localStorage.setItem(key,JSON.stringify({consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));}catch{}
+      try{localStorage.setItem(key,JSON.stringify({vehicleId:$('fuel-vehicle').value,economy:entered,unit,fuelPricePerLitre:fuelPrice}));}catch{}
       const estimate=result.fuelEstimate;
       resultElement.innerHTML='<div class="history-item"><strong>Estimated trip fuel</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+Number(estimate.estimatedLitres).toFixed(1)+' L estimated fuel</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
     }catch(error){errorElement.textContent=error.message;}
@@ -725,10 +792,10 @@ async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div clas
   document.querySelectorAll('[data-remove-check]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove checklist item?',tl('This removes the item from the checklist. It can\'t be undone.'))))return;await api(base+'/'+encodeURIComponent(b.dataset.removeCheck),{method:'DELETE'});await openChecklist();}catch(err){toast(err.message);}}));
 }
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">The map library could not be loaded. Check your network connection.</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
-$('trip-switch').addEventListener('click',()=>openTrips());
-$('trips-new').addEventListener('click',openNewTrip);
-$('trips-settings').addEventListener('click',()=>{closeTrips();openSettings();});
-document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();openTrips();});
+$('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
+document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
+document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();closeTrips();$('drawer').classList.add('hidden');fitRoute();});
+$('journal-button').addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
 $('new-trip').addEventListener('click',openNewTrip);
 $('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
 $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
@@ -753,7 +820,7 @@ applyAccent();
 $('zoom-in').addEventListener('click',()=>state.map?.zoomIn());$('zoom-out').addEventListener('click',()=>state.map?.zoomOut());$('fit-route').addEventListener('click',fitRoute);
 $('editor').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeEditor));
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor();});
-window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else if(!$('trips-view').classList.contains('hidden')&&state.trip)closeTrips();}}});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else closeTrips();}}});
 $('auth-form').addEventListener('submit',submitAuth);
 $('auth-switch').addEventListener('click',()=>showAuth(AUTH_MODES[authMode].other[0]));
 $('security-refresh')?.addEventListener('click',async()=>{try{adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});

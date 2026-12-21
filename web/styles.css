@@ -81,16 +81,20 @@ dialog{border-radius:20px}.dialog-heading h2{font:600 24px var(--serif)}
 @media(max-width:760px){.person-row{flex-direction:column;align-items:stretch}.person-actions{justify-content:flex-start}}
 .pick-chosen{font-size:12px;font-weight:600;color:var(--accent);margin-top:6px}.pick-chosen:empty{display:none}.pick-manual{margin-top:6px;font-size:11px;color:var(--muted)}.pick-manual summary{cursor:pointer}.pick-coords{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.pick-coords input{width:100%;min-width:0;background:var(--surface-solid);border:1px solid var(--line);border-radius:10px;padding:10px 11px;color:var(--text);font:13px inherit}
 
-/* Trips dashboard (the home screen). */
+/* Trip dropdown under the trip name, and the journal drawer. */
 .trip-switch{border:0;background:none;color:var(--text);font:600 13px inherit;cursor:pointer;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
-.trips-wrap{max-width:1100px}.trips-wrap .settings-head .primary-button{margin-left:16px}.trips-wrap .settings-head .pill-button{width:38px;justify-content:center;padding:0}
-.trip-group{margin-top:26px}.trip-group:first-child{margin-top:0}.trip-group h2{margin-bottom:12px}
-.trip-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
 .trip-card{display:flex;flex-direction:column;gap:8px;text-align:left;background:var(--surface-solid);border:1px solid var(--line);border-radius:20px;padding:18px;color:var(--text);font:inherit;cursor:pointer;transition:border-color .15s,transform .15s}.trip-card:hover{border-color:var(--accent);transform:translateY(-1px);filter:none}.trip-card.current{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
 .trip-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:22px}.trip-card-dates{font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .trip-card-name{font:600 24px/1.15 var(--serif)}.trip-card-route{font-size:13px;color:var(--muted)}
 .trip-card-stats{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.trip-card-stats span{font:11px var(--mono);background:var(--accent-soft);border-radius:999px;padding:4px 9px}
-.trips-empty{max-width:460px}.trips-empty .primary-button{margin-top:14px}
+.trip-picker{position:relative}
+.trip-menu{position:absolute;top:calc(100% + 8px);left:0;z-index:600;width:300px;max-height:min(70vh,560px);overflow:auto;background:var(--surface-solid);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow);padding:6px}
+.trip-menu-group+.trip-menu-group{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}.trip-menu-group .label{padding:6px 10px 4px}
+.trip-row{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:0;border-radius:10px;background:transparent;color:var(--text);padding:8px 10px;font:inherit;cursor:pointer}.trip-row:hover{background:var(--accent-soft)}.trip-row.current{box-shadow:inset 3px 0 0 var(--accent)}
+.trip-row-name{font-weight:600;font-size:13px}.trip-row-meta{font:10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.trip-menu-new{margin-top:6px;border-top:1px solid var(--line);border-radius:0 0 10px 10px;color:var(--accent);font-weight:600;font-size:13px}.trip-menu-empty{padding:10px}
+.journal-entry{margin-bottom:16px}.journal-entry .trip-card{width:100%}.journal-entry .trip-card-name{font-size:19px}
+.journal-photos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.journal-photos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block;background:var(--accent-soft)}
 .top-actions .subtle-button{white-space:nowrap}
 
 .turnstile-widget{display:flex;justify-content:flex-start;min-height:0}.turnstile-widget:not(.hidden){min-height:65px;margin:4px 0 12px}
@@ -115,3 +119,9 @@ a.primary-button{text-decoration:none;display:inline-flex;align-items:center}
 @media(max-width:850px){.demo-banner{left:12px;bottom:62px;max-width:calc(100vw - 24px);border-radius:12px}}
 .server-list{width:100%;resize:vertical;min-height:64px;line-height:1.5;padding:9px 11px}
 .server-tests{margin:6px 0 0;padding-left:16px}.server-tests li{margin:2px 0;overflow-wrap:anywhere}
+/* Settings › Your vehicles, and the vehicle picker in the fuel estimate. */
+.vehicle-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.vehicle-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 110px auto;gap:6px;align-items:center}
+.vehicle-row .set-field{min-width:0}.vehicle-source{grid-column:1/-1;font-size:11px;color:var(--muted);margin-top:-2px}
+.fuel-economy{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ai-controls select{width:100%;border:1px solid var(--line);border-radius:10px;padding:0 9px;height:40px;background:var(--accent-soft);color:var(--text);font:inherit}
