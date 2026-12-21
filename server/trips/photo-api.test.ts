@@ -55,3 +55,16 @@ test('rejects a day belonging to another trip and unsupported file bytes', async
   assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'image/jpeg', 'x-trip-day-id': day.id }, body: image })).status, 400);
   assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'image/svg+xml' }, body: Buffer.from('<svg/>') })).status, 400);
 });
+
+
+test('encoded path separators cannot escape the opaque photo ID lookup', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-photo-api-path-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), photos = openTripPhotoStore(path), trip = trips.create(tripInput());
+  const server = createServer(createHandler({ tripStore: trips, photoStore: photos })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { photos.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const endpoint = `http://127.0.0.1:${address.port}/api/trips/${trip.id}/photos`;
+  const response = await fetch(endpoint + '/..%2F..%2Fetc%2Fpasswd/original');
+  assert.equal(response.status, 404);
+});
