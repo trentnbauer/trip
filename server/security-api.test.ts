@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { handleSecurityAdminApi, type SecurityAdminService } from './security-api.ts';
+
+function serverFor(service: SecurityAdminService) {
+  return createServer((req, res) => {
+    void handleSecurityAdminApi(req, res, service).then(handled => {
+      if (!handled && !res.headersSent) res.writeHead(404).end();
+    });
+  });
+}
+
+test('exposes provider status and Fail2Ban activity through the Admin API', async t => {
+  const service: SecurityAdminService = {
+    status: async () => ({ provider: 'fail2ban', enabled: true }),
+    test: async () => ({ provider: 'fail2ban', logExists: true }),
+    decisions: async () => [],
+    add: async () => {},
+    remove: async () => {},
+    fail2banBans: async () => [{ ip: '203.0.113.9' }],
+    fail2banActivity: async () => [{ action: 'ban', ip: '203.0.113.9' }],
+  };
+  const server = serverFor(service); server.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const origin = `http://127.0.0.1:${address.port}`;
+  assert.deepEqual(await (await fetch(origin + '/api/admin/security/status')).json(), { provider: 'fail2ban', enabled: true });
+  assert.deepEqual(await (await fetch(origin + '/api/admin/security/fail2ban/bans')).json(), [{ ip: '203.0.113.9' }]);
+  assert.deepEqual(await (await fetch(origin + '/api/admin/security/fail2ban/activity')).json(), [{ action: 'ban', ip: '203.0.113.9' }]);
+});
+
+test('validates manual CrowdSec bans and supports removal by decision ID', async t => {
+  const added: unknown[] = [], removed: string[] = [];
+  const service: SecurityAdminService = {
+    status: async () => ({ provider: 'crowdsec' }),
+    test: async () => ({ engineError: '' }),
+    decisions: async () => [{ id: 12 }],
+    add: async (...args) => { added.push(args); },
+    remove: async id => { removed.push(id); },
+    fail2banBans: async () => [],
+    fail2banActivity: async () => [],
+  };
+  const server = serverFor(service); server.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const invalid = await fetch(origin + '/api/admin/security/decisions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ip: 'not-an-ip', duration: '24h' }) });
+  assert.equal(invalid.status, 400);
+  const created = await fetch(origin + '/api/admin/security/decisions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ip: '203.0.113.9', duration: '24h', reason: 'manual test' }) });
+  assert.equal(created.status, 201);
+  assert.deepEqual(added, [['203.0.113.9', '24h', 'manual test']]);
+  const deleted = await fetch(origin + '/api/admin/security/decisions/12', { method: 'DELETE' });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(removed, ['12']);
+});
