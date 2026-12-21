@@ -119,12 +119,18 @@ test('latitude and longitude are only ever behind an Advanced toggle', () => {
   assert.match(source, /bindPlacePicker\('start',trip\.startLocation\)/);
 });
 
-test('trips dashboard is the home screen, grouped by time, in place of the trip dropdown', () => {
-  assert.match(html, /id="trips-view"/);
-  assert.doesNotMatch(html, /id="trip-select"/);
+test('the map is the home screen and other trips are in the dropdown under the trip name', () => {
+  assert.doesNotMatch(html, /id="trips-view"/);
+  assert.match(html, /id="trip-menu"[^>]*role="menu"/);
   for (const group of ['Under way', 'Upcoming', 'Not dated yet', 'Past', 'Done']) assert.ok(source.includes(`'${group}'`), group);
-  assert.match(source, /await loadTrips\(\);openTrips\(\);/);
-  assert.match(source, /summaries/);
+  assert.match(source, /await loadTrips\(\);\n\}/);
+  assert.doesNotMatch(source, /loadTrips\(\);openTrips\(\)/);
+});
+
+test('the journal lists finished trips with their photos', () => {
+  assert.match(html, /id="journal-button"/);
+  assert.match(source, /tripGroup\(t\)==='done'/);
+  assert.match(source, /'\/photos'\)/);
 });
 
 test('Admin security tab shows CrowdSec and Fail2Ban health, blocklists and controls', () => {
@@ -159,7 +165,12 @@ test('planner can start, finish and reopen a trip', () => {
   assert.match(html, /id="trip-lifecycle"/);
   for (const route of ["lifecycleUrl('start')", "lifecycleUrl('complete')", "lifecycleUrl('reopen')", "'/lifecycle'"]) assert.ok(source.includes(route), route);
   assert.ok(source.includes('The dates for this trip have passed. Mark it done to keep a record of the drive.'));
-  assert.ok(source.includes('Enter both odometer readings, or neither.'));
+  // Each odometer reading is asked for when it can be read: the start one when starting, the end one when finishing.
+  const start = source.slice(source.indexOf('function startTrip('), source.indexOf('function openCompleteTrip('));
+  const finish = source.slice(source.indexOf('function openCompleteTrip('), source.indexOf('async function reopenTrip('));
+  assert.match(start, /name:'startOdometer'/);
+  assert.doesNotMatch(finish, /startOdometer'/, 'finishing never asks for the start reading');
+  assert.match(finish, /hasStart\?\[\{name:'endOdometer'/, 'the end reading is only asked for when there is a start reading');
 });
 
 test('Admin has an Env file section that exports through the admin-only API', () => {

@@ -80,3 +80,24 @@ test('uses an uploaded GPX track for completion distance and actual times', asyn
   assert.equal(result.outcome.actualStartedAt, '2027-03-12T08:00:00Z');
   assert.equal(result.outcome.actualEndedAt, '2027-03-12T08:10:00Z');
 });
+
+test('the odometer is read at the start when the trip starts, and only the end reading is asked for at the finish', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-completion-api-odometer-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), completions = openTripCompletionStore(path), trip = trips.create(tripInput());
+  const server = createServer(createHandler({ tripStore: trips, completionStore: completions })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const endpoint = `http://127.0.0.1:${address.port}/api/trips/${trip.id}`;
+  const post = (path: string, body: unknown) => fetch(endpoint + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await post('/start', { startOdometer: -5 })).status, 400);
+  assert.equal((await post('/start', { startOdometer: 100, odometerUnit: 'furlong' })).status, 400);
+  const started = await (await post('/start', { startOdometer: 1000, odometerUnit: 'mi' })).json() as { startOdometer: number; odometerUnit: string };
+  assert.deepEqual([started.startOdometer, started.odometerUnit], [1000, 'mi']);
+  const done = await (await post('/complete', { endOdometer: 1010 })).json() as { outcome: { distanceMetres: number; distanceSource: string } };
+  assert.equal(done.outcome.distanceSource, 'odometer');
+  assert.ok(Math.abs(done.outcome.distanceMetres - 16093.44) < 1);
+  await post('/reopen', {});
+  const life = await (await fetch(endpoint + '/lifecycle')).json() as { startOdometer?: number };
+  assert.equal(life.startOdometer, undefined);
+});
