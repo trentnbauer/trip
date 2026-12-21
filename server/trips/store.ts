@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -102,6 +102,10 @@ export interface TripStore {
   updateChecklistItem(tripId: string, itemId: string, input: { text?: string; completed?: boolean }): TripChecklistItem | undefined;
   deleteChecklistItem(tripId: string, itemId: string): boolean;
   reorderChecklistItems(tripId: string, orderedItemIds: readonly string[]): TripChecklistItem[];
+  /** Admin settings saved in the app, by environment-variable name. Secret values stay sealed. */
+  listAppSettings(): Record<string, string>;
+  /** Saves (string) or clears (null) settings in one transaction. */
+  saveAppSettings(values: Readonly<Record<string, string | null>>): void;
   close(): void;
 }
 
@@ -235,6 +239,18 @@ function migrate(db: DatabaseSync): void {
       );
       CREATE INDEX trip_checklist_items_trip_idx ON trip_checklist_items(trip_id, item_order);
       PRAGMA user_version = 6;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 7) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE app_settings (
+        key TEXT PRIMARY KEY NOT NULL CHECK (length(key) BETWEEN 1 AND 100),
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      PRAGMA user_version = 7;
       COMMIT;
     `);
   }
@@ -994,6 +1010,25 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         }
         db.exec('COMMIT');
         return { ...restoredTrip, updatedAt: now };
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    listAppSettings() {
+      const rows = db.prepare('SELECT key, value FROM app_settings ORDER BY key').all() as Array<{ key: string; value: string }>;
+      return Object.fromEntries(rows.map(row => [row.key, row.value]));
+    },
+    saveAppSettings(values) {
+      const upsert = db.prepare('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at');
+      const remove = db.prepare('DELETE FROM app_settings WHERE key = ?');
+      const now = new Date().toISOString();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const [key, value] of Object.entries(values)) {
+          if (value === null) remove.run(key); else upsert.run(key, value, now);
+        }
+        db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;

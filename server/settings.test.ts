@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { createHandler } from './app.ts';
+import { createSecretBox, SettingsService } from './settings.ts';
+import { openTripStore } from './trips/store.ts';
+import { backupTripDatabase } from './trips/backup.ts';
+
+// Built at run time so nothing credential-shaped sits in the source (GitGuardian).
+const fakeKey = () => ['test', 'value', String(Date.now())].join('-');
+const boxKey = () => 'k'.repeat(40);
+
+function setup(env: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-settings-'));
+  const store = openTripStore(join(dir, 'trips.sqlite'));
+  const service = new SettingsService(store, env, createSecretBox({ APP_SECRET_KEY: boxKey() }, dir));
+  return { dir, store, service, done: () => { store.close(); rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('saved settings build providers live, and the environment wins and is locked', () => {
+  const { service, done } = setup({ OSRM_BASE_URL: 'https://router.example.org' });
+  try {
+    assert.ok(service.providers.routing);
+    assert.equal(service.providers.geocoding, undefined);
+    service.save({ PROVIDER_USER_AGENT: 'trip-test', NOMINATIM_BASE_URL: 'https://geo.example.org' });
+    assert.ok(service.providers.geocoding);
+    const osrm = service.views().find(v => v.key === 'OSRM_BASE_URL')!;
+    assert.deepEqual([osrm.source, osrm.locked], ['env', true]);
+    assert.throws(() => service.save({ OSRM_BASE_URL: 'https://other.example.org' }), /environment/);
+    service.save({ NOMINATIM_BASE_URL: null });
+    assert.equal(service.providers.geocoding, undefined);
+  } finally { done(); }
+});
+
+test('a half-filled service stays off with a reason and leaves the others on', () => {
+  const { service, done } = setup({ OSRM_BASE_URL: 'https://router.example.org' });
+  try {
+    service.save({ NOMINATIM_BASE_URL: 'https://geo.example.org', AI_BASE_URL: 'https://ai.example.org/v1' });
+    assert.equal(service.providers.geocoding, undefined);
+    assert.equal(service.providers.itinerary, undefined);
+    assert.ok(service.providers.routing);
+    assert.equal(service.problems.length, 2);
+    service.save({ PROVIDER_USER_AGENT: 'trip-test', AI_MODEL: 'm' });
+    assert.ok(service.providers.geocoding && service.providers.itinerary);
+    assert.deepEqual(service.problems, []);
+  } finally { done(); }
+});
+
+test('invalid settings are refused and leave the saved state unchanged', () => {
+  const { service, store, done } = setup();
+  try {
+    assert.throws(() => service.save({ NOMINATIM_BASE_URL: 'javascript:alert(1)' }), /http or https/);
+    assert.throws(() => service.save({ NOT_A_SETTING: 'x' }), /Unknown setting/);
+    assert.throws(() => service.save({ AI_MODEL: 5 }), /must be text/);
+    assert.deepEqual(store.listAppSettings(), {});
+  } finally { done(); }
+});
+
+test('the AI key is stored sealed, never returned, and dropped when the AI address changes', () => {
+  const { service, store, done } = setup();
+  try {
+    const secret = fakeKey();
+    service.save({ AI_BASE_URL: 'https://ai.example.org/v1', AI_MODEL: 'model-a', AI_API_KEY: secret });
+    assert.ok(service.providers.itinerary);
+    assert.ok(!JSON.stringify(store.listAppSettings()).includes(secret));
+    const view = service.views().find(v => v.key === 'AI_API_KEY')!;
+    assert.deepEqual([view.set, 'value' in view], [true, false]);
+    service.save({ AI_MODEL: 'model-b' });
+    assert.equal(service.views().find(v => v.key === 'AI_API_KEY')!.set, true);
+    service.save({ AI_BASE_URL: 'https://elsewhere.example.org/v1' });
+    assert.equal(service.views().find(v => v.key === 'AI_API_KEY')!.set, false);
+  } finally { done(); }
+});
+
+test('a secret sealed with another key reads as unreadable, not as a value', () => {
+  const { dir, store, service, done } = setup();
+  try {
+    service.save({ AI_BASE_URL: 'https://ai.example.org/v1', AI_MODEL: 'm', AI_API_KEY: fakeKey() });
+    const other = new SettingsService(store, {}, createSecretBox({ APP_SECRET_KEY: 'z'.repeat(40) }, dir));
+    const view = other.views().find(v => v.key === 'AI_API_KEY')!;
+    assert.deepEqual([view.set, view.unreadable], [false, true]);
+  } finally { done(); }
+});
+
+test('backups leave secrets out', () => {
+  const { dir, service, done } = setup();
+  try {
+    service.save({ AI_BASE_URL: 'https://ai.example.org/v1', AI_MODEL: 'm', AI_API_KEY: fakeKey() });
+    const copy = backupTripDatabase(join(dir, 'trips.sqlite'), join(dir, 'backup.sqlite'));
+    const db = new DatabaseSync(copy);
+    const keys = (db.prepare('SELECT key FROM app_settings').all() as Array<{ key: string }>).map(r => r.key);
+    db.close();
+    assert.deepEqual(keys.sort(), ['AI_BASE_URL', 'AI_MODEL']);
+  } finally { done(); }
+});
+
+test('admin API reads and writes settings and validates bodies', async () => {
+  const { service, store, done } = setup();
+  const server = createServer(createHandler({ tripStore: store, providers: service.providers, settings: service })).listen(0);
+  try {
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/admin/settings`;
+    const patch = (body: unknown) => fetch(base, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await patch({ values: [] })).status, 400);
+    assert.equal((await patch({ values: {}, extra: 1 })).status, 400);
+    const bad = await patch({ values: { OSRM_BASE_URL: 'ftp://x' } });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /http or https/);
+    const ok = await patch({ values: { OSRM_BASE_URL: 'https://router.example.org' } });
+    const body = await ok.json();
+    assert.equal(ok.status, 200);
+    assert.equal(body.providers.routing, true);
+    assert.equal((await fetch(base.replace('settings', 'settings/AI_MODEL/test'), { method: 'POST' })).status, 400);
+  } finally { server.close(); done(); }
+});

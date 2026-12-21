@@ -1,3 +1,4 @@
+import { SECRET_SETTING_KEYS } from '../settings.ts';
 import { DatabaseSync } from 'node:sqlite';
 import {
   copyFileSync,
@@ -54,6 +55,17 @@ export function backupTripDatabase(sourcePath: string, destinationPath: string):
       created = true;
     } finally {
       db.close();
+    }
+    // Secrets are left out of backups (TEMPLATE.md §3): they are entered again after a restore.
+    const copy = new DatabaseSync(destination);
+    try {
+      const hasSettings = copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'").get();
+      if (hasSettings) {
+        copy.prepare(`DELETE FROM app_settings WHERE key IN (${SECRET_SETTING_KEYS.map(() => '?').join(', ')})`).run(...SECRET_SETTING_KEYS);
+        copy.exec('VACUUM');
+      }
+    } finally {
+      copy.close();
     }
     verifyDatabase(destination);
     return destination;

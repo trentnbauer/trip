@@ -1,0 +1,193 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join, resolve } from 'node:path';
+import { tl, tlog, tx } from '../lib/i18n.ts';
+import { createProvidersFromEnv, type ProviderEnvironment } from './providers/config.ts';
+import type { ProviderApiOptions } from './providers/api.ts';
+
+/** Admin settings, named by the environment variable that sets each one. */
+export const SETTINGS = [
+  { key: 'PROVIDER_USER_AGENT', section: 'maps', url: false, secret: false },
+  { key: 'NOMINATIM_BASE_URL', section: 'maps', url: true, secret: false },
+  { key: 'OVERPASS_ENDPOINT', section: 'maps', url: true, secret: false },
+  { key: 'OSRM_BASE_URL', section: 'maps', url: true, secret: false },
+  { key: 'AI_BASE_URL', section: 'ai', url: true, secret: false },
+  { key: 'AI_MODEL', section: 'ai', url: false, secret: false },
+  { key: 'AI_PROVIDER_NAME', section: 'ai', url: false, secret: false },
+  { key: 'AI_API_KEY', section: 'ai', url: false, secret: true },
+] as const;
+export type SettingKey = typeof SETTINGS[number]['key'];
+export const SECRET_SETTING_KEYS: string[] = SETTINGS.filter(s => s.secret).map(s => s.key);
+const byKey = new Map<string, typeof SETTINGS[number]>(SETTINGS.map(s => [s.key, s]));
+
+export interface SecretBox { seal(plain: string): string; open(sealed: string): string | undefined }
+
+/** AES-256-GCM with APP_SECRET_KEY, or a generated key kept in the data folder when it is empty (TEMPLATE.md §4). */
+export function createSecretBox(env: ProviderEnvironment = process.env, dataDir = process.env.DATA_DIR || resolve('data')): SecretBox {
+  let raw = env.APP_SECRET_KEY?.trim();
+  if (raw && raw.length < 32) throw new Error('APP_SECRET_KEY must be at least 32 characters. Generate one with: openssl rand -hex 32');
+  if (!raw) {
+    const file = join(dataDir, 'secret.key');
+    if (existsSync(file)) raw = readFileSync(file, 'utf8').trim();
+    else {
+      raw = randomBytes(32).toString('hex');
+      mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+      writeFileSync(file, raw, { mode: 0o600 });
+    }
+    console.warn('APP_SECRET_KEY is not set, so stored secrets use a key kept in the data folder. Set APP_SECRET_KEY to keep it outside.');
+  }
+  const key = createHash('sha256').update(raw).digest();
+  return {
+    seal(plain) {
+      const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
+      const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+      return 'v1.' + Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64');
+    },
+    open(sealed) {
+      try {
+        if (!sealed.startsWith('v1.')) return undefined;
+        const data = Buffer.from(sealed.slice(3), 'base64');
+        const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
+        decipher.setAuthTag(data.subarray(12, 28));
+        return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8');
+      } catch { return undefined; }
+    },
+  };
+}
+
+export interface SettingsStore {
+  listAppSettings(): Record<string, string>;
+  saveAppSettings(values: Readonly<Record<string, string | null>>): void;
+}
+
+export interface SettingView { key: SettingKey; section: string; secret: boolean; source: 'env' | 'saved' | 'unset'; locked: boolean; set: boolean; value?: string; unreadable?: boolean }
+
+/** Environment, else saved, else unset. A value from the environment is locked: it wins on every start. */
+export function resolveSettings(env: ProviderEnvironment, saved: Record<string, string>, box: SecretBox): { effective: Record<string, string>; views: SettingView[] } {
+  const effective: Record<string, string> = {};
+  const views = SETTINGS.map((s): SettingView => {
+    const fromEnv = env[s.key]?.trim();
+    const stored = saved[s.key];
+    const opened = stored !== undefined && s.secret ? box.open(stored) : stored;
+    const value = fromEnv || opened || undefined;
+    if (value) effective[s.key] = value;
+    return {
+      key: s.key, section: s.section, secret: s.secret,
+      source: fromEnv ? 'env' : value ? 'saved' : 'unset', locked: !!fromEnv, set: !!value,
+      // Secrets are write-only: only whether they are set ever leaves the server.
+      ...(value && !s.secret ? { value } : {}),
+      ...(!fromEnv && stored !== undefined && opened === undefined ? { unreadable: true } : {}),
+    };
+  });
+  return { effective, views };
+}
+
+/** Holds the live providers and swaps them when settings change; the provider API reads the same object. */
+export class SettingsService {
+  readonly providers: ProviderApiOptions = {};
+  /** Why a configured service is off, e.g. an address saved without its model. */
+  problems: string[] = [];
+  private store: SettingsStore; private env: ProviderEnvironment; private box: SecretBox;
+  constructor(store: SettingsStore, env: ProviderEnvironment, box: SecretBox) { this.store = store; this.env = env; this.box = box; this.reload(); }
+
+  views() { return resolveSettings(this.env, this.store.listAppSettings(), this.box).views; }
+
+  reload(): void {
+    const { effective, views } = resolveSettings(this.env, this.store.listAppSettings(), this.box);
+    for (const view of views.filter(v => v.unreadable)) console.warn(`${view.key} could not be read with the current APP_SECRET_KEY. Enter it again in Admin settings.`);
+    // Each service is built on its own, so one half-filled service never turns the others off.
+    const next: ProviderApiOptions = {}, problems: string[] = [];
+    const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => effective[k]).map(k => [k, effective[k]]));
+    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('OSRM_BASE_URL'), pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY')]) {
+      try { Object.assign(next, createProvidersFromEnv(part)); }
+      catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
+    }
+    if (problems.join() !== this.problems.join()) for (const problem of problems) console.warn(`A provider is off: ${problem}`);
+    this.problems = problems;
+    for (const key of Object.keys(this.providers) as Array<keyof ProviderApiOptions>) delete this.providers[key];
+    Object.assign(this.providers, next);
+  }
+
+  /** Validates and saves a change; throws RangeError with a reader-facing message. */
+  save(input: Record<string, unknown>): void {
+    const views = new Map(this.views().map(v => [v.key, v]));
+    const changes: Record<string, string | null> = {};
+    for (const [key, raw] of Object.entries(input)) {
+      const def = byKey.get(key), view = views.get(key as SettingKey);
+      if (!def || !view) throw new RangeError(tx('Unknown setting {key}.', { key }));
+      if (view.locked) throw new RangeError(tx('{key} is set by the environment, which wins on restart.', { key }));
+      if (raw !== null && typeof raw !== 'string') throw new RangeError(tx('{key} must be text.', { key }));
+      const value = typeof raw === 'string' ? raw.trim() : '';
+      if (value.length > 500) throw new RangeError(tx('{key} is too long.', { key }));
+      if (value && def.url) {
+        let url: URL | undefined;
+        try { url = new URL(value); } catch { /* reported below */ }
+        if (!url || !['http:', 'https:'].includes(url.protocol)) throw new RangeError(tx('{key} must be an http or https address.', { key }));
+      }
+      changes[key] = value ? (def.secret ? this.box.seal(value) : value) : null;
+    }
+    // The key is only ever sent to the address it was saved with, so a new address needs the key again.
+    const ai = views.get('AI_BASE_URL');
+    if ('AI_BASE_URL' in changes && !('AI_API_KEY' in changes) && !views.get('AI_API_KEY')!.locked && (changes.AI_BASE_URL ?? '') !== (ai?.value ?? '')) changes.AI_API_KEY = null;
+    this.store.saveAppSettings(changes);
+    this.reload();
+  }
+
+  /** Asks the configured address for any HTTP answer, to show whether it is reachable. */
+  async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string }> {
+    const def = byKey.get(key);
+    const url = def?.url ? resolveSettings(this.env, this.store.listAppSettings(), this.box).effective[key] : undefined;
+    if (!url) throw new RangeError(tx('{key} is not set.', { key }));
+    const started = Date.now();
+    try {
+      const response = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': this.views().find(v => v.key === 'PROVIDER_USER_AGENT')?.value || 'trip' } });
+      await response.body?.cancel();
+      return { ok: true, status: response.status, ms: Date.now() - started };
+    } catch (error) {
+      return { ok: false, ms: Date.now() - started, error: error instanceof Error && error.name === 'TimeoutError' ? tl('No answer within 8 seconds.') : tl('Could not connect.') };
+    }
+  }
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+}
+
+async function readBody(req: IncomingMessage): Promise<unknown> {
+  if (req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw new RangeError(tl('Content-Type must be application/json'));
+  let size = 0; const chunks: Buffer[] = [];
+  for await (const chunk of req) { size += chunk.length; if (size > 64 * 1024) throw new RangeError(tl('Request body is too large')); chunks.push(Buffer.from(chunk)); }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new RangeError(tl('Invalid JSON request body')); }
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
+
+/** GET/PATCH /api/admin/settings and POST /api/admin/settings/{KEY}/test. */
+export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, service?: SettingsService): Promise<boolean> {
+  const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '');
+  if (!path.startsWith('/api/admin/')) return false;
+  if (!service) { send(res, 503, { error: tl('Settings storage is unavailable') }); return true; }
+  try {
+    if (path === '/api/admin/settings') {
+      if (req.method === 'PATCH') {
+        const body = await readBody(req);
+        if (!isPlainObject(body) || !isPlainObject(body.values) || Object.keys(body).length !== 1) throw new RangeError(tl('Validation failed'));
+        service.save(body.values);
+      } else if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET, PATCH' }).end(); return true; }
+      send(res, 200, { settings: service.views(), providers: Object.fromEntries(['geocoding', 'places', 'routing', 'itinerary'].map(k => [k, k in service.providers])), problems: service.problems });
+      return true;
+    }
+    const test = /^\/api\/admin\/settings\/([A-Z_]+)\/test$/.exec(path);
+    if (test) {
+      if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return true; }
+      send(res, 200, await service.test(test[1]));
+      return true;
+    }
+    send(res, 404, { error: tl('Not found') });
+  } catch (error) {
+    if (error instanceof RangeError) send(res, 400, { error: tlog(error.message) });
+    else throw error;
+  }
+  return true;
+}
