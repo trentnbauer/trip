@@ -11,7 +11,7 @@ import { openTripStore } from './trips/store.ts';
 // Built at run time so nothing credential-shaped sits in the source (GitGuardian).
 const pw = (tag: string) => [tag, 'words', 'for', 'testing'].join('-');
 
-async function setup(options: { disabled?: boolean } = {}) {
+async function setup(options: { disabled?: boolean; onFailure?: (ip: string) => void } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'trip-auth-'));
   const store = openTripStore(join(dir, 'trips.sqlite'));
   const log = console.log; console.log = () => {};
@@ -149,5 +149,21 @@ test('request bodies must be plain JSON objects', async () => {
   try {
     assert.equal((await call('/api/auth/login', { body: ['Ada'] })).status, 400);
     assert.equal((await call('/api/auth/login', { body: { name: 5, password: 'x' } })).status, 400);
+  } finally { done(); }
+});
+
+test('failed login, setup-code and claim attempts are sent to the intrusion-prevention callback', async () => {
+  const failures: string[] = [];
+  const { auth, call, done } = await setup({ onFailure: ip => failures.push(ip) });
+  try {
+    assert.equal((await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: 'WRONGONE' } })).status, 401);
+    const admin = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    const adminCookie = admin.cookie;
+    assert.equal((await call('/api/auth/login', { body: { name: 'Ada', password: pw('wrong') } })).status, 401);
+    const added = await call('/api/admin/users', { body: { name: 'Bob' }, cookie: adminCookie });
+    assert.equal((await call('/api/auth/claim', { body: { name: 'Bob', setupCode: 'WRONGCODE', newPassword: pw('b') } })).status, 401);
+    assert.equal(failures.length, 3);
+    assert.ok(failures.every(ip => ip === '127.0.0.1'));
+    assert.equal(added.status, 201);
   } finally { done(); }
 });
