@@ -1,0 +1,52 @@
+import { DatabaseSync } from 'node:sqlite';
+
+export interface TripGarageVehicle {
+  tripId: string;
+  carId: string;
+  carLabel: string;
+  distanceUnit: 'km' | 'mi';
+  linkedAt: string;
+  updatedAt: string;
+}
+export interface TripGarageVehicleStore {
+  get(tripId: string): TripGarageVehicle | undefined;
+  set(tripId: string, carId: string, carLabel: string, distanceUnit: 'km' | 'mi'): TripGarageVehicle;
+  delete(tripId: string): boolean;
+  close(): void;
+}
+type Row = { trip_id: string; car_id: string; car_label: string; distance_unit: 'km' | 'mi'; linked_at: string; updated_at: string };
+const fromRow = (row: Row): TripGarageVehicle => ({
+  tripId: row.trip_id, carId: row.car_id, carLabel: row.car_label,
+  distanceUnit: row.distance_unit, linkedAt: row.linked_at, updatedAt: row.updated_at,
+});
+
+/** Stores only a Garage car reference and unit choice; Garage remains the source of vehicle records. */
+export function openTripGarageVehicleStore(databasePath: string): TripGarageVehicleStore {
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;
+      CREATE TABLE IF NOT EXISTS trip_garage_vehicles (
+        trip_id TEXT PRIMARY KEY NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        car_id TEXT NOT NULL CHECK (length(car_id) BETWEEN 1 AND 100),
+        car_label TEXT NOT NULL CHECK (length(car_label) BETWEEN 1 AND 200),
+        distance_unit TEXT NOT NULL CHECK (distance_unit IN ('km', 'mi')),
+        linked_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`);
+  } catch (error) { db.close(); throw error; }
+  const select = db.prepare('SELECT * FROM trip_garage_vehicles WHERE trip_id = ?');
+  const upsert = db.prepare(`INSERT INTO trip_garage_vehicles (trip_id, car_id, car_label, distance_unit, linked_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(trip_id) DO UPDATE SET
+    car_id = excluded.car_id, car_label = excluded.car_label, distance_unit = excluded.distance_unit, updated_at = excluded.updated_at`);
+  const remove = db.prepare('DELETE FROM trip_garage_vehicles WHERE trip_id = ?');
+  return {
+    get(tripId) { const row = select.get(tripId) as Row | undefined; return row ? fromRow(row) : undefined; },
+    set(tripId, carId, carLabel, distanceUnit) {
+      const now = new Date().toISOString(), existing = select.get(tripId) as Row | undefined;
+      upsert.run(tripId, carId, carLabel, distanceUnit, existing?.linked_at ?? now, now);
+      return fromRow(select.get(tripId) as Row);
+    },
+    delete(tripId) { return remove.run(tripId).changes > 0; },
+    close() { db.close(); },
+  };
+}

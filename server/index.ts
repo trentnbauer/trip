@@ -5,6 +5,7 @@ import { openJournalStore } from './trips/journal-store.ts';
 import { openTripCompletionStore } from './trips/completion-store.ts';
 import { openTripPhotoStore } from './trips/photo-store.ts';
 import { openTripTrackStore } from './trips/track-store.ts';
+import { openTripGarageVehicleStore } from './trips/garage-vehicle-store.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
 import { Auth } from './auth.ts';
 import { envBool } from './env.ts';
@@ -25,6 +26,7 @@ const journalStore = openJournalStore(databasePath);
 const completionStore = openTripCompletionStore(databasePath);
 const photoStore = openTripPhotoStore(databasePath);
 const trackStore = openTripTrackStore(databasePath);
+const garageVehicleStore = openTripGarageVehicleStore(databasePath);
 const settings = new SettingsService(tripStore, process.env, createSecretBox());
 const tunnel = new TunnelManager(() => settings.effective(), host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
 const garage = new GarageClient(() => ({ baseUrl: settings.effective().GARAGE_BASE_URL, apiKey: settings.effective().GARAGE_API_KEY }));
@@ -113,7 +115,7 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
   clientAddress: security.ipOf, onFailure: security.failure,
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, providers: settings.providers, settings, auth, security, securityAdmin, garageAdmin, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securityAdmin, garageAdmin, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),
@@ -121,6 +123,7 @@ const server = createServer(createHandler({ tripStore, journalStore, completionS
 // docker stop sends SIGTERM: finish open requests, then close the database.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => {
   tunnel.stop();
+  garageVehicleStore.close();
   trackStore.close();
   photoStore.close();
   completionStore.close();
