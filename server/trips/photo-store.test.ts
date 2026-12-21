@@ -16,6 +16,7 @@ const tripInput = () => {
   return result.value;
 };
 const image = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0xff, 0xd9]);
+const thumbnail = Buffer.from('small-webp-thumbnail');
 
 test('stores original photo bytes and metadata in the Trip database', t => {
   const dir = mkdtempSync(join(tmpdir(), 'trip-photos-')), path = join(dir, 'trips.sqlite');
@@ -24,11 +25,12 @@ test('stores original photo bytes and metadata in the Trip database', t => {
   const trip = trips.create(tripInput());
   const day = trips.createDay(trip.id, { dayNumber: 1, date: '2027-03-12', startLocation: null, endLocation: null, notes: '' });
   const upload = validatePhotoUpload(image, 'image/jpeg');
-  const created = photos.create({ tripId: trip.id, dayId: day.id, upload, metadata: { takenAt: '2027-03-12T08:00:00' }, data: image, placementMethod: 'manual' });
+  const created = photos.create({ tripId: trip.id, dayId: day.id, upload, metadata: { takenAt: '2027-03-12T08:00:00' }, data: image, thumbnail, placementMethod: 'manual' });
   assert.equal(created.dayId, day.id);
   assert.equal(created.mimeType, 'image/jpeg');
   assert.deepEqual(Buffer.from(photos.get(trip.id, created.id)!.data), image);
   assert.equal(photos.list(trip.id).length, 1);
+  assert.deepEqual(Buffer.from(photos.getThumbnail(trip.id, created.id)!), thumbnail);
 });
 
 test('photo originals are included in Trip backups and deleted with the trip', t => {
@@ -36,11 +38,12 @@ test('photo originals are included in Trip backups and deleted with the trip', t
   const trips = openTripStore(path), photos = openTripPhotoStore(path);
   t.after(() => { photos.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); });
   const trip = trips.create(tripInput()), upload = validatePhotoUpload(image, 'image/jpeg');
-  const photo = photos.create({ tripId: trip.id, upload, metadata: {}, data: image, placementMethod: 'unassigned' });
+  const photo = photos.create({ tripId: trip.id, upload, metadata: {}, data: image, thumbnail, placementMethod: 'unassigned' });
   const backup = backupTripDatabase(path, join(dir, 'backup.sqlite'));
   const restoredTrips = openTripStore(backup), restoredPhotos = openTripPhotoStore(backup);
   t.after(() => { restoredPhotos.close(); restoredTrips.close(); });
   assert.deepEqual(Buffer.from(restoredPhotos.get(trip.id, photo.id)!.data), image);
+  assert.deepEqual(Buffer.from(restoredPhotos.getThumbnail(trip.id, photo.id)!), thumbnail);
   restoredTrips.delete(trip.id);
   assert.equal(restoredPhotos.list(trip.id).length, 0);
 });

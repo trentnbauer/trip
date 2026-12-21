@@ -2,13 +2,10 @@
 FROM node:22-alpine
 WORKDIR /app
 COPY package.json ./
+RUN npm install --omit=dev --no-audit --no-fund
 # Pinned Cloudflare Tunnel client; the upstream image publishes native amd64 and arm64 static binaries.
 COPY --from=cloudflare/cloudflared:2026.12.0 /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 # Optional corporate/proxy CA for networked build steps (docker build --secret id=extra_ca,src=ca.pem); never kept in a layer.
-# Add `npm ci --omit=dev` here once the app has dependencies:
-# RUN --mount=type=secret,id=extra_ca \
-#     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
-#     npm ci --omit=dev
 COPY lib ./lib
 COPY server ./server
 COPY docker/crowdsec ./docker/crowdsec

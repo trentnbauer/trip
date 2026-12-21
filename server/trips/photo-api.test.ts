@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import sharp from 'sharp';
 import { createHandler } from '../app.ts';
 import { openTripStore } from './store.ts';
 import { openTripPhotoStore } from './photo-store.ts';
@@ -15,7 +16,7 @@ const tripInput = () => {
   if (!result.ok) throw new Error('Test trip input is invalid.');
   return result.value;
 };
-const image = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0xff, 0xd9]);
+const image = await sharp({ create: { width: 32, height: 24, channels: 3, background: { r: 30, g: 90, b: 150 } } }).png().toBuffer();
 
 test('uploads, lists, downloads and deletes a photo over HTTP', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'trip-photo-api-')), path = join(dir, 'trips.sqlite');
@@ -26,14 +27,19 @@ test('uploads, lists, downloads and deletes a photo over HTTP', async t => {
   t.after(() => new Promise<void>(resolve => server.close(() => { photos.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
   const endpoint = `http://127.0.0.1:${address.port}/api/trips/${trip.id}/photos`;
-  const uploaded = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'image/jpeg', 'x-trip-day-id': day.id }, body: image });
+  const uploaded = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'image/png', 'x-trip-day-id': day.id }, body: image });
   assert.equal(uploaded.status, 201);
   const photo = await uploaded.json() as { id: string; dayId: string };
   assert.equal(photo.dayId, day.id);
   assert.equal((await (await fetch(endpoint)).json() as unknown[]).length, 1);
   const original = await fetch(endpoint + '/' + photo.id + '/original');
-  assert.equal(original.headers.get('content-type'), 'image/jpeg');
+  assert.equal(original.headers.get('content-type'), 'image/png');
   assert.deepEqual(Buffer.from(await original.arrayBuffer()), image);
+  const thumbnail = await fetch(endpoint + '/' + photo.id + '/thumbnail');
+  assert.equal(thumbnail.status, 200);
+  assert.equal(thumbnail.headers.get('content-type'), 'image/webp');
+  assert.ok(Number(thumbnail.headers.get('content-length')) <= 512 * 1024);
+  assert.ok((await thumbnail.arrayBuffer()).byteLength > 0);
   assert.equal((await fetch(endpoint + '/' + photo.id, { method: 'DELETE' })).status, 200);
 });
 
