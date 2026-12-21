@@ -39,6 +39,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', 'false');
       button.dataset.extraSection = section.id;
       button.innerHTML = escapeHtml(tl(section.label)) + '<i class="dot-off" aria-hidden="true"></i>';
       button.addEventListener('click', () => {
