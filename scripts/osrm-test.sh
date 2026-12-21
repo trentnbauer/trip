@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Starts the bundled osrm service from compose.yaml on a small region (the Cook Islands, under 1 MB),
+# waits for Docker to report it healthy, then asks for a road route by its name inside the stack, as the app does.
+set -euo pipefail
+project="osrm-$RANDOM"
+export OSRM_REGION="${OSRM_REGION:-australia-oceania/cook-islands}"
+cleanup() { docker compose -p "$project" down -v >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+docker compose -p "$project" up -d osrm
+id="$(docker compose -p "$project" ps -q osrm)"
+for _ in $(seq 300); do
+  [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ] && break
+  sleep 2
+done
+if [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" != healthy ]; then docker compose -p "$project" logs osrm; echo "osrm not healthy within 10 minutes" >&2; exit 1; fi
+image="$(docker inspect -f '{{.Config.Image}}' "$id")"
+answer="$(docker run --rm --network "${project}_default" --entrypoint wget "$image" -q -O - 'http://osrm:5000/route/v1/driving/-159.78,-21.2;-159.75,-21.25?overview=false')"
+echo "$answer" | grep -q '"code":"Ok"' || { echo "no route from http://osrm:5000: $answer" >&2; exit 1; }
+echo "osrm is healthy and routes by road on http://osrm:5000"
