@@ -1,13 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
-import { isProviderResponse, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider } from './contracts.ts';
+import { isProviderResponse, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
 
 export interface ProviderApiOptions {
   geocoding?: GeocodingProvider;
   places?: PlacesProvider;
   routing?: RoutingProvider;
   itinerary?: ItinerarySuggestionProvider;
+  weather?: WeatherProvider;
 }
 const MAX_BODY_BYTES = 1024 * 1024;
 const categories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
@@ -131,7 +132,7 @@ function parseRouteInput(value: unknown): { from: Location; to: Location; option
   };
 }
 
-/** Handles POST /api/providers/{geocode,places,route,route-alternatives,unsealed-roads}. Providers are injected by the server configuration. */
+/** Handles POST /api/providers/{geocode,places,route,route-alternatives,unsealed-roads,weather}. Providers are injected by the server configuration. */
 export async function handleProviderApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -142,17 +143,19 @@ export async function handleProviderApi(
     : pathname === '/api/providers/places' ? 'places'
       : pathname === '/api/providers/route' ? 'route'
         : pathname === '/api/providers/route-alternatives' ? 'route-alternatives'
-          : pathname === '/api/providers/unsealed-roads' ? 'unsealed-roads' : undefined;
+          : pathname === '/api/providers/unsealed-roads' ? 'unsealed-roads'
+            : pathname === '/api/providers/weather' ? 'weather' : undefined;
   if (!operation) return false;
   if (req.method !== 'POST') {
     res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
     res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
-  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' ? providers.places : providers.routing;
+  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' ? providers.places : operation === 'weather' ? providers.weather : providers.routing;
   if (!provider) {
     const message = operation === 'geocode' ? tl('Geocoding provider is not configured on this server.')
       : operation === 'places' || operation === 'unsealed-roads' ? tl('Places provider is not configured on this server.')
+      : operation === 'weather' ? tl('Weather provider is not configured on this server.')
       : tl('Routing provider is not configured on this server.');
     sendJson(res, 503, { error: message });
     return true;
@@ -162,6 +165,14 @@ export async function handleProviderApi(
     let result: ProviderResponse<unknown>;
     if (operation === 'geocode') result = await providers.geocoding!.search(parseGeocodingInput(body));
     else if (operation === 'places') result = await providers.places!.search(parsePlacesInput(body));
+    else if (operation === 'weather') {
+      const at = parseCoordinates(body, 'location');
+      const date = isRecord(body) ? body.date : undefined;
+      if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z'))) {
+        throw new RequestError(400, tl('Validation failed: {field}', { field: 'date' }));
+      }
+      result = await providers.weather!.forecast(at, date);
+    }
     else if (operation === 'unsealed-roads') {
       const box = parseBoundingBox(body);
       if (!providers.places!.unsealedRoads) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list unsealed roads.');

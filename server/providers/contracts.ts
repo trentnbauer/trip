@@ -66,6 +66,23 @@ export interface RoutingProvider {
   ): Promise<ProviderResponse<Array<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>>>;
 }
 
+/** One day's forecast at a place. Temperatures in °C, rain in mm, wind in km/h; any may be missing. */
+export interface DayWeather {
+  date: string;
+  /** WMO weather interpretation code (0 clear … 99 thunderstorm with hail). */
+  code: number;
+  maxC?: number;
+  minC?: number;
+  /** Highest chance of rain in the day, 0–100. */
+  rainChance?: number;
+  rainMm?: number;
+  windKmh?: number;
+}
+export interface WeatherProvider {
+  /** data is null when the date is outside the forecast range. */
+  forecast(at: Coordinates, date: string): Promise<ProviderResponse<DayWeather | null>>;
+}
+
 export interface AiStopCandidate {
   /** ID of a provider-sourced place or an existing saved stop; AI must not invent place identifiers. */
   placeId: string;

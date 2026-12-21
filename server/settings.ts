@@ -12,6 +12,7 @@ export const SETTINGS = [
   { key: 'NOMINATIM_BASE_URL', section: 'maps', url: true, secret: false },
   { key: 'OVERPASS_ENDPOINT', section: 'maps', url: true, secret: false },
   { key: 'OSRM_BASE_URL', section: 'maps', url: true, secret: false },
+  { key: 'WEATHER_BASE_URL', section: 'maps', url: true, secret: false },
   { key: 'AI_BASE_URL', section: 'ai', url: true, secret: false },
   { key: 'AI_MODEL', section: 'ai', url: false, secret: false },
   { key: 'AI_PROVIDER_NAME', section: 'ai', url: false, secret: false },
@@ -28,7 +29,7 @@ export const SETTINGS = [
   { key: 'GARAGE_API_KEY', section: 'garage', url: false, secret: true },
 ] as const;
 /** Settings that take several servers, tried in order. */
-export const MULTI_SERVER_KEYS: ReadonlySet<string> = new Set(['NOMINATIM_BASE_URL', 'OVERPASS_ENDPOINT', 'OSRM_BASE_URL']);
+export const MULTI_SERVER_KEYS: ReadonlySet<string> = new Set(['NOMINATIM_BASE_URL', 'OVERPASS_ENDPOINT', 'OSRM_BASE_URL', 'WEATHER_BASE_URL']);
 const MAX_SERVERS = 5;
 /** Stored next to the settings but never set from the environment or the settings form. */
 const ENV_EXPORT_SWITCH = 'ENV_EXPORT_SWITCHED_ON';
@@ -135,7 +136,7 @@ export class SettingsService {
     // Each service is built on its own, so one half-filled service never turns the others off.
     const next: ProviderApiOptions = {}, problems: string[] = [];
     const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => effective[k]).map(k => [k, effective[k]]));
-    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('OSRM_BASE_URL'), pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY')]) {
+    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY')]) {
       try { Object.assign(next, createProvidersFromEnv(part)); }
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }
@@ -239,7 +240,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         const changedKeys = service.save(body.values);
         onChange?.(req, changedKeys);
       } else if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET, PATCH' }).end(); return true; }
-      send(res, 200, { settings: service.views(), providers: Object.fromEntries(['geocoding', 'places', 'routing', 'itinerary'].map(k => [k, k in service.providers])), problems: service.problems });
+      send(res, 200, { settings: service.views(), providers: Object.fromEntries(['geocoding', 'places', 'routing', 'weather', 'itinerary'].map(k => [k, k in service.providers])), problems: service.problems });
       return true;
     }
     const test = /^\/api\/admin\/settings\/([A-Z_]+)\/test$/.exec(path);

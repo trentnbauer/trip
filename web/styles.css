@@ -170,3 +170,4 @@ path.drive-route{stroke:var(--accent)}
 path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff8a4c}
 .leg-warn{display:block;margin-top:3px;color:var(--warn);text-transform:none;letter-spacing:0;font-family:inherit;font-size:11px}
 .alt-button{font-family:inherit;text-transform:none;letter-spacing:0;font-size:11px;margin-left:6px}.alt-swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+.day-weather{margin:0 5px 6px 21px;font-size:11px;color:var(--muted)}.day-weather-warn{margin:-2px 5px 6px 21px}

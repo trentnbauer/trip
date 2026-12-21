@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { createHandler } from '../app.ts';
-import { UnsupportedProviderCapabilityError, type GeocodingProvider, type PlacesProvider, type RoutingProvider } from './contracts.ts';
+import { UnsupportedProviderCapabilityError, type GeocodingProvider, type PlacesProvider, type RoutingProvider, type WeatherProvider } from './contracts.ts';
 
 const providers: { geocoding: GeocodingProvider; places: PlacesProvider; routing: RoutingProvider } = {
   geocoding: {
@@ -229,4 +229,23 @@ test('POST /api/providers/unsealed-roads checks the box and says when the places
     assert.equal(response.status, 200);
     assert.equal((await response.json() as { data: Array<{ surface: string }> }).data[0].surface, 'gravel');
   } finally { await new Promise<void>(resolve => withRoads.close(() => resolve())); }
+});
+
+test('POST /api/providers/weather checks the date and answers the forecast', async () => {
+  const off = await fetch(origin + '/api/providers/weather', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ latitude: -38, longitude: 144, date: '2026-12-23' }) });
+  assert.equal(off.status, 503);
+  const weather: WeatherProvider = { forecast: async (_at, date) => ({ data: { date, code: 3, maxC: 20 }, metadata: { provider: 'test-weather', retrievedAt: '2026-12-20T00:00:00.000Z' } }) };
+  const withWeather = createServer(createHandler({ providers: { ...providers, weather } }));
+  await new Promise<void>(resolve => withWeather.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + (withWeather.address() as AddressInfo).port + '/api/providers/weather';
+  const post = (body: unknown) => fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    const ok = await post({ latitude: -38, longitude: 144, date: '2026-12-23' });
+    assert.equal(ok.status, 200);
+    assert.deepEqual((await ok.json() as { data: unknown }).data, { date: '2026-12-23', code: 3, maxC: 20 });
+    assert.equal((await post({ latitude: -38, longitude: 144, date: 'soon' })).status, 400);
+    assert.equal((await post({ latitude: 95, longitude: 144, date: '2026-12-23' })).status, 400);
+  } finally {
+    await new Promise<void>((resolve, reject) => withWeather.close(error => error ? reject(error) : resolve()));
+  }
 });

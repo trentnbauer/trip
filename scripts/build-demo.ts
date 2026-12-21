@@ -28,10 +28,11 @@ const preferences = { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 30
 const hours = (open: string, close: string) => [`Mo-Su ${open}-${close}`];
 type SampleStop = { name: string; category: string; minutes: number; lat: number; lng: number; address?: string; open?: [string, string] };
 
+// Days from today: start is a midnight UTC date, so round up or an afternoon run lands a day early.
 async function trip(name: string, start: string | null, days: SampleStop[][], from: [string, number, number]) {
-  const t = (await call('/api/trips', 'POST', { name, ...(start ? { startDate: start, endDate: day(Math.round((Date.parse(start) - Date.now()) / 86_400_000) + days.length - 1) } : {}), startLocation: { label: from[0], latitude: from[1], longitude: from[2] }, preferences })).trip;
+  const t = (await call('/api/trips', 'POST', { name, ...(start ? { startDate: start, endDate: day(Math.ceil((Date.parse(start) - Date.now()) / 86_400_000) + days.length - 1) } : {}), startLocation: { label: from[0], latitude: from[1], longitude: from[2] }, preferences })).trip;
   for (const [index, stops] of days.entries()) {
-    const d = (await call(`/api/trips/${t.id}/days`, 'POST', { dayNumber: index + 1, ...(start ? { date: day(Math.round((Date.parse(start) - Date.now()) / 86_400_000) + index) } : {}), notes: '' })).day;
+    const d = (await call(`/api/trips/${t.id}/days`, 'POST', { dayNumber: index + 1, ...(start ? { date: day(Math.ceil((Date.parse(start) - Date.now()) / 86_400_000) + index) } : {}), notes: '' })).day;
     for (const s of stops) {
       await call(`/api/trips/${t.id}/days/${d.id}/stops`, 'POST', {
         name: s.name, category: s.category, durationMinutes: s.minutes, notes: '',
