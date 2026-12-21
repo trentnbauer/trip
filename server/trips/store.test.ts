@@ -755,3 +755,24 @@ test('persists visited timestamps in trip snapshots and restores them', t => {
   assert.ok((schema.prepare('PRAGMA table_info(trip_day_stops)').all() as Array<{ name: string }>).some(column => column.name === 'visited_at'));
   schema.close();
 });
+
+test('trip summaries total days, stops, visits and route legs per trip', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-summary-'));
+  const store = openTripStore(join(dir, 'trips.sqlite'));
+  try {
+    const preferences = { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, roadSurface: 'any' as const, interests: [], exclusions: [], requiredStops: [], lunchWindow: { start: '11:00', end: '14:00' }, dinnerWindow: { start: '17:00', end: '20:00' } };
+    const home = { label: 'Home', latitude: -37.8, longitude: 144.9 };
+    const trip = store.create({ name: 'A', startLocation: home, preferences });
+    store.create({ name: 'Empty', startLocation: home, preferences });
+    const d1 = store.createDay(trip.id, { dayNumber: 1, notes: '' }), d2 = store.createDay(trip.id, { dayNumber: 2, notes: '' });
+    const stop = (n: string) => store.createStop({ name: n, category: 'attraction', location: { ...home, label: n }, durationMinutes: 10, origin: 'manual' });
+    const a = stop('a'), b = stop('b');
+    store.addStopToDay(d1.id, a.id, 1); store.addStopToDay(d2.id, b.id, 1);
+    store.replaceRouteLegs(d1.id, [{ order: 1, toStopId: a.id, fromLocation: home, toLocation: home, distanceMetres: 1000, durationSeconds: 60, provider: 'x', calculatedAt: new Date().toISOString() }]);
+    store.replaceRouteLegs(d2.id, [{ order: 1, toStopId: b.id, fromLocation: home, toLocation: home, distanceMetres: 500, durationSeconds: 30, provider: 'x', calculatedAt: new Date().toISOString() }]);
+    store.setStopVisited(d1.id, a.id, true);
+    const summaries = store.listTripSummaries();
+    assert.deepEqual(Object.keys(summaries), [trip.id]);
+    assert.deepEqual(summaries[trip.id], { days: 2, stops: 2, visited: 1, distanceMetres: 1500, durationSeconds: 90 });
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});

@@ -80,3 +80,15 @@ dialog{border-radius:20px}.dialog-heading h2{font:600 24px var(--serif)}
 .code-card{border-color:var(--accent)}.setup-code{font-size:28px;letter-spacing:.12em;margin:10px 0 6px;user-select:all}
 @media(max-width:760px){.person-row{flex-direction:column;align-items:stretch}.person-actions{justify-content:flex-start}}
 .pick-chosen{font-size:12px;font-weight:600;color:var(--accent);margin-top:6px}.pick-chosen:empty{display:none}.pick-manual{margin-top:6px;font-size:11px;color:var(--muted)}.pick-manual summary{cursor:pointer}.pick-coords{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.pick-coords input{width:100%;min-width:0;background:var(--surface-solid);border:1px solid var(--line);border-radius:10px;padding:10px 11px;color:var(--text);font:13px inherit}
+
+/* Trips dashboard (the home screen). */
+.trip-switch{border:0;background:none;color:var(--text);font:600 13px inherit;cursor:pointer;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 6px}
+.trips-wrap{max-width:1100px}.trips-wrap .settings-head .primary-button{margin-left:16px}.trips-wrap .settings-head .pill-button{width:38px;justify-content:center;padding:0}
+.trip-group{margin-top:26px}.trip-group:first-child{margin-top:0}.trip-group h2{margin-bottom:12px}
+.trip-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.trip-card{display:flex;flex-direction:column;gap:8px;text-align:left;background:var(--surface-solid);border:1px solid var(--line);border-radius:20px;padding:18px;color:var(--text);font:inherit;cursor:pointer;transition:border-color .15s,transform .15s}.trip-card:hover{border-color:var(--accent);transform:translateY(-1px);filter:none}.trip-card.current{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+.trip-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:22px}.trip-card-dates{font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.trip-card-name{font:600 24px/1.15 var(--serif)}.trip-card-route{font-size:13px;color:var(--muted)}
+.trip-card-stats{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.trip-card-stats span{font:11px var(--mono);background:var(--accent-soft);border-radius:999px;padding:4px 9px}
+.trips-empty{max-width:460px}.trips-empty .primary-button{margin-top:14px}
+.top-actions .subtle-button{white-space:nowrap}

@@ -69,11 +69,15 @@ export interface ApplyItineraryDayInput {
   routeLegs: ApplyItineraryRouteLegInput[];
 }
 
+export interface TripSummary { days: number; stops: number; visited: number; distanceMetres: number; durationSeconds: number }
+
 export interface TripStore {
   create(input: TripCreateInput): Trip;
   duplicateTrip(id: string): Trip | undefined;
   get(id: string): Trip | undefined;
   list(): Trip[];
+  /** Totals for the trips dashboard, keyed by trip ID. Trips with no days are left out. */
+  listTripSummaries(): Record<string, TripSummary>;
   update(trip: Trip): boolean;
   delete(id: string): boolean;
   createDay(tripId: string, input: Omit<TripDay, 'id' | 'tripId'>): TripDay;
@@ -566,6 +570,16 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     list() {
       return (selectTrips.all() as TripRow[]).map(fromTripRow);
+    },
+    listTripSummaries() {
+      const rows = db.prepare(`
+        SELECT d.trip_id AS tripId, COUNT(DISTINCT d.id) AS days,
+          (SELECT COUNT(*) FROM trip_day_stops s JOIN trip_days d2 ON d2.id = s.trip_day_id WHERE d2.trip_id = d.trip_id) AS stops,
+          (SELECT COUNT(*) FROM trip_day_stops s JOIN trip_days d2 ON d2.id = s.trip_day_id WHERE d2.trip_id = d.trip_id AND s.visited_at IS NOT NULL) AS visited,
+          (SELECT COALESCE(SUM(l.distance_metres), 0) FROM trip_day_route_legs l JOIN trip_days d2 ON d2.id = l.trip_day_id WHERE d2.trip_id = d.trip_id) AS distanceMetres,
+          (SELECT COALESCE(SUM(l.duration_seconds), 0) FROM trip_day_route_legs l JOIN trip_days d2 ON d2.id = l.trip_day_id WHERE d2.trip_id = d.trip_id) AS durationSeconds
+        FROM trip_days d GROUP BY d.trip_id`).all() as unknown as Array<TripSummary & { tripId: string }>;
+      return Object.fromEntries(rows.map(({ tripId, ...summary }) => [tripId, { ...summary }]));
     },
     update(trip) {
       if (selectTrip.get(trip.id)) createRevisionSnapshot(trip.id, 'Before trip update');

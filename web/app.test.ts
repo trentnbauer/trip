@@ -118,3 +118,11 @@ test('latitude and longitude are only ever behind an Advanced toggle', () => {
   assert.match(source, /Advanced: latitude and longitude/);
   assert.match(source, /bindPlacePicker\('start',trip\.startLocation\)/);
 });
+
+test('trips dashboard is the home screen, grouped by time, in place of the trip dropdown', () => {
+  assert.match(html, /id="trips-view"/);
+  assert.doesNotMatch(html, /id="trip-select"/);
+  for (const group of ['Under way', 'Upcoming', 'Not dated yet', 'Past', 'Done']) assert.ok(source.includes(`'${group}'`), group);
+  assert.match(source, /await loadTrips\(\);openTrips\(\);/);
+  assert.match(source, /summaries/);
+});
