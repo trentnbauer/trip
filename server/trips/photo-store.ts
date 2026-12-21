@@ -6,7 +6,7 @@ import type { ValidatedPhotoUpload } from './photo-upload.ts';
 export type PhotoPlacementMethod = 'manual' | 'gps' | 'unassigned';
 export interface TripPhotoMetadata {
   id: string; tripId: string; dayId?: string; stopId?: string;
-  mimeType: string; byteLength: number; sha256: string; takenAt?: string;
+  mimeType: string; byteLength: number; sha256: string; thumbnailByteLength?: number; takenAt?: string;
   latitude?: number; longitude?: number; orientation?: number;
   placementMethod: PhotoPlacementMethod; uploadedAt: string;
 }
@@ -14,25 +14,25 @@ export interface StoredTripPhoto extends TripPhotoMetadata { data: Uint8Array }
 export interface CreateTripPhotoInput {
   tripId: string; dayId?: string; stopId?: string;
   upload: ValidatedPhotoUpload; metadata: JpegExifMetadata;
-  data: Uint8Array; placementMethod: PhotoPlacementMethod;
+  data: Uint8Array; thumbnail: Uint8Array; placementMethod: PhotoPlacementMethod;
 }
 export interface TripPhotoStore {
   create(input: CreateTripPhotoInput): TripPhotoMetadata;
   list(tripId: string): TripPhotoMetadata[];
   get(tripId: string, photoId: string): StoredTripPhoto | undefined;
-  delete(tripId: string, photoId: string): boolean;
+  getThumbnail(tripId: string, photoId: string): Uint8Array | undefined;\n  delete(tripId: string, photoId: string): boolean;
   close(): void;
 }
 type PhotoRow = {
   id: string; trip_id: string; day_id: string | null; stop_id: string | null;
   mime_type: string; byte_length: number; sha256: string; taken_at: string | null;
   latitude: number | null; longitude: number | null; orientation: number | null;
-  placement_method: PhotoPlacementMethod; uploaded_at: string; data: Uint8Array;
+  placement_method: PhotoPlacementMethod; uploaded_at: string; data: Uint8Array; thumbnail_data: Uint8Array | null; thumbnail_byte_length: number | null;
 };
 const metadataFromRow = (row: PhotoRow): TripPhotoMetadata => ({
   id: row.id, tripId: row.trip_id, ...(row.day_id ? { dayId: row.day_id } : {}),
   ...(row.stop_id ? { stopId: row.stop_id } : {}), mimeType: row.mime_type,
-  byteLength: row.byte_length, sha256: row.sha256, ...(row.taken_at ? { takenAt: row.taken_at } : {}),
+  byteLength: row.byte_length, sha256: row.sha256, ...(row.thumbnail_byte_length !== null ? { thumbnailByteLength: row.thumbnail_byte_length } : {}), ...(row.taken_at ? { takenAt: row.taken_at } : {}),
   ...(row.latitude !== null ? { latitude: row.latitude } : {}),
   ...(row.longitude !== null ? { longitude: row.longitude } : {}),
   ...(row.orientation !== null ? { orientation: row.orientation } : {}),
@@ -75,7 +75,7 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
       insert.run(id, input.tripId, input.dayId ?? null, input.stopId ?? null, input.upload.mimeType,
         input.upload.byteLength, input.upload.sha256, input.metadata.takenAt ?? null,
         input.metadata.latitude ?? null, input.metadata.longitude ?? null, input.metadata.orientation ?? null,
-        input.placementMethod, uploadedAt, input.data);
+        input.placementMethod, uploadedAt, input.data, input.thumbnail, input.thumbnail.byteLength);
       return metadataFromRow(select.get(input.tripId, id) as PhotoRow);
     },
     list(tripId) { return (list.all(tripId) as Omit<PhotoRow, 'data'>[]).map(row => metadataFromRow({ ...row, data: new Uint8Array() })); },
@@ -83,7 +83,7 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
       const row = select.get(tripId, photoId) as PhotoRow | undefined;
       return row ? { ...metadataFromRow(row), data: row.data } : undefined;
     },
-    delete(tripId, photoId) { return remove.run(tripId, photoId).changes > 0; },
+    getThumbnail(tripId, photoId) {\n      const row = db.prepare('SELECT thumbnail_data FROM trip_photos WHERE trip_id = ? AND id = ?').get(tripId, photoId) as { thumbnail_data: Uint8Array | null } | undefined;\n      return row?.thumbnail_data ?? undefined;\n    },\n    delete(tripId, photoId) { return remove.run(tripId, photoId).changes > 0; },
     close() { db.close(); },
   };
 }
