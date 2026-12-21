@@ -13,7 +13,9 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
+  actions: write
 
 concurrency:
   group: readme-screenshots
@@ -34,10 +36,41 @@ jobs:
         run: node scripts/capture-readme-screenshots.mjs
         env:
           TRIP_DEMO_URL: https://trentnbauer.github.io/trip/
+      - name: Open a PR with the captured screenshots
+        id: screenshot-pr
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/readme-screenshots
+          delete-branch: true
+          title: Add current Trip demo screenshots to the README
+          commit-message: Add screenshots from the published Trip demo
+          body: |
+            Updates the README with screenshots captured from the published GitHub Pages demo.
+
+            Includes the trip overview, planner, stop details and completed-trip journal. Additional theme, mobile, export and checklist captures are included for review.
+
+            Release label: `release: none`
+          labels: release: none
+          add-paths: |
+            README.md
+            docs/screenshots/*.webp
+      - name: Run CI for the screenshot PR
+        if: steps.screenshot-pr.outputs.pull-request-number != ''
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'ci.yml',
+              ref: 'automation/readme-screenshots'
+            });
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: readme-screenshots
-          path: docs/screenshots/*.png
+          path: docs/screenshots/*.webp
           if-no-files-found: warn
           retention-days: 14
