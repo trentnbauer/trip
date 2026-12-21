@@ -30,3 +30,16 @@ All provider integrations are disabled by default. Set only the endpoints you op
 Nominatim and Overpass both require `PROVIDER_USER_AGENT`. Use a descriptive value that identifies the app and provides a contact route. Read the relevant provider's usage policy before configuring a public service. OSRM and the AI provider are independently optional.
 
 To enable AI suggestions, set both `AI_BASE_URL` and `AI_MODEL`. Set `AI_API_KEY` only when the service requires bearer authentication. Local OpenAI-compatible servers can omit the key.
+
+| `CROWDSEC_DISABLE` | `false` | Turns off the CrowdSec integration in the app. |
+| `CROWDSEC_LAPI_URL` | empty | CrowdSec Local API URL. |
+| `BOUNCER_KEY_trip` | empty | CrowdSec bouncer key; read-only decisions. |
+| `CROWDSEC_TRUSTED_PROXIES` | empty | Exact proxy IP addresses (comma-separated) allowed to supply the client IP in X-Forwarded-For. |
+| `CROWDSEC_FAILURE_ACTION` | `pass` | `pass` (fail open) or `ban` (fail closed) if CrowdSec cannot be reached. |
+| `CROWDSEC_LOG_FILE` | empty | Shared JSONL auth-event file for the CrowdSec acquisition container. |
+| `CROWDSEC_MACHINE_FILE` | empty | Stack-generated machine credentials file, readable by Trip only. |
+| `CROWDSEC_MACHINE_ID` / `CROWDSEC_MACHINE_PASSWORD` | empty | Optional existing CrowdSec machine login. |
+| `FAIL2BAN_DISABLE` | `false` | Turns off the Fail2Ban integration in the app. |
+| `FAIL2BAN_DIR` | empty | Shared volume path used for Fail2Ban auth.log and ban markers. CrowdSec takes precedence if both are configured. |
+
+CrowdSec and Fail2Ban are alternatives. Use the matching Compose file, not both. CrowdSec logs failed sign-ins as JSON events and enforces live decisions. Fail2Ban writes failed sign-ins to its shared log and checks expiry markers. Both integrations are off unless their corresponding sidecar path / LAPI configuration is supplied.
