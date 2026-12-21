@@ -90,36 +90,43 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Restyle the planner to match Garage and add a personal Settings page (units, vehicle, planning defaults, meal windows, tolls, theme, accent).
 - [x] Add Admin settings for maps, places, routing and AI providers: saved in the database, environment wins, encrypted write-only API key left out of backups, live provider reload and connection tests.
 - [x] Add sign-in: first admin from a setup code in the log, people and roles in Admin settings, one-time setup codes, password change, sessions, rate-limited sign-in and `AUTH_DISABLE`.
+- [x] Include provider-backed overnight accommodation candidates in multi-day AI suggestions and warn when none are found (PR #96).
+- [x] Add per-day stop visit tracking with timestamps and revision history (PR #89).
+- [x] Add visited/unvisited controls and trip progress summary to the map-first interface (PR #90).
+- [x] Fix the stop Edit button, broken since PR #68 (PR #156).
 
 ### Next: the basics
 
 Planner gaps against the MVP screens (§7), in the order they will be built:
 
-- [x] Create a trip by searching for the starting place and destination, instead of typing latitude and longitude.
-- [x] Work out driving time, distance and the route line whenever stops are added, moved or removed by hand (straight-line estimates, clearly labelled, when no routing service is set up).
-- [x] Trips dashboard: upcoming, planned and completed trips with compact summaries and a create-trip entry point, in place of the trip dropdown.
-- [x] Stop details: address, map position, category, notes, visit duration and where each detail came from.
+- [x] Create a trip by searching for the starting place and destination, instead of typing latitude and longitude (PRs #116, #119).
+- [x] Work out driving time, distance and the route line whenever stops are added, moved or removed by hand (straight-line estimates, clearly labelled, when no routing service is set up) (PR #117).
+- [x] Trips dashboard: upcoming, planned and completed trips with compact summaries and a create-trip entry point, in place of the trip dropdown (PR #120).
+- [x] Stop details: address, map position, category, notes, visit duration and where each detail came from (PR #156).
 
 ### Later: security integrations
 
 From Garage and Frames (TEMPLATE.md §5). Each one is finished only when a test against the real service runs in CI.
 
 - [x] Real visitor address helper shared by security integrations (`TRUST_PROXY`; `CF-Connecting-IP` is trusted only from Trip's own loopback `cloudflared`) (PRs #122, #126).
-- [ ] Cloudflare Turnstile on the sign-in page, letting people through if Cloudflare can't be reached; `TURNSTILE_DISABLE`.
+- [ ] Cloudflare Turnstile on the sign-in page. Done: the challenge is shown at sign-in when CrowdSec or Fail2Ban can't be reached, with `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` (PR #125). Remaining:
+  - when Cloudflare itself can't be reached, sign-in is refused; it should let people through unless the admin chose otherwise;
+  - no `TURNSTILE_DISABLE` switch;
+  - no test against Cloudflare's real siteverify in CI (Cloudflare publishes test keys for this).
 - [x] CrowdSec core: failed sign-ins sent as signals, live ban decisions enforced, stack-created machine login, `CROWDSEC_DISABLE`, sidecar and real-engine CI (PR #122).
 - [x] Unified CrowdSec/Fail2Ban activity feed and provider health API (PRs #132, #133).
-- [ ] CrowdSec flood/probe detection remains.
+- [x] CrowdSec HTTP flood and probe-scan detection, tested against the real engine in CI, with bounded per-address samples (PRs #157, #158).
 - [x] Fail2Ban alternative: failures written to a shared auth log, bans read from a shared volume, isolated sidecar and real-container CI (PR #122).
 - [x] Unified Fail2Ban activity and health API through the shared security endpoints (PRs #132, #133).
-- [x] Cloudflare Tunnel: token-only and API-managed modes, Access policy, managed DNS, encrypted credentials and pinned `cloudflared` binary (PR #126).
-- [ ] Admin › Security UI showing whether data is flowing (last event, engine answering, last action taken). Backend activity and health endpoints are available (PRs #132, #133).
+- [ ] Cloudflare Tunnel. Done: token-only and API-managed modes, Access policy, managed DNS, encrypted credentials and pinned `cloudflared` binary (PR #126). Remaining: no test against the real Cloudflare service in CI, so it is untested end to end (AGENTS.md: a security integration is finished only when it is).
+- [x] Admin › Security UI showing whether data is flowing (last event, engine answering, last ban), blocklists and manual ban/unban, with a light/dark browser test in CI (PRs #123, #124, #132, #133).
 
 ### Later: finished trips, photos and the journal
 
 A trip should be worth keeping after the drive. These turn a plan into a record you can look back on.
 
 - [x] **Mark a trip done — backend.** Persist start, complete and reopen transitions; retain completion history and a plan revision; record visited/skipped stops and distance from a GPX track, odometer readings or planned route (PRs #136, #142, #150, #151).
-- [x] **Mark a trip done — UI.** Offer completion after the end date and add early-complete/reopen controls to the planner.
+- [x] **Mark a trip done — UI.** Offer completion after the end date and add start, early-complete and reopen controls to the planner (PR #159).
 - [x] **Photos — backend upload and storage.** Extract bounded JPEG EXIF metadata, validate JPEG/PNG/WebP uploads, store originals and metadata in SQLite, and include them in normal backups (PRs #135, #138, #143).
 - [x] **Photos — GPS placement foundation.** Match geotagged photos conservatively to nearby visited stops; allow explicit day/stop association (PRs #139, #143).
 - [ ] **Photos — remaining work.** Wire timezone-aware timestamp placement to road stretches, generate thumbnails, add map/photo UI and manual map pinning. EXIF local times remain timezone-unspecified until a trip timezone is known.
@@ -153,13 +160,6 @@ Trip works on its own, and Garage stays optional (§10). When an admin connects 
   - a "changed since" query or a webhook, so closed jobs reach Trip without polling;
   - an API key that can only read, plus write odometer readings and fill-ups.
 - [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
-
-### In progress or awaiting merge
-
-- [x] Include provider-backed overnight accommodation candidates in multi-day AI suggestions and warn when none are found (PR #96).
-
-- [x] Add per-day stop visit tracking with timestamps and revision history (PR #89).
-- [x] Add visited/unvisited controls and trip progress summary to the map-first interface (PR #90).
 
 
 ## 1. Product direction
