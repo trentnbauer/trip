@@ -11,6 +11,10 @@ import { gpxSegments } from './gpx.ts';
 import { photoInstant, trackPositionAt } from './photo-track.ts';
 
 const MAX_BYTES = 20 * 1024 * 1024;
+export const MAX_PHOTOS_PER_TRIP = 2000;
+export const MAX_PHOTO_STORAGE_BYTES = 20 * 1024 ** 3;
+// Photos are served as uploaded: never sniffed, never run as a page, never framed.
+const IMAGE_HEADERS = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cross-origin-resource-policy': 'same-origin' };
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
 }
@@ -86,6 +90,9 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
       send(res, 200, photos.list(tripId)); return true;
     }
     if (!photoId && req.method === 'POST') {
+      const usage = photos.usage(tripId);
+      if (usage.tripPhotos >= MAX_PHOTOS_PER_TRIP) { send(res, 413, { error: tl('This trip already has {n} photos, the most one trip can hold.', { n: MAX_PHOTOS_PER_TRIP }) }); return true; }
+      if (usage.totalBytes >= MAX_PHOTO_STORAGE_BYTES) { send(res, 413, { error: tl('Photo storage on this server is full. Remove some photos first.') }); return true; }
       const data = await readPhoto(req);
       const upload = validatePhotoUpload(data, header(req, 'content-type'), MAX_BYTES);
       const metadata = upload.mimeType === 'image/jpeg' ? readJpegExif(data) ?? {} : {};
@@ -106,15 +113,13 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
     if (photoId && match[3] === '/thumbnail' && req.method === 'GET') {
       const thumbnail = photos.getThumbnail(tripId, photoId);
       if (!thumbnail) { send(res, 404, { error: tl('Photo not found.') }); return true; }
-      res.writeHead(200, { 'content-type': PHOTO_THUMBNAIL_MIME_TYPE, 'content-length': thumbnail.byteLength,
-        'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
+      res.writeHead(200, { 'content-type': PHOTO_THUMBNAIL_MIME_TYPE, 'content-length': thumbnail.byteLength, ...IMAGE_HEADERS });
       res.end(Buffer.from(thumbnail)); return true;
     }
     if (photoId && match[3] === '/original' && req.method === 'GET') {
       const photo = photos.get(tripId, photoId);
       if (!photo) { send(res, 404, { error: tl('Photo not found.') }); return true; }
-      res.writeHead(200, { 'content-type': photo.mimeType, 'content-length': photo.byteLength,
-        'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+      res.writeHead(200, { 'content-type': photo.mimeType, 'content-length': photo.byteLength, ...IMAGE_HEADERS,
         'content-disposition': `inline; filename="${photo.id}.${photo.mimeType === 'image/jpeg' ? 'jpg' : photo.mimeType === 'image/png' ? 'png' : 'webp'}"` });
       res.end(Buffer.from(photo.data)); return true;
     }

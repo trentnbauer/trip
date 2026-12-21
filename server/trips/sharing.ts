@@ -59,10 +59,18 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
   if (match[2] === '/share-link') {
     if (user && !canManage(sharing, user)) { send(res, 403, { error: tl('Only the trip’s owner or an admin can change who sees it.') }); return true; }
     if (req.method === 'POST') {
+      // Optional {expiresInDays: 1–365}; no body or {} makes a link that works until it is turned off.
+      const body = req.headers['content-length'] === '0' || !req.headers['content-type'] ? {} : await readBody(req);
+      const days = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>).expiresInDays : NaN;
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'expiresInDays')
+        || (days !== undefined && (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 365))) {
+        send(res, 400, { error: tl('A link can last from 1 to 365 days, or until you turn it off.') }); return true;
+      }
       // A new link replaces the old one, which stops working. The token is shown this once.
       const { token, hash } = newShareToken();
-      store.setShareLinkHash(tripId, hash);
-      send(res, 201, { path: SHARE_LINK_PREFIX + token });
+      const expiresAt = days === undefined ? undefined : new Date(Date.now() + (days as number) * 864e5).toISOString();
+      store.setShareLinkHash(tripId, hash, expiresAt);
+      send(res, 201, { path: SHARE_LINK_PREFIX + token, ...(expiresAt ? { expiresAt } : {}) });
       return true;
     }
     if (req.method === 'DELETE') { store.setShareLinkHash(tripId, null); res.writeHead(204).end(); return true; }
@@ -71,7 +79,7 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
   }
   if (!user) {
     if (req.method !== 'GET') { send(res, 409, { error: tl('Sign-in is off on this server, so everyone who can reach it sees every trip.') }); return true; }
-    send(res, 200, { signInOff: true, ownerId: null, access: 'edit', canManage: false, link: sharing.link, shares: [] });
+    send(res, 200, { signInOff: true, ownerId: null, access: 'edit', canManage: false, link: sharing.link, ...(sharing.linkExpiresAt ? { linkExpiresAt: sharing.linkExpiresAt } : {}), shares: [] });
     return true;
   }
   if (match[2] === '/sharing') {
@@ -104,7 +112,7 @@ function sendSharing(res: ServerResponse, store: TripStore, tripId: string, user
   const manage = canManage(sharing, user);
   send(res, 200, {
     ownerId: sharing.ownerId, ...(sharing.ownerId ? { ownerName: name(sharing.ownerId) } : {}),
-    access: accessTo(sharing, user), canManage: manage, link: sharing.link,
+    access: accessTo(sharing, user), canManage: manage, link: sharing.link, ...(sharing.linkExpiresAt ? { linkExpiresAt: sharing.linkExpiresAt } : {}),
     shares: sharing.shares.map(s => ({ ...s, name: name(s.userId) })),
     // Only someone who can share the trip gets the list of people to pick from.
     ...(manage ? { people: users.filter(u => u.id !== (sharing.ownerId ?? user.id)).map(u => ({ id: u.id, name: u.name })) } : {}),

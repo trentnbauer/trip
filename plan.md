@@ -71,12 +71,26 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Sharing a journal.** A read-only link or a downloaded copy (HTML or PDF), with an option to hide exact photo locations and home addresses first. Done as a downloaded page (print it for a PDF); photo positions are never in it, and home is left out unless asked. The read-only link still leaves the journal out.
 - [x] **Trip costs** *(suggested; §4 "Later")*: fuel, food, accommodation and entry fees per day, totalled on the finished trip.
 
-- [ ] **Security review: uploads, location data and sharing.** Before photos and journal sharing ship.
+- [x] **Security review: uploads, location data and sharing.** Before photos and journal sharing ship.
   - Uploads: size and count limits per trip and in total, file type checked by its contents, images re-encoded or stripped so no hidden payload is served back, opaque file names, no path traversal, downloads sent with `Content-Disposition` and `nosniff`.
   - Image parsing (EXIF, thumbnails) fuzzed with broken and hostile files; a bad file is rejected, never crashes the server or hangs it.
   - Location privacy: GPS stays private by default; a shared journal can hide exact photo positions and anything near the home address, and a test proves the shared copy has none.
   - Share links: long random tokens, can be revoked, optionally expire, read-only, and expose only that trip (no other IDs that lead elsewhere); public routes added to the fixed list with tests.
   - Backups and restore include the files, keep them private, and a restored copy serves nothing that was deleted.
+  - **Outcome (Dec 2026):**
+    - Fixed: there were no count limits. Now 2,000 photos and 50 tracks per trip, and 20 GiB of photos on the server; past that an upload gets a 413.
+    - Fixed: photo downloads now also send `Content-Security-Policy: default-src 'none'; sandbox` and a same-origin resource policy, on top of `nosniff`.
+    - Fixed: a removed photo's or track's bytes could stay in free pages of the live database. Photo and track stores now use SQLite `secure_delete`, and a test checks the file and a backup for the removed bytes.
+    - Fixed: read-only links can now expire after 1 to 365 days. An expired link stops opening and shows as off.
+    - Added: fuzz tests that feed mutated JPEGs, a PNG claiming 60,000 px square, and mutated or hostile GPX through the parsers. Each one is rejected with a normal error, in bounded time.
+    - Already in place, and tested:
+      - Uploads: file type is read from the file's bytes; storage names are opaque; files are kept in the database, so there are no paths.
+      - Journal download: it has no coordinates and its thumbnails carry no EXIF. Home can be left out.
+      - Share links: 256-bit tokens, and only a hash is stored. They are read-only, open only their page (no IDs), and can be replaced or turned off. `/shared/` is on the fixed public list.
+      - Backups use `VACUUM INTO`, are mode 600, and contain no secrets.
+    - Accepted, with the reason:
+      - Originals are served as uploaded, camera GPS included, to people who can open the trip, including those it's shared with view-only. That is the point of keeping originals. The public link and the journal download never include them.
+      - Originals aren't re-encoded. The headers above stop a browser treating one as anything but an image.
 
 ### Phase 4 — Garage integration
 

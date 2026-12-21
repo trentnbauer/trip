@@ -33,7 +33,8 @@ const fromRow = (row: TrackRow): TripTrackMetadata => ({
 export function openTripTrackStore(databasePath: string): TripTrackStore {
   const db = new DatabaseSync(databasePath);
   try {
-    db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;
+    // secure_delete: a removed track's points are overwritten, not left in free pages of the database file.
+    db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS trip_tracks (
         id TEXT PRIMARY KEY NOT NULL,
         trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
