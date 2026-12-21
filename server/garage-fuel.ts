@@ -27,7 +27,7 @@ const validDate = (value: unknown): value is string => typeof value === 'string'
 export function summariseGarageFuel(records: readonly GarageFuelRecord[], units: 'km' | 'mi'): GarageFuelSummary {
   const fuel = records.filter(r => r.type === 'Fuel' && r.fuelMode === true && !r.missed
     && numberValue(r.gallons) !== undefined && numberValue(r.gallons)! > 0
-    && numberValue(r.cost) !== undefined && validDate(r.date));
+    && validDate(r.date));
   const ordered = [...fuel].sort((a, b) => Date.parse(a.date!) - Date.parse(b.date!));
   const full = ordered.filter(r => !r.partial && numberValue(r.odo) !== undefined);
   let totalDistance = 0, totalVolume = 0;
@@ -46,7 +46,8 @@ export function summariseGarageFuel(records: readonly GarageFuelRecord[], units:
     : undefined;
   const prices = new Map<string, { grade: string; pricePerUnit: number; recordId?: string; date: string }>();
   for (const record of [...ordered].reverse()) {
-    const volume = numberValue(record.gallons)!, cost = numberValue(record.cost)!;
+    const volume = numberValue(record.gallons)!, cost = numberValue(record.cost);
+    if (cost === undefined) continue;
     const grade = (record.title || 'Unknown').trim() || 'Unknown';
     if (!prices.has(grade)) prices.set(grade, {
       grade, pricePerUnit: Math.round(cost / volume * 10000) / 10000,

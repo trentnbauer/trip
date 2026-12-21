@@ -13,7 +13,7 @@ const records: GarageFuelRecord[] = [
 
 test('calculates weighted L/100km from consecutive full-tank fills and lists the fill-ups used', () => {
   const result = summariseGarageFuel(records, 'km');
-  assert.deepEqual(result.economy, { value: 8.4, unit: 'L/100km', fillupRecordIds: ['f2', 'f4'] });
+  assert.deepEqual(result.economy, { value: 8.2, unit: 'L/100km', fillupRecordIds: ['f2', 'f4'] });
   assert.equal(result.volumeUnit, 'L');
   assert.equal(result.usualGrade, '95 RON');
 });
@@ -21,7 +21,7 @@ test('calculates weighted L/100km from consecutive full-tank fills and lists the
 test('calculates MPG for a miles-based Garage and converts price to cost per gallon', () => {
   const result = summariseGarageFuel(records, 'mi');
   assert.equal(result.economy?.unit, 'mpg');
-  assert.equal(result.economy?.value, 11.9);
+  assert.equal(result.economy?.value, 12.2);
   assert.equal(result.volumeUnit, 'gal');
   assert.deepEqual(result.lastPriceByGrade.find(x => x.grade === '95 RON'), {
     grade: '95 RON', pricePerUnit: 2.3, recordId: 'f4', date: '2026-11-01',
