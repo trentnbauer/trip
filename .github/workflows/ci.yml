@@ -102,6 +102,9 @@ jobs:
           if [ -n "$RELEASE_VERSION" ]; then image="$IMAGE@$DIGEST"; docker pull "$image"; fi
           test "$(docker image inspect "$image" --format '{{.Architecture}}')" = "$EXPECTED_ARCH"
           APP_IMAGE="$image" scripts/smoke.sh
+      - name: The bundled routing service prepares a small region and answers by road
+        if: matrix.arch == 'amd64'
+        run: scripts/osrm-test.sh
       - name: Record tested digest
         if: inputs.release-version != ''
         env:

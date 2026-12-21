@@ -5,6 +5,8 @@ set -euo pipefail
 : "${APP_IMAGE:?set APP_IMAGE to the image to test}"
 project="smoke-$RANDOM"
 export APP_IMAGE APP_PORT="${APP_PORT:-3999}"
+# The bundled routing service would download a whole country; scripts/osrm-test.sh tests it on a small one.
+export OSRM_REGION="${OSRM_REGION:-off}"
 cleanup() { docker compose -p "$project" down -v >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker compose -p "$project" up -d --no-build

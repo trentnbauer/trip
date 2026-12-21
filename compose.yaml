@@ -32,6 +32,9 @@ services:
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
       BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
+      # Routing uses the osrm service below unless you set your own servers.
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-http://osrm:5000}
+      OSRM_REGION: ${OSRM_REGION:-australia-oceania/australia}
     env_file:
       - path: .env
         required: false
@@ -81,6 +84,53 @@ services:
       - data:/data
       - backups:/backups
 
+  osrm:
+    # Road routing for driving times, route lines and turn-by-turn. On first start it downloads OSRM_REGION
+    # from Geofabrik and prepares it (Australia: about 1 GB to download, several GB of memory and up to an hour),
+    # then answers on http://osrm:5000 inside the stack only. OSRM_REGION=off turns it off.
+    image: ${OSRM_IMAGE:-ghcr.io/project-osrm/osrm-backend:v6.0.0}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      OSRM_REGION: ${OSRM_REGION:-australia-oceania/australia}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        region="$${OSRM_REGION:-off}"
+        if [ "$$region" = off ]; then echo "OSRM_REGION=off: the routing service is off."; exec sleep 2147483647; fi
+        case "$$region" in
+          https://*) url="$$region" ;;
+          *[!a-z0-9/_-]*|'') echo "OSRM_REGION must be a Geofabrik path such as australia-oceania/australia, an https:// link to a .osm.pbf file, or off." >&2; exit 1 ;;
+          *) url="https://download.geofabrik.de/$$region-latest.osm.pbf" ;;
+        esac
+        cd /data
+        # shortcut: roads are prepared once per region; to refresh them, remove the osrm volume and restart.
+        if [ "$$(cat ready 2>/dev/null)" != "$$url" ]; then
+          echo "Preparing roads for $$region. The first start can take a long time."
+          echo preparing > ready
+          wget -q -O region.osm.pbf "$$url"
+          osrm-extract -p /opt/car.lua region.osm.pbf
+          osrm-partition region.osrm
+          osrm-customize region.osrm
+          echo "$$url" > ready
+        fi
+        exec osrm-routed --algorithm mld region.osrm
+    healthcheck:
+      # Healthy once it answers (an error about the point is still an answer). Off counts as healthy.
+      test: ["CMD-SHELL", "[ \"$${OSRM_REGION:-off}\" = off ] || wget -S -q -O /dev/null 'http://127.0.0.1:5000/nearest/v1/driving/0,0' 2>&1 | grep -q 'HTTP/1'"]
+      interval: 30s
+      timeout: 5s
+      start_period: 2h
+      retries: 3
+    volumes:
+      - osrm:/data
+
   backup-replication:
     profiles: ["remote-backup"]
     image: rclone/rclone:1.76.1
@@ -125,3 +175,4 @@ volumes:
   data:
   backups:
   backup-status:
+  osrm:

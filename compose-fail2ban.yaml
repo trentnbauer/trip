@@ -23,6 +23,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+  # Road routing, the same as in compose.yaml.
+  osrm:
+    extends:
+      file: compose.yaml
+      service: osrm
 volumes:
   fail2ban-exchange:
   fail2ban-state:
@@ -30,3 +35,4 @@ volumes:
   data:
   backups:
   backup-status:
+  osrm:
