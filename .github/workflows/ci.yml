@@ -112,3 +112,15 @@ jobs:
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
+
+  security-integrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Test CrowdSec against the real engine
+        run: bash docker/crowdsec/test.sh
+      - name: Test Fail2Ban against the real sidecar
+        run: bash docker/fail2ban/test.sh
