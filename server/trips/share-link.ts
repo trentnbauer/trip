@@ -15,7 +15,7 @@ export function newShareToken(): { token: string; hash: string } {
   return { token, hash: hashShareToken(token) };
 }
 
-const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const point = (l: Location) => l.latitude.toFixed(6) + ',' + l.longitude.toFixed(6);
 function mapsUrl(points: Location[]): string {
   const url = new URL('https://www.google.com/maps/dir/');
@@ -35,7 +35,7 @@ function send(res: ServerResponse, status: number, html: string): void {
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   }).end(html);
 }
-const page = (title: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title><style>
+export const page = (title: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title><style>
 :root{color-scheme:light dark;--bg:#f5f7f4;--card:#fff;--text:#14201a;--muted:#5d6b63;--line:#dfe5e1;--accent:#2a63d4}
 @media (prefers-color-scheme:dark){:root{--bg:#101512;--card:#181f1b;--text:#e7eee9;--muted:#9aa8a0;--line:#2a332e;--accent:#7aa5ff}}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}main{max-width:720px;margin:0 auto;padding:24px 16px 48px}
