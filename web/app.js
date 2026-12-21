@@ -5,7 +5,7 @@ const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' };
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
 const esc = (s='') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const api = async (path, options={}) => { const response = await fetch(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText, signIn = false; try { const body = await response.json(); message = body.error || message; signIn = body.signIn; } catch {} if (signIn) showAuth('login'); throw new Error(message); } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
+const api = async (path, options={}) => { const response = await fetch(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText, signIn = false, challenge = ''; try { const body = await response.json(); message = body.error || message; signIn = body.signIn; challenge = body.challenge || ''; } catch {} if (signIn) showAuth('login'); const error = new Error(message); error.challenge = challenge; throw error; } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
 // Personal settings live in this browser only, not with the account; see renderSettings.
 const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', accent:'' };
@@ -175,9 +175,12 @@ const AUTH_MODES={
   login:{title:'Sign in',hint:'',submit:'Sign in',fields:[['name','Name','text','username'],['password','Password','password','current-password']],other:['claim','I have a setup code']},
   claim:{title:'Set up your account',hint:'Use the name and the setup code an admin gave you, then choose your password.',submit:'Set password and sign in',fields:[['name','Name','text','username'],['setupCode','Setup code','text','one-time-code'],['newPassword','New password (at least 10 characters)','password','new-password']],other:['login','I already have a password']},
 };
-let authMode='login';
+let authMode='login',turnstileSiteKey='',turnstileToken='',turnstileWidget=null,turnstileScriptPromise=null;
+function loadTurnstile(){if(window.turnstile)return Promise.resolve();if(!turnstileScriptPromise)turnstileScriptPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.defer=true;s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Cloudflare Turnstile.'));document.head.appendChild(s);});return turnstileScriptPromise;}
+async function renderTurnstile(siteKey){turnstileSiteKey=siteKey;turnstileToken='';const box=$('turnstile-widget');box.classList.remove('hidden');box.innerHTML='';try{await loadTurnstile();turnstileWidget=window.turnstile.render(box,{sitekey:siteKey,callback:token=>{turnstileToken=token;},'expired-callback':()=>{turnstileToken='';},'error-callback':()=>{turnstileToken='';$('auth-error').textContent='Cloudflare could not complete the check. Try again.';}});}catch(error){$('auth-error').textContent=error.message;}}
+function clearTurnstile(){turnstileToken='';if(turnstileWidget!==null&&window.turnstile)window.turnstile.remove(turnstileWidget);turnstileWidget=null;$('turnstile-widget').classList.add('hidden');$('turnstile-widget').innerHTML='';}
 function showAuth(mode){
-  authMode=mode;const m=AUTH_MODES[mode];
+  authMode=mode;clearTurnstile();const m=AUTH_MODES[mode];
   $('auth-title').textContent=tl(m.title);$('auth-hint').textContent=m.hint?tl(m.hint):'';$('auth-submit').textContent=tl(m.submit);$('auth-error').textContent='';
   $('auth-fields').innerHTML=m.fields.map(([k,l,t,ac])=>'<label><span class="label">'+esc(tl(l))+'</span><input class="set-field'+(k==='setupCode'?' mono':'')+'" name="'+k+'" type="'+t+'" autocomplete="'+ac+'" required'+(t==='password'&&k==='newPassword'?' minlength="10"':'')+' spellcheck="false"></label>').join('');
   $('auth-switch').classList.toggle('hidden',!m.other);if(m.other)$('auth-switch').textContent=tl(m.other[1]);
@@ -186,9 +189,9 @@ function showAuth(mode){
 async function submitAuth(e){
   e.preventDefault();const form=$('auth-form');
   if(!form.checkValidity()){form.reportValidity();return;}
-  const body=Object.fromEntries(new FormData(form));const button=$('auth-submit');button.disabled=true;
+  const body=Object.fromEntries(new FormData(form));if(turnstileToken)body.turnstileToken=turnstileToken;const button=$('auth-submit');button.disabled=true;
   try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();openTrips();}
-  catch(err){$('auth-error').textContent=err.message;}finally{button.disabled=false;}
+  catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
 async function signOut(){await api('/api/auth/logout',{method:'POST'});me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
@@ -226,7 +229,7 @@ function renderTrips(){
 async function openTrips(){renderTrips();$('trips-view').classList.remove('hidden');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};renderTrips();}catch(err){toast(err.message);}}
 function closeTrips(){$('trips-view').classList.add('hidden');}
 async function boot(){
-  const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;applyMe();
+  const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';applyMe();
   if(!r.user){showAuth(r.needsSetup?'setup':'login');return;}
   await loadTrips();openTrips();
 }
