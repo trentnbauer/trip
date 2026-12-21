@@ -8,7 +8,122 @@
 
 ## Implementation progress
 
-This checklist tracks backend and product-plan work. An item is checked only after the implementation is merged into `main`; open PRs remain unchecked.
+This file is the one to-do list for Trip: GitHub issues are folded in here (§ *Where the open issues went*). An item is ticked only once it is merged into `main`. Items marked *(suggested)* are new ideas from the December 2026 review, not yet agreed.
+
+## Phases
+
+Work goes roughly in this order. Each phase is useful on its own; a later phase never blocks an earlier one.
+
+### Phase 1 — Finish the platform
+
+What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-done. Small, and it unblocks releasing to other people.
+
+- [ ] **Env file export** (TEMPLATE.md §3, AGENTS.md *Settings*): Admin › Export .env with every server setting, secrets left out. Not built yet; every new variable since sign-in should be in it.
+- [ ] **Pages demo** (`vite.demo.config.ts` and a demo API) so people can try Trip without installing it. Not built yet; AGENTS.md checks it on every user-visible change.
+- [ ] **README screenshots** in `docs/screenshots/`, taken from the demo: dashboard, planner, stop details, a finished trip.
+- [ ] **Cloudflare Tunnel real-service test** in CI. The code is merged (PR #126); AGENTS.md counts a security integration as done only once the real loop is tested.
+- [ ] **Admin › Backups** section: last backup, next run, off-host copy status, "Back up now". The scheduler exists (PRs #36, #76, #81) but nothing shows it.
+- [ ] **Admin › Activity log**: sign-ins, setting changes, bans, backups. Listed in the Admin design (issue #111) and not built.
+- [ ] **Close issue #111** (restyle and settings). Done in PRs #112 and #113; what is left of it is above and in DESIGN.md. The Light / Dark / System switch is in.
+- [ ] **Text that skips `tl()`** *(suggested)*: a pass over `web/app.js` for strings shown without `tl()` (for example the Turnstile load error), so translation is complete.
+- [ ] **Wiki catch-up** once the basics settle (skipped for now at the owner's request): sign-in, trip lifecycle, stop details, Turnstile, Tunnel.
+
+### Phase 2 — On the road
+
+Make a saved trip useful in the car, on a phone.
+
+- [ ] **Recorded track — upload and map.** Upload a GPX file on a trip and draw the driven line next to the planned one. Backend done (PRs #150, #151).
+- [ ] **Today view on phones** *(suggested)*: the current day only, the next stop, "leave by" time, one tap to navigate, Mark visited. If you are running late, later stops show their new times.
+- [ ] **Offline trip** *(suggested)*: the current trip's itinerary and the map tiles along its route kept on the phone, for places with no signal.
+- [ ] **Weather per day** *(suggested)*: forecast at each day's stops from a free provider (Open-Meteo, no key), with a warning for rain at outdoor or photography stops. Off when no provider is set.
+- [ ] **Sunrise, sunset and golden hour** *(suggested)*: worked out locally from a stop's position and date, shown on photography stops and used by AI ideas when it times them. No provider needed.
+- [ ] **Fuel range check** *(suggested)*: warn about legs longer than the car's range, or long stretches with no fuel stop nearby. Range is entered by hand, or comes from Garage in Phase 4.
+
+### Phase 3 — After the trip: journal, photos and looking back
+
+- [x] **Mark a trip done — backend.** Persist start, complete and reopen transitions; retain completion history and a plan revision; record visited/skipped stops and distance from a GPX track, odometer readings or planned route (PRs #136, #142, #150, #151).
+- [x] **Mark a trip done — UI.** Offer completion after the end date and add start, early-complete and reopen controls to the planner (PR #159).
+- [x] **Photos — backend upload and storage.** Extract bounded JPEG EXIF metadata, validate JPEG/PNG/WebP uploads, store originals and metadata in SQLite, and include them in normal backups (PRs #135, #138, #143).
+- [x] **Photos — GPS placement foundation.** Match geotagged photos conservatively to nearby visited stops; allow explicit day/stop association (PRs #139, #143).
+- [x] **Recorded track — backend.** Parse and validate GPX, persist the original file and measurements in SQLite/backups, and use the latest track's distance and timestamps when completing a trip (PRs #150, #151).
+- [x] **Trip journal — text backend.** Persist day-associated journal entries with create/list/update/delete/search APIs and backup coverage (PRs #137, #141).
+- [ ] **Photos — upload screen and map.** Add photos to a trip, see them on the map and in the day list, and pin a photo by hand. Backend done (PRs #135, #138, #139, #143).
+- [ ] **Photos — thumbnails** (issue #129): bounded thumbnails made on upload, so lists and the map don't load originals.
+- [ ] **Photos — placement on the road.** Place photos without GPS by their time against the recorded track, once the trip has a time zone. EXIF local times stay unplaced until then.
+- [ ] **Trip journal — timeline and screens.** A day-by-day story of visited stops and times, photos, notes, weather, distance and driving time. Notes can be written during the trip or afterwards. Text backend done (PRs #137, #141).
+- [ ] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals.
+- [ ] **Sharing a journal.** A read-only link or a downloaded copy (HTML or PDF), with an option to hide exact photo locations and home addresses first.
+- [ ] **Trip costs** *(suggested; §4 "Later")*: fuel, food, accommodation and entry fees per day, totalled on the finished trip.
+
+### Phase 4 — Garage integration
+
+Trip works on its own, and Garage stays optional (§10). When an admin connects Garage, Trip reads a car's details from it and links back to it, instead of copying Garage's records. The connection is Garage's address plus an API key that a Garage member makes in **Settings › Security › API keys**. It uses Garage's `/api/v1` API, and is tested against a real Garage container in CI.
+
+- [x] **Connect Garage — backend foundation.** Optional base URL, encrypted write-only API key, connection test and read-only car-list/detail endpoints (PR #134).
+- [x] **Choose a car — read API.** Garage car-list and detail data are available through the admin API (PR #134).
+- [x] **Choose a car — backend link.** Verify and persist a selected Garage car ID and explicit `km`/`mi` unit per trip; fetch current car details on demand (PR #154).
+- [x] **Fuel cost — backend summary.** Calculate weighted consumption from consecutive full-tank fills, return the exact fill-up IDs used, and expose the latest price per grade and latest grade (PRs #140, #145).
+- [x] **Fuel cost — trip lookup.** Expose the selected car's summary using its stored distance unit (PR #154).
+- [ ] **Connect Garage — Admin screen and CI.** Admin settings section, whose key is connected, a clear "unavailable" state, and a real Garage-container test in CI. Off by default.
+- [ ] **Choose a car — screen.** Pick the car on a trip and show it in the planner. Garage's API does not expose its unit setting, so the unit is chosen explicitly.
+- [ ] **Fuel cost from the car.** Feed the car's fuel summary into the fuel estimate, keeping manual overrides.
+- [ ] **Garage jobs in the pre-trip checklist.** The car's open jobs appear with a link to each in Garage. Closing one in Garage ticks it in Trip the next time the checklist loads. A job with a driving limit (for example "don't drive" or "short trips only") shows as a warning on the trip.
+- [ ] **What falls due during the trip.** Reminders due by distance within the trip's distance plus a margin, or by date before the trip ends, are added to the checklist as "due during this trip". For example, an oil change due in 25 km before a 250 km trip. The margin is a setting.
+- [ ] **After the trip, back to Garage.** When a trip is marked done, offer to send the odometer reading to Garage, and fill-ups logged during the trip. Each is shown before it is sent.
+- [ ] **Trip journal tab in Garage.** In the Garage repository: a car's page gets a Trip journal tab, opening Trip's journal filtered to that car (`/journal?car=<Garage car id>`).
+- [ ] **Changes on Garage's side**, so Trip doesn't have to work things out from raw records. Garage is ours to change:
+  - each reminder's remaining distance and days, as Garage itself works them out;
+  - a fuel summary per car: recent economy, the last price paid per grade, and units;
+  - a web link for each job and reminder;
+  - a "changed since" query or a webhook, so closed jobs reach Trip without polling;
+  - an API key that can only read, plus write odometer readings and fill-ups.
+- [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
+
+### Phase 5 — Better plans
+
+Planning quality and the acceptance scenarios (§13) that are not met yet.
+
+- [ ] **Route alternatives — screen.** Compare routes on the map and pick one. API done (PR #93); nothing in the planner uses it.
+- [ ] **Change one part, keep the rest** (§13 scenario 7): ask AI ideas to redo one day, or fill a gap, without touching locked or hand-made stops.
+- [ ] **Unsealed roads** (§13 scenario 3): show when a route uses unsealed roads, from the router's or OpenStreetMap's surface data, and respect "sealed preferred".
+- [ ] **Avoid tolls** (§4): pass the setting to the router and show toll roads on the route.
+- [ ] **Overnight planning**: pick where to stay each night from real candidates, with the next day starting there. Candidates exist (PR #96); choosing and using them does not.
+- [ ] **Import places** *(suggested)*: add stops from a GPX, KML or CSV file, or a saved list exported from Google Maps.
+- [ ] **Packing list templates** *(suggested)*: start a checklist from a saved list (camping, photography, a weekend away).
+- [ ] **Trip visibility per person** *(suggested)*: today every signed-in person sees every trip. Add an owner, and share a trip with named people, read-only or editing.
+- [ ] **Shareable read-only trip link** *(suggested; §4 "Next phase")*: send the plan, not just the journal, to someone without an account.
+- [ ] **Electric vehicles** *(suggested)*: charging stops and range instead of fuel, when the car is electric.
+
+## Where the open issues went
+
+- **#111** Restyle and settings: done in PRs #112 and #113; what is left is in Phase 1.
+- **#127** Record completed trips: backend done (PRs #136, #142, #150, #151), screens done (PR #159). Can be closed.
+- **#128** Trip journal storage and API: done (PRs #137, #141). The journal screens are in Phase 3. Can be closed.
+- **#129** Photo upload and EXIF: done except thumbnails (PRs #135, #138, #139, #143). Thumbnails are in Phase 3; close the issue once they ship.
+
+## Done so far
+
+### The basics
+
+Planner gaps against the MVP screens (§7):
+
+- [x] Create a trip by searching for the starting place and destination, instead of typing latitude and longitude (PRs #116, #119).
+- [x] Work out driving time, distance and the route line whenever stops are added, moved or removed by hand (straight-line estimates, clearly labelled, when no routing service is set up) (PR #117).
+- [x] Trips dashboard: upcoming, planned and completed trips with compact summaries and a create-trip entry point, in place of the trip dropdown (PR #120).
+- [x] Stop details: address, map position, category, notes, visit duration and where each detail came from (PR #156).
+
+### Security integrations
+
+From Garage and Frames (TEMPLATE.md §5). Each one is finished only when a test against the real service runs in CI.
+
+- [x] Real visitor address helper shared by security integrations (`TRUST_PROXY`; `CF-Connecting-IP` is trusted only from Trip's own loopback `cloudflared`) (PRs #122, #126).
+- [x] Cloudflare Turnstile on the sign-in page when CrowdSec or Fail2Ban can't be reached (PR #125). Lets people through when Cloudflare can't be reached unless `TURNSTILE_FAILURE_ACTION=block`; `TURNSTILE_DISABLE`; checked against Cloudflare's real siteverify in CI (PR #162).
+- [x] CrowdSec core: failed sign-ins sent as signals, live ban decisions enforced, stack-created machine login, `CROWDSEC_DISABLE`, sidecar and real-engine CI (PR #122).
+- [x] Unified CrowdSec/Fail2Ban activity feed and provider health API (PRs #132, #133).
+- [x] CrowdSec HTTP flood and probe-scan detection, tested against the real engine in CI, with bounded per-address samples (PRs #157, #158).
+- [x] Fail2Ban alternative: failures written to a shared auth log, bans read from a shared volume, isolated sidecar and real-container CI (PR #122).
+- [x] Unified Fail2Ban activity and health API through the shared security endpoints (PRs #132, #133).
+- [x] Admin › Security UI showing whether data is flowing (last event, engine answering, last ban), blocklists and manual ban/unban, with a light/dark browser test in CI (PRs #123, #124, #132, #133).
 
 ### Completed foundations
 
@@ -94,69 +209,6 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add per-day stop visit tracking with timestamps and revision history (PR #89).
 - [x] Add visited/unvisited controls and trip progress summary to the map-first interface (PR #90).
 - [x] Fix the stop Edit button, broken since PR #68 (PR #156).
-
-### Next: the basics
-
-Planner gaps against the MVP screens (§7), in the order they will be built:
-
-- [x] Create a trip by searching for the starting place and destination, instead of typing latitude and longitude (PRs #116, #119).
-- [x] Work out driving time, distance and the route line whenever stops are added, moved or removed by hand (straight-line estimates, clearly labelled, when no routing service is set up) (PR #117).
-- [x] Trips dashboard: upcoming, planned and completed trips with compact summaries and a create-trip entry point, in place of the trip dropdown (PR #120).
-- [x] Stop details: address, map position, category, notes, visit duration and where each detail came from (PR #156).
-
-### Later: security integrations
-
-From Garage and Frames (TEMPLATE.md §5). Each one is finished only when a test against the real service runs in CI.
-
-- [x] Real visitor address helper shared by security integrations (`TRUST_PROXY`; `CF-Connecting-IP` is trusted only from Trip's own loopback `cloudflared`) (PRs #122, #126).
-- [x] Cloudflare Turnstile on the sign-in page when CrowdSec or Fail2Ban can't be reached (PR #125). Lets people through when Cloudflare can't be reached unless `TURNSTILE_FAILURE_ACTION=block`; `TURNSTILE_DISABLE`; checked against Cloudflare's real siteverify in CI.
-- [x] CrowdSec core: failed sign-ins sent as signals, live ban decisions enforced, stack-created machine login, `CROWDSEC_DISABLE`, sidecar and real-engine CI (PR #122).
-- [x] Unified CrowdSec/Fail2Ban activity feed and provider health API (PRs #132, #133).
-- [x] CrowdSec HTTP flood and probe-scan detection, tested against the real engine in CI, with bounded per-address samples (PRs #157, #158).
-- [x] Fail2Ban alternative: failures written to a shared auth log, bans read from a shared volume, isolated sidecar and real-container CI (PR #122).
-- [x] Unified Fail2Ban activity and health API through the shared security endpoints (PRs #132, #133).
-- [ ] Cloudflare Tunnel. Done: token-only and API-managed modes, Access policy, managed DNS, encrypted credentials and pinned `cloudflared` binary (PR #126). Remaining: no test against the real Cloudflare service in CI, so it is untested end to end (AGENTS.md: a security integration is finished only when it is).
-- [x] Admin › Security UI showing whether data is flowing (last event, engine answering, last ban), blocklists and manual ban/unban, with a light/dark browser test in CI (PRs #123, #124, #132, #133).
-
-### Later: finished trips, photos and the journal
-
-A trip should be worth keeping after the drive. These turn a plan into a record you can look back on.
-
-- [x] **Mark a trip done — backend.** Persist start, complete and reopen transitions; retain completion history and a plan revision; record visited/skipped stops and distance from a GPX track, odometer readings or planned route (PRs #136, #142, #150, #151).
-- [x] **Mark a trip done — UI.** Offer completion after the end date and add start, early-complete and reopen controls to the planner (PR #159).
-- [x] **Photos — backend upload and storage.** Extract bounded JPEG EXIF metadata, validate JPEG/PNG/WebP uploads, store originals and metadata in SQLite, and include them in normal backups (PRs #135, #138, #143).
-- [x] **Photos — GPS placement foundation.** Match geotagged photos conservatively to nearby visited stops; allow explicit day/stop association (PRs #139, #143).
-- [ ] **Photos — remaining work.** Wire timezone-aware timestamp placement to road stretches, generate thumbnails, add map/photo UI and manual map pinning. EXIF local times remain timezone-unspecified until a trip timezone is known.
-- [x] **Recorded track — backend.** Parse and validate GPX, persist the original file and measurements in SQLite/backups, and use the latest track's distance and timestamps when completing a trip (PRs #150, #151).
-- [ ] **Recorded track — UI/map.** Add upload controls and display the actual driven geometry on the map, including photo snapping.
-- [x] **Trip journal — text backend.** Persist day-associated journal entries with create/list/update/delete/search APIs and backup coverage (PRs #137, #141).
-- [ ] **Trip journal — full timeline and UI.** Assemble visited stops/times, photos, weather, daily distance and driving time into a day-by-day story, with support for notes during the trip or afterwards.
-- [ ] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals.
-- [ ] **Sharing a journal.** A read-only link or a downloaded copy (HTML or PDF), with an option to remove exact photo locations and home addresses before sharing.
-
-### Later: Garage integration
-
-Trip works on its own, and Garage stays optional (§10). When an admin connects Garage, Trip reads a car's details from it and links back to it, instead of copying Garage's records. The connection is Garage's address plus an API key that a Garage member makes in **Settings › Security › API keys**. It uses Garage's `/api/v1` API, and is tested against a real Garage container in CI.
-
-- [x] **Connect Garage — backend foundation.** Optional base URL, encrypted write-only API key, connection test and read-only car-list/detail endpoints (PR #134).
-- [ ] **Connect Garage — remaining work.** Add Admin settings UI, identify whose key is connected, show graceful unavailable status and add a real Garage-container integration test in CI. Off by default.
-- [x] **Choose a car — read API.** Garage car-list and detail data are available through the admin API (PR #134).
-- [x] **Choose a car — backend link.** Verify and persist a selected Garage car ID and explicit `km`/`mi` unit per trip; fetch current car details on demand (PR #154).
-- [ ] **Choose a car — UI/CI.** Add selection controls and show the vehicle on the trip; add real Garage-container integration CI. Garage's public API does not expose its global unit setting, so the unit must be selected explicitly.
-- [x] **Fuel cost — backend summary.** Calculate weighted consumption from consecutive full-tank fills, return the exact fill-up IDs used, and expose the latest price per grade and latest grade (PRs #140, #145).
-- [x] **Fuel cost — trip lookup.** Expose the selected car's summary using its stored distance unit (PR #154).
-- [ ] **Fuel cost — estimate/UI integration.** Feed the summary into Trip's existing fuel estimate and retain manual overrides in the planner.
-- [ ] **Garage jobs in the pre-trip checklist.** The car's open jobs (tasks) appear in the checklist with a link that opens each one in Garage. Garage owns them: when a job is closed in Garage, it is ticked in Trip the next time the checklist loads. A job with a driving limit (for example "don't drive" or "short trips only") shows as a warning on the trip.
-- [ ] **What falls due during the trip.** Garage reminders due by distance within the trip's distance plus a margin, or by date before the trip ends, are added to the checklist as "due during this trip". For example, an oil change due in 25 km before a 250 km trip. The margin is a setting.
-- [ ] **After the trip, back to Garage.** When a trip is marked done, offer to send the odometer reading to Garage. Fill-ups logged during the trip can also be sent. Each is shown before it is sent.
-- [ ] **Trip journal tab in Garage.** A change in the Garage repository: a car's page gets a Trip journal tab, which opens Trip's journal filtered to that car (`/journal?car=<Garage car id>`). Trip lists the done trips for a car. Garage learns Trip's address from its own settings.
-- [ ] **Changes on Garage's side**, so Trip doesn't have to work things out from raw records. Garage is ours to change:
-  - each reminder's remaining distance and days, as Garage itself works them out;
-  - a fuel summary per car: recent economy, the last price paid per grade, and units;
-  - a web link for each job and reminder;
-  - a "changed since" query or a webhook, so closed jobs reach Trip without polling;
-  - an API key that can only read, plus write odometer readings and fill-ups.
-- [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
 
 
 ## 1. Product direction
@@ -502,63 +554,7 @@ specialised functions.
 
 ## 12. Delivery roadmap
 
-### Phase 0 --- Product and technical validation
-
--   Confirm the product name and intended hosting model.
--   Compare mapping, routing and places providers for the intended
-    launch regions.
--   Validate Google My Maps import requirements and practical limits.
--   Define the initial data model and provider boundaries.
--   Create a small proof of concept using a generic sample day loop.
-
-**Exit criteria:** a route can be created from real place and routing
-data, displayed on a map and exported as ordered pins.
-
-### Phase 1 --- Planning MVP
-
--   Implement trip and preference management.
--   Implement day-by-day itinerary and stop management.
--   Add map display and route-leg estimates.
--   Add AI-assisted itinerary generation.
--   Add CSV export for Google My Maps.
--   Add basic source and verification indicators.
-
-**Exit criteria:** a user can create, edit, save and export a single-day
-or multi-day trip without relying on manual database changes.
-
-### Phase 2 --- Improve planning quality
-
--   Add alternative routes and itinerary comparisons.
--   Improve scheduling and opening-hours checks (implemented in PRs #52, #72, #75 and #80).
--   Add overnight accommodation planning (initial provider-backed candidate support implemented in PR #96; richer overnight planning remains a follow-up).
--   Improve photography-specific discovery and time allocation.
--   Add additional export formats (GPX export in PR #95, GPX track geometry in PR #103, iCalendar in PR #104 and portable JSON in PR #108; other formats remain future work).
-
-**Exit criteria:** generated itineraries handle realistic daily
-constraints and provide useful alternatives when constraints cannot all
-be met.
-
-### Phase 3 --- On-trip features
-
--   Mobile-friendly trip view (implemented in PR #39).
--   Open stops in external navigation apps (Google Maps links implemented in PR #87).
--   Trip progress and visited-stop tracking (implemented in PRs #89 and #90).
--   Notes, checklists and optional expense records.
--   Optional photo import and trip association.
-
-**Exit criteria:** a saved itinerary is useful during the actual trip,
-not just during planning.
-
-### Phase 4 --- Optional ecosystem integrations
-
--   Optional vehicle selection and read-only vehicle context from an
-    external vehicle-management product.
--   Optional completed-trip distance recording.
--   Sharing and collaboration.
--   Further mapping and calendar integrations.
-
-**Exit criteria:** integrations add value without coupling the trip
-app's core functionality to another product.
+The original roadmap (Phase 0 validation, Phase 1 planning MVP, Phase 2 planning quality, Phase 3 on-trip, Phase 4 integrations) is complete up to the planning MVP and most of the on-trip basics; the full record is in *Done so far*. The remaining work is now organised as the five phases at the top of this file.
 
 ## 13. MVP acceptance scenarios
 
