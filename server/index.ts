@@ -31,6 +31,8 @@ const security = {
   blocked: async (ip: string) => crowdsecEnabled ? cs.decision(ip) : fail2banEnabled ? f2b.blocked(ip) : false,
   failure: (ip: string) => { if (crowdsecEnabled) cs.event(ip, 'trip_auth_failed'); else if (fail2banEnabled) f2b.failure(ip); },
 };
+const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || '';
+const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim() || '';
 const securityAdmin = {
   async status(): Promise<Record<string, unknown>> {
     if (crowdsecEnabled) {
@@ -62,8 +64,6 @@ const securityAdmin = {
   fail2banBans: async () => fail2banEnabled ? f2b.list() : [],
   fail2banActivity: async () => fail2banEnabled ? f2b.activity() : [],
 };
-const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || '';
-const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim() || '';
 let failoverCheckedAt = 0, failoverRequired = false;
 async function turnstileRequired(): Promise<boolean> {
   if (!turnstileSiteKey || !turnstileSecret) return false;
