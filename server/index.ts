@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createHandler, version } from './app.ts';
 import { openTripStore } from './trips/store.ts';
+import { openJournalStore } from './trips/journal-store.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
 import { Auth } from './auth.ts';
 import { envBool } from './env.ts';
@@ -14,7 +15,9 @@ import { securityHealth } from './security-health.ts';
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
-const tripStore = openTripStore();
+const databasePath = join(process.env.DATA_DIR || resolve('data'), 'trips.sqlite');
+const tripStore = openTripStore(databasePath);
+const journalStore = openJournalStore(databasePath);
 const settings = new SettingsService(tripStore, process.env, createSecretBox());
 const tunnel = new TunnelManager(() => settings.effective(), host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
 const garage = new GarageClient(() => ({ baseUrl: settings.effective().GARAGE_BASE_URL, apiKey: settings.effective().GARAGE_API_KEY }));
@@ -98,7 +101,7 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
   clientAddress: security.ipOf, onFailure: security.failure,
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, providers: settings.providers, settings, auth, security, securityAdmin, garageAdmin, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, providers: settings.providers, settings, auth, security, securityAdmin, garageAdmin, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),
@@ -106,6 +109,7 @@ const server = createServer(createHandler({ tripStore, providers: settings.provi
 // docker stop sends SIGTERM: finish open requests, then close the database.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => {
   tunnel.stop();
+  journalStore.close();
   tripStore.close();
   process.exit(0);
 }));

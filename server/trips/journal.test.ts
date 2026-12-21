@@ -13,6 +13,7 @@ test('validates and normalises journal entries with a deterministic default time
     new Date('2026-12-21T08:00:00Z')), {
     dayId: 'day-1', title: 'Notes', body: 'A day on the road.', occurredAt: '2026-12-21T08:00:00.000Z',
   });
+  assert.equal(validateJournalEntryInput({ body: 'Clear the day association', dayId: null }).dayId, undefined);
 });
 
 test('rejects empty, oversized and invalid journal payloads', () => {
