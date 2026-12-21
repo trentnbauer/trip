@@ -115,6 +115,19 @@ export function crowdsec(config: () => CrowdSecConfig, request: typeof fetch = f
     if (!response.ok) throw new Error(`CrowdSec refused the machine login (${response.status}).`);
     cache.clear();
   }
+  async function machineCheck(): Promise<string> {
+    try { await machineToken(); return ''; }
+    catch (error) { return (error as Error).message; }
+  }
+  async function lastAlert(scenario = 'trip/auth-bf'): Promise<{ at: string; ip: string } | null> {
+    const token = await machineToken();
+    const query = new URLSearchParams({ scenario, limit: '1', include_capi: 'false' });
+    const response = await call('/v1/alerts?' + query.toString(), { headers: { Authorization: 'Bearer ' + token } });
+    if (!response.ok) throw new Error(`CrowdSec answered ${response.status}.`);
+    const alerts = await response.json() as Array<{ created_at?: string; source?: { value?: string } }>;
+    const alert = alerts?.[0];
+    return alert ? { at: alert.created_at || '', ip: alert.source?.value || '' } : null;
+  }
   async function check() {
     const c = config();
     if (!c.lapiUrl || !c.key) return 'Add the LAPI URL and bouncer key first.';
@@ -124,5 +137,5 @@ export function crowdsec(config: () => CrowdSecConfig, request: typeof fetch = f
       return response.ok ? '' : `CrowdSec answered ${response.status}; check the bouncer key.`;
     } catch (error) { return (error as Error).message; }
   }
-  return { ipOf, decision, event, list, add, remove, check };
+  return { ipOf, decision, event, list, add, remove, check, machineCheck, lastAlert };
 }

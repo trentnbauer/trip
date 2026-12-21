@@ -144,7 +144,7 @@ export class Auth {
     if (path === '/api/auth/login') {
       const secret = field(body, 'password', 200);
       const found = this.store.getUserSecrets(name);
-      if (!found || !verifySecret(secret, found.passwordHash)) { this.fail(keys); throw new HttpError(401, tx('That name and password don’t match.')); }
+      if (!found || !verifySecret(secret, found.passwordHash)) { this.fail(keys); this.onFailure?.(address); throw new HttpError(401, tx('That name and password don’t match.')); }
       this.startSession(req, res, found);
       send(res, 200, { user: this.store.getUser(found.id) });
       return;
@@ -152,7 +152,7 @@ export class Auth {
     if (path === '/api/auth/claim') {
       const found = this.store.getUserSecrets(name);
       const fresh = found?.setupExpiresAt && found.setupExpiresAt > new Date().toISOString();
-      if (!found || !fresh || !verifySecret(normaliseCode(field(body, 'setupCode', 20)), found.setupHash)) { this.fail(keys); throw new HttpError(401, tx('That setup code doesn’t match or has expired. Ask an admin for a new one.')); }
+      if (!found || !fresh || !verifySecret(normaliseCode(field(body, 'setupCode', 20)), found.setupHash)) { this.fail(keys); this.onFailure?.(address); throw new HttpError(401, tx('That setup code doesn’t match or has expired. Ask an admin for a new one.')); }
       const user = this.store.updateUser(found.id, { passwordHash: hashSecret(password(body)), setupHash: null, setupExpiresAt: null })!;
       this.store.deleteUserSessions(user.id);
       this.startSession(req, res, user);

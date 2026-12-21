@@ -49,6 +49,8 @@ for (let attempt = 0; attempt < 15 && !banned; attempt++) {
   banned = await cs.decision('203.0.113.9');
 }
 assert.equal(banned, true, 'real CrowdSec engine must parse repeated auth events and ban the IP');
+const alert = await cs.lastAlert('trip/auth-bf');
+assert.equal(alert?.ip, '203.0.113.9', 'Admin status must be able to read the last ban alert');
 cs.event('198.51.100.4', 'trip_auth_failed');
 await new Promise(resolve => setTimeout(resolve, 5000));
 assert.equal(await cs.decision('198.51.100.4'), false, 'a single failed sign-in must not trigger a ban');

@@ -126,3 +126,14 @@ test('trips dashboard is the home screen, grouped by time, in place of the trip 
   assert.match(source, /await loadTrips\(\);openTrips\(\);/);
   assert.match(source, /summaries/);
 });
+
+test('Admin security tab shows CrowdSec and Fail2Ban health, blocklists and controls', () => {
+  assert.match(source, /\['security','Security'\]/);
+  assert.match(source, /api\/admin\/security\/status/);
+  assert.match(source, /api\/admin\/security\/test/);
+  assert.match(source, /api\/admin\/security\/decisions/);
+  assert.match(source, /CrowdSec blocklist/);
+  assert.match(source, /Fail2Ban blocklist/);
+  assert.match(source, /security-ban-form/);
+  assert.match(source, /data-security-unban/);
+});

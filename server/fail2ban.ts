@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
@@ -16,6 +16,45 @@ const clientAddress = (value: string) => {
 export function fail2ban(directory: string) {
   const log = directory ? join(directory, 'log', 'auth.log') : '';
   return {
+    async list() {
+      if (!directory) return [];
+      let names: string[];
+      try { names = readdirSync(join(directory, 'bans')); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
+      const rows = [];
+      for (const ip of names.filter(name => isIP(name))) {
+        try {
+          const [expiry, source] = (await readFile(join(directory, 'bans', ip), 'utf8')).trim().split(' ');
+          const expires = Number(expiry);
+          if (Number.isFinite(expires) && expires * 1000 > Date.now()) rows.push({ ip, expires: new Date(expires * 1000).toISOString(), source: source || 'unknown' });
+        } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Trip Fail2Ban list:', (error as Error).message); }
+      }
+      return rows.sort((a, b) => a.expires.localeCompare(b.expires));
+    },
+    async lastEvent(): Promise<{ at: string; ip: string } | null> {
+      if (!log) return null;
+      try {
+        const line = (await readFile(log, 'utf8')).trim().split(String.fromCharCode(10)).at(-1) || '';
+        const match = /^(\d+) trip_auth_failed (.+)$/.exec(line);
+        if (!match || !isIP(match[2])) return null;
+        return { at: new Date(Number(match[1]) * 1000).toISOString(), ip: match[2] };
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Trip Fail2Ban last event:', (error as Error).message); return null; }
+    },
+    async activity() {
+      if (!directory) return [];
+      const files = ['activity.jsonl.1', 'activity.jsonl'];
+      const logs = await Promise.all(files.map(async name => {
+        try { return await readFile(join(directory, 'bans', name), 'utf8'); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Trip Fail2Ban activity:', (error as Error).message); return ''; }
+      }));
+      return logs.flatMap(log => log.split(String.fromCharCode(10))).slice(-2000).flatMap(line => {
+        let event: { id?: string; at?: string; action?: string; ip?: string; reason?: string };
+        try { event = JSON.parse(line); } catch { return []; }
+        if (!event || typeof event !== 'object' || !/^[a-f0-9]{32}$/.test(event.id || '') || !isIP(event.ip || '') ||
+            !['ban', 'unban'].includes(event.action || '') || !Number.isFinite(Date.parse(event.at || ''))) return [];
+        return [{ id: event.id, at: new Date(event.at!).toISOString(), action: event.action, ip: event.ip, reason: event.reason || '' }];
+      }).slice(-200).reverse();
+    },
     async blocked(ip: string): Promise<boolean> {
       const client = clientAddress(ip);
       if (!client || !directory) return false;
