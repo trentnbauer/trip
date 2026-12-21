@@ -49,10 +49,12 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
   try {
     if (action === 'lifecycle' && req.method === 'GET') {
       const state = completions.get(tripId);
-      send(res, 200, { phase: trip.status === 'archived' ? 'archived' : phase(state), ...state, history: completions.history(tripId) });
+      const currentPhase = trip.status === 'archived' ? 'archived' : trip.status === 'completed' ? 'completed' : phase(state);
+      send(res, 200, { phase: currentPhase, ...state, history: completions.history(tripId) });
       return true;
     }
     if (action === 'start' && req.method === 'POST') {
+      if (trip.status === 'archived') { send(res, 409, { error: tl('Archived trips cannot be started.') }); return true; }
       if (trip.status === 'completed') { send(res, 409, { error: tl('Completed trips must be reopened before starting again.') }); return true; }
       const body = await readBody(req);
       const startedAt = body.actualStartedAt ?? new Date().toISOString();
@@ -63,6 +65,7 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
     }
     if (action === 'complete' && req.method === 'POST') {
       const state = completions.get(tripId);
+      if (trip.status === 'archived') { send(res, 409, { error: tl('Archived trips cannot be completed.') }); return true; }
       if (trip.status === 'completed' || state.completedAt) { send(res, 409, { error: tl('Trip is already completed; reopen it before completing again.') }); return true; }
       const snapshot = snapshotOf(trips, tripId);
       if (!snapshot) { send(res, 404, { error: tl('Trip not found.') }); return true; }
