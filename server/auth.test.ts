@@ -32,7 +32,7 @@ async function setup(options: { disabled?: boolean; onFailure?: (ip: string) => 
     const text = await res.text();
     return { status: res.status, body: text && res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text, cookie };
   };
-  return { auth, store, call, done: () => { server.close(); store.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { auth, store, call, base, done: () => { server.close(); store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
 test('reports account setup and successful sign-ins to the audit hook', async () => {
@@ -348,5 +348,33 @@ test('a read-only link can be made to stop working after some days', async () =>
     const forever = await call(link, { body: {} });
     assert.equal(forever.body.expiresAt, undefined);
     assert.equal((await call(forever.body.path)).status, 200);
+  } finally { done(); }
+});
+
+test('API keys: made once, read or write scope, only on /api/v1, and removable', async () => {
+  const { auth, call, base, done } = await setup();
+  const keyCall = (path: string, key?: string, method = 'GET', body?: unknown) => fetch(base + path, { method,
+    headers: { 'content-type': 'application/json', ...(key ? { authorization: 'Bearer ' + key } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  try {
+    const { cookie } = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    const read = (await call('/api/me/api-keys', { cookie, body: { name: 'Home Assistant', scope: 'read' } })).body;
+    const write = (await call('/api/me/api-keys', { cookie, body: { name: 'Shortcut', scope: 'write' } })).body;
+    assert.match(read.secret, /^trip_[0-9a-f]{64}$/);
+    assert.equal((await call('/api/me/api-keys', { cookie, body: { name: 'x', scope: 'admin' } })).status, 400);
+    const listed = (await call('/api/me/api-keys', { cookie })).body.keys;
+    assert.deepEqual(listed.map((k: { name: string }) => k.name), ['Home Assistant', 'Shortcut']);
+    assert.ok(!JSON.stringify(listed).includes(read.secret.slice(5, 20)), 'the list never holds a key');
+    const trip = { name: 'Coast', startDate: '2027-01-01', endDate: '2027-01-02', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 } };
+    assert.equal((await keyCall('/api/v1/trips', read.secret)).status, 200);
+    assert.equal((await keyCall('/api/v1/trips', read.secret, 'POST', trip)).status, 403);
+    assert.equal((await keyCall('/api/v1/trips', write.secret, 'POST', trip)).status, 201);
+    assert.equal((await keyCall('/api/v1/trips')).status, 401);
+    assert.equal((await keyCall('/api/v1/trips', 'trip_' + '0'.repeat(64))).status, 401);
+    assert.equal((await keyCall('/api/trips', read.secret)).status, 401, 'a key does not work outside /api/v1');
+    assert.equal((await keyCall('/api/v1/admin/users', read.secret)).status, 404, 'a key reaches trips only');
+    assert.equal((await call('/api/v1/trips', { cookie })).status, 401, 'a session cookie does not work on /api/v1');
+    assert.ok((await call('/api/me/api-keys', { cookie })).body.keys[0].lastUsedAt);
+    assert.equal((await call('/api/me/api-keys/' + read.key.id, { cookie, method: 'DELETE' })).status, 200);
+    assert.equal((await keyCall('/api/v1/trips', read.secret)).status, 401);
   } finally { done(); }
 });

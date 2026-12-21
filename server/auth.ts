@@ -1,10 +1,16 @@
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tlog, tx } from '../lib/i18n.ts';
-import type { AppUser, TripStore, UserRole } from './trips/store.ts';
+import type { ApiKey, ApiKeyScope, AppUser, TripStore, UserRole } from './trips/store.ts';
+import { rateLimiter } from './rate-limit.ts';
 import { TURNSTILE_UNAVAILABLE, verifyTurnstile } from './turnstile.ts';
 
-type UserStore = Pick<TripStore, 'listUsers' | 'getUser' | 'getUserSecrets' | 'createUser' | 'updateUser' | 'deleteUser' | 'createSession' | 'getSessionUser' | 'deleteSession' | 'deleteUserSessions'>;
+type UserStore = Pick<TripStore, 'listUsers' | 'getUser' | 'getUserSecrets' | 'createUser' | 'updateUser' | 'deleteUser' | 'createSession' | 'getSessionUser' | 'deleteSession' | 'deleteUserSessions' | 'createApiKey' | 'listApiKeys' | 'getApiKeyUser' | 'touchApiKey' | 'deleteApiKey'>;
+
+/** Requests one API key may make a minute. */
+const API_KEY_RATE_LIMIT = 120;
+/** What an API key can reach: trips and everything under them. */
+const API_PATHS = /^\/api\/trips(?:\/|$)/;
 
 const COOKIE = 'trip_session';
 const SESSION_DAYS = 30;
@@ -45,6 +51,11 @@ export class Auth {
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   firstRunCode?: string;
   private failures = new Map<string, number[]>();
+  /** The key a request to /api/v1 was made with; only those requests act as the key's owner. */
+  private keyed = new WeakMap<IncomingMessage, { user: AppUser; key: ApiKey }>();
+  private keyLimit = rateLimiter(API_KEY_RATE_LIMIT);
+  /** Called after a key is used to change something, so the activity log can show it. */
+  onApiKeyWrite?: (req: IncomingMessage, key: ApiKey) => void;
   constructor(options: AuthOptions) {
     this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
     this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.turnstile = options.turnstile;
@@ -64,6 +75,8 @@ export class Auth {
   /** The signed-in person, or undefined. With sign-in off, everyone is a built-in admin. */
   userFor(req: IncomingMessage): AppUser | undefined {
     if (this.disabled) return { id: 'auth-disabled', name: 'Everyone', role: 'admin', hasPassword: false, setupPending: false, createdAt: '' };
+    const keyed = this.keyed.get(req);
+    if (keyed) return keyed.user;
     const token = this.token(req);
     return token ? this.store.getSessionUser(sha(token), new Date().toISOString()) : undefined;
   }
@@ -99,6 +112,30 @@ export class Auth {
 
   private adminCount(): number { return this.store.listUsers().filter(u => u.role === 'admin').length; }
 
+  /**
+   * /api/v1/... is the same API as /api/..., signed in with `Authorization: Bearer <key>` instead of a session cookie.
+   * Answers (and returns true) when the key is missing, wrong, over its limit or can't do this; otherwise rewrites the URL to /api/... and returns false.
+   */
+  apiKeyRequest(req: IncomingMessage, res: ServerResponse): boolean {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const path = url.pathname.replace(/^\/api\/v1(?=\/|$)/, '/api');
+    if (!API_PATHS.test(path)) { send(res, 404, { error: tl('Not found') }); return true; }
+    if (!this.disabled) {
+      const [scheme, token] = String(req.headers.authorization ?? '').split(' ');
+      const found = scheme === 'Bearer' && token?.startsWith('trip_') ? this.store.getApiKeyUser(sha(token)) : undefined;
+      if (!found) { this.onFailure?.(this.clientAddress(req)); send(res, 401, { error: tl('This needs a valid API key.') }); return true; }
+      if (this.keyLimit.over(found.key.id)) { res.setHeader('retry-after', '60'); send(res, 429, { error: tl('Too many requests. Try again shortly.') }); return true; }
+      const reading = req.method === 'GET' || req.method === 'HEAD';
+      if (!reading && found.key.scope !== 'write') { send(res, 403, { error: tl('This API key can only read.') }); return true; }
+      const now = new Date().toISOString();
+      if (!found.key.lastUsedAt || Date.parse(now) - Date.parse(found.key.lastUsedAt) > 60_000) this.store.touchApiKey(found.key.id, now);
+      this.keyed.set(req, found);
+      if (!reading) res.once('finish', () => { if (res.statusCode < 400) this.onApiKeyWrite?.(req, found.key); });
+    }
+    req.url = path + url.search;
+    return false;
+  }
+
   /** Handles /api/auth/* and /api/admin/users*, and refuses other /api requests without a session. Returns true when it answered. */
   async handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '');
@@ -109,12 +146,42 @@ export class Auth {
       if (!user) { send(res, 401, { error: tl('Sign in first.'), signIn: true }); return true; }
       if (path.startsWith('/api/admin/') && user.role !== 'admin') { send(res, 403, { error: tl('Only admins can do this.') }); return true; }
       if (path === '/api/admin/users' || path.startsWith('/api/admin/users/')) { await this.usersRoute(req, res, path, user); return true; }
+      if (path === '/api/me/api-keys' || path.startsWith('/api/me/api-keys/')) { await this.apiKeysRoute(req, res, path, user); return true; }
       return false;
     } catch (error) {
       if (error instanceof HttpError) { send(res, error.status, { error: tlog(error.message) }); return true; }
       throw error;
     }
   }
+
+  /** A person's own API keys: list, make (the key is in this one answer only) and remove. */
+  private async apiKeysRoute(req: IncomingMessage, res: ServerResponse, path: string, user: AppUser): Promise<void> {
+    if (this.disabled) throw new HttpError(409, tx('API keys need sign-in to be on.'));
+    if (path === '/api/me/api-keys' && req.method === 'GET') { send(res, 200, { keys: this.store.listApiKeys(user.id) }); return; }
+    if (path === '/api/me/api-keys' && req.method === 'POST') {
+      const body = await readBody(req);
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name || name.length > 60) throw new HttpError(400, tx('Give the key a name of up to 60 characters.'));
+      if (body.scope !== 'read' && body.scope !== 'write') throw new HttpError(400, tx('Choose whether the key can only read or can also make changes.'));
+      if (this.store.listApiKeys(user.id).length >= 20) throw new HttpError(409, tx('You already have 20 API keys. Remove one first.'));
+      const secret = 'trip_' + randomBytes(32).toString('hex');
+      const key = this.store.createApiKey({ userId: user.id, name, scope: body.scope as ApiKeyScope, keyHash: sha(secret) });
+      this.onApiKeyChange?.(req, 'api_key_created', key);
+      send(res, 201, { key, secret });
+      return;
+    }
+    const id = decodeURIComponent(path.slice('/api/me/api-keys/'.length));
+    if (id && req.method === 'DELETE') {
+      const key = this.store.listApiKeys(user.id).find(k => k.id === id);
+      if (!key || !this.store.deleteApiKey(user.id, id)) throw new HttpError(404, tx('That API key no longer exists.'));
+      this.onApiKeyChange?.(req, 'api_key_removed', key);
+      send(res, 200, { ok: true });
+      return;
+    }
+    throw new HttpError(405, tx('Method not allowed'));
+  }
+  /** Called when someone makes or removes a key, for the activity log. */
+  onApiKeyChange?: (req: IncomingMessage, type: 'api_key_created' | 'api_key_removed', key: ApiKey) => void;
 
   private async authRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (path === '/api/auth/me' && req.method === 'GET') {

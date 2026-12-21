@@ -156,6 +156,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
 
   // Public, no sign-in: a trip's read-only page, opened by its secret link.
   if (handleSharedTripPage(req, res, tripStore)) return;
+  if (options.auth && (path === '/api/v1' || path.startsWith('/api/v1/')) && options.auth.apiKeyRequest(req, res)) return;
   if (options.auth && await options.auth.handle(req, res)) return;
   if (await handleSecurityAdminApi(req, res, options.securityAdmin, (request, event) => logActivity(request, {
     type: event.type, summary: event.type === 'ban_added' ? 'Added IP ban for ' + (event.targetIp ?? 'unknown address') : 'Removed IP ban ' + (event.decisionId ?? ''),

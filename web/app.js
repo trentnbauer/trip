@@ -773,6 +773,7 @@ function renderSettings(){
     +'</div><div class="set-col">'
     +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Routes and Google Maps links skip toll roads where the routing server can')+'</section>'
     +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
+    +(me.user&&!me.authDisabled?'<section class="set-card" id="api-keys-card"><h3>'+esc(tl('API keys'))+'</h3><p class="hint">'+esc(tl('For scripts and other apps, such as Home Assistant or a phone shortcut. A key acts as you on your trips through /api/v1; one that can only read can\'t change anything. Each key is shown once.'))+'</p><div id="api-keys-list"></div><div class="person-actions"><button type="button" class="pill-button" id="api-key-add">'+esc(tl('＋ Make a key'))+'</button></div></section>':'')
     +'<section class="set-card"><h3>'+esc(tl('Accent colour'))+'</h3><p class="hint">'+esc(tl('Buttons, highlights and the selected day'))+'</p><div class="dots" role="radiogroup" aria-label="'+esc(tl('Accent colour'))+'">'+ACCENTS.map(([hex,name])=>'<button type="button" class="dot'+(hex?'':' dot-default')+'" role="radio" aria-checked="'+(prefs.accent===hex)+'" aria-label="'+esc(tl(name))+'" title="'+esc(tl(name))+'" data-accent="'+hex+'"'+(hex?' style="background:'+hex+'"':'')+'></button>').join('')+'</div></section>'
     +'</div>';
   const body=$('settings-body');
@@ -792,6 +793,25 @@ function renderSettings(){
   body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',()=>{prefs.vehicles.splice(Number(b.dataset.vremove),1);savePref('vehicles',prefs.vehicles);renderSettings();}));
   $('vehicle-add').addEventListener('click',()=>{prefs.vehicles.push({id:crypto.randomUUID(),name:tl('Vehicle {n}',{n:prefs.vehicles.length+1}),economy:'',unit:prefs.distance==='mi'?'mpg_us':'l100'});savePref('vehicles',prefs.vehicles);renderSettings();body.querySelector('[data-vehicle]:last-child [data-vfield="economy"]')?.focus();});
   $('vehicle-garage').addEventListener('click',importGarageVehicles);
+  if($('api-keys-card')){loadApiKeys();$('api-key-add').addEventListener('click',makeApiKey);}
+}
+async function loadApiKeys(shown){
+  const list=$('api-keys-list');if(!list)return;
+  try{
+    const {keys}=await api('/api/me/api-keys');
+    const when=v=>v?new Date(v).toLocaleString():tl('Never');
+    list.innerHTML=(shown?'<div class="api-key-new"><p>'+esc(tl('Copy this key now. It won\'t be shown again.'))+'</p><code class="mono">'+esc(shown)+'</code><button type="button" class="pill-button" id="api-key-copy">'+esc(tl('Copy'))+'</button></div>':'')
+      +(keys.length?keys.map(k=>'<div class="set-row"><div>'+esc(k.name)+'<div class="hint">'+esc(k.scope==='write'?tl('Can read and change'):tl('Read only'))+' · '+esc(tl('Last used: {when}',{when:when(k.lastUsedAt)}))+'</div></div><button type="button" class="mini-button danger" data-key-remove="'+esc(k.id)+'" data-key-name="'+esc(k.name)+'">'+esc(tl('Remove'))+'</button></div>').join(''):'<p class="hint">'+esc(tl('No API keys yet.'))+'</p>');
+    $('api-key-copy')?.addEventListener('click',()=>navigator.clipboard.writeText(shown).then(()=>toast(tl('Key copied.')),()=>{}));
+    list.querySelectorAll('[data-key-remove]').forEach(b=>b.addEventListener('click',async()=>{
+      if(!await askConfirm('Remove API key',tl('Anything using "{name}" stops working straight away.',{name:b.dataset.keyName})))return;
+      try{await api('/api/me/api-keys/'+encodeURIComponent(b.dataset.keyRemove),{method:'DELETE'});loadApiKeys();}catch(err){toast(err.message);}
+    }));
+  }catch(err){list.innerHTML='<p class="hint">'+esc(err.message)+'</p>';}
+}
+function makeApiKey(){
+  openEditor('Make an API key',[{name:'name',label:'Name',required:true,full:true,maxlength:60,placeholder:tl('Home Assistant')},{name:'scope',label:'It can',type:'select',full:true,value:'read',options:[{value:'read',label:'Only read'},{value:'write',label:'Read and make changes'}]}],
+    async v=>{const r=await api('/api/me/api-keys',json('POST',{name:v.name,scope:v.scope}));loadApiKeys(r.secret);});
 }
 // Garage doesn't say which units it records in, so ask once; each car's economy comes from its fill-ups.
 function importGarageVehicles(){
