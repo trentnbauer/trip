@@ -96,7 +96,7 @@ export async function applyTunnel(
 
   const zone = await zoneFor(api, host), target = `${tunnel.id}.cfargotunnel.com`;
   const records = await api('GET', `/zones/${zone.id}/dns_records?name=${encodeURIComponent(host)}`) as any[];
-  const ours = records.find(x => x.type === 'CNAME' && (x.comment === DNS_MARKER || /\.cfargotunnel\.com$/.test(x.content || '')));
+  const ours = records.find(x => x.type === 'CNAME' && x.comment === DNS_MARKER);
   if (!ours && records.length) throw new Error(`${host} already has a DNS record Trip did not create. Remove it in Cloudflare or choose another hostname.`);
   const record = { type: 'CNAME', name: host, content: target, proxied: true, comment: DNS_MARKER };
   await api(ours ? 'PUT' : 'POST', `/zones/${zone.id}/dns_records${ours ? '/' + ours.id : ''}`, record);
