@@ -567,6 +567,7 @@
  "{n} more photos": "{n} more photos",
  "{n} points": "{n} points",
  "{n}% chance of rain": "{n}% chance of rain",
+ "{placeName} on day {dayNumber} is visited at {arrivalTime}, outside the golden hours there ({rise}–{morningEnd} and {eveningStart}–{set}).": "{placeName} on day {dayNumber} is visited at {arrivalTime}, outside the golden hours there ({rise}–{morningEnd} and {eveningStart}–{set}).",
  "{visited} of {stops} visited": "{visited} of {stops} visited",
  "{visited} of {total} stops visited.": "{visited} of {total} stops visited.",
  "≈ {estimate} · straight line": "≈ {estimate} · straight line",

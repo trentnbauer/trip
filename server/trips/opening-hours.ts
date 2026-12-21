@@ -91,7 +91,7 @@ function parseOpeningHours(value: string): OpeningRule[] | undefined {
   return rules.length ? rules : undefined;
 }
 
-function dateForDay(trip: Trip, days: TripDay[], dayNumber: number): string | undefined {
+export function dateForDay(trip: Trip, days: TripDay[], dayNumber: number): string | undefined {
   const saved = days.find(day => day.dayNumber === dayNumber)?.date;
   if (saved) return saved;
   if (!trip.startDate) return undefined;

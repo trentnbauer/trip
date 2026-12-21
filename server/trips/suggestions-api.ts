@@ -7,6 +7,7 @@ import { isProviderResponse, type AiItineraryRequest, type AiItinerarySuggestion
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
 import { verifySuggestionRoutes, type SuggestionRouteVerification } from './route-verification.ts';
 import { buildSuggestionSchedules, type SuggestionSchedules } from './suggestion-schedule.ts';
+import { goldenHourWarnings } from './golden-hour.ts';
 import { assessSuggestionOpeningHours, type SuggestionOpeningHoursResult } from './opening-hours.ts';
 
 export interface ItinerarySuggestionProviders {
@@ -452,6 +453,7 @@ export async function handleItinerarySuggestionApi(
       ...routeVerification.warnings,
       ...daySchedules.warnings,
       ...openingHoursChecks.warnings,
+      ...(daySchedules.status === 'complete' ? goldenHourWarnings(trip, days, validation.value, [...candidates.values()].map(candidate => candidate.place), daySchedules.days) : []),
     ];
     const draftId = storeSuggestionDraft({
       tripId,
