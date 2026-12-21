@@ -18,8 +18,10 @@ const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'
 function loadPrefs(){ try{ const v=JSON.parse(localStorage.getItem('trip-prefs')||'{}'); return v&&typeof v==='object'&&!Array.isArray(v)?{...PREF_DEFAULTS,...v}:{...PREF_DEFAULTS}; }catch{ return {...PREF_DEFAULTS}; } }
 const prefs = loadPrefs();
 // Vehicles, each with its own fuel economy. The single consumption setting from before becomes the first one.
-const ECONOMY_UNITS=[['l100','L/100 km'],['mpg_us','MPG (US)'],['mpg_uk','MPG (UK)']];
-const MPG_FACTOR={mpg_us:235.214583,mpg_uk:282.480936};
+// The kWh units make a vehicle electric: the same sums give kWh instead of litres, and the planner looks for chargers instead of fuel.
+const ECONOMY_UNITS=[['l100','L/100 km'],['mpg_us','MPG (US)'],['mpg_uk','MPG (UK)'],['kwh100','kWh/100 km'],['mi_kwh','mi/kWh']]; // i18n: labels
+const MPG_FACTOR={mpg_us:235.214583,mpg_uk:282.480936,mi_kwh:62.1371192};
+const isElectric=unit=>unit==='kwh100'||unit==='mi_kwh';
 const toLitres=(value,unit)=>MPG_FACTOR[unit]?MPG_FACTOR[unit]/value:value;
 const fromLitres=(litres,unit)=>Math.round((MPG_FACTOR[unit]?MPG_FACTOR[unit]/litres:litres)*10)/10;
 if(!Array.isArray(prefs.vehicles)){prefs.vehicles=Number(prefs.consumption)>0?[{id:crypto.randomUUID(),name:tl('My vehicle'),economy:Number(prefs.consumption),unit:'l100'}]:[];}
@@ -90,7 +92,7 @@ function renderFilters(){const html=['<button class="day-filter '+(state.filter=
 function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}return prefs.vehicles.find(v=>v.id===id)||prefs.vehicles[0];}
 function rangeWarning(leg){
   const v=tripVehicle(),km=Number(v?.rangeKm);
-  return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc(tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}))+'</span>':'';
+  return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc((isElectric(v.unit)?tl('Longer than the {vehicle}\'s range of {range}. Plan a charging stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}):tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)})))+'</span>':'';
 }
 // Offline trip: this trip's API answers, the app and the map tiles along its route go into the cache that web/sw.js falls back to
 // when there is no signal. One trip at a time, for the signed-in person; cleared on sign-out.
@@ -409,17 +411,20 @@ function longestFuelGap(path,stations,near=3000){
 function fuelGap(day){
   const legs=state.legs.get(day.id)||[];
   if(state.fuelOff||!legs.length)return '';
-  const key=day.id+'|'+legs.map(l=>l.calculatedAt).join(),known=state.fuel.get(key);
+  const v=tripVehicle(),ev=isElectric(v?.unit),range=Number(v?.rangeKm)*1000;
+  const key=day.id+'|'+(ev?'charging|':'')+legs.map(l=>l.calculatedAt).join(),known=state.fuel.get(key);
   if(known===undefined){state.fuel.set(key,null);
     const path=legs.flatMap(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[[l.fromLocation.latitude,l.fromLocation.longitude],[l.toLocation.latitude,l.toLocation.longitude]]);
     const length=legs.reduce((n,l)=>n+l.distanceMetres,0);
     if(length<FUEL_GAP_METRES/2){state.fuel.set(key,0);return '';}
-    api('/api/providers/fuel-stations',json('POST',{path:samplePath(path,Math.max(2000,length/170)).slice(0,200)}))
+    api('/api/providers/fuel-stations',json('POST',{path:samplePath(path,Math.max(2000,length/170)).slice(0,200),...(ev?{kind:'charging'}:{})}))
       .then(r=>{state.fuel.set(key,longestFuelGap(samplePath(path,Math.max(500,length/2000)),r.data||[]));renderSidebar();})
       .catch(err=>{state.fuel.set(key,false);if([403,422,503].includes(err.status))state.fuelOff=true;});
     return '';}
-  const v=tripVehicle(),range=Number(v?.rangeKm)*1000;
   if(!known||known<Math.min(FUEL_GAP_METRES,range>0?range*0.8:Infinity))return '';
+  if(ev)return '<div class="leg-warn day-weather-warn" role="note">🔌 '+esc(range>0&&known>range*0.8
+    ?tl('Up to {distance} of this day\'s drive has no charging station near the road, close to the {vehicle}\'s range of {range}. Charge before it.',{distance:fmtDist(known,0),vehicle:v.name,range:fmtDist(range,0)})
+    :tl('Up to {distance} of this day\'s drive has no charging station near the road. Charge before it.',{distance:fmtDist(known,0)}))+'</div>';
   return '<div class="leg-warn day-weather-warn" role="note">⛽ '+esc(range>0&&known>range*0.8
     ?tl('Up to {distance} of this day\'s drive has no fuel station near the road, close to the {vehicle}\'s range of {range}. Fill up before it.',{distance:fmtDist(known,0),vehicle:v.name,range:fmtDist(range,0)})
     :tl('Up to {distance} of this day\'s drive has no fuel station near the road. Fill up before it.',{distance:fmtDist(known,0)}))+'</div>';
@@ -589,8 +594,8 @@ function renderSettings(){
   const meal=(label,a,b)=>row(label,'','<div class="time-pair"><input class="set-field mono" data-pref="'+a+'" type="time" required value="'+esc(prefs[a])+'" aria-label="'+esc(tl('{meal} starts',{meal:tl(label)}))+'"><span>–</span><input class="set-field mono" data-pref="'+b+'" type="time" required value="'+esc(prefs[b])+'" aria-label="'+esc(tl('{meal} ends',{meal:tl(label)}))+'"></div>');
   $('settings-body').innerHTML='<div class="set-col">'+accountCard()
     +'<section class="set-card"><h3>'+esc(tl('Units'))+'</h3>'+row('Distance','Routes, legs and daily totals',seg('distance',[['mi','mi'],['km','km']],prefs.distance,true))+row('Currency','Fuel cost estimates',seg('currency',[['$','$'],['€','€'],['£','£']],prefs.currency))+'</section>'
-    +'<section class="set-card"><h3>'+esc(tl('Your vehicles'))+'</h3><p class="hint">'+esc(tl('Each vehicle has its own fuel economy and, if you add it, its range on a full tank in {unit}, so the planner can warn about legs that are too long. Pick one in a trip\'s fuel estimate; the first is used by default.',{unit:prefs.distance==='mi'?'mi':'km'}))+'</p>'
-      +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><input class="set-field" data-vfield="name" aria-label="'+esc(tl('Vehicle name'))+'" value="'+esc(v.name)+'" maxlength="80" required><input class="set-field mono" data-vfield="economy" type="number" min="0.1" step="any" aria-label="'+esc(tl('Fuel economy'))+'" placeholder="—" value="'+esc(v.economy??'')+'"><select class="set-field" data-vfield="unit" aria-label="'+esc(tl('Economy unit'))+'">'+ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(v.unit===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('')+'</select><input class="set-field mono" data-vfield="rangeKm" type="number" min="1" step="any" aria-label="'+esc(tl('Range on a full tank ({unit})',{unit:prefs.distance==='mi'?'mi':'km'}))+'" title="'+esc(tl('Range on a full tank ({unit})',{unit:prefs.distance==='mi'?'mi':'km'}))+'" placeholder="'+esc(tl('Range'))+'" value="'+esc(v.rangeKm?Math.round(prefs.distance==='mi'?v.rangeKm/1.609344:v.rangeKm):'')+'"><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'+(v.garageId?'<span class="vehicle-source">'+esc(v.economy?tl('From Garage'):tl('From Garage, no fill-ups recorded yet'))+'</span>':'')+'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
+    +'<section class="set-card"><h3>'+esc(tl('Your vehicles'))+'</h3><p class="hint">'+esc(tl('Each vehicle has its own economy and, if you add it, its range when full in {unit}, so the planner can warn about legs that are too long. Choose a kWh unit for an electric car: the planner then looks for chargers instead of fuel. Pick one in a trip\'s fuel estimate; the first is used by default.',{unit:prefs.distance==='mi'?'mi':'km'}))+'</p>'
+      +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><input class="set-field" data-vfield="name" aria-label="'+esc(tl('Vehicle name'))+'" value="'+esc(v.name)+'" maxlength="80" required><input class="set-field mono" data-vfield="economy" type="number" min="0.1" step="any" aria-label="'+esc(tl('Fuel economy'))+'" placeholder="—" value="'+esc(v.economy??'')+'"><select class="set-field" data-vfield="unit" aria-label="'+esc(tl('Economy unit'))+'">'+ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(v.unit===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('')+'</select><input class="set-field mono" data-vfield="rangeKm" type="number" min="1" step="any" aria-label="'+esc(tl('Range when full ({unit})',{unit:prefs.distance==='mi'?'mi':'km'}))+'" title="'+esc(tl('Range when full ({unit})',{unit:prefs.distance==='mi'?'mi':'km'}))+'" placeholder="'+esc(tl('Range'))+'" value="'+esc(v.rangeKm?Math.round(prefs.distance==='mi'?v.rangeKm/1.609344:v.rangeKm):'')+'"><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'+(v.garageId?'<span class="vehicle-source">'+esc(v.economy?tl('From Garage'):tl('From Garage, no fill-ups recorded yet'))+'</span>':'')+'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
       +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button><button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button></div>'
       +'<div class="set-grid">'+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+'</div></section>'
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))+'</section>'
@@ -1062,8 +1067,11 @@ function openFuelEstimate(){
   const economy=Number.isFinite(saved.economy)?saved.economy:Number.isFinite(saved.consumptionLitresPer100Km)?fromLitres(saved.consumptionLitresPer100Km,unit):vehicle?.economy??'';
   const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:prefs.fuelPrice;
   const unitOptions=u=>ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(u===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('');
-  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label>Fuel price per litre<input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
-  $('fuel-vehicle').addEventListener('change',()=>{const v=prefs.vehicles.find(x=>x.id===$('fuel-vehicle').value);if(!v)return;$('fuel-consumption').value=v.economy??'';$('fuel-unit').value=v.unit;});
+  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label><span id="fuel-price-label"></span><input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
+  // Electric units price energy per kWh; the server's sums are the same either way.
+  const energyLabel=()=>{$('fuel-price-label').textContent=isElectric($('fuel-unit').value)?tl('Electricity price per kWh'):tl('Fuel price per litre');};
+  energyLabel();$('fuel-unit').addEventListener('change',energyLabel);
+  $('fuel-vehicle').addEventListener('change',()=>{const v=prefs.vehicles.find(x=>x.id===$('fuel-vehicle').value);if(!v)return;$('fuel-consumption').value=v.economy??'';$('fuel-unit').value=v.unit;energyLabel();});
   $('fuel-estimate-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const entered=Number($('fuel-consumption').value),unit=$('fuel-unit').value,consumption=toLitres(entered,unit),fuelPrice=Number($('fuel-price').value);
@@ -1073,7 +1081,8 @@ function openFuelEstimate(){
       const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));
       try{localStorage.setItem(key,JSON.stringify({vehicleId:$('fuel-vehicle').value,economy:entered,unit,fuelPricePerLitre:fuelPrice}));}catch{}
       const estimate=result.fuelEstimate;
-      resultElement.innerHTML='<div class="history-item"><strong>Estimated trip fuel</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+Number(estimate.estimatedLitres).toFixed(1)+' L estimated fuel</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
+      const ev=isElectric(unit),amount=Number(estimate.estimatedLitres).toFixed(1);
+      resultElement.innerHTML='<div class="history-item"><strong>'+esc(ev?tl('Estimated trip energy'):tl('Estimated trip fuel'))+'</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+esc(ev?tl('{n} kWh of charging',{n:amount}):tl('{n} L of fuel',{n:amount}))+'</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
     }catch(error){errorElement.textContent=error.message;}
     finally{button.disabled=false;button.textContent=tl('Estimate fuel');}
   });

@@ -190,8 +190,10 @@ export async function handleProviderApi(
     }
     else if (operation === 'fuel-stations') {
       const path = parsePath(body);
+      const kind = isRecord(body) ? body.kind ?? 'fuel' : 'fuel';
+      if (kind !== 'fuel' && kind !== 'charging') throw new RequestError(400, tl('Validation failed: {field}', { field: 'kind' }));
       if (!providers.places!.fuelStations) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list fuel stations.');
-      result = await providers.places!.fuelStations(path);
+      result = await providers.places!.fuelStations(path, kind);
     }
     else if (operation === 'route') {
       const input = parseRouteInput(body);

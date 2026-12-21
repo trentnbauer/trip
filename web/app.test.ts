@@ -199,7 +199,7 @@ test('Admin has an Env file section that exports through the admin-only API', ()
 
 test('people keep several vehicles, each with its own fuel economy, and can import them from Garage', () => {
   assert.ok(source.includes("tl('Your vehicles')"));
-  assert.match(source, /ECONOMY_UNITS=\[\['l100','L\/100 km'\],\['mpg_us','MPG \(US\)'\],\['mpg_uk','MPG \(UK\)'\]\]/);
+  assert.match(source, /ECONOMY_UNITS=\[\['l100','L\/100 km'\],\['mpg_us','MPG \(US\)'\],\['mpg_uk','MPG \(UK\)'\],\['kwh100','kWh\/100 km'\],\['mi_kwh','mi\/kWh'\]\]/);
   assert.match(source, /api\('\/api\/garage\/vehicles\?units='/, 'the import reads Garage through the members route, not Admin');
   assert.match(source, /id="fuel-vehicle"/, 'the fuel estimate picks a vehicle');
   assert.match(source, /consumption=toLitres\(entered,unit\)/, 'MPG is turned into litres per 100 km before estimating');
@@ -380,4 +380,15 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
   assert.ok(Math.abs(f(path, [along]) - 4 * 889) < 20, 'four steps along the gravel road');
   assert.equal(f(path, [across]), 0, 'a crossing road touches one point only');
   assert.equal(f(path, []), 0);
+});
+
+test('electric economy units become kWh per 100 km, the same way MPG becomes litres', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));
+  const ctx: Record<string, unknown> = {};
+  runInNewContext([line('const MPG_FACTOR='), line('const toLitres='), line('const isElectric=')].join('\n') + ';this.toLitres=toLitres;this.isElectric=isElectric;', ctx);
+  const toLitres = ctx.toLitres as Function, isElectric = ctx.isElectric as Function;
+  assert.equal(toLitres(18, 'kwh100'), 18);
+  assert.ok(Math.abs(toLitres(4, 'mi_kwh') - 15.53) < 0.01, '4 mi/kWh is about 15.5 kWh/100 km');
+  assert.deepEqual([isElectric('kwh100'), isElectric('mi_kwh'), isElectric('l100'), isElectric(undefined)], [true, true, false, false]);
 });

@@ -241,13 +241,16 @@ test('POST /api/providers/fuel-stations checks the path and says when the places
   assert.equal((await post({ path: [[-37.5, 144.1]] })).status, 400, 'one point is not a path');
   assert.equal((await post({ path: [[-37.5, 144.1], [95, 144]] })).status, 400, 'a latitude off the map');
   assert.equal((await post({ path: Array.from({ length: 201 }, () => [-37.5, 144.1]) })).status, 400, 'too long');
-  const withFuel = createServer(createHandler({ providers: { ...providers, places: { ...providers.places, fuelStations: async (p: Array<[number, number]>) => ({ data: [p[0]], metadata: { provider: 'test', retrievedAt: '2026-12-20T00:00:00.000Z' } }) } } }));
+  assert.equal((await post({ path, kind: 'hydrogen' })).status, 400, 'fuel or charging only');
+  const withFuel = createServer(createHandler({ providers: { ...providers, places: { ...providers.places, fuelStations: async (p: Array<[number, number]>, kind?: string) => ({ data: kind === 'charging' ? [p[1]] : [p[0]], metadata: { provider: 'test', retrievedAt: '2026-12-20T00:00:00.000Z' } }) } } }));
   await new Promise<void>(resolve => withFuel.listen(0, '127.0.0.1', resolve));
   try {
     const port = (withFuel.address() as AddressInfo).port;
     const response = await fetch(`http://127.0.0.1:${port}/api/providers/fuel-stations`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json() as { data: unknown }).data, [[-37.5, 144.1]]);
+    const charging = await fetch(`http://127.0.0.1:${port}/api/providers/fuel-stations`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, kind: 'charging' }) });
+    assert.deepEqual((await charging.json() as { data: unknown }).data, [[-37.9, 143.8]]);
   } finally { await new Promise<void>(resolve => withFuel.close(() => resolve())); }
 });
 
