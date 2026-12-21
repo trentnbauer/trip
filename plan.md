@@ -109,10 +109,7 @@ Planner gaps against the MVP screens (§7), in the order they will be built:
 From Garage and Frames (TEMPLATE.md §5). Each one is finished only when a test against the real service runs in CI.
 
 - [x] Real visitor address helper shared by security integrations (`TRUST_PROXY`; `CF-Connecting-IP` is trusted only from Trip's own loopback `cloudflared`) (PRs #122, #126).
-- [ ] Cloudflare Turnstile on the sign-in page. Done: the challenge is shown at sign-in when CrowdSec or Fail2Ban can't be reached, with `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` (PR #125). Remaining:
-  - when Cloudflare itself can't be reached, sign-in is refused; it should let people through unless the admin chose otherwise;
-  - no `TURNSTILE_DISABLE` switch;
-  - no test against Cloudflare's real siteverify in CI (Cloudflare publishes test keys for this).
+- [x] Cloudflare Turnstile on the sign-in page when CrowdSec or Fail2Ban can't be reached (PR #125). Lets people through when Cloudflare can't be reached unless `TURNSTILE_FAILURE_ACTION=block`; `TURNSTILE_DISABLE`; checked against Cloudflare's real siteverify in CI.
 - [x] CrowdSec core: failed sign-ins sent as signals, live ban decisions enforced, stack-created machine login, `CROWDSEC_DISABLE`, sidecar and real-engine CI (PR #122).
 - [x] Unified CrowdSec/Fail2Ban activity feed and provider health API (PRs #132, #133).
 - [x] CrowdSec HTTP flood and probe-scan detection, tested against the real engine in CI, with bounded per-address samples (PRs #157, #158).
