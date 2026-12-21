@@ -1,6 +1,7 @@
 import { SECRET_SETTING_KEYS } from '../settings.ts';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -53,6 +54,8 @@ export function backupTripDatabase(sourcePath: string, destinationPath: string):
       const escapedDestination = destination.replace(/'/g, "''");
       db.exec(`VACUUM INTO '${escapedDestination}'`);
       created = true;
+      // Trip backups contain private travel and account data; do not rely on the host umask.
+      chmodSync(destination, 0o600);
     } finally {
       db.close();
     }
