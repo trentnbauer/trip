@@ -267,12 +267,12 @@ function renderSettings(){
   body.querySelectorAll('[data-pref]').forEach(input=>input.addEventListener('change',()=>{if(!input.checkValidity()){input.reportValidity();return;}savePref(input.dataset.pref,input.type==='number'&&input.value!==''?Number(input.value):input.value);}));
 }
 // Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
-const ADMIN_SECTIONS=[['people','People & roles'],['maps','Maps & places'],['ai','AI ideas']];
+const ADMIN_SECTIONS=[['people','People & roles'],['maps','Maps & places'],['ai','AI ideas'],['security','Security']];
 const ADMIN_CARDS={maps:[['NOMINATIM_BASE_URL','Location search','Finds start points, destinations and stops by name. Nominatim-compatible.','geocoding'],['OVERPASS_ENDPOINT','Places','Lookouts, beaches, cafés and stays near the route, from OpenStreetMap via Overpass.','places'],['OSRM_BASE_URL','Routing','Driving times, distances and route lines between stops. OSRM-compatible. Off: legs show as straight-line estimates.','routing']]};
-const adminState={section:'people',data:null,users:[],newCode:null,tests:{}};
+const adminState={section:'people',data:null,users:[],newCode:null,tests:{},security:null,securityTest:null};
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
-async function loadAdmin(){try{[adminState.data,{users:adminState.users}]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users')]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
+async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status')]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
 async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();toast('Saved');}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);}}
 function renderAdmin(){
   const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
@@ -301,7 +301,7 @@ function renderAdmin(){
       +'<div class="secret-row"><input id="ai-key-input" class="set-field mono" type="password" autocomplete="new-password" placeholder="'+esc(keyView.set?tl('Saved. Type a new one to change it'):tl('Paste the key'))+'"'+(keyView.locked?' disabled':'')+' aria-label="'+esc(tl('API key'))+'"><button type="button" id="ai-key-save" class="primary-button"'+(keyView.locked?' disabled':'')+'>'+esc(tl('Save'))+'</button></div>'+keyNote
       +(keyView.set&&!keyView.locked?'<button type="button" id="ai-key-remove" class="mini-button danger"><span aria-label="'+esc(tl('Warning'))+'">⚠</span> '+esc(tl('Remove key'))+'</button>':'')+'<p class="form-error" data-error="AI_API_KEY"></p></section>';
   }
-  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:d.providers.itinerary);return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(on?'dot-on':'dot-off')+'" aria-label="'+esc(on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
+  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:adminState.security?.provider!=='off');return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(on?'dot-on':'dot-off')+'" aria-label="'+esc(on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
   $('admin-body').innerHTML=html;
   $('admin-nav').querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>{adminState.section=b.dataset.section;adminState.newCode=null;renderAdmin();}));
   $('admin-body').querySelectorAll('[data-admin]').forEach(i=>i.addEventListener('change',()=>saveAdmin({[i.dataset.admin]:i.value.trim()||null},$('admin-body').querySelector('[data-error="'+i.dataset.admin+'"]'))));
