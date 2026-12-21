@@ -23,7 +23,3 @@ Then open http://localhost:3000.
 ![Stop details](docs/screenshots/stop-details.webp)
 
 ![Finished trip](docs/screenshots/finished-trip.webp)
-
-![Dark theme](docs/screenshots/planner-dark.webp)
-
-![Mobile layout](docs/screenshots/planner-mobile.webp)
