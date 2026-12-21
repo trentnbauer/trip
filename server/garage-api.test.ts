@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { handleGarageAdminApi, type GarageAdminService } from './garage-api.ts';
+
+function serverFor(service: GarageAdminService) {
+  return createServer((req, res) => {
+    void handleGarageAdminApi(req, res, service).then(handled => {
+      if (!handled && !res.headersSent) res.writeHead(404).end();
+    });
+  });
+}
+
+test('exposes configured status, connection test and read-only car routes', async t => {
+  const service: GarageAdminService = {
+    status: () => ({ configured: true, address: 'https://garage.example.test', keySet: true }),
+    test: async () => ({ ok: true, cars: 2, ms: 12 }),
+    cars: async () => [{ id: 'car-1' }, { id: 'car-2' }],
+    car: async id => ({ car: { id }, history: [], reminders: [], parts: [], notes: [], tasks: [] }),
+  };
+  const server = serverFor(service).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const origin = `http://127.0.0.1:${address.port}`;
+  assert.deepEqual(await (await fetch(origin + '/api/admin/garage/status')).json(), { configured: true, address: 'https://garage.example.test', keySet: true });
+  assert.deepEqual(await (await fetch(origin + '/api/admin/garage/test', { method: 'POST' })).json(), { ok: true, cars: 2, ms: 12 });
+  assert.deepEqual(await (await fetch(origin + '/api/admin/garage/cars')).json(), { cars: [{ id: 'car-1' }, { id: 'car-2' }] });
+  assert.deepEqual(await (await fetch(origin + '/api/admin/garage/cars/car-1')).json(), { car: { id: 'car-1' }, history: [], reminders: [], parts: [], notes: [], tasks: [] });
+});
+
+test('returns a gateway error when the upstream Garage is unavailable', async t => {
+  const service: GarageAdminService = {
+    status: () => ({ configured: true }), test: async () => ({ ok: false, cars: 0, ms: 1 }),
+    cars: async () => { throw new Error('Could not connect to Garage.'); },
+    car: async () => ({}),
+  };
+  const server = serverFor(service).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/admin/garage/cars`);
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { error: 'Could not connect to Garage.' });
+});

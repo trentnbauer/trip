@@ -1,0 +1,66 @@
+export interface GarageConfig { baseUrl?: string; apiKey?: string }
+export class GarageError extends Error {
+  constructor(message: string, readonly status?: number) { super(message); this.name = 'GarageError'; }
+}
+
+/** Read-only Garage API client. It never exposes or logs the bearer key. */
+export class GarageClient {
+  constructor(private readonly config: () => GarageConfig, private readonly request = fetch) {}
+
+  private endpoint(path: string): { url: string; key: string } {
+    const { baseUrl, apiKey } = this.config();
+    if (!baseUrl?.trim() || !apiKey?.trim()) throw new GarageError('Garage is not configured.');
+    let base: URL;
+    try { base = new URL(baseUrl); } catch { throw new GarageError('Garage address is invalid.'); }
+    if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
+      throw new GarageError('Garage address must be an http or https base address without credentials, query or fragment.');
+    }
+    base.pathname = base.pathname.replace(/\/+$/, '') + path;
+    return { url: base.toString(), key: apiKey };
+  }
+
+  private async get(path: string): Promise<Record<string, unknown>> {
+    const { url, key } = this.endpoint(path);
+    let response: Response;
+    try {
+      response = await this.request(url, {
+        method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000),
+        headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
+      });
+    } catch (error) {
+      throw new GarageError(error instanceof Error && error.name === 'TimeoutError' ? 'Garage did not respond within 8 seconds.' : 'Could not connect to Garage.');
+    }
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      throw new GarageError('Garage redirected the API request; redirects are not followed.', response.status);
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new GarageError(response.status === 401 || response.status === 403
+        ? 'Garage rejected the API key.' : `Garage returned HTTP ${response.status}.`, response.status);
+    }
+    const text = await response.text();
+    if (text.length > 2 * 1024 * 1024) throw new GarageError('Garage returned a response that is too large.');
+    let value: unknown;
+    try { value = JSON.parse(text); } catch { throw new GarageError('Garage returned invalid JSON.'); }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new GarageError('Garage returned an unexpected response.');
+    return value as Record<string, unknown>;
+  }
+
+  async cars(): Promise<unknown[]> {
+    const result = await this.get('/api/v1/cars');
+    if (!Array.isArray(result.cars)) throw new GarageError('Garage did not return a cars list.');
+    return result.cars;
+  }
+
+  async car(id: string): Promise<Record<string, unknown>> {
+    if (!id || id.length > 200 || /[\u0000-\u001f]/.test(id)) throw new GarageError('Garage car ID is invalid.');
+    return this.get(`/api/v1/cars/${encodeURIComponent(id)}`);
+  }
+
+  async test(): Promise<{ ok: boolean; cars: number; ms: number; error?: string }> {
+    const started = Date.now();
+    try { const cars = await this.cars(); return { ok: true, cars: cars.length, ms: Date.now() - started }; }
+    catch (error) { return { ok: false, cars: 0, ms: Date.now() - started, error: error instanceof Error ? error.message : 'Could not connect to Garage.' }; }
+  }
+}

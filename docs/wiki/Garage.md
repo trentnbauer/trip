@@ -1,0 +1,23 @@
+# Garage integration
+
+Trip can connect to an existing Garage instance using a Garage API key created in **Garage → Settings → Security → API keys**.
+
+## Configuration
+
+Set these in the environment or in **Admin → Settings**:
+
+- `GARAGE_BASE_URL`: the Garage origin (or trusted reverse-proxy base path), for example `https://garage.example.com`.
+- `GARAGE_API_KEY`: a Garage bearer API key.
+
+The API key is write-only in Admin settings and is encrypted at rest using Trip's application secret. Changing the Garage address clears a saved key so it is not accidentally sent to a different server. Environment values take precedence and are locked in the settings editor.
+
+## Read-only API
+
+The initial integration exposes admin-only proxy endpoints:
+
+- `GET /api/admin/garage/status`: configuration state and address, never the key.
+- `POST /api/admin/garage/test`: tests the key against Garage's car-list endpoint.
+- `GET /api/admin/garage/cars`: reads Garage's car list.
+- `GET /api/admin/garage/cars/:id`: reads one car and its associated records.
+
+Trip sends the key only as `Authorization: Bearer` to the configured Garage address. Redirects are not followed. The client has an eight-second timeout and bounded response size. This first slice is read-only; it does not send odometer readings, fill-ups, or other changes back to Garage.

@@ -24,6 +24,8 @@ export const SETTINGS = [
   { key: 'APP_HOSTNAME_PREVIOUS', section: 'tunnel', url: false, secret: false },
   { key: 'ACCESS_EMAILS', section: 'tunnel', url: false, secret: false },
   { key: 'TUNNEL_TOKEN', section: 'tunnel', url: false, secret: true },
+  { key: 'GARAGE_BASE_URL', section: 'garage', url: true, secret: false },
+  { key: 'GARAGE_API_KEY', section: 'garage', url: false, secret: true },
 ] as const;
 export type SettingKey = typeof SETTINGS[number]['key'];
 export const SECRET_SETTING_KEYS: string[] = SETTINGS.filter(s => s.secret).map(s => s.key);
@@ -143,12 +145,18 @@ export class SettingsService {
         let url: URL | undefined;
         try { url = new URL(value); } catch { /* reported below */ }
         if (!url || !['http:', 'https:'].includes(url.protocol)) throw new RangeError(tx('{key} must be an http or https address.', { key }));
+        if (key === 'GARAGE_BASE_URL' && (url.username || url.password || url.search || url.hash)) {
+          throw new RangeError('GARAGE_BASE_URL must not contain credentials, a query or a fragment.');
+        }
       }
       changes[key] = value ? (def.secret ? this.box.seal(value) : value) : null;
     }
     // The key is only ever sent to the address it was saved with, so a new address needs the key again.
     const ai = views.get('AI_BASE_URL');
     if ('AI_BASE_URL' in changes && !('AI_API_KEY' in changes) && !views.get('AI_API_KEY')!.locked && (changes.AI_BASE_URL ?? '') !== (ai?.value ?? '')) changes.AI_API_KEY = null;
+    const garageUrl = views.get('GARAGE_BASE_URL');
+    if ('GARAGE_BASE_URL' in changes && !('GARAGE_API_KEY' in changes) && !views.get('GARAGE_API_KEY')!.locked
+      && (changes.GARAGE_BASE_URL ?? '') !== (garageUrl?.value ?? '')) changes.GARAGE_API_KEY = null;
     this.store.saveAppSettings(changes);
     this.reload();
   }

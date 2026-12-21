@@ -98,7 +98,7 @@ test('backups leave secrets and sessions out', () => {
     const sessions = (db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
     const users = (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
     db.close();
-    assert.deepEqual(keys.sort(), ['AI_BASE_URL', 'AI_MODEL']);
+    assert.deepEqual(keys.sort(), ['AI_BASE_URL', 'AI_MODEL', 'GARAGE_BASE_URL']);
     assert.deepEqual([sessions, users], [0, 1], 'sessions are left out; accounts are kept');
   } finally { done(); }
 });
@@ -136,5 +136,20 @@ test('Cloudflare tunnel secrets are encrypted and environment settings take prec
     assert.equal(service.views().find(v => v.key === 'TUNNEL_ENABLED')?.locked, true);
     assert.throws(() => service.save({ TUNNEL_ENABLED: 'false' }), /environment/);
     assert.throws(() => service.save({ APP_HOSTNAME: 'http://localhost:3000' }), /public hostname/);
+  } finally { done(); }
+});
+
+
+test('Garage API key is encrypted, write-only, and cleared when its address changes', () => {
+  const { service, store, done } = setup();
+  try {
+    const key = fakeKey();
+    service.save({ GARAGE_BASE_URL: 'https://garage.example.org', GARAGE_API_KEY: key });
+    assert.ok(!JSON.stringify(store.listAppSettings()).includes(key));
+    const view = service.views().find(v => v.key === 'GARAGE_API_KEY')!;
+    assert.deepEqual([view.set, 'value' in view], [true, false]);
+    assert.equal(service.views().find(v => v.key === 'GARAGE_BASE_URL')?.value, 'https://garage.example.org');
+    service.save({ GARAGE_BASE_URL: 'https://other-garage.example.org' });
+    assert.equal(service.views().find(v => v.key === 'GARAGE_API_KEY')!.set, false);
   } finally { done(); }
 });

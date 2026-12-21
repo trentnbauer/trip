@@ -9,6 +9,7 @@ import { crowdsec, shareConfig } from './crowdsec.ts';
 import { dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
 import { TunnelManager } from './tunnel.ts';
+import { GarageClient } from './garage.ts';
 import { securityHealth } from './security-health.ts';
 
 const port = Number(process.env.PORT || 3000);
@@ -16,6 +17,18 @@ const host = process.env.HOST || '0.0.0.0';
 const tripStore = openTripStore();
 const settings = new SettingsService(tripStore, process.env, createSecretBox());
 const tunnel = new TunnelManager(() => settings.effective(), host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
+const garage = new GarageClient(() => ({ baseUrl: settings.effective().GARAGE_BASE_URL, apiKey: settings.effective().GARAGE_API_KEY }));
+const garageAdmin = {
+  status: () => {
+    const views = settings.views();
+    const address = views.find(view => view.key === 'GARAGE_BASE_URL');
+    const key = views.find(view => view.key === 'GARAGE_API_KEY');
+    return { configured: !!address?.set && !!key?.set, address: address?.value ?? null, keySet: !!key?.set, enabled: !!address?.set && !!key?.set };
+  },
+  cars: () => garage.cars(),
+  car: (id: string) => garage.car(id),
+  test: () => garage.test(),
+};
 const crowdsecEnabled = !envBool(process.env.CROWDSEC_DISABLE) && !!process.env.CROWDSEC_LAPI_URL?.trim() && !!process.env.BOUNCER_KEY_trip?.trim();
 const fail2banEnabled = !envBool(process.env.FAIL2BAN_DISABLE) && !!process.env.FAIL2BAN_DIR?.trim();
 if (crowdsecEnabled && fail2banEnabled) console.warn('Trip: CrowdSec and Fail2Ban are both configured; CrowdSec takes precedence.');
@@ -85,7 +98,7 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
   clientAddress: security.ipOf, onFailure: security.failure,
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, providers: settings.providers, settings, auth, security, securityAdmin, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, providers: settings.providers, settings, auth, security, securityAdmin, garageAdmin, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),
