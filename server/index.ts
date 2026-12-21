@@ -50,7 +50,7 @@ const garageAdmin = {
     const views = settings.views();
     const address = views.find(view => view.key === 'GARAGE_BASE_URL');
     const key = views.find(view => view.key === 'GARAGE_API_KEY');
-    return { configured: !!address?.set && !!key?.set, address: address?.value ?? null, keySet: !!key?.set, enabled: !!address?.set && !!key?.set };
+    return { configured: !!address?.set && !!key?.set, address: address?.value ?? null, keySet: !!key?.set, enabled: !!address?.set && !!key?.set, lastOkAt: garage.lastOkAt, lastError: garage.lastError };
   },
   cars: () => garage.cars(),
   car: (id: string) => garage.car(id),

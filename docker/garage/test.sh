@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Trip against a real Garage container: Garage is set up, gets a car with two fill-ups and an API key,
+# then Trip (the real server) reads the car and its fuel economy through Admin's own routes.
+set -euo pipefail
+image="${GARAGE_IMAGE:-ghcr.io/trentnbauer/garage:0}"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+dir="$(mktemp -d)"
+name="trip-garage-test-$RANDOM"
+trip_pid=""
+cleanup() { [ -n "$trip_pid" ] && kill "$trip_pid" 2>/dev/null || true; docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$dir"; }
+trap cleanup EXIT
+fail() { echo "FAIL: $*" >&2; docker logs "$name" 2>&1 | tail -30 >&2 || true; tail -30 "$dir/trip.log" >&2 2>/dev/null || true; exit 1; }
+json='content-type: application/json'
+
+docker run -d --name "$name" -p 127.0.0.1::3000 "$image" >/dev/null
+garage="http://127.0.0.1:$(docker port "$name" 3000/tcp | head -1 | sed 's/.*://')"
+for _ in $(seq 60); do curl -fs "$garage/api/state" >/dev/null && break; sleep 1; done
+curl -fs "$garage/api/state" >/dev/null || fail "Garage did not start"
+
+jar="$dir/cookies"
+curl -fs -c "$jar" "$garage/api/setup" -H "$json" -d '{"name":"Trip CI","pin":"482613","settings":{"units":"km"}}' >/dev/null || fail "Garage setup failed"
+curl -fs -b "$jar" -X PUT "$garage/api/state" -H "$json" \
+  -d '{"version":2,"garage":{"vehicles":[{"id":"cicar","year":"2019","make":"Toyota","model":"Corolla","odo":"10000"}]}}' >/dev/null || fail "could not add a car"
+key="$(curl -fs -b "$jar" "$garage/api/apikeys" -H "$json" -d '{"name":"Trip CI"}' | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')"
+[ -n "$key" ] || fail "Garage did not make an API key"
+for fill in '{"odometer":10000,"date":"2026-11-01","volume":30}' '{"odometer":10500,"date":"2026-11-08","volume":40}'; do
+  curl -fs "$garage/api/v1/cars/cicar/fuel" -H "authorization: Bearer $key" -H "$json" -d "$fill" >/dev/null || fail "could not log a fill-up"
+done
+
+port=$((20000 + RANDOM % 20000))
+(cd "$repo" && GARAGE_BASE_URL="$garage" GARAGE_API_KEY="$key" AUTH_DISABLE=true PORT="$port" DATA_DIR="$dir/data" \
+  PROVIDER_USER_AGENT=trip-ci node server/index.ts >"$dir/trip.log" 2>&1) & trip_pid=$!
+trip="http://127.0.0.1:$port"
+for _ in $(seq 30); do curl -fs "$trip/healthz" >/dev/null && break; sleep 1; done
+
+curl -fs -X POST "$trip/api/admin/garage/test" | grep -q '"ok":true,"cars":1' || fail "Trip's connection test did not reach Garage"
+curl -fs "$trip/api/admin/garage/status" | grep -q '"lastOkAt":"' || fail "Admin does not show when Garage last answered"
+vehicles="$(curl -fs "$trip/api/garage/vehicles?units=km&volume=L")"
+echo "$vehicles" | grep -q '"label":"2019 Toyota Corolla","consumptionLitresPer100Km":8' || fail "Trip did not read the car's economy: $vehicles"
+if grep -q "$key" "$dir/trip.log"; then fail "Trip logged the Garage API key"; fi
+
+# A wrong key is refused, and Admin shows it as the last problem.
+kill "$trip_pid"; wait "$trip_pid" 2>/dev/null || true
+(cd "$repo" && GARAGE_BASE_URL="$garage" GARAGE_API_KEY="garage_$(printf '0%.0s' $(seq 64))" AUTH_DISABLE=true PORT="$((port + 1))" DATA_DIR="$dir/data2" \
+  PROVIDER_USER_AGENT=trip-ci node server/index.ts >"$dir/trip.log" 2>&1) & trip_pid=$!
+trip="http://127.0.0.1:$((port + 1))"
+for _ in $(seq 30); do curl -fs "$trip/healthz" >/dev/null && break; sleep 1; done
+curl -fs -X POST "$trip/api/admin/garage/test" | grep -q 'rejected the API key' || fail "a wrong key was not reported"
+curl -fs "$trip/api/admin/garage/status" | grep -q '"lastError":{' || fail "Admin does not show the last problem"
+echo "Garage: Trip read a real Garage's car and fuel economy, and reported a wrong key."

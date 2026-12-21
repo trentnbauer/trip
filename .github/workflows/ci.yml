@@ -136,6 +136,8 @@ jobs:
         run: bash docker/crowdsec/test.sh
       - name: Test Fail2Ban against the real sidecar
         run: bash docker/fail2ban/test.sh
+      - name: Test Garage against a real Garage container
+        run: bash docker/garage/test.sh
       - name: Test Turnstile against Cloudflare's real check
         run: node scripts/turnstile-live-check.ts
       - name: Install Playwright browser

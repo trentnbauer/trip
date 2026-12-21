@@ -45,3 +45,16 @@ test('reports an unsuccessful connection test without leaking credentials', asyn
   assert.match(result.error ?? '', /rejected the API key/);
   assert.ok(!JSON.stringify(result).includes('sensitive-key'));
 });
+
+test('remembers when Garage last answered and the last error, without the key', async () => {
+  let ok = true;
+  const client = new GarageClient(() => ({ baseUrl: 'https://garage.example.test', apiKey: 'sensitive-key' }),
+    async () => ok ? Response.json({ cars: [] }) : new Response(null, { status: 401 }));
+  assert.equal(client.lastOkAt, null);
+  await client.cars();
+  assert.ok(client.lastOkAt && !client.lastError);
+  ok = false;
+  await assert.rejects(client.cars(), /rejected the API key/);
+  assert.match(client.lastError?.message ?? '', /rejected the API key/);
+  assert.ok(!JSON.stringify(client.lastError).includes('sensitive-key'));
+});

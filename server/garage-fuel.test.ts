@@ -39,3 +39,14 @@ test('ignores malformed, missed and non-fuel records', () => {
   ], 'km');
   assert.deepEqual(result.economy?.fillupRecordIds, ['f2', 'f4']);
 });
+
+test('reads fill-ups as Garage\'s API returns them: no fuelMode flag, numbers not strings, newest first', () => {
+  // The shape GET /api/v1/cars/:id returned from ghcr.io/trentnbauer/garage:0 in Dec 2026.
+  const history: GarageFuelRecord[] = [
+    { id: 'b', type: 'Fuel', date: '2026-11-08', odo: 10500, gallons: 40, cost: null as unknown as string, partial: false, title: 'Petrol — 91 / Regular' },
+    { id: 'a', type: 'Fuel', date: '2026-11-01', odo: 10000, gallons: 30, cost: null as unknown as string, partial: false, title: 'Petrol — 91 / Regular' },
+  ];
+  const result = summariseGarageFuel(history, 'km');
+  assert.equal(result.economy?.value, 8);
+  assert.deepEqual(result.economy?.fillupRecordIds, ['b']);
+});
