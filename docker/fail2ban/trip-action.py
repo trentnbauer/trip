@@ -36,7 +36,7 @@ class TripAction(ActionBase):
         try:
             if log.exists() and log.stat().st_size >= 256 * 1024: log.replace(log.with_suffix(".jsonl.1"))
             with log.open("a") as output:
-                log.chmod(0o644); output.write(json.dumps(entry) + "\\n")
+                log.chmod(0o644); output.write(json.dumps(entry) + chr(10))
         except OSError: logging.getLogger(__name__).warning("Could not record Trip Fail2Ban activity", exc_info=True)
     @staticmethod
     def _path(aInfo): return Path("/fail2ban/bans") / ip_address(str(aInfo["ip"])).compressed
