@@ -108,3 +108,8 @@ dialog{border-radius:20px}.dialog-heading h2{font:600 24px var(--serif)}
 .env-row{align-items:flex-start}
 .env-value{max-width:55%;overflow-wrap:anywhere;text-align:right;font-size:12px}
 a.primary-button{text-decoration:none;display:inline-flex;align-items:center}
+/* Pages demo: the banner takes the map note's place. */
+.demo .map-note{display:none}
+.demo-banner{position:absolute;z-index:350;left:390px;bottom:22px;max-width:calc(100vw - 460px);background:var(--surface-solid);border:1px solid var(--accent);box-shadow:var(--shadow);border-radius:999px;padding:8px 13px;color:var(--text);font-size:11px}
+.demo-banner a{color:var(--accent);font-weight:700}
+@media(max-width:850px){.demo-banner{left:12px;bottom:62px;max-width:calc(100vw - 24px);border-radius:12px}}
