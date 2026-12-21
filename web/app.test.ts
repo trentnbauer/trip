@@ -221,6 +221,25 @@ test('driving mode: the compass follows the road, and navigation shows the next 
   assert.match(source, /https:\/\/www\.google\.com\/maps\/dir\//);
 });
 
+test('sunrise, sunset and golden hour are worked out locally for a date and place', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf('function sunCrossing('), end = source.indexOf('// Golden hour here');
+  const ctx: Record<string, unknown> = {};
+  runInNewContext(source.slice(start, end) + ';this.sunCrossing=sunCrossing;', ctx);
+  const sunCrossing = ctx.sunCrossing as (d: string, lat: number, lon: number, h: number) => [Date, Date] | null;
+  const near = (a: Date, iso: string) => Math.abs(a.getTime() - Date.parse(iso)) < 4 * 60_000;
+  // Melbourne on 21 Dec 2026: sunrise 5:54 am, sunset 8:42 pm AEDT (UTC+11).
+  const [rise, set] = sunCrossing('2026-12-21', -37.8136, 144.9631, -0.833)!;
+  assert.ok(near(rise, '2026-12-20T18:54:00Z'), rise.toISOString());
+  assert.ok(near(set, '2026-12-21T09:42:00Z'), set.toISOString());
+  // London on 21 Jun 2026: sunrise 4:43 am, sunset 9:21 pm BST (UTC+1).
+  const [lr, ls] = sunCrossing('2026-06-21', 51.5074, -0.1278, -0.833)!;
+  assert.ok(near(lr, '2026-06-21T03:43:00Z'), lr.toISOString());
+  assert.ok(near(ls, '2026-06-21T20:21:00Z'), ls.toISOString());
+  assert.equal(sunCrossing('2026-06-21', 78.2, 15.6, -0.833), null, 'midnight sun in Svalbard');
+  assert.match(source, /stop\.category==='photography'&&day\.date&&sunTimes/);
+});
+
 test('a recorded GPX track can be uploaded, drawn on the map and removed', () => {
   assert.match(html, /id="track-button"/);
   assert.match(source, /method:'POST',body:file,headers:\{'content-type':'application\/gpx\+xml'\}/);
