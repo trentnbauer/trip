@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
-import type { TripStore } from './store.ts';
+import type { AppUser, TripStore } from './store.ts';
+import { accessTo } from './sharing.ts';
 import { parseTripCreate } from './validation.ts';
 import { parseTripUpdate } from './update-validation.ts';
 import { parseTripDayCreate } from './day-validation.ts';
@@ -66,6 +67,8 @@ export async function handleTripApi(
   req: IncomingMessage,
   res: ServerResponse,
   store?: TripStore,
+  /** The signed-in person, when sign-in is on: they see only trips they can open, and own the trips they make. */
+  user?: AppUser,
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (pathname !== '/api/trips' && !pathname.startsWith('/api/trips/')) return false;
@@ -77,7 +80,11 @@ export async function handleTripApi(
   try {
     if (pathname === '/api/trips') {
       if (req.method === 'GET') {
-        sendJson(res, 200, { trips: store.list(), summaries: store.listTripSummaries() });
+        if (!user) { sendJson(res, 200, { trips: store.list(), summaries: store.listTripSummaries() }); return true; }
+        const sharing = store.listTripSharing(), access: Record<string, string> = {};
+        const trips = store.list().filter(trip => { const a = sharing.has(trip.id) ? accessTo(sharing.get(trip.id)!, user) : undefined; if (a) access[trip.id] = a; return !!a; });
+        const summaries = Object.fromEntries(Object.entries(store.listTripSummaries()).filter(([id]) => access[id]));
+        sendJson(res, 200, { trips, summaries, access });
         return true;
       }
       if (req.method === 'POST') {
@@ -87,6 +94,7 @@ export async function handleTripApi(
           return true;
         }
         const trip = store.create(parsed.value);
+        if (user) store.setTripOwner(trip.id, user.id);
         sendJson(res, 201, { trip }, { location: `/api/trips/${encodeURIComponent(trip.id)}` });
         return true;
       }
@@ -122,6 +130,7 @@ export async function handleTripApi(
           sendJson(res, 404, { error: tl('Not found') });
           return true;
         }
+        if (user) store.setTripOwner(trip.id, user.id);
         sendJson(res, 201, { trip }, { location: `/api/trips/${encodeURIComponent(trip.id)}` });
       } catch (error) {
         if (error instanceof TypeError || error instanceof RangeError) {

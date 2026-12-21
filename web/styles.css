@@ -177,3 +177,7 @@ path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff
 .offline-status{font-size:12px;margin:10px 0 0}
 .stay-row{margin:4px 0 8px 20px;padding:6px 8px;font-size:11px;color:var(--muted);border-left:2px dashed var(--line)}
 .day-unsealed:not(.leg-warn){font-size:11px;color:var(--muted)}
+.share-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.share-row select{max-width:55%;background:var(--surface-solid);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:12px inherit}
+#share-save{margin-top:12px}
+/* Shared with you to look at: the server refuses changes, so the planner hides the controls that make them. */
+.view-only #add-stop,.view-only #add-day,.view-only #import-places,.view-only #trip-settings,.view-only #ai-button,.view-only #duplicate-trip,.view-only .stop-actions,.view-only [data-stay],.view-only [data-alt-leg],.view-only #trip-lifecycle button{display:none}

@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { inLang, lang, langContext, localeFor, resolveLang, tl } from '../lib/i18n.ts';
 import { handleTripApi } from './trips/api.ts';
+import { guardTripRequest } from './trips/sharing.ts';
 import { handleTripStopApi } from './trips/stop-api.ts';
 import { handleTripExportApi } from './trips/export-api.ts';
 import { handleTripRevisionApi } from './trips/revision-api.ts';
@@ -161,6 +162,8 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleAdminApi(req, res, options.settings, (request, keys) => logActivity(request, {
     type: 'settings_changed', summary: 'Updated settings: ' + keys.join(', '), metadata: { keys },
   }))) return;
+  const signedIn = options.auth && !options.auth.disabled ? options.auth.userFor(req) : undefined;
+  if (await guardTripRequest(req, res, tripStore, signedIn)) return;
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore)) return;
@@ -177,7 +180,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTripGarageChecklistApi(req, res, options.garageVehicleStore, tripStore, options.garageAdmin)) return;
   if (await handleTripExportApi(req, res, tripStore)) return;
   if (await handleTripStopApi(req, res, tripStore)) return;
-  if (await handleTripApi(req, res, tripStore)) return;
+  if (await handleTripApi(req, res, tripStore, signedIn)) return;
   if (path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-language': lang() }).end(`<!doctype html><html lang="${lang()}"><title>App</title><p>${tl('Running version {version}.', { version })}</p></html>`);
     return;

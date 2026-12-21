@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -70,6 +70,8 @@ export interface ApplyItineraryDayInput {
   routeLegs: ApplyItineraryRouteLegInput[];
 }
 
+export interface TripShare { userId: string; access: 'view' | 'edit' }
+export interface TripSharing { ownerId: string | null; shares: TripShare[] }
 export interface TripSummary { days: number; stops: number; visited: number; distanceMetres: number; durationSeconds: number }
 
 export interface TripStore {
@@ -115,6 +117,11 @@ export interface TripStore {
   saveAppSettings(values: Readonly<Record<string, string | null>>): void;
   listUsers(): AppUser[];
   getUser(id: string): AppUser | undefined;
+  /** Who owns each trip (null: made before sharing, open to everyone) and who it is shared with. */
+  listTripSharing(): Map<string, TripSharing>;
+  setTripOwner(tripId: string, userId: string | null): boolean;
+  /** Replaces the trip's share list. */
+  setTripShares(tripId: string, shares: readonly TripShare[]): void;
   /** Name lookup ignores case. Includes the stored hashes, for sign-in only. */
   getUserSecrets(name: string): (AppUser & { passwordHash?: string; setupHash?: string; setupExpiresAt?: string }) | undefined;
   createUser(input: { name: string; role: UserRole; passwordHash?: string; setupHash?: string; setupExpiresAt?: string }): AppUser;
@@ -313,6 +320,21 @@ function migrate(db: DatabaseSync): void {
       BEGIN IMMEDIATE;
       ALTER TABLE trip_day_route_legs ADD COLUMN toll_metres REAL;
       PRAGMA user_version = 10;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 11) {
+    // Trips made before sharing have no owner and stay visible to everyone. A deleted owner's trips are left to admins.
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE trips ADD COLUMN owner_id TEXT;
+      CREATE TABLE trip_shares (
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        access TEXT NOT NULL CHECK (access IN ('view', 'edit')),
+        PRIMARY KEY (trip_id, user_id)
+      );
+      PRAGMA user_version = 11;
       COMMIT;
     `);
   }
@@ -1126,6 +1148,24 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         db.exec('ROLLBACK');
         throw error;
       }
+    },
+    listTripSharing() {
+      const out = new Map<string, TripSharing>();
+      for (const row of db.prepare('SELECT id, owner_id FROM trips').all() as Array<{ id: string; owner_id: string | null }>) out.set(row.id, { ownerId: row.owner_id, shares: [] });
+      for (const row of db.prepare('SELECT trip_id, user_id, access FROM trip_shares').all() as Array<{ trip_id: string; user_id: string; access: TripShare['access'] }>) out.get(row.trip_id)?.shares.push({ userId: row.user_id, access: row.access });
+      return out;
+    },
+    setTripOwner(tripId, userId) {
+      return db.prepare('UPDATE trips SET owner_id = ? WHERE id = ?').run(userId, tripId).changes > 0;
+    },
+    setTripShares(tripId, shares) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM trip_shares WHERE trip_id = ?').run(tripId);
+        const insert = db.prepare('INSERT INTO trip_shares (trip_id, user_id, access) VALUES (?, ?, ?)');
+        for (const share of shares) insert.run(tripId, share.userId, share.access);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
     },
     listUsers() {
       return (db.prepare('SELECT * FROM users ORDER BY name COLLATE NOCASE').all() as unknown as UserRow[]).map(fromUserRow);

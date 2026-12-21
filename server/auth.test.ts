@@ -233,3 +233,46 @@ test('when Cloudflare cannot be reached, sign-in goes through unless the admin c
     } finally { done(); }
   }
 });
+
+test('a trip is seen only by its owner, the people it is shared with, and admins', async () => {
+  const { auth, call, store, done } = await setup();
+  try {
+    const ada = (await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } })).cookie;
+    const person = async (name: string, tag: string) => {
+      const added = await call('/api/admin/users', { body: { name }, cookie: ada });
+      return { id: added.body.user.id as string, cookie: (await call('/api/auth/claim', { body: { name, setupCode: added.body.setupCode, newPassword: pw(tag) } })).cookie };
+    };
+    const bob = await person('Bob', 'b'), cat = await person('Cat', 'c'), dan = await person('Dan', 'd');
+    const old = store.create({ name: 'Before sharing', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 }, preferences: { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, roadSurface: 'any', interests: [], exclusions: [], requiredStops: [], lunchWindow: { start: '11:00', end: '14:00' }, dinnerWindow: { start: '17:00', end: '20:00' } } });
+    const made = await call('/api/trips', { cookie: bob.cookie, body: { name: 'Bob trip', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 }, preferences: old.preferences } });
+    assert.equal(made.status, 201);
+    const id = made.body.trip.id;
+    const names = async (cookie?: string) => (await call('/api/trips', { cookie })).body.trips.map((t: { name: string }) => t.name).sort();
+
+    assert.deepEqual(await names(bob.cookie), ['Before sharing', 'Bob trip'], 'old trips stay open to everyone');
+    assert.deepEqual(await names(cat.cookie), ['Before sharing']);
+    assert.deepEqual(await names(ada), ['Before sharing', 'Bob trip'], 'admins see every trip');
+    assert.equal((await call(`/api/trips/${id}`, { cookie: cat.cookie })).status, 404, 'an unshared trip looks like no trip');
+    assert.equal((await call(`/api/trips/${id}/days`, { cookie: cat.cookie, body: { dayNumber: 1, notes: '' } })).status, 404);
+
+    // Bob shares it: Cat can look, Dan can edit.
+    assert.equal((await call(`/api/trips/${id}/sharing`, { method: 'PUT', cookie: cat.cookie, body: { shares: [] } })).status, 404);
+    assert.equal((await call(`/api/trips/${id}/sharing`, { method: 'PUT', cookie: bob.cookie, body: { shares: [{ userId: bob.id, access: 'view' }] } })).status, 400, 'not with the owner');
+    assert.equal((await call(`/api/trips/${id}/sharing`, { method: 'PUT', cookie: bob.cookie, body: { shares: [{ userId: 'nobody', access: 'view' }] } })).status, 400);
+    const shared = await call(`/api/trips/${id}/sharing`, { method: 'PUT', cookie: bob.cookie, body: { shares: [{ userId: cat.id, access: 'view' }, { userId: dan.id, access: 'edit' }] } });
+    assert.equal(shared.status, 200);
+    assert.deepEqual(shared.body.shares.map((s: { name: string; access: string }) => s.name + ':' + s.access), ['Cat:view', 'Dan:edit']);
+    assert.equal((await call('/api/trips', { cookie: cat.cookie })).body.access[id], 'view');
+    assert.equal((await call(`/api/trips/${id}`, { cookie: cat.cookie })).status, 200);
+    assert.equal((await call(`/api/trips/${id}/days`, { cookie: cat.cookie, body: { dayNumber: 1, notes: '' } })).status, 403, 'view only');
+    assert.equal((await call(`/api/trips/${id}`, { method: 'DELETE', cookie: cat.cookie })).status, 403);
+    assert.equal((await call(`/api/trips/${id}/sharing`, { cookie: cat.cookie })).body.people, undefined, 'only sharers see the list of people');
+    assert.equal((await call(`/api/trips/${id}/days`, { cookie: dan.cookie, body: { dayNumber: 1, notes: '' } })).status, 201);
+    assert.equal((await call(`/api/trips/${id}/sharing`, { method: 'PUT', cookie: dan.cookie, body: { shares: [] } })).status, 403, 'editors cannot reshare');
+
+    // Saving the sharing of an old trip makes it private to whoever saved it.
+    assert.equal((await call(`/api/trips/${old.id}/sharing`, { method: 'PUT', cookie: cat.cookie, body: { shares: [] } })).status, 200);
+    assert.deepEqual(await names(bob.cookie), ['Bob trip']);
+    assert.deepEqual(await names(cat.cookie), ['Before sharing', 'Bob trip']);
+  } finally { done(); }
+});
