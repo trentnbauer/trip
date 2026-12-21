@@ -14,6 +14,7 @@ import { handleTripProgressApi } from './trips/progress-api.ts';
 import { handleTripChecklistApi } from './trips/checklist-api.ts';
 import { handleTripJournalApi } from './trips/journal-api.ts';
 import { handleJournalExport } from './trips/journal-export.ts';
+import { handleTripCostApi, type TripCostStore } from './trips/costs.ts';
 import { handleTripJournalTimelineApi } from './trips/journal-timeline-api.ts';
 import { handleTripCompletionApi } from './trips/completion-api.ts';
 import { handleTripPhotoApi } from './trips/photo-api.ts';
@@ -58,6 +59,7 @@ export interface SecurityProtection {
 export interface AppOptions {
   tripStore?: TripStore;
   journalStore?: JournalStore;
+  costStore?: TripCostStore;
   completionStore?: TripCompletionStore;
   photoStore?: TripPhotoStore;
   trackStore?: TripTrackStore;
@@ -175,6 +177,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTripFuelApi(req, res, tripStore, options.garageVehicleStore, options.garageAdmin)) return;
   if (await handleTripProgressApi(req, res, tripStore)) return;
   if (await handleTripChecklistApi(req, res, tripStore)) return;
+  if (await handleTripCostApi(req, res, options.costStore, tripStore)) return;
   if (handleJournalExport(req, res, options.journalStore, options.photoStore, tripStore)) return;
   if (await handleTripJournalTimelineApi(req, res, options.journalStore, options.photoStore, tripStore)) return;
   if (await handleTripJournalApi(req, res, options.journalStore, tripStore)) return;

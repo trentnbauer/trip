@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createHandler } from '../app.ts';
+import { openTripCostStore, parseCostInput } from './costs.ts';
+import { openTripStore } from './store.ts';
+import { parseTripCreate } from './validation.ts';
+
+test('a cost is a known category, a sane amount and an optional day and note', () => {
+  assert.deepEqual(parseCostInput({ category: 'fuel', amount: 80.456, note: ' Shell Torquay ' }), { category: 'fuel', amount: 80.46, note: 'Shell Torquay' });
+  for (const bad of [[], 'x', { category: 'tips', amount: 1 }, { category: 'food', amount: -1 }, { category: 'food', amount: Infinity },
+    { category: 'food', amount: '12' }, { category: 'food', amount: 1, note: 'x'.repeat(201) }, { category: 'food', amount: 1, extra: true }]) {
+    assert.throws(() => parseCostInput(bad), TypeError, JSON.stringify(bad));
+  }
+});
+
+test('adds, lists and removes a trip cost over HTTP, only on days of that trip', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-costs-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), costs = openTripCostStore(path);
+  const input = parseTripCreate({ name: 'Costs', startLocation: { label: 'S', latitude: 0, longitude: 0 } });
+  if (!input.ok) throw new Error('Test trip input is invalid.');
+  const trip = trips.create(input.value), other = trips.create(input.value);
+  const day = trips.createDay(trip.id, { dayNumber: 1, date: '2027-01-10', startLocation: null, endLocation: null, notes: '' });
+  const otherDay = trips.createDay(other.id, { dayNumber: 1, startLocation: null, endLocation: null, notes: '' });
+  const server = createServer(createHandler({ tripStore: trips, costStore: costs })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { costs.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const url = `http://127.0.0.1:${address.port}/api/trips/${trip.id}/costs`;
+  const post = (body: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  const added = await post({ category: 'accommodation', amount: 140, dayId: day.id, note: 'Motel' });
+  assert.equal(added.status, 201);
+  const cost = await added.json() as { id: string; dayId: string; amount: number };
+  assert.deepEqual([cost.dayId, cost.amount], [day.id, 140]);
+  assert.equal((await post({ category: 'food', amount: 12, dayId: otherDay.id })).status, 400, 'a day of another trip');
+  assert.equal((await post({ category: 'food' })).status, 400);
+  assert.equal((await fetch(url, { method: 'POST', body: '{nope' })).status, 400);
+  assert.equal((await post({ category: 'food', amount: 1, note: 'x'.repeat(5000) })).status, 413);
+  assert.equal(((await (await fetch(url)).json()) as unknown[]).length, 1);
+  assert.equal(((await (await fetch(url.replace(trip.id, other.id))).json()) as unknown[]).length, 0, 'costs stay on their own trip');
+  assert.equal((await fetch(url.replace(trip.id, other.id) + '/' + cost.id, { method: 'DELETE' })).status, 404, 'not removable through another trip');
+  assert.equal((await fetch(url + '/' + cost.id, { method: 'DELETE' })).status, 200);
+  assert.equal((await fetch(url + '/' + cost.id, { method: 'DELETE' })).status, 404);
+  trips.delete(trip.id);
+  assert.deepEqual(costs.list(trip.id), [], 'removed with the trip');
+});

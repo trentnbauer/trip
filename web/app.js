@@ -605,8 +605,8 @@ function closeTrips(){$('trip-menu').classList.add('hidden');$('trip-switch').se
 // Journal: finished trips, newest first, with the photos taken on them.
 // The selected trip's story, day by day: what was visited and when, the drive, photos and notes written during or after it.
 async function journalTimeline(){
-  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal',[notes]=await Promise.all([api(base).catch(()=>[]),loadPhotos().catch(()=>{})]);
-  state.journal=Array.isArray(notes)?notes:[];
+  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal',[notes,costs]=await Promise.all([api(base).catch(()=>[]),api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs').catch(()=>[]),loadPhotos().catch(()=>{})]);
+  state.journal=Array.isArray(notes)?notes:[];state.costs=Array.isArray(costs)?costs:[];
   const time=iso=>new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
   const note=n=>'<div class="jt-note">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body)+'</p><span class="muted">'+esc(new Date(n.occurredAt).toLocaleString())+'</span>'
     +(viewOnly()?'':'<span class="jt-note-actions"><button class="mini-button" data-note-edit="'+esc(n.id)+'">'+esc(tl('Edit'))+'</button><button class="mini-button danger" data-note-remove="'+esc(n.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</div>';
@@ -618,13 +618,34 @@ async function journalTimeline(){
       +(legs.length?'<p class="muted">'+esc(tl('{distance} driving, {time}',{distance:fmtDist(metres),time:fmtMinutes(seconds)}))+'</p>':'')
       +(entries.length?'<ol class="jt-stops">'+entries.map(({stop,association})=>'<li class="'+(association.visitedAt?'visited':'')+'">'+esc(stop.name)+(association.visitedAt?' <span class="muted">'+esc(tl('visited {time}',{time:time(association.visitedAt)}))+'</span>':'')+'</li>').join('')+'</ol>':'')
       +(photos.length?'<div class="journal-photos">'+photos.map(p=>'<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>').join('')+'</div>':'')
-      +state.journal.filter(n=>n.dayId===day.id).map(note).join('')+add(day.id)+'</section>';
+      +state.journal.filter(n=>n.dayId===day.id).map(note).join('')+costLines(state.costs.filter(c=>c.dayId===day.id))+add(day.id)+addCost(day.id)+'</section>';
   }).join('');
-  const loose=state.journal.filter(n=>!n.dayId||!state.days.some(d=>d.id===n.dayId));
+  const loose=state.journal.filter(n=>!n.dayId||!state.days.some(d=>d.id===n.dayId)),looseCosts=state.costs.filter(c=>!c.dayId||!state.days.some(d=>d.id===c.dayId));
   // Plain links: the server sends the page as a download, and the demo stops /api/ links itself.
   const copy='<p class="muted jt-download">'+esc(tl('Keep or send this journal as one page; print it to save a PDF.'))+'<br><a class="export-link" href="'+esc(base)+'/export.html?home=hide">'+esc(tl('Download a copy'))+'</a> '+esc(tl('(leaves out where the trip starts and ends)'))+' · <a class="export-link" href="'+esc(base)+'/export.html">'+esc(tl('Download with them'))+'</a></p>';
-  return '<p class="eyebrow">'+esc(tl('This trip'))+'</p>'+copy+(days||'<p class="muted">'+esc(tl('No days planned yet.'))+'</p>')
-    +'<section class="jt-day"><h3>'+esc(tl('Other notes'))+'</h3>'+loose.map(note).join('')+add('')+'</section>';
+  return '<p class="eyebrow">'+esc(tl('This trip'))+'</p>'+copy+costTotals(state.costs)+(days||'<p class="muted">'+esc(tl('No days planned yet.'))+'</p>')
+    +'<section class="jt-day"><h3>'+esc(tl('Other notes'))+'</h3>'+loose.map(note).join('')+costLines(looseCosts)+add('')+addCost('')+'</section>';
+}
+// Trip costs: money spent, by day, totalled for the trip. Amounts are in the person's currency, shown with their symbol.
+const COST_LABELS={fuel:'Fuel',food:'Food',accommodation:'Accommodation',entry:'Entry fees',other:'Other'}; // i18n: labels
+const money=n=>prefs.currency+Number(n).toFixed(2);
+function costLines(list){
+  if(!list.length)return '';
+  return '<ul class="jt-costs">'+list.map(c=>'<li><span>'+esc(tl(COST_LABELS[c.category]))+(c.note?' <span class="muted">'+esc(c.note)+'</span>':'')+'</span><span>'+esc(money(c.amount))+(viewOnly()?'':' <button class="mini-button danger" data-cost-remove="'+esc(c.id)+'" aria-label="'+esc(tl('Remove cost'))+'">×</button>')+'</span></li>').join('')+'</ul>';
+}
+const addCost=dayId=>viewOnly()?'':'<button class="text-button" data-cost-add="'+esc(dayId||'')+'">'+esc(tl('＋ Add a cost'))+'</button>';
+function costTotals(list,heading=total=>tl('Spent on this trip: {total}',{total})){
+  if(!list.length)return '';
+  const by=Object.keys(COST_LABELS).map(k=>[k,list.filter(c=>c.category===k).reduce((n,c)=>n+c.amount,0)]).filter(([,n])=>n>0);
+  return '<p class="muted jt-spent"><strong>'+esc(heading(money(list.reduce((n,c)=>n+c.amount,0))))+'</strong><br>'+esc(by.map(([k,n])=>tl('{category} {amount}',{category:tl(COST_LABELS[k]),amount:money(n)})).join(' · '))+'</p>';
+}
+function costEditor(dayId){
+  openEditor('Add a cost',[{name:'category',label:'What for',type:'select',value:'fuel',options:Object.entries(COST_LABELS).map(([value,label])=>({value,label}))},{name:'amount',label:'Amount',type:'number',step:'0.01',required:true},{name:'note',label:'Note (optional)',full:true,placeholder:'Shell, Torquay'}],async v=>{
+    const amount=Number(v.amount);
+    if(!(amount>=0))throw new Error(tl('Enter an amount of 0 or more.'));
+    await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs',json('POST',{category:v.category,amount,...(dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}));
+    await openJournal();
+  });
 }
 function noteEditor(existing,dayId){
   const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal';
@@ -637,10 +658,10 @@ function noteEditor(existing,dayId){
 }
 // Everything kept about a finished trip, for looking back: photos, notes, and its days with their stops.
 async function pastTrip(t){
-  const base='/api/trips/'+encodeURIComponent(t.id),[photos,notes,d]=await Promise.all([api(base+'/photos').catch(()=>[]),api(base+'/journal').catch(()=>[]),api(base+'/days').catch(()=>({days:[]}))]);
+  const base='/api/trips/'+encodeURIComponent(t.id),[photos,notes,d,costs]=await Promise.all([api(base+'/photos').catch(()=>[]),api(base+'/journal').catch(()=>[]),api(base+'/days').catch(()=>({days:[]})),api(base+'/costs').catch(()=>[])]);
   // shortcut: one request per day of every finished trip; add a summary route if people keep dozens of long trips.
   const days=await Promise.all((d.days||[]).map(async day=>({day,stops:(await api(base+'/days/'+encodeURIComponent(day.id)+'/stops').catch(()=>({stops:[]}))).stops||[]})));
-  return {trip:t,photos:Array.isArray(photos)?photos:[],notes:Array.isArray(notes)?notes:[],days};
+  return {trip:t,photos:Array.isArray(photos)?photos:[],notes:Array.isArray(notes)?notes:[],days,costs:Array.isArray(costs)?costs:[]};
 }
 // Where a finished trip went: the stops marked visited, or every stop if none were marked.
 function pastPlaces(p){const all=p.days.flatMap(d=>d.stops),seen=all.filter(x=>x.association.visitedAt);return (seen.length?seen:all).map(x=>x.stop);}
@@ -649,6 +670,7 @@ function lookingBack(past){
   const md=today().slice(5),year=today().slice(0,4);
   const onThisDay=past.flatMap(p=>p.days.filter(d=>d.day.date?.slice(5)===md&&d.day.date.slice(0,4)<year).map(d=>({p,d})));
   return '<p class="eyebrow jt-others">'+esc(tl('Looking back'))+'</p><p class="muted">'+esc(s.metres?tl('{trips} finished trips, {days} days, {distance} and {stops} places.',{trips:past.length,days:s.days,distance:fmtDist(s.metres,0),stops:s.stops}):tl('{trips} finished trips, {days} days and {stops} places.',{trips:past.length,days:s.days,stops:s.stops}))+'</p>'
+    +costTotals(past.flatMap(p=>p.costs),total=>tl('Spent on finished trips: {total}',{total}))
     +'<button class="mini-button" id="everywhere">'+esc(state.everywhere?tl('Hide everywhere you\'ve been'):tl('Show everywhere you\'ve been on the map'))+'</button>'
     +onThisDay.map(({p,d})=>{const photos=p.photos.filter(ph=>(ph.dayId||(ph.takenAt?.slice(0,10)===d.day.date&&d.day.id))===d.day.id).slice(0,4);
       return '<div class="jt-note on-this-day"><strong>'+esc(tl('On this day in {year}',{year:d.day.date.slice(0,4)}))+'</strong><p>'+esc(tl('Day {n} of {trip}',{n:d.day.dayNumber,trip:p.trip.name}))+'</p>'
@@ -684,6 +706,11 @@ async function openJournal(){
   const content=$('drawer-content');
   content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
   content.querySelectorAll('[data-note-add]').forEach(b=>b.addEventListener('click',()=>noteEditor(null,b.dataset.noteAdd)));
+  content.querySelectorAll('[data-cost-add]').forEach(b=>b.addEventListener('click',()=>costEditor(b.dataset.costAdd)));
+  content.querySelectorAll('[data-cost-remove]').forEach(b=>b.addEventListener('click',async()=>{
+    if(!await askConfirm('Remove this cost?',tl('It comes off the trip total. It can\'t be undone.')))return;
+    try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs/'+encodeURIComponent(b.dataset.costRemove),{method:'DELETE'});await openJournal();}catch(err){toast(err.message);}
+  }));
   content.querySelectorAll('[data-note-edit]').forEach(b=>b.addEventListener('click',()=>noteEditor(state.journal.find(n=>n.id===b.dataset.noteEdit))));
   content.querySelectorAll('[data-note-remove]').forEach(b=>b.addEventListener('click',async()=>{
     if(!await askConfirm('Remove this note?',tl('The note is deleted from the journal. It can\'t be undone.')))return;

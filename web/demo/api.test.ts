@@ -34,7 +34,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
   '/route-legs': 'answered', '/route-legs/refresh': 'answered', '/visited': 'answered', '/lifecycle': 'answered', '/checklist': 'answered',
   '/revisions': 'answered', '/sharing': 'answered', '/share-link': 'switched off', '/fuel-estimate': 'answered', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered', '/api/providers/weather': 'answered',
   '/api/admin/settings': 'answered', '/api/admin/users': 'answered', '/api/admin/security/status': 'answered', '/api/admin/tunnel': 'answered', '/api/admin/env': 'answered',
-  '/photos': 'answered', '/photos/': 'answered', '/original': 'answered', '/track': 'switched off', '/journal': 'answered', '/journal/': 'switched off',
+  '/photos': 'answered', '/photos/': 'answered', '/original': 'answered', '/track': 'switched off', '/journal': 'answered', '/journal/': 'switched off', '/costs': 'answered', '/costs/': 'switched off',
   '/exports/': 'switched off', '/duplicate': 'switched off', '/apply-suggestion': 'switched off', '/test': 'switched off',
   '/api/auth/': 'switched off', '/api/auth/password': 'switched off', '/api/auth/logout': 'switched off',
   '/api/admin/settings/': 'switched off', '/api/admin/users/': 'switched off', '/api/admin/tunnel/test': 'switched off', '/api/admin/env/export': 'switched off',
@@ -44,7 +44,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
 
 test('every API path the app calls is known to the demo', () => {
   const app = readFileSync(join(root, 'web/app.js'), 'utf8');
-  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|sharing|share-link|fuel-estimate|exports|duplicate|apply-suggestion|test|photos|original|track|journal)[a-zA-Z/-]*)'/g)].map(m => m[1]));
+  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|sharing|share-link|fuel-estimate|exports|duplicate|apply-suggestion|test|photos|original|track|journal|costs)[a-zA-Z/-]*)'/g)].map(m => m[1]));
   const unknown = [...used].filter(path => !(path in ROUTES));
   assert.deepEqual(unknown, [], 'Add these to ROUTES in web/demo/api.test.ts and answer them in web/demo/api.js if the demo should.');
 });
@@ -60,7 +60,7 @@ test('the demo answers every read the app makes when it opens a trip', async () 
       assert.equal((await call(base + '/days/' + encodeURIComponent(day.id) + '/stops')).status, 200);
       assert.equal((await call(base + '/days/' + encodeURIComponent(day.id) + '/route-legs')).status, 200);
     }
-    for (const sub of ['/lifecycle', '/checklist', '/revisions', '/photos', '/journal']) assert.equal((await call(base + sub)).status, 200, base + sub);
+    for (const sub of ['/lifecycle', '/checklist', '/revisions', '/photos', '/journal', '/costs']) assert.equal((await call(base + sub)).status, 200, base + sub);
   }
   for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env']) assert.equal((await call(path)).status, 200, path);
 });
