@@ -17,6 +17,16 @@ test('uses conservative defaults for scheduled backups', () => {
   });
 });
 
+test('reads backup interval, retention and startup mode from the environment', () => {
+  assert.deepEqual(parseBackupSchedulerConfig([], {
+    DATA_DIR: '/srv/trip-data', BACKUP_DIR: '/srv/trip-backups',
+    BACKUP_INTERVAL_HOURS: '12', BACKUP_RETENTION_DAYS: '14', BACKUP_RUN_ON_START: 'false',
+  }), {
+    databasePath: '/srv/trip-data/trips.sqlite', backupDirectory: '/srv/trip-backups',
+    intervalHours: 12, retentionDays: 14, runOnStart: false,
+  });
+});
+
 test('validates backup interval, retention and startup configuration', () => {
   assert.equal(parseBackupSchedulerConfig(['--interval-hours=12', '--retention-days=14', '--run-on-start=false'], { DATA_DIR: '/srv/trip-data', BACKUP_DIR: '/srv/trip-backups' }).intervalHours, 12);
   assert.throws(() => parseBackupSchedulerConfig(['--interval-hours=0'], {}), /between 1 and 8760/);
