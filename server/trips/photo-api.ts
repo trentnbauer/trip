@@ -28,7 +28,7 @@ function header(req: IncomingMessage, name: string): string | undefined {
 
 /** Photo routes run after normal sign-in middleware. Uploads are raw image bodies, not multipart forms. */
 export async function handleTripPhotoApi(req: IncomingMessage, res: ServerResponse, photos?: TripPhotoStore, trips?: TripStore): Promise<boolean> {
-  const match = /^\/api\/trips\/([^/]+)\/photos(?:\/([^/]+)(\/original)?)?$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
+  const match = /^\/api\/trips\/([^/]+)\/photos(?:\/([^/]+)(\/(?:original|thumbnail))?)?$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
   if (!match) return false;
   if (!photos || !trips) { send(res, 503, { error: tl('Trip photos are unavailable.') }); return true; }
   let tripId: string, photoId: string | undefined;
