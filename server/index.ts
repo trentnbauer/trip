@@ -6,7 +6,7 @@ import { Auth } from './auth.ts';
 import { envBool } from './env.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { crowdsec, shareConfig } from './crowdsec.ts';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
 
 const port = Number(process.env.PORT || 3000);
