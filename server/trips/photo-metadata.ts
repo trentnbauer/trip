@@ -1,7 +1,7 @@
 import type { Buffer } from 'node:buffer';
 
 export interface JpegExifMetadata {
-  /** EXIF wall-clock time, normalised to ISO-like form without a timezone (EXIF does not provide one reliably). */
+  /** EXIF wall-clock time in ISO-like form, with the camera's UTC offset when it wrote one (OffsetTimeOriginal). */
   takenAt?: string;
   latitude?: number;
   longitude?: number;
@@ -76,7 +76,8 @@ function tiffMetadata(data: Buffer): JpegExifMetadata {
       if (check.getUTCFullYear() === parts[0] && check.getUTCMonth() === parts[1] - 1
         && check.getUTCDate() === parts[2] && check.getUTCHours() === parts[3]
         && check.getUTCMinutes() === parts[4] && check.getUTCSeconds() === parts[5]) {
-        takenAt = `${y}-${mo}-${d}T${h}:${mi}:${s}`;
+        const offset = exif.has(0x9003) ? ascii(exif.get(0x9011)) : undefined;
+        takenAt = `${y}-${mo}-${d}T${h}:${mi}:${s}${offset && /^[+-](?:0\d|1[0-4]):[0-5]\d$/.test(offset) ? offset : ''}`;
       }
     }
     const coordinate = (values: number[] | undefined, ref: string | undefined, limit: number): number | undefined => {

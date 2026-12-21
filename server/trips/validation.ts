@@ -79,7 +79,12 @@ function parsePreferences(value: unknown, issues: ValidationIssue[]): TripPrefer
     }
     return { start: window.start, end: window.end };
   };
+  const timeZone = value.timeZone ?? undefined;
+  const knownZone = (zone: unknown) => { try { return typeof zone === 'string' && zone.length <= 64 && !!new Intl.DateTimeFormat('en', { timeZone: zone }); } catch { return false; } };
+  if (timeZone !== undefined && timeZone !== '' && !knownZone(timeZone))
+    issues.push({ path: 'preferences.timeZone', message: 'Choose a supported time zone.' });
   return {
+    ...(timeZone && knownZone(timeZone) ? { timeZone: new Intl.DateTimeFormat('en', { timeZone: timeZone as string }).resolvedOptions().timeZone } : {}),
     dailyDrivingTargetMinutes: Number.isInteger(target) ? target as number : DEFAULT_TRIP_PREFERENCES.dailyDrivingTargetMinutes,
     dailyDrivingMaxMinutes: Number.isInteger(max) ? max as number : DEFAULT_TRIP_PREFERENCES.dailyDrivingMaxMinutes,
     roadSurface: ROAD_SURFACES.has(roadSurface as RoadSurfacePreference) ? roadSurface as RoadSurfacePreference : DEFAULT_TRIP_PREFERENCES.roadSurface,

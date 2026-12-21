@@ -177,7 +177,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTripJournalTimelineApi(req, res, options.journalStore, options.photoStore, tripStore)) return;
   if (await handleTripJournalApi(req, res, options.journalStore, tripStore)) return;
   if (await handleTripCompletionApi(req, res, options.completionStore, tripStore, options.trackStore)) return;
-  if (await handleTripPhotoApi(req, res, options.photoStore, tripStore)) return;
+  if (await handleTripPhotoApi(req, res, options.photoStore, tripStore, options.trackStore)) return;
   if (await handleTripTrackApi(req, res, options.trackStore, tripStore)) return;
   if (await handleTripGarageVehicleApi(req, res, options.garageVehicleStore, tripStore, options.garageAdmin)) return;
   if (await handleTripGarageChecklistApi(req, res, options.garageVehicleStore, tripStore, options.garageAdmin)) return;
