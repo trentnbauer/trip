@@ -238,6 +238,27 @@ export class OverpassPlacesProvider implements PlacesProvider {
     return { data: roads, metadata: { provider: 'overpass', retrievedAt, attribution: '© OpenStreetMap contributors' } };
   }
 
+  /** Fuel stations (OpenStreetMap amenity=fuel) within 3 km of a path, for spotting long stretches with none. */
+  async fuelStations(path: Array<[number, number]>): Promise<ProviderResponse<Array<[number, number]>>> {
+    const around = '(around:3000,' + path.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') + ')';
+    await this.waitForRateLimit();
+    const response = await requestProvider(this.endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
+      body: new URLSearchParams({ data: '[out:json][timeout:25];nwr["amenity"="fuel"]' + around + ';out center 2000;' }).toString(),
+    }, this.requestOptions);
+    if (!response.ok) throw new Error('Overpass fuel stations request failed (HTTP ' + response.status + ').');
+    let payload: unknown;
+    try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
+    const elements = payload && typeof payload === 'object' && Array.isArray((payload as ResponseData).elements) ? (payload as ResponseData).elements as Element[] : [];
+    const stations: Array<[number, number]> = [];
+    for (const e of elements.slice(0, 2000)) {
+      const lat = e?.lat ?? e?.center?.lat, lon = e?.lon ?? e?.center?.lon;
+      if (typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) stations.push([lat, lon]);
+    }
+    return { data: stations, metadata: { provider: 'overpass', retrievedAt: new Date(this.now()).toISOString(), attribution: '© OpenStreetMap contributors' } };
+  }
+
   async search(input: PlacesSearch): Promise<ProviderResponse<Place[]>> {
     if (!input || typeof input.query !== 'string') throw new TypeError('A places search query is required.');
     if (input.query.length > 120) throw new RangeError('Places search queries must be 120 characters or fewer.');

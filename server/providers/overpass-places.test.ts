@@ -176,3 +176,17 @@ test('lists unsealed roads in a box as lines, with their surface', async () => {
     { surface: 'track', points: [[-37.6, 144.2], [-37.61, 144.21]] },
   ]);
 });
+
+test('lists fuel stations along a path, nodes and mapped areas alike', async () => {
+  let query = '';
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      query = new URLSearchParams(String(init?.body)).get('data') || '';
+      return new Response(JSON.stringify({ elements: [{ type: 'node', id: 1, lat: -37.5, lon: 144.1 }, { type: 'way', id: 2, center: { lat: -37.6, lon: 144.2 } }, { type: 'node', id: 3 }] }));
+    } },
+  });
+  const result = await provider.fuelStations([[-37.5, 144.1], [-38.123456, 144.9]]);
+  assert.match(query, /nwr\["amenity"="fuel"\]\(around:3000,-37\.50000,144\.10000,-38\.12346,144\.90000\);out center/);
+  assert.deepEqual(result.data, [[-37.5, 144.1], [-37.6, 144.2]]);
+});

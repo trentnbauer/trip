@@ -47,6 +47,8 @@ export interface PlacesProvider {
   search(input: PlacesSearch): Promise<ProviderResponse<Place[]>>;
   /** Optional: unsealed roads in an area, for driving mode. */
   unsealedRoads?(box: BoundingBox): Promise<ProviderResponse<UnsealedRoad[]>>;
+  /** Optional: fuel stations within 3 km of a path of [latitude, longitude] points, as [latitude, longitude]. */
+  fuelStations?(path: Array<[number, number]>): Promise<ProviderResponse<Array<[number, number]>>>;
 }
 
 export interface RouteOptions {

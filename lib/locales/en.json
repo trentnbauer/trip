@@ -621,6 +621,8 @@
  "Unknown setting {key}.": "Unknown setting {key}.",
  "Unsealed road": "Unsealed road",
  "Unsealed roads need a Places server in Admin › Maps & places.": "Unsealed roads need a Places server in Admin › Maps & places.",
+ "Up to {distance} of this day's drive has no fuel station near the road, close to the {vehicle}'s range of {range}. Fill up before it.": "Up to {distance} of this day's drive has no fuel station near the road, close to the {vehicle}'s range of {range}. Fill up before it.",
+ "Up to {distance} of this day's drive has no fuel station near the road. Fill up before it.": "Up to {distance} of this day's drive has no fuel station near the road. Fill up before it.",
  "Upcoming": "Upcoming",
  "Update": "Update",
  "Upload": "Upload",

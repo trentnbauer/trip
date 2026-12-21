@@ -231,6 +231,23 @@ test('POST /api/providers/unsealed-roads checks the box and says when the places
   } finally { await new Promise<void>(resolve => withRoads.close(() => resolve())); }
 });
 
+test('POST /api/providers/fuel-stations checks the path and says when the places server cannot list stations', async () => {
+  const post = (body: unknown) => fetch(origin + '/api/providers/fuel-stations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const path = [[-37.5, 144.1], [-37.9, 143.8]];
+  assert.equal((await post({ path })).status, 422, 'the test places provider has no fuel stations');
+  assert.equal((await post({ path: [[-37.5, 144.1]] })).status, 400, 'one point is not a path');
+  assert.equal((await post({ path: [[-37.5, 144.1], [95, 144]] })).status, 400, 'a latitude off the map');
+  assert.equal((await post({ path: Array.from({ length: 201 }, () => [-37.5, 144.1]) })).status, 400, 'too long');
+  const withFuel = createServer(createHandler({ providers: { ...providers, places: { ...providers.places, fuelStations: async (p: Array<[number, number]>) => ({ data: [p[0]], metadata: { provider: 'test', retrievedAt: '2026-12-20T00:00:00.000Z' } }) } } }));
+  await new Promise<void>(resolve => withFuel.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (withFuel.address() as AddressInfo).port;
+    const response = await fetch(`http://127.0.0.1:${port}/api/providers/fuel-stations`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json() as { data: unknown }).data, [[-37.5, 144.1]]);
+  } finally { await new Promise<void>(resolve => withFuel.close(() => resolve())); }
+});
+
 test('POST /api/providers/weather checks the date and answers the forecast', async () => {
   const off = await fetch(origin + '/api/providers/weather', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ latitude: -38, longitude: 144, date: '2026-12-23' }) });
   assert.equal(off.status, 503);

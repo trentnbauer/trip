@@ -53,7 +53,7 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Sunrise, sunset and golden hour**: worked out locally from a stop's position and its day's date, shown as *Light* in a photography stop's details. No provider needed.
 - [x] **AI ideas use the light** *(suggested)*: time photography stops for golden hour when AI ideas plans a day.
 - [x] **Fuel range check**: each vehicle in Settings can have its range on a full tank; the planner flags legs longer than the trip's vehicle can go.
-- [ ] **No fuel nearby** *(suggested)*: warn about long stretches with no fuel station near the route (Overpass), and take range from Garage in Phase 4.
+- [x] **No fuel nearby** *(suggested)*: warn about long stretches with no fuel station near the route (Overpass), and take range from Garage in Phase 4.
 
 ### Phase 3 — After the trip: journal, photos and looking back
 

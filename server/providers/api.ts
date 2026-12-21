@@ -120,6 +120,15 @@ function parseBoundingBox(value: unknown): { south: number; west: number; north:
   }
   return { south: value.south, west: value.west, north: value.north, east: value.east };
 }
+/** At most 200 points (one every few kilometres of a day's drive), so one Overpass request stays reasonable. */
+function parsePath(value: unknown): Array<[number, number]> {
+  const path = isRecord(value) ? value.path : undefined;
+  if (!Array.isArray(path) || path.length < 2 || path.length > 200 || !path.every(p => Array.isArray(p) && p.length === 2
+    && typeof p[0] === 'number' && typeof p[1] === 'number' && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180)) {
+    throw new RequestError(400, tl('Validation failed: {field}', { field: 'path' }));
+  }
+  return path.map(p => [p[0], p[1]] as [number, number]);
+}
 function parseRouteInput(value: unknown): { from: Location; to: Location; options: RouteOptions } {
   if (!isRecord(value) || !isRecord(value.options) || typeof value.options.avoidTolls !== 'boolean'
     || typeof value.options.roadSurface !== 'string' || !roadSurfaces.has(value.options.roadSurface as RoadSurfacePreference)) {
@@ -132,7 +141,7 @@ function parseRouteInput(value: unknown): { from: Location; to: Location; option
   };
 }
 
-/** Handles POST /api/providers/{geocode,places,route,route-alternatives,unsealed-roads,weather}. Providers are injected by the server configuration. */
+/** Handles POST /api/providers/{geocode,places,route,route-alternatives,unsealed-roads,fuel-stations,weather}. Providers are injected by the server configuration. */
 export async function handleProviderApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -144,6 +153,7 @@ export async function handleProviderApi(
       : pathname === '/api/providers/route' ? 'route'
         : pathname === '/api/providers/route-alternatives' ? 'route-alternatives'
           : pathname === '/api/providers/unsealed-roads' ? 'unsealed-roads'
+          : pathname === '/api/providers/fuel-stations' ? 'fuel-stations'
             : pathname === '/api/providers/weather' ? 'weather' : undefined;
   if (!operation) return false;
   if (req.method !== 'POST') {
@@ -151,10 +161,10 @@ export async function handleProviderApi(
     res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
-  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' ? providers.places : operation === 'weather' ? providers.weather : providers.routing;
+  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? providers.places : operation === 'weather' ? providers.weather : providers.routing;
   if (!provider) {
     const message = operation === 'geocode' ? tl('Geocoding provider is not configured on this server.')
-      : operation === 'places' || operation === 'unsealed-roads' ? tl('Places provider is not configured on this server.')
+      : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? tl('Places provider is not configured on this server.')
       : operation === 'weather' ? tl('Weather provider is not configured on this server.')
       : tl('Routing provider is not configured on this server.');
     sendJson(res, 503, { error: message });
@@ -177,6 +187,11 @@ export async function handleProviderApi(
       const box = parseBoundingBox(body);
       if (!providers.places!.unsealedRoads) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list unsealed roads.');
       result = await providers.places!.unsealedRoads(box);
+    }
+    else if (operation === 'fuel-stations') {
+      const path = parsePath(body);
+      if (!providers.places!.fuelStations) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list fuel stations.');
+      result = await providers.places!.fuelStations(path);
     }
     else if (operation === 'route') {
       const input = parseRouteInput(body);
