@@ -120,7 +120,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - [x] **Avoid tolls** (§4): the Avoid tolls setting reaches the router, which leaves toll roads out (`exclude=toll`; the bundled OSRM can, servers that can't fall back to an ordinary road route).
 - [ ] **Show toll roads on the route** *(suggested)*: mark legs that use toll roads (the `toll` class in OSRM's route steps) when tolls are allowed or the router can't leave them out.
 - [ ] **Overnight planning**: pick where to stay each night from real candidates, with the next day starting there. Candidates exist (PR #96); choosing and using them does not.
-- [ ] **Import places** *(suggested)*: add stops from a GPX, KML or CSV file, or a saved list exported from Google Maps.
+- [x] **Import places** *(suggested)*: add stops from a GPX, KML or CSV file, or a saved list exported from Google Maps. Google's export only carries coordinates in some links; places without one are listed as left out.
 - [x] **Packing list templates** *(suggested)*: start a checklist from a saved list (camping, photography, a weekend away).
 - [ ] **Trip visibility per person** *(suggested)*: today every signed-in person sees every trip. Add an owner, and share a trip with named people, read-only or editing.
 - [ ] **Shareable read-only trip link** *(suggested; §4 "Next phase")*: send the plan, not just the journal, to someone without an account.

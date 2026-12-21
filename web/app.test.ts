@@ -278,3 +278,22 @@ test('a leg offers other routes, drawn on the map, and picking one saves it as t
   assert.match(source, /json\('PUT',\{legs:next\}\)/);
   assert.match(source, /className:'alt-line'/);
 });
+
+test('places import from CSV rows and Google Maps links, never asking for coordinates', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf('function csvRows('), end = source.indexOf('function placesFromFile(');
+  const ctx: Record<string, unknown> = {};
+  runInNewContext(source.slice(start, end) + ';this.placesFromCsv=placesFromCsv;', ctx);
+  const read = (text: string) => JSON.parse(JSON.stringify((ctx.placesFromCsv as (t: string) => unknown)(text)));
+  assert.deepEqual(read('\uFEFFName,Latitude,Longitude,Notes\r\n"Pier, at dawn",-38.11,144.65,"Say ""hi"""\r\nNo place,,,\r\n'), [
+    { name: 'Pier, at dawn', latitude: -38.11, longitude: 144.65, notes: 'Say "hi"' },
+    { name: 'No place', latitude: null, longitude: null, notes: '' },
+  ]);
+  // A Google Maps saved list: Title, Note, URL; coordinates only in some links.
+  assert.deepEqual(read('Title,Note,URL\nLookout,,https://www.google.com/maps/search/-38.2701,144.6623\nCafé,good,https://www.google.com/maps/place/Cafe/data=!4m2!3m1!1s0x0\nBeach,,"https://www.google.com/maps/search/-38.3,144.7"'), [
+    { name: 'Lookout', latitude: -38.2701, longitude: 144.6623, notes: '' },
+    { name: 'Café', latitude: null, longitude: null, notes: 'good' },
+    { name: 'Beach', latitude: -38.3, longitude: 144.7, notes: '' },
+  ]);
+  assert.match(source, /id="import-file"[^>]*accept="\.gpx,\.kml,\.csv"/);
+});
