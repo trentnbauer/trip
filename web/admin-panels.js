@@ -25,7 +25,9 @@
       '</h3></div><p class="form-error">' + escapeHtml(message) + '</p><button type="button" class="pill-button" id="' +
       escapeHtml(retryId) + '">' + escapeHtml(tl('Try again')) + '</button></section>';
   };
+  const dotStatus = { backups: false, activity: false };
   const setDot = (section, on) => {
+    dotStatus[section] = on;
     const dot = nav.querySelector('[data-extra-section="' + section + '"] i');
     if (dot) { dot.className = on ? 'dot-on' : 'dot-off'; dot.setAttribute('aria-label', tl(on ? 'On' : 'Off')); }
   };
@@ -45,7 +47,7 @@
       button.setAttribute('role', 'tab');
       button.setAttribute('aria-selected', 'false');
       button.dataset.extraSection = section.id;
-      button.innerHTML = escapeHtml(tl(section.label)) + '<i class="dot-off" aria-hidden="true"></i>';
+      button.innerHTML = escapeHtml(tl(section.label)) + '<i class="' + (dotStatus[section.id] ? 'dot-on' : 'dot-off') + '" aria-hidden="true"></i>';
       button.addEventListener('click', () => {
         activeSection = section.id;
         updateTabs();
