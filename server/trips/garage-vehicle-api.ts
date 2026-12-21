@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { GarageAdminService } from '../garage-api.ts';
-import type { TripGarageVehicleStore } from './garage-vehicle-store.ts';
+import type { GarageFuelVolumeUnit, TripGarageVehicleStore } from './garage-vehicle-store.ts';
+import { toMetricGarageFuelInputs } from '../garage-fuel-conversion.ts';
 import type { TripStore } from './store.ts';
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -58,13 +59,17 @@ export async function handleTripGarageVehicleApi(
       const body = await readBody(req);
       const carId = body.carId;
       const distanceUnit = body.distanceUnit;
+      const volumeUnit = body.volumeUnit ?? (distanceUnit === 'km' ? 'L' : null);
       if (typeof carId !== 'string' || !carId.trim() || carId.length > 100) { send(res, 400, { error: tl('Garage car ID is required.') }); return true; }
       if (distanceUnit !== 'km' && distanceUnit !== 'mi') { send(res, 400, { error: tl('Garage distance unit must be km or mi.') }); return true; }
+      if ((distanceUnit === 'km' && volumeUnit !== 'L') || (distanceUnit === 'mi' && volumeUnit !== 'us_gal' && volumeUnit !== 'imp_gal')) {
+        send(res, 400, { error: tl('Garage volume unit must match the distance unit; select US or Imperial gallons for miles.') }); return true;
+      }
       let result: Record<string, unknown>;
       try { result = await garage.car(carId.trim()); }
       catch { send(res, 503, { error: tl('Garage car could not be verified.') }); return true; }
       const car = carDetails(result);
-      const link = links.set(tripId, carId.trim(), carLabel(car, carId.trim()), distanceUnit);
+      const link = links.set(tripId, carId.trim(), carLabel(car, carId.trim()), distanceUnit, volumeUnit as GarageFuelVolumeUnit);
       send(res, 200, { linked: true, available: true, ...link, car });
       return true;
     }
@@ -75,7 +80,9 @@ export async function handleTripGarageVehicleApi(
       const link = links.get(tripId);
       if (!link) { send(res, 404, { error: tl('Garage vehicle is not linked to this trip.') }); return true; }
       if (!garage) { send(res, 503, { error: tl('Garage connection is unavailable.') }); return true; }
-      send(res, 200, await garage.fuelSummary(link.carId, link.distanceUnit)); return true;
+      if (!link.volumeUnit) { send(res, 409, { error: tl('Garage volume unit must be selected for mile-based vehicles.') }); return true; }
+      const summary = await garage.fuelSummary(link.carId, link.distanceUnit);
+      send(res, 200, { ...summary, metricInputs: toMetricGarageFuelInputs(summary, link.volumeUnit), volumeUnit: link.volumeUnit }); return true;
     }
     send(res, 405, { error: tl('Method not allowed.') });
   } catch (error) {
