@@ -106,8 +106,8 @@ From Garage and Frames (TEMPLATE.md §5). Each one is finished only when a test 
 
 - [ ] Real visitor address helper shared by everything below (`TRUST_PROXY`, `CF-Connecting-IP` only from the app's own `cloudflared`).
 - [ ] Cloudflare Turnstile on the sign-in page, letting people through if Cloudflare can't be reached; `TURNSTILE_DISABLE`.
-- [ ] CrowdSec: failed sign-ins sent as signals, live ban decisions enforced, stack-created machine login, and `CROWDSEC_DISABLE` (backend, sidecar and real-engine CI merged in PR #122; Admin liveness/blocklist controls and flood/probe signals remain).
-- [ ] fail2ban alternative to CrowdSec: failures written to a shared `auth.log`, bans read back from a shared volume (backend, isolated sidecar and real-container CI merged in PR #122; Admin activity/status remains).
+- [ ] CrowdSec: failed sign-ins sent as signals, live ban decisions enforced, stack-created machine login, and `CROWDSEC_DISABLE` (backend, sidecar and real-engine CI merged in PR #122; Admin liveness/blocklist controls are in this follow-up, flood/probe signals remain).
+- [ ] fail2ban alternative to CrowdSec: failures written to a shared `auth.log`, bans read back from a shared volume (backend, isolated sidecar and real-container CI merged in PR #122; Admin activity/status is in this follow-up).
 - [ ] Cloudflare tunnel: token-only mode, or API mode that creates the tunnel, hostname and Access login; `cloudflared` in the image.
 - [ ] Admin › Security section showing whether data is flowing (last event, engine answering, last action taken).
 
