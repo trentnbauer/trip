@@ -153,3 +153,26 @@ test('caches places results and refreshes them after the configured TTL', async 
   await provider.search(search);
   assert.equal(calls, 2);
 });
+
+test('lists unsealed roads in a box as lines, with their surface', async () => {
+  let body = '';
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      body = String(init?.body ?? '');
+      return new Response(JSON.stringify({ elements: [
+        { type: 'way', id: 1, tags: { highway: 'unclassified', surface: 'gravel', name: 'Ridge Road' }, geometry: [{ lat: -37.5, lon: 144.1 }, { lat: -37.51, lon: 144.12 }] },
+        { type: 'way', id: 2, tags: { highway: 'track' }, geometry: [{ lat: -37.6, lon: 144.2 }, { lat: -37.61, lon: 144.21 }] },
+        { type: 'way', id: 3, tags: { highway: 'track' }, geometry: [{ lat: 'x', lon: 1 }] },
+      ] }));
+    } },
+  });
+  const result = await provider.unsealedRoads({ south: -37.7, west: 144.0, north: -37.4, east: 144.3 });
+  const query = new URLSearchParams(body).get('data') || '';
+  assert.match(query, /surface"~"\^\(unpaved\|gravel/);
+  assert.match(query, /\(-37\.7,144,-37\.4,144\.3\)/);
+  assert.deepEqual(result.data, [
+    { surface: 'gravel', name: 'Ridge Road', points: [[-37.5, 144.1], [-37.51, 144.12]] },
+    { surface: 'track', points: [[-37.6, 144.2], [-37.61, 144.21]] },
+  ]);
+});

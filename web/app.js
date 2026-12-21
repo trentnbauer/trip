@@ -46,7 +46,7 @@ function renderLifecycle(){
   }else if(life.phase==='archived'){text=esc(tl('This trip is archived.'));}
   else if(life.phase==='underway'){
     text='<strong>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+'</strong>';
-    buttons=button('lifecycle-complete','Mark trip done','primary-button');
+    buttons=button('lifecycle-drive','▲ Drive','primary-button')+button('lifecycle-complete','Mark trip done');
   }else{
     const over=trip.endDate&&trip.endDate<localToday();
     text=esc(over?tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'):tl('Not started yet.'));
@@ -55,6 +55,7 @@ function renderLifecycle(){
   box.innerHTML='<p>'+text+'</p>'+(buttons?'<div class="lifecycle-actions">'+buttons+'</div>':'');
   $('lifecycle-start')?.addEventListener('click',startTrip);
   $('lifecycle-complete')?.addEventListener('click',openCompleteTrip);
+  $('lifecycle-drive')?.addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
   $('lifecycle-reopen')?.addEventListener('click',()=>reopenTrip().catch(err=>toast(err.message)));
 }
 const lifecycleUrl=action=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/'+action;
@@ -832,11 +833,174 @@ applyAccent();
 $('zoom-in').addEventListener('click',()=>state.map?.zoomIn());$('zoom-out').addEventListener('click',()=>state.map?.zoomOut());$('fit-route').addEventListener('click',fitRoute);
 $('editor').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeEditor));
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor();});
-window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else closeTrips();}}});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('drive-view').classList.contains('hidden')){closeDrive();return;}if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else closeTrips();}}});
 $('auth-form').addEventListener('submit',submitAuth);
 $('auth-switch').addEventListener('click',()=>showAuth(AUTH_MODES[authMode].other[0]));
 $('security-refresh')?.addEventListener('click',async()=>{try{adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
    $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
    $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
    $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),'Unblock'))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
-document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});
+document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
+function openGoogleMaps(){
+  if(!state.trip){showDrawer('Google Maps','<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
+  const days=state.days.map((day,i)=>{const urls=googleMapsRouteUrls(day);return '<div class="history-item"><strong>'+esc(tl('Day {n}',{n:i+1}))+(day.date?' · '+esc(fmtDate(day.date)):'')+'</strong>'+(urls.length?'<div class="gmaps-links">'+urls.map((u,j)=>'<a class="secondary-button" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(urls.length>1?tl('Part {n} ↗',{n:j+1}):tl('Open day ↗'))+'</a>').join('')+'</div>':'<p>'+esc(tl('No stops on this day yet.'))+'</p>')+'</div>';}).join('');
+  showDrawer('Google Maps','<p class="muted">'+esc(tl('Each day opens as driving directions in Google Maps, on your phone or computer. Google takes a few stops per link, so long days open in parts.'))+(prefs.avoidTolls?' '+esc(tl('Toll roads are avoided, as in your settings.')):'')+'</p>'+days
+    +'<p class="muted">'+esc(tl('To see the whole trip on one Google map, use Export › Google My Maps CSV and import it at mymaps.google.com.'))+'</p>');
+}
+// Driving mode: a compass to the next stop from your GPS, and a rough map that marks unsealed roads.
+const drive={watch:null,pos:null,heading:null,map:null,layers:null,roads:null,roadsKey:'',skipped:new Set(),wake:null,orient:null};
+const toRad=d=>d*Math.PI/180;
+function metresBetween(a,b){const dLat=toRad(b.latitude-a.latitude),dLng=toRad(b.longitude-a.longitude),h=Math.sin(dLat/2)**2+Math.cos(toRad(a.latitude))*Math.cos(toRad(b.latitude))*Math.sin(dLng/2)**2;return 2*6371000*Math.asin(Math.sqrt(h));}
+function bearingTo(a,b){const y=Math.sin(toRad(b.longitude-a.longitude))*Math.cos(toRad(b.latitude)),x=Math.cos(toRad(a.latitude))*Math.sin(toRad(b.latitude))-Math.sin(toRad(a.latitude))*Math.cos(toRad(b.latitude))*Math.cos(toRad(b.longitude-a.longitude));return (Math.atan2(y,x)*180/Math.PI+360)%360;}
+const COMPASS=['N','NE','E','SE','S','SW','W','NW'];
+// Today's day first (or the first day), then the stops in order; the next one is the first not visited or skipped.
+function driveTarget(){
+  const today=localToday(),start=Math.max(0,state.days.findIndex(d=>d.date===today));
+  for(const day of [...state.days.slice(start),...state.days.slice(0,start)])
+    for(const entry of state.stops.get(day.id)||[])if(!entry.association.visitedAt&&!drive.skipped.has(entry.stop.id))return {day,entry};
+  return null;
+}
+async function openDrive(){
+  if(!state.trip){toast('Create a trip first.');return;}
+  if(!navigator.geolocation){toast(tl('This browser can\'t share your location, so driving mode can\'t work here.'));return;}
+  $('drive-view').classList.remove('hidden');closeTrips();
+  // iPhone asks before sharing the compass, and only from a tap.
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission();}catch{}
+  drive.orient=e=>{const h=typeof e.webkitCompassHeading==='number'?e.webkitCompassHeading:e.absolute&&typeof e.alpha==='number'?(360-e.alpha)%360:null;if(h!==null){drive.heading=h;turnCompass();}};
+  window.addEventListener('deviceorientationabsolute',drive.orient);window.addEventListener('deviceorientation',drive.orient);
+  try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
+  $('drive-gps').textContent=tl('Finding you…');
+  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);renderDrive();},
+    err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+  if(window.L&&!drive.map){drive.map=L.map('drive-map',{zoomControl:false,attributionControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(drive.map);drive.roads=L.layerGroup().addTo(drive.map);drive.layers=L.layerGroup().addTo(drive.map);}
+  setTimeout(()=>drive.map?.invalidateSize(),50);
+  renderDrive();
+}
+function closeDrive(){
+  if(drive.watch!==null)navigator.geolocation.clearWatch(drive.watch);drive.watch=null;
+  window.removeEventListener('deviceorientationabsolute',drive.orient);window.removeEventListener('deviceorientation',drive.orient);
+  drive.wake?.release?.().catch(()=>{});drive.wake=null;
+  $('drive-view').classList.add('hidden');
+}
+// Where to steer: a road route from where you are (asked again when you leave it), else the planned leg, else a straight line.
+// The compass points at a spot about 1.5 km ahead along that route, so a road that heads north before turning east says north.
+async function ensureDriveRoute(pos,stop,day){
+  const r=drive.route,now=Date.now();
+  const offRoute=r&&r.stopId===stop.id&&r.points.length?Math.min(...r.points.map(p=>metresBetween(pos,{latitude:p[0],longitude:p[1]}))):Infinity;
+  if(r&&r.stopId===stop.id&&(offRoute<300||now-r.at<30000))return;
+  drive.route={stopId:stop.id,at:now,points:r?.stopId===stop.id?r.points:[],source:r?.stopId===stop.id?r.source:'none'};
+  if(!r||r.stopId!==stop.id){const leg=(state.legs.get(day.id)||[]).find(l=>l.toStopId===stop.id);const shape=leg?.geometry&&window.decodeTripPolyline?decodeTripPolyline(leg.geometry):[];if(shape.length>1)Object.assign(drive.route,{points:shape,source:'planned'});}
+  try{
+    const res=await api('/api/providers/route',json('POST',{from:{label:tl('You'),latitude:pos.latitude,longitude:pos.longitude},to:stop.location,options:{avoidTolls:false,roadSurface:'any'}}));
+    const shape=res?.data?.geometry&&window.decodeTripPolyline?decodeTripPolyline(res.data.geometry):[];
+    if(shape.length>1&&drive.route.stopId===stop.id)Object.assign(drive.route,{points:shape,source:'live',metres:res.data.distanceMetres,seconds:res.data.durationSeconds,steps:stepsOnRoute(res.data.steps,shape)});
+  }catch{/* no routing server: keep the planned shape or a straight line */}
+  renderDrive();
+}
+// Called for every compass reading, so it only turns the dial.
+function turnCompass(){const turn=drive.heading??0;if(drive.aim!==undefined)$('drive-arrow').setAttribute('transform','rotate('+((drive.aim-turn+360)%360)+' 100 100)');$('drive-north').setAttribute('transform','rotate('+((360-turn)%360)+' 100 100)');}
+function guide(pos,points,to){
+  if(points.length<2)return {carrot:to,remaining:metresBetween(pos,to),byRoad:false};
+  let best=0,bestD=Infinity;points.forEach((p,i)=>{const d=metresBetween(pos,{latitude:p[0],longitude:p[1]});if(d<bestD){bestD=d;best=i;}});
+  let ahead=0,carrot=points[points.length-1],remaining=bestD;
+  for(let i=best;i<points.length-1;i++){const d=metresBetween({latitude:points[i][0],longitude:points[i][1]},{latitude:points[i+1][0],longitude:points[i+1][1]});remaining+=d;if(ahead<1500){ahead+=d;carrot=points[i+1];}}
+  return {carrot:{latitude:carrot[0],longitude:carrot[1]},remaining,byRoad:true,idx:best,off:bestD};
+}
+// Each turn is pinned to its nearest point on the route line, so "the next turn" is the first one past where you are.
+function stepsOnRoute(steps,points){
+  if(!Array.isArray(steps))return [];
+  // "Continue onto the road you're already on" isn't a turn worth showing.
+  const kept=[];for(const st of steps){const prev=kept[kept.length-1]??steps[0];if(st.type==='depart'||((st.type==='continue'||st.type==='new name')&&st.name===prev?.name))continue;kept.push(st);}
+  return kept.map(st=>{let idx=0,bd=Infinity;points.forEach((p,i)=>{const d=metresBetween({latitude:st.at[0],longitude:st.at[1]},{latitude:p[0],longitude:p[1]});if(d<bd){bd=d;idx=i;}});return {...st,idx};});
+}
+const along=(points,from,to)=>{let m=0;for(let i=from;i<to&&i<points.length-1;i++)m+=metresBetween({latitude:points[i][0],longitude:points[i][1]},{latitude:points[i+1][0],longitude:points[i+1][1]});return m;};
+const TURN_ICON={left:'↰',right:'↱','slight left':'↖','slight right':'↗','sharp left':'↰','sharp right':'↱',uturn:'↶',straight:'↑'};
+function turnText(st,stopName){
+  if(st.type==='arrive')return tl('Arrive at {stop}',{stop:stopName});
+  if(st.type==='roundabout'||st.type==='rotary')return st.exit?tl('At the roundabout, take exit {n}',{n:st.exit}):tl('Go through the roundabout');
+  if(st.type==='roundabout turn'&&(!st.modifier||st.modifier==='straight'))return tl('Go straight at the roundabout');
+  return ({left:tl('Turn left'),right:tl('Turn right'),'slight left':tl('Keep left'),'slight right':tl('Keep right'),'sharp left':tl('Turn sharp left'),'sharp right':tl('Turn sharp right'),uturn:tl('Make a U-turn')})[st.modifier]||tl('Continue');
+}
+function shortDist(m){
+  if(prefs.distance==='mi')return m<320?tl('{n} ft',{n:Math.max(50,Math.round(m*3.28084/50)*50)}):fmtDist(m,1);
+  return m<1000?tl('{n} m',{n:Math.max(10,Math.round(m/(m<200?10:50))*(m<200?10:50))}):fmtDist(m,m<10000?1:0);
+}
+// Navigation mode: the map is tilted and turned so the way ahead points up, with the next turn on top.
+function renderNav(pos,points,g,stop,eta,here){
+  const route=drive.route?.stopId===stop.id?drive.route:null,steps=route?.steps||[];
+  const next=steps.find(st=>st.idx>g.idx||(st.idx===g.idx&&st.type==='arrive')),after=next?steps[steps.indexOf(next)+1]:null;
+  const ahead=points.length>1?points[Math.min(points.length-1,g.idx+3)]:null;
+  const course=pos.course??(ahead&&g.idx<points.length-1?bearingTo(pos,{latitude:ahead[0],longitude:ahead[1]}):drive.heading??0);
+  $('drive-map').style.setProperty('--drive-turn',(-course)+'deg');
+  $('drive-turn').classList.toggle('hidden',here||!next);
+  if(next&&!here){
+    const d=g.off+along(points,g.idx,next.idx),text=turnText(next,stop.name);
+    $('drive-turn-icon').textContent=next.type==='arrive'?'⚑':(next.type==='roundabout'||next.type==='rotary')?'⟳':TURN_ICON[next.modifier]||'↑';
+    $('drive-turn-road').textContent=next.name||text;$('drive-turn-dist').textContent=next.name?shortDist(d)+' · '+text:shortDist(d);
+    $('drive-turn').setAttribute('aria-label',next.name?tl('{action} onto {road} in {distance}',{action:text,road:next.name,distance:shortDist(d)}):tl('{action} in {distance}',{action:text,distance:shortDist(d)}));
+  }
+  $('drive-then').classList.toggle('hidden',!after||here);
+  if(after)$('drive-then').textContent=after.name?tl('Then {action} onto {road}',{action:turnText(after,stop.name).toLowerCase(),road:after.name}):tl('Then {action}',{action:turnText(after,stop.name).toLowerCase()});
+  const arrive=eta?new Date(Date.now()+eta*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):null;
+  $('drive-time').textContent=here?tl('You\'re here'):eta?(eta<3600?tl('{n} min',{n:Math.max(1,Math.round(eta/60))}):fmtMinutes(eta)):fmtDist(g.remaining,g.remaining<10000?1:0);
+  $('drive-sub').textContent=here?stop.name:[eta?fmtDist(g.remaining,g.remaining<10000?1:0):null,arrive,stop.name].filter(Boolean).join(' · ');
+}
+function renderDrive(){
+  if($('drive-view').classList.contains('hidden'))return;
+  const mode=prefs.driveMode==='nav'?'nav':'compass';
+  $('drive-view').dataset.mode=mode;
+  document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
+  const target=driveTarget(),pos=drive.pos;
+  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited','drive-navigate'].forEach(id=>$(id).classList.add('hidden'));return;}
+  ['drive-skip','drive-visited','drive-navigate'].forEach(id=>$(id).classList.remove('hidden'));
+  const {day,entry}=target,stop=entry.stop,to=stop.location;
+  $('drive-day').textContent=tl('Next stop · Day {n}',{n:state.days.indexOf(day)+1});
+  $('drive-stop').textContent=stop.name;
+  $('drive-meta').textContent=[categories[stop.category]||stop.category,stop.details?.address].filter(Boolean).join(' · ');
+  const nav=new URL('https://www.google.com/maps/dir/');nav.searchParams.set('api','1');nav.searchParams.set('destination',to.latitude+','+to.longitude);nav.searchParams.set('travelmode','driving');if(prefs.avoidTolls)nav.searchParams.set('avoid','tolls');
+  $('drive-navigate').href=nav.toString();
+  if(!pos){$('drive-distance').textContent='—';$('drive-bearing').textContent=tl('Waiting for GPS');$('drive-time').textContent=tl('Waiting for GPS');$('drive-sub').textContent=stop.name;['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));return;}
+  if(drive.route?.stopId!==stop.id)ensureDriveRoute(pos,stop,day);
+  const points=drive.route?.stopId===stop.id?drive.route.points:[];
+  const g=guide(pos,points,to),straight=metresBetween(pos,to),here=straight<150;
+  const heading=bearingTo(pos,g.carrot);drive.aim=heading;turnCompass();
+  $('drive-visited').classList.toggle('arrived',here);
+  const left=g.remaining,eta=drive.route?.source==='live'&&drive.route.metres?Math.round(drive.route.seconds*left/drive.route.metres):null;
+  $('drive-distance').textContent=here?tl('You\'re here'):fmtDist(left,left<10000?1:0);
+  $('drive-bearing').textContent=here?tl('Mark it visited to move on.')
+    :mode==='nav'?(g.byRoad?tl('by road'):tl('in a straight line'))+(eta?' · '+tl('about {time}',{time:fmtMinutes(eta)}):'')
+    :(g.byRoad?tl('Head {dir} for now · by road. The stop is {stopDir}.',{dir:COMPASS[Math.round(heading/45)%8],stopDir:COMPASS[Math.round(bearingTo(pos,to)/45)%8]}):tl('{dir} · in a straight line',{dir:COMPASS[Math.round(heading/45)%8]}))+(drive.heading===null?' · '+tl('north is up'):'');
+  if(drive.map){
+    drive.layers.clearLayers();
+    // Navigation shows the road route; compass mode keeps it rough on purpose.
+    const line=points.length>1?(mode==='nav'?points:points.filter((_,i)=>i%Math.ceil(points.length/12)===0).concat([points[points.length-1]])):[[pos.latitude,pos.longitude],[to.latitude,to.longitude]];
+    L.polyline(line,{className:mode==='nav'?'drive-route':'drive-rough',weight:mode==='nav'?12:5,opacity:mode==='nav'?.95:.85,...(mode==='nav'?{}:{dashArray:'2 10'})}).addTo(drive.layers);
+    if(mode!=='nav')L.circleMarker([pos.latitude,pos.longitude],{radius:8,className:'drive-me',weight:3}).addTo(drive.layers);
+    L.marker([to.latitude,to.longitude],{icon:L.divIcon({className:'',html:'<div class="map-pin" style="background:var(--accent)">'+esc(iconFor[stop.category]||'•')+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(drive.layers);
+    if(mode==='nav'){drive.map.setView([pos.latitude,pos.longitude],16,{animate:false});renderNav(pos,points,g,stop,eta,here);}
+    else drive.map.fitBounds(L.latLngBounds([[pos.latitude,pos.longitude],[to.latitude,to.longitude]]).pad(.25),{maxZoom:15});
+    loadUnsealed(pos,to);
+  }
+}
+// Unsealed roads between you and the stop (at most about 60 km across), refetched after you move a few kilometres.
+async function loadUnsealed(pos,to){
+  const clamp=(a,b,c)=>Math.min(Math.max(a,b),c);
+  const south=Math.min(pos.latitude,to.latitude)-.02,north=Math.max(pos.latitude,to.latitude)+.02,west=Math.min(pos.longitude,to.longitude)-.02,east=Math.max(pos.longitude,to.longitude)+.02;
+  const box={south:clamp(south,pos.latitude-.29,pos.latitude),north:clamp(north,pos.latitude,pos.latitude+.29),west:clamp(west,pos.longitude-.29,pos.longitude),east:clamp(east,pos.longitude,pos.longitude+.29)};
+  const key=[box.south,box.west,box.north,box.east].map(n=>n.toFixed(2)).join(',');
+  if(key===drive.roadsKey)return;drive.roadsKey=key;
+  try{
+    const {data}=await api('/api/providers/unsealed-roads',json('POST',box));
+    drive.roads.clearLayers();
+    for(const road of data||[])L.polyline(road.points,{className:'drive-unsealed',weight:4,opacity:.9}).bindTooltip(esc(road.name?tl('{name}: {surface}',{name:road.name,surface:road.surface}):road.surface)).addTo(drive.roads);
+    $('drive-legend').classList.remove('off');
+  }catch{$('drive-legend').classList.add('off');$('drive-legend').title=tl('Unsealed roads need a Places server in Admin › Maps & places.');}
+}
+async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(t.day.id)+'/stops/'+encodeURIComponent(t.entry.stop.id)+'/visited',json('PATCH',{visited:true}));t.entry.association.visitedAt=new Date().toISOString();toast(tl('{name} visited',{name:t.entry.stop.name}));renderDrive();render();}catch(err){toast(err.message);}}
+$('drive-button').addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
+$('drive-exit').addEventListener('click',closeDrive);$('drive-exit-nav').addEventListener('click',closeDrive);
+$('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
+$('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
+$('drive-visited').addEventListener('click',driveVisited);
+$('gmaps-button').addEventListener('click',openGoogleMaps);
+document.querySelectorAll('[data-drive-mode]').forEach(b=>b.addEventListener('click',()=>{savePref('driveMode',b.dataset.driveMode);renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);}));

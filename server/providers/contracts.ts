@@ -40,8 +40,13 @@ export interface PlacesSearch {
   limit?: number;
 }
 
+export interface BoundingBox { south: number; west: number; north: number; east: number }
+/** A road that isn't sealed (gravel, dirt, a track), as a line of [latitude, longitude] points. */
+export interface UnsealedRoad { surface: string; name?: string; points: Array<[number, number]> }
 export interface PlacesProvider {
   search(input: PlacesSearch): Promise<ProviderResponse<Place[]>>;
+  /** Optional: unsealed roads in an area, for driving mode. */
+  unsealedRoads?(box: BoundingBox): Promise<ProviderResponse<UnsealedRoad[]>>;
 }
 
 export interface RouteOptions {

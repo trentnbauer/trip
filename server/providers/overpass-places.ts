@@ -1,5 +1,5 @@
 import type { Place, StopCategory } from '../trips/model.ts';
-import type { PlacesProvider, PlacesSearch, ProviderResponse } from './contracts.ts';
+import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, UnsealedRoad } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
@@ -208,6 +208,34 @@ export class OverpassPlacesProvider implements PlacesProvider {
     } finally {
       release();
     }
+  }
+
+  /** Unsealed roads in a box: surfaces OpenStreetMap marks as unpaved, and tracks with no surface given. */
+  async unsealedRoads(box: BoundingBox): Promise<ProviderResponse<UnsealedRoad[]>> {
+    const b = `${box.south},${box.west},${box.north},${box.east}`;
+    const query = `[out:json][timeout:20];(way["highway"]["surface"~"^(unpaved|gravel|fine_gravel|dirt|earth|ground|compacted|sand|mud|grass|pebblestone)$"](${b});way["highway"="track"][!"surface"](${b}););out tags geom 400;`;
+    await this.waitForRateLimit();
+    const response = await requestProvider(this.endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
+      body: new URLSearchParams({ data: query }).toString(),
+    }, this.requestOptions);
+    if (!response.ok) throw new Error('Overpass unsealed roads request failed (HTTP ' + response.status + ').');
+    let payload: unknown;
+    try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
+    const elements = payload && typeof payload === 'object' && Array.isArray((payload as ResponseData).elements) ? (payload as ResponseData).elements as unknown[] : [];
+    const roads: UnsealedRoad[] = [];
+    for (const element of elements.slice(0, 400)) {
+      const e = element as { tags?: Record<string, unknown>; geometry?: unknown };
+      if (!Array.isArray(e.geometry)) continue;
+      const points = e.geometry.filter((g): g is { lat: number; lon: number } => !!g && Number.isFinite(g.lat) && Number.isFinite(g.lon) && Math.abs(g.lat) <= 90 && Math.abs(g.lon) <= 180).slice(0, 500).map(g => [g.lat, g.lon] as [number, number]);
+      if (points.length < 2) continue;
+      const surface = typeof e.tags?.surface === 'string' ? e.tags.surface.slice(0, 40) : 'track';
+      const name = typeof e.tags?.name === 'string' ? e.tags.name.slice(0, 120) : undefined;
+      roads.push({ surface, ...(name ? { name } : {}), points });
+    }
+    const retrievedAt = new Date(this.now()).toISOString();
+    return { data: roads, metadata: { provider: 'overpass', retrievedAt, attribution: '© OpenStreetMap contributors' } };
   }
 
   async search(input: PlacesSearch): Promise<ProviderResponse<Place[]>> {
