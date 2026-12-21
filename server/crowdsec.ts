@@ -16,7 +16,7 @@ export function shareConfig(from: string, to: string): void {
 }
 
 export interface CrowdSecConfig {
-  enabled: boolean; lapiUrl: string; key: string; machineId: string; machinePass: string;
+  enabled: boolean; lapiUrl: string; key: string; machineId: string; machinePass: string; tunnel?: boolean;
   trustedProxies: string; logFile: string; failureAction: 'pass' | 'ban';
 }
 export interface SecurityDecision { type: 'ban' | 'captcha' }
