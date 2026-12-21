@@ -1017,6 +1017,38 @@ const toRad=d=>d*Math.PI/180;
 function metresBetween(a,b){const dLat=toRad(b.latitude-a.latitude),dLng=toRad(b.longitude-a.longitude),h=Math.sin(dLat/2)**2+Math.cos(toRad(a.latitude))*Math.cos(toRad(b.latitude))*Math.sin(dLng/2)**2;return 2*6371000*Math.asin(Math.sqrt(h));}
 function bearingTo(a,b){const y=Math.sin(toRad(b.longitude-a.longitude))*Math.cos(toRad(b.latitude)),x=Math.cos(toRad(a.latitude))*Math.sin(toRad(b.latitude))-Math.sin(toRad(a.latitude))*Math.cos(toRad(b.latitude))*Math.cos(toRad(b.longitude-a.longitude));return (Math.atan2(y,x)*180/Math.PI+360)%360;}
 const COMPASS=['N','NE','E','SE','S','SW','W','NW'];
+function googleNavUrl(to){const nav=new URL('https://www.google.com/maps/dir/');nav.searchParams.set('api','1');nav.searchParams.set('destination',to.latitude+','+to.longitude);nav.searchParams.set('travelmode','driving');if(prefs.avoidTolls)nav.searchParams.set('avoid','tolls');return nav.toString();}
+// Today view: one day's stops with times. Times are minutes after midnight. With nowMin (the day is today), stops not yet visited
+// can't be reached before now plus the drive, so a late start moves every later stop; they never move earlier than planned.
+const hm=t=>{const [h,m]=String(t||'').split(':').map(Number);return Number.isInteger(h)&&Number.isInteger(m)?h*60+m:null;};
+const fmtHm=m=>new Date(2000,0,1,0,Math.round(m)).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+function todayTimes(entries,legs,startMin,nowMin){
+  const legMin=new Map(legs.map(l=>[l.toStopId,l.durationSeconds/60]));
+  let plan=startMin,expect=nowMin;
+  return entries.map(({stop,association})=>{
+    const drive=legMin.get(stop.id)||0,planned=hm(association.plannedArrival)??plan+drive;
+    plan=planned+stop.durationMinutes;
+    if(association.visitedAt)return {stopId:stop.id,visited:true,planned,arrive:planned};
+    const arrive=expect==null?planned:Math.max(planned,expect+drive);
+    if(expect!=null)expect=arrive+stop.durationMinutes;
+    return {stopId:stop.id,planned,arrive,leaveBy:arrive-drive,late:arrive-planned>=5};
+  });
+}
+function openToday(){
+  if(!state.trip){toast(tl('Create a trip first.'));return;}
+  const t=localToday(),day=state.days.find(d=>d.date===t)||driveTarget()?.day||state.days[0];
+  if(!day){toast(tl('This trip has no days yet.'));return;}
+  const isToday=day.date===t,now=new Date(),nowMin=isToday?now.getHours()*60+now.getMinutes():null;
+  const entries=state.stops.get(day.id)||[],times=todayTimes(entries,state.legs.get(day.id)||[],hm(prefs.dayStart)??540,nowMin),next=times.find(x=>!x.visited);
+  const rows=entries.map((e,i)=>{
+    const x=times[i],when=x.visited?tl('Visited'):x.late?tl('{time}, planned {planned}',{time:fmtHm(x.arrive),planned:fmtHm(x.planned)}):fmtHm(x.arrive);
+    const nextHtml=x!==next?'':'<div class="today-next"><strong>'+esc(nowMin!=null&&x.leaveBy<=nowMin?tl('Leave now'):tl('Leave by {time}',{time:fmtHm(x.leaveBy)}))+'</strong><div class="today-actions"><a class="primary-button" href="'+esc(googleNavUrl(e.stop.location))+'" target="_blank" rel="noopener noreferrer">↗ '+esc(tl('Navigate'))+'</a><button class="secondary-button" id="today-visited">✓ '+esc(tl('Mark visited'))+'</button></div></div>';
+    return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+'</span>'+nextHtml+'</li>';
+  }).join('');
+  const note=isToday?'':'<p class="muted">'+esc(tl('No day of this trip is today, so this is the next day with stops left.'))+'</p>';
+  showDrawer(isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),note+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':''));
+  $('today-visited')?.addEventListener('click',()=>toggleStopVisited(day.id,next.stopId).then(openToday).catch(err=>toast(err.message)));
+}
 // Today's day first (or the first day), then the stops in order; the next one is the first not visited or skipped.
 function driveTarget(){
   const today=localToday(),start=Math.max(0,state.days.findIndex(d=>d.date===today));
@@ -1121,8 +1153,7 @@ function renderDrive(){
   $('drive-day').textContent=tl('Next stop · Day {n}',{n:state.days.indexOf(day)+1});
   $('drive-stop').textContent=stop.name;
   $('drive-meta').textContent=[categories[stop.category]||stop.category,stop.details?.address].filter(Boolean).join(' · ');
-  const nav=new URL('https://www.google.com/maps/dir/');nav.searchParams.set('api','1');nav.searchParams.set('destination',to.latitude+','+to.longitude);nav.searchParams.set('travelmode','driving');if(prefs.avoidTolls)nav.searchParams.set('avoid','tolls');
-  $('drive-navigate').href=nav.toString();
+  $('drive-navigate').href=googleNavUrl(to);
   if(!pos){$('drive-distance').textContent='—';$('drive-bearing').textContent=tl('Waiting for GPS');$('drive-time').textContent=tl('Waiting for GPS');$('drive-sub').textContent=stop.name;['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));return;}
   if(drive.route?.stopId!==stop.id)ensureDriveRoute(pos,stop,day);
   const points=drive.route?.stopId===stop.id?drive.route.points:[];
@@ -1162,6 +1193,7 @@ async function loadUnsealed(pos,to){
 }
 async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(t.day.id)+'/stops/'+encodeURIComponent(t.entry.stop.id)+'/visited',json('PATCH',{visited:true}));t.entry.association.visitedAt=new Date().toISOString();toast(tl('{name} visited',{name:t.entry.stop.name}));renderDrive();render();}catch(err){toast(err.message);}}
 $('drive-button').addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
+$('today-button').addEventListener('click',openToday);
 $('drive-exit').addEventListener('click',closeDrive);$('drive-exit-nav').addEventListener('click',closeDrive);
 $('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
