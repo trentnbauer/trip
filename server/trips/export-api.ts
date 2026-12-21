@@ -4,6 +4,7 @@ import { exportGoogleMyMapsCsv } from '../exports/google-my-maps.ts';
 import { exportKml } from '../exports/kml.ts';
 import { exportKmz } from '../exports/kmz.ts';
 import { exportGpx } from '../exports/gpx.ts';
+import { exportTripJson } from '../exports/json.ts';
 import { exportIcal } from '../exports/ical.ts';
 import type { TripStore } from './store.ts';
 
@@ -35,7 +36,7 @@ export async function handleTripExportApi(
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
   if (parts.length !== 3 || parts[1] !== 'exports'
-    || !['google-maps.csv', 'itinerary.kml', 'itinerary.kmz', 'itinerary.gpx', 'itinerary.ics'].includes(parts[2])) return false;
+    || !['google-maps.csv', 'itinerary.kml', 'itinerary.kmz', 'itinerary.gpx', 'itinerary.json', 'itinerary.ics'].includes(parts[2])) return false;
 
   if (!store) {
     sendJson(res, 503, { error: tl('Trip storage is unavailable') });
@@ -82,18 +83,9 @@ export async function handleTripExportApi(
       return date.toISOString().slice(0, 10);
     })() : undefined),
     stops: store.listDayStops(day.id).map(({ association, stop }) => ({ association, stop })),
+    routeLegs: store.listRouteLegs(day.id),
   }));
   const slug = filenameSlug(trip.name);
-
-  if (parts[2] === 'google-maps.csv') {
-    const csv = exportGoogleMyMapsCsv(exportDays, { selectedDayNumbers });
-    res.writeHead(200, {
-      'content-type': 'text/csv; charset=utf-8',
-      'content-disposition': `attachment; filename="${slug}-google-maps.csv"`,
-      'cache-control': 'no-store',
-    }).end(csv);
-    return true;
-  }
 
   if (parts[2] === 'itinerary.ics') {
     try {
@@ -106,6 +98,30 @@ export async function handleTripExportApi(
     } catch {
       sendJson(res, 422, { error: tl('Validation failed') });
     }
+    return true;
+  }
+
+  if (parts[2] === 'itinerary.json') {
+    const document = exportTripJson(trip, days.map(day => ({
+      day,
+      stops: store.listDayStops(day.id),
+      routeLegs: store.listRouteLegs(day.id),
+    })), { selectedDayNumbers });
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-disposition': `attachment; filename="${slug}-itinerary.json"`,
+      'cache-control': 'no-store',
+    }).end(document);
+    return true;
+  }
+
+  if (parts[2] === 'google-maps.csv') {
+    const csv = exportGoogleMyMapsCsv(exportDays, { selectedDayNumbers });
+    res.writeHead(200, {
+      'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="${slug}-google-maps.csv"`,
+      'cache-control': 'no-store',
+    }).end(csv);
     return true;
   }
 

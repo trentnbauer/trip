@@ -32,6 +32,12 @@ async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
   });
   store.addStopToDay(firstDay.id, firstStop.id, 1);
   store.addStopToDay(secondDay.id, secondStop.id, 1);
+  store.replaceRouteLegs(firstDay.id, [{
+    order: 1, toStopId: firstStop.id, fromLocation: trip.startLocation, toLocation: firstStop.location,
+    distanceMetres: 1000, durationSeconds: 120, provider: 'test-router',
+    calculatedAt: '2026-12-20T00:00:00.000Z',
+    geometry: '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
+  }]);
 
   const server = createServer(createHandler({ tripStore: store })).listen(0);
   await new Promise<void>(resolve => server.once('listening', resolve));
@@ -44,6 +50,32 @@ async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
   if (!address || typeof address === 'string') throw new Error('Test server did not bind to a TCP port.');
   return { base: `http://127.0.0.1:${address.port}`, tripId: trip.id };
 }
+
+test('downloads a portable JSON itinerary with days and ordered stops', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.json`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^application\/json/);
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Example-weekend-itinerary.json"');
+  const document = await response.json() as {
+    format: string; formatVersion: number; trip: { name: string };
+    days: Array<{ dayNumber: number; stops: Array<{ stop: { name: string } }> }>;
+  };
+  assert.equal(document.format, 'trip-itinerary');
+  assert.equal(document.formatVersion, 1);
+  assert.equal(document.trip.name, 'Example / weekend');
+  assert.deepEqual(document.days.map(day => [day.dayNumber, day.stops[0].stop.name]), [
+    [1, 'First lookout'], [2, 'Second cafe'],
+  ]);
+});
+
+test('exports only selected days in portable JSON', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.json?days=2`);
+  assert.equal(response.status, 200);
+  const document = await response.json() as { days: Array<{ dayNumber: number }> };
+  assert.deepEqual(document.days.map(day => day.dayNumber), [2]);
+});
 
 test('downloads an iCalendar file with dated itinerary stops', async t => {
   const { base, tripId } = await startApi(t);
@@ -96,6 +128,9 @@ test('downloads GPX with ordered route points grouped by trip day', async t => {
   assert.ok(gpx.includes('<rtept lat="-37.7" lon="144.8">'));
   assert.ok(gpx.indexOf('<name>First lookout</name>') < gpx.indexOf('<name>Second cafe</name>'));
   assert.ok(gpx.includes('<type>scenic_lookout</type>'));
+  assert.ok(gpx.includes('<trk><name>Day 1 driving route</name>'));
+  assert.ok(gpx.includes('<trkpt lat="38.5" lon="-120.2"/>'));
+  assert.ok(gpx.includes('<trkpt lat="43.252" lon="-126.453"/>'));
 });
 
 test('exports only selected GPX days and validates the day selection', async t => {
