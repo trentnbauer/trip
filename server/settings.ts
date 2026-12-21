@@ -16,6 +16,14 @@ export const SETTINGS = [
   { key: 'AI_MODEL', section: 'ai', url: false, secret: false },
   { key: 'AI_PROVIDER_NAME', section: 'ai', url: false, secret: false },
   { key: 'AI_API_KEY', section: 'ai', url: false, secret: true },
+  { key: 'TUNNEL_ENABLED', section: 'tunnel', url: false, secret: false },
+  { key: 'TUNNEL_NAME', section: 'tunnel', url: false, secret: false },
+  { key: 'CLOUDFLARE_ACCOUNT_ID', section: 'tunnel', url: false, secret: false },
+  { key: 'CLOUDFLARE_API_TOKEN', section: 'tunnel', url: false, secret: true },
+  { key: 'APP_HOSTNAME', section: 'tunnel', url: false, secret: false },
+  { key: 'APP_HOSTNAME_PREVIOUS', section: 'tunnel', url: false, secret: false },
+  { key: 'ACCESS_EMAILS', section: 'tunnel', url: false, secret: false },
+  { key: 'TUNNEL_TOKEN', section: 'tunnel', url: false, secret: true },
 ] as const;
 export type SettingKey = typeof SETTINGS[number]['key'];
 export const SECRET_SETTING_KEYS: string[] = SETTINGS.filter(s => s.secret).map(s => s.key);
@@ -93,6 +101,9 @@ export class SettingsService {
 
   views() { return resolveSettings(this.env, this.store.listAppSettings(), this.box).views; }
 
+  /** Effective values, including decrypted secrets, stay server-side. */
+  effective(): Record<string, string> { return resolveSettings(this.env, this.store.listAppSettings(), this.box).effective; }
+
   reload(): void {
     const { effective, views } = resolveSettings(this.env, this.store.listAppSettings(), this.box);
     for (const view of views.filter(v => v.unreadable)) console.warn(`${view.key} could not be read with the current APP_SECRET_KEY. Enter it again in Admin settings.`);
@@ -119,7 +130,15 @@ export class SettingsService {
       if (view.locked) throw new RangeError(tx('{key} is set by the environment, which wins on restart.', { key }));
       if (raw !== null && typeof raw !== 'string') throw new RangeError(tx('{key} must be text.', { key }));
       const value = typeof raw === 'string' ? raw.trim() : '';
-      if (value.length > 500) throw new RangeError(tx('{key} is too long.', { key }));
+      const max = key === 'TUNNEL_TOKEN' || key === 'CLOUDFLARE_API_TOKEN' ? 4096 : key === 'ACCESS_EMAILS' ? 2048 : 500;
+      if (value.length > max) throw new RangeError(tx('{key} is too long.', { key }));
+      if (value && key === 'APP_HOSTNAME') {
+        const labels = value.toLowerCase().split('.');
+        const validLabel = (label: string) => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);
+        if (value.length > 253 || labels.length < 2 || labels.some((label, i) => i === labels.length - 1 ? !/^[a-z]{2,63}$/.test(label) : !validLabel(label))) {
+          throw new RangeError(tx('APP_HOSTNAME must be a public hostname such as trip.example.com.'));
+        }
+      }
       if (value && def.url) {
         let url: URL | undefined;
         try { url = new URL(value); } catch { /* reported below */ }

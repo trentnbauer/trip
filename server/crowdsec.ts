@@ -16,7 +16,7 @@ export function shareConfig(from: string, to: string): void {
 }
 
 export interface CrowdSecConfig {
-  enabled: boolean; lapiUrl: string; key: string; machineId: string; machinePass: string;
+  enabled: boolean; lapiUrl: string; key: string; machineId: string; machinePass: string; tunnel?: boolean;
   trustedProxies: string; logFile: string; failureAction: 'pass' | 'ban';
 }
 export interface SecurityDecision { type: 'ban' | 'captcha' }
@@ -32,6 +32,10 @@ export function crowdsec(config: () => CrowdSecConfig, request: typeof fetch = f
   function ipOf(req: { socket: { remoteAddress?: string }; headers: Record<string, string | string[] | undefined> }): string {
     const peer = normal(req.socket.remoteAddress || '');
     if (!isIP(peer)) return '';
+    if (config().tunnel && (peer === '127.0.0.1' || peer === '::1')) {
+      const visitor = normal(String(req.headers['cf-connecting-ip'] || '').trim());
+      if (isIP(visitor)) return visitor;
+    }
     if (!trusted().has(peer)) return peer;
     const raw = req.headers['x-forwarded-for'];
     const chain = String(raw || '').split(',').map(x => normal(x.trim()));

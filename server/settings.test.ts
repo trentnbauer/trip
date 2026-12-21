@@ -121,3 +121,20 @@ test('admin API reads and writes settings and validates bodies', async () => {
     assert.equal((await fetch(base.replace('settings', 'settings/AI_MODEL/test'), { method: 'POST' })).status, 400);
   } finally { server.close(); done(); }
 });
+
+test('Cloudflare tunnel secrets are encrypted and environment settings take precedence', () => {
+  const { service, store, done } = setup({ TUNNEL_ENABLED: 'true' });
+  try {
+    const apiToken = fakeKey(), runToken = fakeKey();
+    service.save({ CLOUDFLARE_API_TOKEN: apiToken, TUNNEL_TOKEN: runToken, CLOUDFLARE_ACCOUNT_ID: 'account-123', APP_HOSTNAME: 'trip.example.com', ACCESS_EMAILS: 'trent@example.com\\n@family.example' });
+    const saved = store.listAppSettings();
+    assert.ok(!JSON.stringify(saved).includes(apiToken));
+    assert.ok(!JSON.stringify(saved).includes(runToken));
+    assert.equal(service.effective().CLOUDFLARE_API_TOKEN, apiToken);
+    assert.equal(service.effective().TUNNEL_TOKEN, runToken);
+    assert.equal(service.views().find(v => v.key === 'CLOUDFLARE_API_TOKEN')?.set, true);
+    assert.equal(service.views().find(v => v.key === 'TUNNEL_ENABLED')?.locked, true);
+    assert.throws(() => service.save({ TUNNEL_ENABLED: 'false' }), /environment/);
+    assert.throws(() => service.save({ APP_HOSTNAME: 'http://localhost:3000' }), /public hostname/);
+  } finally { done(); }
+});

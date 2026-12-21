@@ -18,6 +18,13 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. |
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |
 | `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. |
+| `TUNNEL_ENABLED` | `false` | Enables the built-in Cloudflare Tunnel connector. |
+| `TUNNEL_NAME` | `Trip` | Name of the managed Cloudflare tunnel in API mode. |
+| `CLOUDFLARE_ACCOUNT_ID` | empty | Cloudflare account ID for API-managed tunnel provisioning. |
+| `CLOUDFLARE_API_TOKEN` | empty | Secret API token with Account Cloudflare Tunnel Edit, Account Access Apps and Policies Edit, and Zone DNS Edit permissions. Stored encrypted if saved in Admin settings. |
+| `APP_HOSTNAME` | empty | Public hostname to route to Trip, e.g. `trip.example.com`; its zone must be on the same Cloudflare account. |
+| `ACCESS_EMAILS` | empty | Optional newline/comma-separated email addresses or `@domains` allowed by Cloudflare Access. Blank means Access bypass/public; Trip's own sign-in remains required. |
+| `TUNNEL_TOKEN` | empty | Secret token for token-only mode. Create the tunnel, route and DNS record yourself in Cloudflare. API mode takes precedence when its API token and account ID are configured. |
 
 | `CROWDSEC_IMAGE` | `crowdsecurity/crowdsec:v1.8.2` | Optional CrowdSec engine image override; the default is version-pinned. |
 | `CROWDSEC_DISABLE` | `false` | Turns off CrowdSec enforcement and event logging in the app. |
@@ -47,3 +54,17 @@ To enable AI suggestions, set both `AI_BASE_URL` and `AI_MODEL`. Set `AI_API_KEY
 
 
 CrowdSec and Fail2Ban are alternatives. Use the matching Compose overlay, not both. The base `compose.yaml` does not enable either integration. If the selected engine is unreachable, or neither engine is configured, Trip can fall back to Turnstile when both Turnstile keys are set. Fail2Ban's sidecar updates a shared health marker so Trip can detect when the sidecar stops responding.
+## Cloudflare Tunnel
+
+Trip can run `cloudflared` inside the app container, so no inbound port needs to be exposed to the internet.
+
+There are two modes:
+
+- **API mode:** set `TUNNEL_ENABLED=true`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and `APP_HOSTNAME`. Trip creates or reuses the named tunnel, creates a Cloudflare Access application and policy first, adds a proxied CNAME, configures the ingress route to `http://127.0.0.1:3000`, then runs the connector. It will not overwrite an unrelated DNS record. The API token needs Account → Cloudflare Tunnel (Edit), Account → Access Apps and Policies (Edit), and Zone → DNS (Edit).
+- **Token-only mode:** set `TUNNEL_ENABLED=true` and `TUNNEL_TOKEN`. Create the tunnel, hostname route, DNS and any Access application yourself in Cloudflare; Trip only runs and monitors the connector.
+
+`ACCESS_EMAILS` accepts one email address or `@domain` per line (commas also work). A blank list creates a public/bypass Access policy; Trip's own sign-in still applies. The Access application is created before DNS is made live. Trip does not automatically sign users into its own accounts through Cloudflare Access.
+
+Secrets saved in **Admin settings → Cloudflare Tunnel** are encrypted using `APP_SECRET_KEY` and never returned to the browser. Environment variables take precedence and lock the corresponding fields. The connector restarts automatically after an unexpected exit. Admin settings shows connection status, setup errors and recent logs.
+
+For CrowdSec and Fail2Ban, Trip reads `CF-Connecting-IP` only when the request comes from the local `cloudflared` process while the built-in tunnel is active; clients cannot supply that header directly.
