@@ -2,12 +2,14 @@
 
 Open **⚙ Settings**, then **Admin settings ›**. These settings apply to everyone using this server and are saved in its database as you change them.
 
-**Sign-in is not built yet, so anyone who can open trip can change these, just like everything else in the app.** Keep trip on this machine or a network you trust (the default `APP_BIND_ADDRESS=127.0.0.1` does this) until sign-in arrives.
+Admin settings requires an administrator session. Keep sign-in enabled when exposing Trip beyond this machine.
 
 ## Sections
 
 - **Maps & places:** the location search (Nominatim), places (Overpass) and routing (OSRM) servers, and the User-Agent that Nominatim and Overpass require.
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
+- **Security:** CrowdSec or Fail2Ban status, blocklists and the Turnstile fail-over.
+- **Cloudflare Tunnel:** token-only connector or API-managed tunnel, Access allowlist, DNS and ingress configuration. Secrets are write-only and encrypted in the database.
 
 Each service shows **On** or **Off**. A service that is only half set up (for example an AI address without a model) stays off, the page says why, and the other services keep working. **Test connection** asks the saved address for any answer and shows how long it took and the HTTP status. Any answer counts, even an error page, so it proves the server is reachable, not that a search will work.
 
@@ -28,3 +30,14 @@ A setting also given as an environment variable (see [Environment variables](Env
 | `GET /api/admin/settings` | Every setting with `source` (`env`, `saved` or `unset`), `locked`, `set`, and `value` for non-secret settings; which providers are on; `problems` for services that are off. |
 | `PATCH /api/admin/settings` | Body `{ "values": { "OSRM_BASE_URL": "https://…", "AI_MODEL": null } }`. A string saves, `null` clears. Locked, unknown or malformed settings return `400` and nothing is saved. |
 | `POST /api/admin/settings/{KEY}/test` | For an address setting: `{ ok, status, ms }` or `{ ok: false, error }`. |
+
+## Cloudflare Tunnel
+
+The **Cloudflare Tunnel** section can run `cloudflared` inside the Trip container. This means you do not need to publish Trip's application port to the internet.
+
+- **API-managed mode** creates or reuses a tunnel, configures the Cloudflare Access application and allow policy, creates a proxied CNAME, and routes the hostname to Trip. The Access application is created before the DNS record is made live. Trip refuses to replace an unrelated DNS record and removes only old DNS records marked as managed by Trip when the hostname changes.
+- **Token-only mode** runs a connector token for a tunnel and route you created yourself in Cloudflare.
+- A blank Access allowlist means Cloudflare Access bypasses the email gate; Trip's own sign-in remains required. Trip does not currently convert Cloudflare Access identity into a Trip session.
+- The connector restarts after an unexpected exit. The page shows connection state, provisioning errors and recent cloudflared output.
+
+The API token is stored encrypted and is never shown again. Environment variables take precedence and lock their fields. See [Environment variables](Environment-variables) for the required Cloudflare permissions and Compose setup.
