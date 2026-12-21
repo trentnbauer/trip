@@ -92,6 +92,56 @@ function rangeWarning(leg){
   const v=tripVehicle(),km=Number(v?.rangeKm);
   return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc(tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}))+'</span>':'';
 }
+// Offline trip: this trip's API answers, the app and the map tiles along its route go into the cache that web/sw.js falls back to
+// when there is no signal. One trip at a time, for the signed-in person; cleared on sign-out.
+const OFFLINE='trip-offline';
+// shortcut: tiles come from OpenStreetMap's servers, whose policy forbids bulk downloads, so a save stays at a few hundred; a self-hosted tile server could allow more.
+const OFFLINE_TILES=800;
+const offlineInfo=()=>{try{return JSON.parse(localStorage.getItem(OFFLINE)||'null');}catch{return null;}};
+async function clearOffline(){
+  try{localStorage.removeItem(OFFLINE);}catch{}
+  if(window.caches)await caches.delete(OFFLINE).catch(()=>{});
+  for(const r of await navigator.serviceWorker?.getRegistrations?.().catch(()=>[])||[])await r.unregister().catch(()=>{});
+}
+function tileXY(lat,lon,z){const n=2**z,r=lat*Math.PI/180;return [(lon+180)/360*n,(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n];}
+// Tiles under the route at zooms 6 to 13 (a point every half tile so none is skipped), then 3×3 around each stop at 14 and 15.
+function routeTiles(paths,stops,max){
+  const out=new Set(),add=(z,x,y)=>{const n=2**z;if(y>=0&&y<n)out.add(z+'/'+(((Math.floor(x)%n)+n)%n)+'/'+Math.floor(y));};
+  for(let z=6;z<=13;z++)for(const path of paths)for(let i=0;i<path.length;i++){
+    const [x,y]=tileXY(path[i][0],path[i][1],z);add(z,x,y);
+    if(i){const [px,py]=tileXY(path[i-1][0],path[i-1][1],z),steps=Math.ceil(Math.max(Math.abs(x-px),Math.abs(y-py))*2);for(let k=1;k<steps;k++)add(z,px+(x-px)*k/steps,py+(y-py)*k/steps);}
+  }
+  for(const [lat,lon] of stops)for(const z of [14,15]){const [x,y]=tileXY(lat,lon,z);for(const dx of [-1,0,1])for(const dy of [-1,0,1])add(z,x+dx,y+dy);}
+  return [...out].slice(0,max);
+}
+async function saveOffline(progress){
+  if(window.tripDemo)throw new Error(tl('The demo can\'t keep trips offline.'));
+  if(!window.caches||!navigator.serviceWorker)throw new Error(tl('This browser can only keep a trip offline when the app is opened over HTTPS.'));
+  const trip=state.trip,base='/api/trips/'+encodeURIComponent(trip.id);
+  const paths=state.days.flatMap(d=>(state.legs.get(d.id)||[]).map(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[[l.fromLocation.latitude,l.fromLocation.longitude],[l.toLocation.latitude,l.toLocation.longitude]]));
+  const tiles=routeTiles(paths,state.days.flatMap(d=>(state.stops.get(d.id)||[]).map(e=>[e.stop.location.latitude,e.stop.location.longitude])),OFFLINE_TILES);
+  await clearOffline();
+  await navigator.serviceWorker.register('/sw.js');
+  const cache=await caches.open(OFFLINE);
+  await cache.addAll(['/','/app.js','/polyline.js','/styles.css','/admin-panels.js','/admin-panels.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','/api/auth/me','/api/trips',base+'/days',...state.days.flatMap(d=>[base+'/days/'+encodeURIComponent(d.id)+'/stops',base+'/days/'+encodeURIComponent(d.id)+'/route-legs'])]);
+  await cache.add(base+'/lifecycle').catch(()=>{});
+  let done=0,saved=0;const queue=[...tiles];
+  await Promise.all([1,2,3,4].map(async()=>{while(queue.length){const t=queue.shift();if(await cache.add('https://tile.openstreetmap.org/'+t+'.png').then(()=>true,()=>false))saved++;progress(++done,tiles.length);}}));
+  try{localStorage.setItem('trip-last',trip.id);localStorage.setItem(OFFLINE,JSON.stringify({user:me.user?.id||'',trip:trip.id,name:trip.name,savedAt:new Date().toISOString(),tiles:saved}));}catch{}
+  return saved;
+}
+function openOffline(){
+  const saved=offlineInfo(),here=saved?.trip===state.trip.id;
+  showDrawer(tl('Keep offline'),'<p class="muted">'+esc(tl('Keeps this trip and the map along its route on this device, for places with no signal. One trip at a time. Changes made with no signal are not saved.'))+'</p>'
+    +(saved?'<p class="offline-status">'+esc(here?tl('Saved {date}, with {tiles} map tiles.',{date:new Date(saved.savedAt).toLocaleString(),tiles:saved.tiles}):tl('{trip} is kept offline now. Keeping this trip replaces it.',{trip:saved.name}))+'</p>':'')
+    +'<div class="stop-actions"><button class="primary-button" id="offline-save">'+esc(here?tl('Update'):tl('Keep this trip offline'))+'</button>'+(saved?'<button class="secondary-button" id="offline-clear">'+esc(tl('Remove from this device'))+'</button>':'')+'</div><p class="muted" id="offline-progress" role="status"></p>');
+  $('offline-save').addEventListener('click',async()=>{
+    $('offline-save').disabled=true;
+    try{const tiles=await saveOffline((done,total)=>{const p=$('offline-progress');if(p)p.textContent=tl('Map tiles: {done} of {total}',{done,total});});toast(tl('Kept offline, with {tiles} map tiles.',{tiles}));openOffline();}
+    catch(err){await clearOffline();toast(tl('Could not keep this trip offline: {error}',{error:err.message}));openOffline();}
+  });
+  $('offline-clear')?.addEventListener('click',()=>clearOffline().then(()=>{toast(tl('Removed from this device.'));openOffline();}));
+}
 // Toll roads a leg uses, from the router's step classes; unknown (no tollMetres) shows nothing.
 function tollNote(leg){
   if(!(leg.tollMetres>0))return '';
@@ -316,7 +366,7 @@ async function submitAuth(e){
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await api('/api/auth/logout',{method:'POST'});me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
+async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
 // Trips dashboard: the home screen. Trips are grouped by where they sit in time; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(!t.startDate)return 'undated';if(t.startDate>now)return 'upcoming';if(end>=now)return 'now';return 'past';}
@@ -369,6 +419,7 @@ async function openJournal(){
 }
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';applyMe();
+  const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
   if(!r.user){showAuth(r.needsSetup?'setup':'login');return;}
   await loadTrips();
 }
@@ -974,6 +1025,7 @@ $('journal-button').addEventListener('click',()=>openJournal().catch(err=>toast(
 $('new-trip').addEventListener('click',openNewTrip);
 $('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
 $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
+$('keep-offline').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}openOffline();});
 $('import-places').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}openImport();});
 $('add-stop').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}state.addPin=true;toast('Click the map to place the stop');});
 $('stop-search').addEventListener('input',renderSidebar);
