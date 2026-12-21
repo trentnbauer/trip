@@ -19,7 +19,7 @@ services:
       - fail2ban-exchange:/fail2ban
       - fail2ban-state:/var/lib/fail2ban
     healthcheck:
-      test: ["CMD", "fail2ban-client", "status", "trip"]
+      test: ["CMD-SHELL", "fail2ban-client status trip >/dev/null && touch /fail2ban/healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 5
