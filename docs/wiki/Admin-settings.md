@@ -40,4 +40,4 @@ The **Cloudflare Tunnel** section can run `cloudflared` inside the Trip containe
 - A blank Access allowlist means Cloudflare Access bypasses the email gate; Trip's own sign-in remains required. Trip does not currently convert Cloudflare Access identity into a Trip session.
 - The connector restarts after an unexpected exit. The page shows connection state, provisioning errors and recent cloudflared output.
 
-The API token is stored encrypted and is never shown again. Environment variables take precedence and lock their fields. See [Environment variables](Environment-variables) for the required Cloudflare permissions and Compose setup.
+The API token and connector token are stored encrypted and are never shown again. Secret settings are omitted from database backups, so re-enter them after restoring a backup. Environment variables take precedence and lock their fields. See [Environment variables](Environment-variables) for the required Cloudflare permissions and Compose setup.
