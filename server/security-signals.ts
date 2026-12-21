@@ -53,6 +53,13 @@ export class SecuritySignals implements SecuritySignalObserver {
     this.probeLimit = options.probeLimit ?? 2;
     this.cooldownMs = options.cooldownMs ?? 5 * 60_000;
     this.maxTrackedIps = options.maxTrackedIps ?? 10_000;
+    if (![this.windowMs, this.floodLimit, this.probeWindowMs, this.probeLimit, this.cooldownMs, this.maxTrackedIps].every(value => Number.isSafeInteger(value) && value > 0)) {
+      throw new RangeError('Security signal limits must be positive safe integers.');
+    }
+  }
+
+  get trackedEventCount(): number {
+    return [...this.states.values()].reduce((total, state) => total + state.requests.length + state.probes.length, 0);
   }
 
   get trackedIpCount(): number { return this.states.size; }
@@ -71,7 +78,7 @@ export class SecuritySignals implements SecuritySignalObserver {
       this.states.set(input.ip, state);
     }
     state.requests = state.requests.filter(at => now - at < this.windowMs);
-    state.requests.push(now);
+    if (state.requests.length < this.floodLimit) state.requests.push(now);
     state.probes = state.probes.filter(at => now - at < this.probeWindowMs);
     const events: SecuritySignalType[] = [];
     if (state.requests.length >= this.floodLimit && now - state.lastFloodAt >= this.cooldownMs) {
@@ -79,7 +86,10 @@ export class SecuritySignals implements SecuritySignalObserver {
       state.lastFloodAt = now;
     }
     const suspicious = input.statusCode >= 400 && PROBE_PATHS.some(pattern => pattern.test(path));
-    if (suspicious) state.probes.push(now);
+    if (suspicious) {
+      state.probes.push(now);
+      if (state.probes.length > this.probeLimit) state.probes.splice(0, state.probes.length - this.probeLimit);
+    }
     if (state.probes.length >= this.probeLimit && now - state.lastProbeAt >= this.cooldownMs) {
       events.push('trip_http_probe');
       state.lastProbeAt = now;

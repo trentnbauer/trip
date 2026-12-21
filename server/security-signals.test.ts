@@ -37,3 +37,17 @@ test('bounds tracked client state', () => {
   }
   assert.equal(signals.trackedIpCount, 2);
 });
+
+
+test('bounds stored request and probe samples for a noisy client', () => {
+  const signals = new SecuritySignals({ floodLimit: 3, probeLimit: 2, maxTrackedIps: 1 });
+  for (let i = 0; i < 1000; i++) {
+    signals.observe({ ip: '203.0.113.20', method: 'GET', path: '/.env', statusCode: 404 }, i);
+  }
+  assert.equal(signals.trackedIpCount, 1);
+  assert.equal(signals.trackedEventCount, 5);
+});
+
+test('rejects invalid signal limits', () => {
+  assert.throws(() => new SecuritySignals({ floodLimit: 0 }), /positive safe integers/);
+});
