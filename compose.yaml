@@ -96,7 +96,7 @@ services:
         fi;
         tmp=/status/remote-copy-status.tmp;
         { printf 'status=%s\nlastAttemptAt=%s\n' "$state" "$attempt"; if [ -n "$last_success" ]; then printf 'lastSuccessAt=%s\n' "$last_success"; fi; } > "$tmp";
-        mv "${dollar}tmp" /status/remote-copy-status;
+        mv "$tmp" /status/remote-copy-status;
         sleep 3600;
       done
     init: true
