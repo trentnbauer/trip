@@ -96,7 +96,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 Planner gaps against the MVP screens (§7), in the order they will be built:
 
 - [x] Create a trip by searching for the starting place and destination, instead of typing latitude and longitude.
-- [ ] Work out driving time, distance and the route line whenever stops are added, moved or removed by hand (straight-line estimates, clearly labelled, when no routing service is set up).
+- [x] Work out driving time, distance and the route line whenever stops are added, moved or removed by hand (straight-line estimates, clearly labelled, when no routing service is set up).
 - [ ] Trips dashboard: upcoming, planned and completed trips with compact summaries and a create-trip entry point, in place of the trip dropdown.
 - [ ] Stop details: address, map position, category, notes, visit duration and where each detail came from.
 
@@ -110,6 +110,42 @@ From Garage and Frames (TEMPLATE.md §5). Each one is finished only when a test 
 - [ ] fail2ban as the alternative to CrowdSec (one or the other): failures written to a shared `auth.log`, bans read back from the shared volume.
 - [ ] Cloudflare tunnel: token-only mode, or API mode that creates the tunnel, hostname and Access login; `cloudflared` in the image.
 - [ ] Admin › Security section showing whether data is flowing (last event, engine answering, last action taken).
+
+### Later: finished trips, photos and the journal
+
+A trip should be worth keeping after the drive. These turn a plan into a record you can look back on.
+
+- [ ] **Mark a trip done.** Trips move from planned to under way to done. trip offers to mark one done after its end date, and it can also be done early or reopened. A done trip keeps its plan as it was and records what actually happened: the stops visited and when, the stops skipped, and the distance driven (from the route, from start and end odometer readings, or from a recorded track).
+- [ ] **Photos along the drive.** Upload photos from a phone or camera. trip reads each photo's location and time from its EXIF data and places it on the map. It also attaches each photo to the stop it was taken at, or to the stretch of road between two stops. Photos without a location are placed by their time between visited stops, or can be pinned by hand. Thumbnails are made on upload, and originals are kept in the data folder and in backups.
+- [ ] **Recorded track (optional).** Import a GPX track from a phone or dash cam to show the road actually driven, its true distance, and photos snapped to it.
+- [ ] **Trip journal.** A day-by-day story of a trip, laid out by day:
+  - written entries;
+  - the stops visited, with their times;
+  - the photos taken;
+  - the weather and the day's distance and driving time.
+
+  Entries can be written during the trip (a quick note from a phone at a stop) or afterwards.
+- [ ] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals.
+- [ ] **Sharing a journal.** A read-only link or a downloaded copy (HTML or PDF), with an option to remove exact photo locations and home addresses before sharing.
+
+### Later: Garage integration
+
+Trip works on its own, and Garage stays optional (§10). When an admin connects Garage, Trip reads a car's details from it and links back to it, instead of copying Garage's records. The connection is Garage's address plus an API key that a Garage member makes in **Settings › Security › API keys**. It uses Garage's `/api/v1` API, and is tested against a real Garage container in CI.
+
+- [ ] **Connect Garage** in Admin settings: the address, a write-only API key, a connection test, and which person's key it is. Off by default. If Garage can't be reached, everything in Trip keeps working and the Garage parts say so.
+- [ ] **Choose the car for a trip** from Garage's cars. It is shown on the trip, and its units are converted, because Garage never converts between km and miles or litres and gallons.
+- [ ] **Fuel cost from the car's real costs.** The fuel estimate takes its consumption from the car's recent full-tank fill-ups and its price from the last price paid for the car's usual grade. It says which fill-ups it used, and either value can still be typed in.
+- [ ] **Garage jobs in the pre-trip checklist.** The car's open jobs (tasks) appear in the checklist with a link that opens each one in Garage. Garage owns them: when a job is closed in Garage, it is ticked in Trip the next time the checklist loads. A job with a driving limit (for example "don't drive" or "short trips only") shows as a warning on the trip.
+- [ ] **What falls due during the trip.** Garage reminders due by distance within the trip's distance plus a margin, or by date before the trip ends, are added to the checklist as "due during this trip". For example, an oil change due in 25 km before a 250 km trip. The margin is a setting.
+- [ ] **After the trip, back to Garage.** When a trip is marked done, offer to send the odometer reading to Garage. Fill-ups logged during the trip can also be sent. Each is shown before it is sent.
+- [ ] **Trip journal tab in Garage.** A change in the Garage repository: a car's page gets a Trip journal tab, which opens Trip's journal filtered to that car (`/journal?car=<Garage car id>`). Trip lists the done trips for a car. Garage learns Trip's address from its own settings.
+- [ ] **Changes on Garage's side**, so Trip doesn't have to work things out from raw records. Garage is ours to change:
+  - each reminder's remaining distance and days, as Garage itself works them out;
+  - a fuel summary per car: recent economy, the last price paid per grade, and units;
+  - a web link for each job and reminder;
+  - a "changed since" query or a webhook, so closed jobs reach Trip without polling;
+  - an API key that can only read, plus write odometer readings and fill-ups.
+- [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
 
 ### In progress or awaiting merge
 
@@ -431,10 +467,17 @@ The trip app must remain independently usable. Integration with a
 separate vehicle-management product is optional and should not be a
 prerequisite for creating or planning a trip.
 
-Potential future integration could include selecting a vehicle,
-reading permitted vehicle details, surfacing relevant maintenance
-considerations before departure, and recording trip distance. Keep
-these features out of the MVP. The trip app should not duplicate
+The planned integration is with Garage (see *Later: Garage integration*
+in the implementation progress above). It covers:
+
+-   choosing a car;
+-   fuel costs from its fill-ups;
+-   its open jobs and the reminders that fall due during the trip, in the
+    pre-trip checklist;
+-   sending the odometer reading back after the trip;
+-   a Trip journal tab in Garage.
+
+Keep these features out of the MVP. The trip app should not duplicate
 maintenance schedules, service history, repair workflows or vehicle
 records owned by that separate product.
 

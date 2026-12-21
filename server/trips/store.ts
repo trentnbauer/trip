@@ -90,7 +90,8 @@ export interface TripStore {
   listDayStops(tripDayId: string): Array<{ association: TripDayStop; stop: Stop }>;
   reorderDayStops(tripDayId: string, orderedStopIds: readonly string[]): TripDayStop[];
   removeStopFromDay(tripDayId: string, stopId: string): boolean;
-  replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[]): TripDayRouteLeg[];
+  /** snapshot: false when the edit that caused the recalculation already saved a revision. */
+  replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[], options?: { snapshot?: boolean }): TripDayRouteLeg[];
   listRouteLegs(tripDayId: string): TripDayRouteLeg[];
   applyItinerarySuggestion(tripId: string, expectedRevisionNumber: number, days: readonly ApplyItineraryDayInput[]): TripSnapshot;
   createRevision(tripId: string, reason?: string): TripRevision;
@@ -698,7 +699,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       createRevisionSnapshot(day.trip_id, 'Before stop removed from day');
       return Number(deleteAssociation.run(tripDayId, stopId).changes) > 0;
     },
-    replaceRouteLegs(tripDayId, legs) {
+    replaceRouteLegs(tripDayId, legs, options = {}) {
       if (!selectDayById.get(tripDayId)) throw new RangeError('Trip day does not exist.');
       const associatedStopIds = new Set((selectAssociations.all(tripDayId) as TripDayStopRow[]).map(row => row.stop_id));
       for (const [index, leg] of legs.entries()) {
@@ -724,7 +725,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         }
       }
       const day = selectTripIdForDay.get(tripDayId) as { trip_id: string } | undefined;
-      if (day) createRevisionSnapshot(day.trip_id, 'Before route recalculation');
+      if (day && options.snapshot !== false) createRevisionSnapshot(day.trip_id, 'Before route recalculation');
       db.exec('BEGIN IMMEDIATE');
       try {
         deleteRouteLegs.run(tripDayId);
