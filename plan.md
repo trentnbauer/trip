@@ -135,11 +135,13 @@ A trip should be worth keeping after the drive. These turn a plan into a record 
 Trip works on its own, and Garage stays optional (§10). When an admin connects Garage, Trip reads a car's details from it and links back to it, instead of copying Garage's records. The connection is Garage's address plus an API key that a Garage member makes in **Settings › Security › API keys**. It uses Garage's `/api/v1` API, and is tested against a real Garage container in CI.
 
 - [x] **Connect Garage — backend foundation.** Optional base URL, encrypted write-only API key, connection test and read-only car-list/detail endpoints (PR #134).
-- [ ] **Connect Garage — UI and ownership.** Add Admin settings UI, identify whose key is connected, and show graceful unavailable status. Off by default.
+- [ ] **Connect Garage — remaining work.** Add Admin settings UI, identify whose key is connected, show graceful unavailable status and add a real Garage-container integration test in CI. Off by default.
 - [x] **Choose a car — read API.** Garage car-list and detail data are available through the admin API (PR #134).
-- [ ] **Choose a car — trip association.** Persist a selected car per trip, show it on the trip and convert its units. Garage's public API does not expose its global unit setting, so this needs an explicit unit setting.
+- [x] **Choose a car — backend link.** Verify and persist a selected Garage car ID and explicit `km`/`mi` unit per trip; fetch current car details on demand (PR #154).
+- [ ] **Choose a car — UI/CI.** Add selection controls and show the vehicle on the trip; add real Garage-container integration CI. Garage's public API does not expose its global unit setting, so the unit must be selected explicitly.
 - [x] **Fuel cost — backend summary.** Calculate weighted consumption from consecutive full-tank fills, return the exact fill-up IDs used, and expose the latest price per grade and latest grade (PRs #140, #145).
-- [ ] **Fuel cost — trip estimate integration.** Feed the summary into Trip's fuel estimate, configure Garage units and retain manual overrides in the planner.
+- [x] **Fuel cost — trip lookup.** Expose the selected car's summary using its stored distance unit (PR #154).
+- [ ] **Fuel cost — estimate/UI integration.** Feed the summary into Trip's existing fuel estimate and retain manual overrides in the planner.
 - [ ] **Garage jobs in the pre-trip checklist.** The car's open jobs (tasks) appear in the checklist with a link that opens each one in Garage. Garage owns them: when a job is closed in Garage, it is ticked in Trip the next time the checklist loads. A job with a driving limit (for example "don't drive" or "short trips only") shows as a warning on the trip.
 - [ ] **What falls due during the trip.** Garage reminders due by distance within the trip's distance plus a margin, or by date before the trip ends, are added to the checklist as "due during this trip". For example, an oil change due in 25 km before a 250 km trip. The margin is a setting.
 - [ ] **After the trip, back to Garage.** When a trip is marked done, offer to send the odometer reading to Garage. Fill-ups logged during the trip can also be sent. Each is shown before it is sent.
