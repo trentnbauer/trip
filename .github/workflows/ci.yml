@@ -3,6 +3,7 @@ name: CI
 # Runs on every pull request, and from version.yml / release.yml for every push to main and every release.
 # For a release it builds each native image once, tests that exact image, and hands its digest to publish-image.yml.
 on:
+  workflow_dispatch:
   pull_request:
   workflow_call:
     inputs:
