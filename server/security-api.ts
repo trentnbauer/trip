@@ -28,7 +28,7 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
 }
 
 /** Admin-only status and local CrowdSec blocklist APIs. Auth.handle guards /api/admin before this handler runs. */
-export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerResponse, service?: SecurityAdminService): Promise<boolean> {
+export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerResponse, service?: SecurityAdminService, onActivity?: (req: IncomingMessage, event: { type: 'ban_added' | 'ban_removed'; targetIp?: string; duration?: string; decisionId?: string }) => void): Promise<boolean> {
   let path = new URL(req.url ?? '/', 'http://localhost').pathname;
   while (path.endsWith('/')) path = path.slice(0, -1);
   if (!path.startsWith('/api/admin/security')) return false;
@@ -56,6 +56,7 @@ export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerRe
       const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 100) : '';
       if (!isIP(ip) || !['4h', '24h', '168h', '720h', '8760h'].includes(duration)) throw new RangeError(tl('Enter a valid IP address and ban duration.'));
       await service.add(ip, duration, reason || 'Blocked in Trip');
+      onActivity?.(req, { type: 'ban_added', targetIp: ip, duration });
       send(res, 201, { ok: true }); return true;
     }
     const removePrefix = '/api/admin/security/decisions/';
@@ -63,6 +64,7 @@ export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerRe
       const id = path.slice(removePrefix.length);
       if (!id || id.includes('/')) throw new RangeError(tl('Invalid decision ID.'));
       await service.remove(decodeURIComponent(id));
+      onActivity?.(req, { type: 'ban_removed', decisionId: id });
       send(res, 200, { ok: true }); return true;
     }
     if (path === '/api/admin/security/fail2ban/bans' && req.method === 'GET') {
