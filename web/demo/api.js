@@ -62,6 +62,7 @@
 
   function route(method, path, body) {
     const p = path.split('?')[0], parts = p.split('/').map(decodeURIComponent); // ['', 'api', 'trips', t, 'days', d, 'stops', s, ...]
+    if (p.startsWith('/api/garage/')) return refuse();
     if (method === 'GET') return fx[p] ? reply(200, structuredClone(fx[p])) : reply(404, { error: say('Not found.') });
     if (p === '/api/providers/geocode') return reply(200, { data: places(body.query).slice(0, body.limit || 5).map(s => s.location) });
     if (p === '/api/providers/places') return reply(200, { data: places(body.query).slice(0, body.limit || 10).map(s => ({ id: 'sample-' + s.id, name: s.name, category: s.category, location: s.location, ...(s.details || { source: { provider: 'sample' } }) })) });

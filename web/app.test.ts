@@ -179,3 +179,14 @@ test('Admin has an Env file section that exports through the admin-only API', ()
   assert.match(source, /href="\/api\/admin\/env\/download"/);
   assert.ok(source.includes("tl('Set · hidden')"), 'secret values are never shown');
 });
+
+test('people keep several vehicles, each with its own fuel economy, and can import them from Garage', () => {
+  assert.ok(source.includes("tl('Your vehicles')"));
+  assert.match(source, /ECONOMY_UNITS=\[\['l100','L\/100 km'\],\['mpg_us','MPG \(US\)'\],\['mpg_uk','MPG \(UK\)'\]\]/);
+  assert.match(source, /api\('\/api\/garage\/vehicles\?units='/, 'the import reads Garage through the members route, not Admin');
+  assert.match(source, /id="fuel-vehicle"/, 'the fuel estimate picks a vehicle');
+  assert.match(source, /consumption=toLitres\(entered,unit\)/, 'MPG is turned into litres per 100 km before estimating');
+  // 30 US mpg and 7.84 L/100 km are the same car.
+  const factor = 235.214583;
+  assert.equal(Math.round(factor / 30 * 100) / 100, 7.84);
+});

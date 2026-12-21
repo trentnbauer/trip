@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { GarageError } from './garage.ts';
 import type { GarageFuelSummary } from './garage-fuel.ts';
+import { toMetricGarageFuelInputs } from './garage-fuel-conversion.ts';
+import type { GarageFuelVolumeUnit } from './trips/garage-vehicle-store.ts';
 
 export interface GarageAdminService {
   status(): Record<string, unknown>;
@@ -44,4 +46,38 @@ export async function handleGarageAdminApi(req: IncomingMessage, res: ServerResp
     send(res, status, { error: error instanceof Error ? error.message : 'Garage request failed.' });
   }
   return true;
+}
+
+/**
+ * GET /api/garage/vehicles?units=km|mi&volume=L|us_gal|imp_gal, for anyone signed in: the Garage cars with the
+ * fuel economy from their fill-ups, so people can add them to their vehicles. Garage doesn't say which units it
+ * records in, so the caller says. A car whose fill-ups can't be read is listed without an economy.
+ */
+export async function handleGarageVehiclesApi(req: IncomingMessage, res: ServerResponse, service?: GarageAdminService): Promise<boolean> {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  if (url.pathname !== '/api/garage/vehicles') return false;
+  if (req.method !== 'GET') { send(res, 405, { error: 'Method not allowed.' }); return true; }
+  if (!service) { send(res, 503, { error: 'Garage isn\'t connected. An admin can connect it in Admin settings.' }); return true; }
+  const units = url.searchParams.get('units'), volume = url.searchParams.get('volume');
+  if ((units !== 'km' || volume !== 'L') && (units !== 'mi' || (volume !== 'us_gal' && volume !== 'imp_gal'))) {
+    send(res, 400, { error: 'Choose kilometres and litres, or miles and US or UK gallons.' }); return true;
+  }
+  try {
+    const cars = (await service.cars()).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && (typeof (c as any).id === 'string' || typeof (c as any).id === 'number'));
+    const vehicles = await Promise.all(cars.slice(0, 50).map(async car => {
+      const id = String(car.id), label = garageCarLabel(car, id);
+      try {
+        const metric = toMetricGarageFuelInputs(await service.fuelSummary(id, units), volume as GarageFuelVolumeUnit);
+        return { id, label, consumptionLitresPer100Km: metric.consumptionLitresPer100Km };
+      } catch { return { id, label, consumptionLitresPer100Km: null }; }
+    }));
+    send(res, 200, { vehicles });
+  } catch (error) {
+    send(res, 502, { error: error instanceof Error ? error.message : 'Garage request failed.' });
+  }
+  return true;
+}
+export function garageCarLabel(car: Record<string, unknown>, id: string): string {
+  const parts = [car.year, car.make, car.model].filter(v => typeof v === 'string' || typeof v === 'number').map(String);
+  return (parts.join(' ').trim() || (typeof car.name === 'string' ? car.name : '') || id).slice(0, 200);
 }
