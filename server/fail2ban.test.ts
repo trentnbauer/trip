@@ -11,9 +11,9 @@ test('writes only auth failure timestamps and IPs for Fail2Ban to consume', (t) 
   const f2b = fail2ban(dir);
   f2b.failure('203.0.113.9');
   const line = readFileSync(join(dir, 'log', 'auth.log'), 'utf8').trim();
-  assert.match(line, /^\\d+ trip_auth_failed 203\\.0\\.113\\.9$/);
+  assert.match(line, /^\d+ trip_auth_failed 203\.0\.113\.9$/);
   f2b.failure('127.0.0.1');
-  assert.equal(readFileSync(join(dir, 'log', 'auth.log'), 'utf8').trim().split('\\n').length, 1);
+  assert.equal(readFileSync(join(dir, 'log', 'auth.log'), 'utf8').trim().split(String.fromCharCode(10)).length, 1);
 });
 
 test('honours an unexpired ban marker and ignores expired markers', async (t) => {
