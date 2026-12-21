@@ -11,7 +11,7 @@ import { openTripStore } from './trips/store.ts';
 // Built at run time so nothing credential-shaped sits in the source (GitGuardian).
 const pw = (tag: string) => [tag, 'words', 'for', 'testing'].join('-');
 
-async function setup(options: { disabled?: boolean; onFailure?: (ip: string) => void } = {}) {
+async function setup(options: { disabled?: boolean; onFailure?: (ip: string) => void; turnstile?: ConstructorParameters<typeof Auth>[0]['turnstile'] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'trip-auth-'));
   const store = openTripStore(join(dir, 'trips.sqlite'));
   const log = console.log; console.log = () => {};
@@ -166,5 +166,37 @@ test('failed login, setup-code and claim attempts are sent to the intrusion-prev
     assert.equal(failures.length, 3);
     assert.ok(failures.every(ip => ip === '127.0.0.1' || ip === '::ffff:127.0.0.1'));
     assert.equal(added.status, 201);
+  } finally { done(); }
+});
+
+test('Turnstile is required only while the configured security fail-over is active', async () => {
+  const checked: unknown[] = [];
+  const { call, auth, done } = await setup({ turnstile: {
+    siteKey: 'public-site-key', secret: 'private-secret',
+    required: async () => true,
+    verify: async (_request, secret, ip, token) => { checked.push({ secret, ip, token }); return token === 'valid-token' ? '' : 'That didn’t check out. Try again.'; },
+  } });
+  try {
+    assert.equal((await call('/api/auth/me')).body.turnstileSiteKey, 'public-site-key');
+    const missing = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    assert.equal(missing.status, 403);
+    assert.equal(missing.body.challenge, 'public-site-key');
+    const invalid = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode, turnstileToken: 'invalid' } });
+    assert.equal(invalid.status, 403);
+    const valid = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode, turnstileToken: 'valid-token' } });
+    assert.equal(valid.status, 201);
+    assert.equal(checked.length, 3);
+    assert.ok(checked.every((entry: any) => entry.secret === 'private-secret' && entry.ip === '127.0.0.1'));
+  } finally { done(); }
+});
+
+test('Turnstile is not requested when CrowdSec or Fail2Ban is healthy', async () => {
+  const { call, auth, done } = await setup({ turnstile: {
+    siteKey: 'public-site-key', secret: 'private-secret', required: async () => false,
+    verify: async () => { throw new Error('should not run'); },
+  } });
+  try {
+    const result = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    assert.equal(result.status, 201);
   } finally { done(); }
 });
