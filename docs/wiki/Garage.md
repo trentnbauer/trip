@@ -19,5 +19,6 @@ The initial integration exposes admin-only proxy endpoints:
 - `POST /api/admin/garage/test`: tests the key against Garage's car-list endpoint.
 - `GET /api/admin/garage/cars`: reads Garage's car list.
 - `GET /api/admin/garage/cars/:id`: reads one car and its associated records.
+- `GET /api/admin/garage/cars/:id/fuel-summary?units=km|mi`: calculates weighted fuel economy from consecutive full-tank fills and the last price paid per grade. Pass the Garage distance unit explicitly; the response includes the exact fill-up record IDs used.
 
 Trip sends the key only as `Authorization: Bearer` to the configured Garage address. Redirects are not followed. The client has an eight-second timeout and bounded response size. This first slice is read-only; it does not send odometer readings, fill-ups, or other changes back to Garage.
