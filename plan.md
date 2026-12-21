@@ -80,6 +80,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Include stored provider route geometry as GPX track segments (PR #103).
 - [x] Export scheduled stops to iCalendar, using timed or all-day events as appropriate (PR #104).
 - [x] Expose trip-wide and per-day visit progress through a read-only API (PR #106).
+- [x] Add a persistent trip preparation checklist API with completion state and item ordering (PR #105).
 - [x] Include the final return journey in persisted day schedule finish times (PR #107).
 - [x] Add a versioned portable JSON itinerary export with route and visit metadata (PR #108).
 - [x] Expand photography-interest discovery with photo-relevant OpenStreetMap place categories (PR #97).
@@ -92,7 +93,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 - [x] Add per-day stop visit tracking with timestamps and revision history (PR #89).
 - [x] Add visited/unvisited controls and trip progress summary to the map-first interface (PR #90).
-- [ ] Add a persistent trip preparation checklist API with completion state and item ordering (PR #105).
+
 
 ## 1. Product direction
 
