@@ -6,13 +6,14 @@ Admin settings requires an administrator session. Keep sign-in enabled when expo
 
 ## Sections
 
+- **People & roles:** view accounts, create member/admin accounts with one-time setup codes, change roles, regenerate a setup code, and remove another account. The last administrator and your own account cannot be removed accidentally.
 - **Maps & places:** the location search (Nominatim), places (Overpass) and routing (OSRM) servers, and the User-Agent that Nominatim and Overpass require.
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
 - **Security:** CrowdSec or Fail2Ban status, blocklists and the Turnstile fail-over.
 - **Cloudflare Tunnel:** token-only connector or API-managed tunnel, Access allowlist, DNS and ingress configuration. Secrets are write-only and encrypted in the database.
-
-Each service shows **On** or **Off**. A service that is only half set up (for example an AI address without a model) stays off, the page says why, and the other services keep working. **Test connection** asks the saved address for any answer and shows how long it took and the HTTP status. Any answer counts, even an error page, so it proves the server is reachable, not that a search will work.
-
+- **Backups:** inspect recent local backups, next scheduled run, retention and off-host copy status, or create a backup immediately. The schedule and retention policy remain environment-configured.
+- **Activity log:** review the latest 100 sign-ins, account changes, settings changes, IP bans and backup events. Secret values are not recorded.
+- **Env file:** enable and download a generated `trip.env` containing the current configuration. The switch requires a recent sign-in, is unavailable while `AUTH_DISABLE` is on, and can be locked off with `ALLOW_ENV_EXPORT=false`. Treat the downloaded file as a secret.
 ## The environment wins
 
 A setting also given as an environment variable (see [Environment variables](Environment-variables)) is shown locked, with the variable's name. The environment's value is used on every start, whatever was saved.
