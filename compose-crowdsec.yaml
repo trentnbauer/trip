@@ -4,7 +4,7 @@
 # Put the key it prints in .env as BOUNCER_KEY_trip, then run the first command again.
 services:
   app:
-    image: ${APP_IMAGE:-ghcr.io/trentnbauer/trip:latest}
+    image: ghcr.io/trentnbauer/trip:${TRIP_VER:-latest}
     init: true
     restart: unless-stopped
     stop_grace_period: 15s
@@ -14,13 +14,12 @@ services:
     security_opt: [no-new-privileges:true]
     ports:
       # This machine only by default. Keep sign-in on (AUTH_DISABLE=false) before using 0.0.0.0 (every interface).
-      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
+      - ${TRIP_PORT:-3000}:3000
     environment:
-      TZ: ${TZ:-Etc/UTC}
       BACKUP_DIR: /backups
       BACKUP_STATUS_DIR: /backup-status
       # Routing uses the osrm service below unless you set your own servers.
-      OSRM_BASE_URL: ${OSRM_BASE_URL:-http://osrm:5000}
+      OSRM_BASE_URL: http://osrm:5000
       CROWDSEC_LAPI_URL: http://crowdsec:8080
       CROWDSEC_LOG_FILE: /crowdsec-logs/auth.log
       CROWDSEC_MACHINE_FILE: /crowdsec-logs/machine.json
@@ -42,7 +41,7 @@ services:
 
   backup:
     # Runs the same image as the app, sharing only its database and backup volumes.
-    image: ${APP_IMAGE:-ghcr.io/trentnbauer/trip:latest}
+    image: ghcr.io/trentnbauer/trip:${TRIP_VER:-latest}
     init: true
     restart: unless-stopped
     stop_grace_period: 15s
@@ -53,7 +52,6 @@ services:
     network_mode: none
     command: ["node", "scripts/trip-db-scheduler.ts"]
     environment:
-      TZ: ${TZ:-Etc/UTC}
       DATA_DIR: /data
       BACKUP_DIR: /backups
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
@@ -76,8 +74,11 @@ services:
     # Road routing for driving times, route lines and turn-by-turn. On first start it downloads OSRM_REGION
     # from Geofabrik and prepares it (Australia: about 1 GB to download, several GB of memory and up to an hour),
     # then answers on http://osrm:5000 inside the stack only. OSRM_REGION=off turns it off.
-    image: ${OSRM_IMAGE:-ghcr.io/project-osrm/osrm-backend:v6.0.0}
+    image: ghcr.io/project-osrm/osrm-backend:${OSRM_VER:-v6.0.0}
     init: true
+    env_file:
+      - path: .env
+        required: false
     restart: unless-stopped
     stop_grace_period: 15s
     read_only: true
@@ -160,7 +161,7 @@ services:
       - ./rclone-config:/config/rclone
 
   crowdsec:
-    image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.2}
+    image: crowdsecurity/crowdsec:${CROWDSEC_VER:-v1.8.2}
     restart: unless-stopped
     # Trip puts its CrowdSec files in the shared volume at start. start.sh installs them, makes Trip a machine login, then starts CrowdSec.
     entrypoint: ["/bin/bash", "/var/log/trip/config/start.sh"]
