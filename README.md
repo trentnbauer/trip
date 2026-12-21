@@ -1,8 +1,32 @@
-# trip
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.svg">
+    <img alt="Trip: plan a road trip on a map, then keep a record of the drive" src="docs/readme/hero-light.svg" width="100%">
+  </picture>
+</p>
 
-A self-hosted road trip planner: plan the days and stops on a map, then keep a record of the drive.
+<br>
 
-**[Live demo](https://trentnbauer.github.io/trip/)** · **[Documentation](../../wiki)**
+<p align="center">
+  <a href="https://trentnbauer.github.io/trip/"><b>Live demo</b></a> ·
+  <a href="../../wiki">Documentation</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#why-trip">Why Trip?</a>
+</p>
+
+<p align="center"><sub>This project is coded by AI.</sub></p>
+
+<br>
+
+- **Plan on the map:** Days and stops on one map, with driving times and route lines between them, places along the way (lookouts, beaches, cafés, stays) and a weather forecast for each day.
+- **AI ideas:** Ask for a day's itinerary and get real places to choose from, scheduled around your meal times.
+- **On the road:** Today shows the next stop and when to leave; driving mode navigates or points a compass at it; send the whole trip to Google Maps.
+- **Fuel and your car:** Fuel cost and range warnings from your vehicle's economy, with cars and their fuel economy imported from [Garage](https://github.com/trentnbauer/Garage).
+- **Checklists:** A packing and pre-trip checklist for each trip.
+- **Memories:** Photos placed on the route by when they were taken, a journal for each day, what you spent, and a page to keep or share once you're home.
+- **Sharing:** Invite people to plan with you, or share a read-only link that stops working on a date you choose.
+- **Your data:** Self-hosted, with backups; export to GPX, KML, iCal, JSON or Google My Maps, and keep a trip offline on your phone.
+- **Security:** Built-in Cloudflare tunnel, CrowdSec or Fail2Ban support, Turnstile, and roles for everyone.
 
 ## Quick start
 
@@ -16,27 +40,38 @@ Then open http://localhost:3000.
 
 ## Screenshots
 
-![Trip overview](docs/screenshots/dashboard.webp)
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/dashboard.webp" alt="Your trips"><br><br><sub><b>Your trips</b></sub><br><br></td>
+    <td width="50%"><img src="docs/screenshots/planner.webp" alt="The planner"><br><br><sub><b>The planner</b>: days and stops on the map</sub><br><br></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/stop-details.webp" alt="Stop details"><br><br><sub><b>Stop details</b></sub><br><br></td>
+    <td width="50%"><img src="docs/screenshots/finished-trip.webp" alt="A finished trip"><br><br><sub><b>A finished trip</b></sub><br><br></td>
+  </tr>
+</table>
 
-![Planner](docs/screenshots/planner.webp)
+<br>
 
-![Stop details](docs/screenshots/stop-details.webp)
+<p align="center"><img src="docs/screenshots/planner-dark.webp" alt="The planner in the dark theme" width="100%"><br><br><sub><b>The planner</b> in the dark theme</sub></p>
 
-![Finished trip](docs/screenshots/finished-trip.webp)
+<br>
 
-<details>
-<summary>More screenshots: themes, phone layout and drawers</summary>
+<p align="center"><a href="../../wiki"><b>Explore the documentation →</b></a></p>
 
-![Planner — dark theme](docs/screenshots/planner-dark.webp)
+<br>
 
-![Planner — mobile](docs/screenshots/planner-mobile.webp)
+## Why Trip?
 
-![Export drawer — light theme](docs/screenshots/export-drawer.webp)
+Most trip planners stop when you leave the driveway, and most travel journals start when you get home. Trip covers both, for road trips.
 
-![Export drawer — dark theme](docs/screenshots/export-drawer-dark.webp)
+- **Built for driving:** Days are legs of a drive, with real routes, driving times, fuel and range, not a list of attractions.
+- **Plan, drive, remember:** The same trip goes from a plan, to Today and driving mode on the road, to a journal with your photos and costs.
+- **Places, not guesses:** Stops come from searches for real places, and AI ideas only suggest places it found nearby.
+- **Self-hosted:** Your trips, photos and location history stay on your server.
 
-![Checklist drawer — light theme](docs/screenshots/checklist-drawer.webp)
+## Trip's gaps
 
-![Checklist drawer — dark theme](docs/screenshots/checklist-drawer-dark.webp)
-
-</details>
+- A native phone app: Trip is a web app with a phone layout.
+- Languages: translation-ready, but only English so far.
+- Garage: Trip reads cars and fuel economy so far; sending readings and fill-ups back is still to come.

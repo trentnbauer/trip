@@ -37,7 +37,7 @@ All of these, not a subset:
 ## Documentation
 
 - The wiki is published from `docs/wiki/` on every merge to `main`, replacing the wiki's contents. Update the relevant page in the same pull request; add new pages to `Home.md` and `_Sidebar.md`. Never edit the wiki on GitHub.
-- **Keep `README.md` very simple:** the name, one sentence, the demo and wiki links, the three-command quick start, and 3 to 5 screenshots. Don't add sections, badges, feature lists, settings or troubleshooting: those go in the wiki. Change the README only if the name, the sentence, the links, the quick start or the screenshots change.
+- **`README.md` follows Garage's README layout:** a light and dark hero image (`docs/readme/`), a row of links (demo, wiki, quick start, why), the "coded by AI" line, one short list of features (a line each), the three-command quick start, a grid of 4 screenshots plus one wide one, a short "Why Trip?" and "Trip's gaps". Settings, how-tos and troubleshooting go in the wiki. Keep the feature list and gaps true when a feature lands.
 - **README screenshots** show the home page and the screens people use most often, never rare ones such as onboarding, sign-in or setup. Take them from the Pages demo, keep them in `docs/screenshots/`, and retake any that a UI change makes out of date.
 - A new or changed environment variable is added to all of these in the same pull request:
   - the wiki's *Environment variables* page;
