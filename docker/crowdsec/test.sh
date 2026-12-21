@@ -54,6 +54,20 @@ assert.equal(alert?.ip, '203.0.113.9', 'Admin status must be able to read the la
 cs.event('198.51.100.4', 'trip_auth_failed');
 await new Promise(resolve => setTimeout(resolve, 5000));
 assert.equal(await cs.decision('198.51.100.4'), false, 'a single failed sign-in must not trigger a ban');
-console.log('ok: CrowdSec parsed Trip auth events, banned repeated failures, and accepted machine add/remove');
+for (const [ip, type, scenario] of [
+  ['198.51.100.10', 'trip_http_flood', 'trip/http-flood'],
+  ['198.51.100.11', 'trip_http_probe', 'trip/http-probe'],
+]) {
+  cs.event(ip, type);
+  let signalBanned = false;
+  for (let attempt = 0; attempt < 15 && !signalBanned; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    signalBanned = await cs.decision(ip);
+  }
+  assert.equal(signalBanned, true, `real CrowdSec engine must enforce ${scenario} signals`);
+  const signalAlert = await cs.lastAlert(scenario);
+  assert.equal(signalAlert?.ip, ip, `Admin status must read the ${scenario} alert`);
+}
+console.log('ok: CrowdSec parsed Trip auth, flood and probe events and accepted machine add/remove');
 NODE
 cs cscli metrics show acquisition 2>/dev/null | grep -q "file:/var/log/trip/auth.log" || fail "CrowdSec is not acquiring Trip's auth log"

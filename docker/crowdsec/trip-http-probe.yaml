@@ -1,0 +1,9 @@
+type: trigger
+name: trip/http-probe
+description: Trip detected repeated requests to common secret and software probe paths
+filter: "evt.Meta.log_type == 'trip_http_probe' && evt.Meta.source_ip != ''"
+groupby: evt.Meta.source_ip
+labels:
+  service: http
+  type: scan
+  remediation: true

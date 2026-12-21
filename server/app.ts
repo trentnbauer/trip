@@ -43,6 +43,7 @@ export interface SecurityProtection {
   ipOf(req: IncomingMessage): string;
   blocked(ip: string): Promise<boolean>;
   failure(ip: string): void;
+  signal?(ip: string, type: SecuritySignalType): void;
 }
 
 export interface AppOptions {
@@ -57,6 +58,7 @@ export interface AppOptions {
   /** Sign-in. Without it every route is open (tests that don't need accounts). */
   auth?: Auth;
   security?: SecurityProtection;
+  securitySignals?: SecuritySignalObserver;
   securityAdmin?: SecurityAdminService;
   tunnelAdmin?: TunnelAdminService;
   garageAdmin?: GarageAdminService;
@@ -91,6 +93,12 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     if (!admin && ip && await options.security.blocked(ip)) {
       res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address is temporarily blocked.') }));
       return;
+    }
+    if (!admin && ip && options.securitySignals && options.security.signal) {
+      res.once('finish', () => {
+        const events = options.securitySignals?.observe({ ip, method: req.method || 'GET', path, statusCode: res.statusCode }) ?? [];
+        for (const event of events) options.security?.signal?.(ip, event);
+      });
     }
   }
   if (req.method === 'GET' || req.method === 'HEAD') {
