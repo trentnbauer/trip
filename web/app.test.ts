@@ -314,3 +314,21 @@ test('today view keeps planned times, and a late start moves later stops but nev
   // At 12:40, c can only be reached at 14:40.
   assert.deepEqual(times(760).slice(1).map((t: any) => [t.arrive, t.late]), [[820, true], [910, true]]);
 });
+
+test('offline trip keeps the tiles under the route, with no gaps, and the area around stops', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf('function tileXY('), end = source.indexOf('async function saveOffline(');
+  const ctx: Record<string, unknown> = {};
+  runInNewContext(source.slice(start, end) + ';this.routeTiles=routeTiles;this.tileXY=tileXY;', ctx);
+  const routeTiles = ctx.routeTiles as (p: number[][][], s: number[][], m: number) => string[];
+  // Melbourne (144.96, -37.81) at zoom 10 is OSM tile 924/628.
+  assert.deepEqual([...(ctx.tileXY as Function)(-37.81, 144.96, 10)].map(Math.floor), [924, 628]);
+  const tiles = routeTiles([[[-37.81, 144.96], [-38.38, 142.48]]], [[-38.38, 142.48]], 5000);
+  const z13 = tiles.filter((t) => t.startsWith('13/')).map((t) => t.split('/').map(Number));
+  const xs = [...new Set(z13.map((t) => t[1]))].sort((a, b) => a - b);
+  assert.equal(xs.length, xs[xs.length - 1] - xs[0] + 1, 'every column along a 220 km leg is there');
+  assert.equal(tiles.filter((t) => t.startsWith('15/')).length, 9);
+  assert.equal(new Set(tiles).size, tiles.length);
+  assert.equal(routeTiles([[[-37.81, 144.96], [-38.38, 142.48]]], [], 10).length, 10, 'capped');
+  assert.ok(routeTiles([[[-37.81, 144.96], [-38.38, 142.48]]], [], 10).every((t) => t.startsWith('6/') || t.startsWith('7/') || t.startsWith('8/') || t.startsWith('9/')), 'low zooms are kept first');
+});

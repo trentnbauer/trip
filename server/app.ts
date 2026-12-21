@@ -128,11 +128,12 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
       '/styles.css': { file: '../web/styles.css', type: 'text/css; charset=utf-8' },
       '/admin-panels.js': { file: '../web/src/admin-panels.js', type: 'text/javascript; charset=utf-8' },
       '/admin-panels.css': { file: '../web/src/admin-panels.css', type: 'text/css; charset=utf-8' },
+      '/sw.js': { file: '../web/sw.js', type: 'text/javascript; charset=utf-8' },
     };
     const asset = assets[path];
     if (asset) {
       const content = readFileSync(new URL(asset.file, import.meta.url));
-      res.writeHead(200, { 'content-type': asset.type, 'cache-control': path === '/' ? 'no-cache' : 'public, max-age=3600', 'content-length': content.byteLength });
+      res.writeHead(200, { 'content-type': asset.type, 'cache-control': path === '/' || path === '/sw.js' ? 'no-cache' : 'public, max-age=3600', 'content-length': content.byteLength });
       res.end(req.method === 'HEAD' ? undefined : content);
       return;
     }

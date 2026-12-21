@@ -43,7 +43,10 @@ test('serves browser assets with their content types', async () => {
   assert.match(adminPanels.headers.get('content-type') || '', /javascript/);
   const adminStyles = await fetch(origin + '/admin-panels.css');
   assert.equal(adminStyles.status, 200);
-  assert.match(adminStyles.headers.get('content-type') || '', /text\/css/);
+  assert.match(adminStyles.headers.get('content-type') || '', /text\/css/);  const worker = await fetch(origin + '/sw.js');
+  assert.equal(worker.status, 200);
+  assert.match(worker.headers.get('content-type') || '', /javascript/);
+  assert.equal(worker.headers.get('cache-control'), 'no-cache', 'a new worker is picked up at once');
 });
 
 test('keeps the health endpoint independent of the web app', async () => {
