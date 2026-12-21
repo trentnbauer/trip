@@ -378,11 +378,11 @@ function importGarageVehicles(){
 // Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
 const ADMIN_SECTIONS=[['people','People & roles'],['maps','Maps & places'],['ai','AI ideas'],['security','Security'],['tunnel','Cloudflare Tunnel'],['env','Env file']];
 const ADMIN_CARDS={maps:[['NOMINATIM_BASE_URL','Location search','Finds start points, destinations and stops by name. Nominatim-compatible.','geocoding'],['OVERPASS_ENDPOINT','Places','Lookouts, beaches, cafés and stays near the route, from OpenStreetMap via Overpass.','places'],['OSRM_BASE_URL','Routing','Driving times, distances and route lines between stops. OSRM-compatible. Off: legs show as straight-line estimates.','routing']]};
-const adminState={section:'people',data:null,users:[],newCode:null,tests:{},security:null,securityTest:null,tunnel:null,env:null};
+const adminState={serverDrafts:{},section:'people',data:null,users:[],newCode:null,tests:{},security:null,securityTest:null,tunnel:null,env:null};
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
 async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security,adminState.tunnel,adminState.env]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status'),api('/api/admin/tunnel'),api('/api/admin/env')]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
-async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();toast('Saved');}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);}}
+async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
 function renderAdmin(){
   const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
   const lock=v=>v.locked?'<p class="lock-note">🔒 '+esc(tl('Set by {key}. The environment wins on restart.',{key:v.key}))+'</p>':'';
@@ -390,8 +390,15 @@ function renderAdmin(){
   const status=on=>'<span class="status-pill '+(on?'on':'off')+'">'+esc(on?tl('On'):tl('Off'))+'</span>';
   const testText=t=>t.ok?tl('Answering · {ms} ms (HTTP {status})',{ms:t.ms,status:t.status}):t.error;
   const testLine=key=>{const t=adminState.tests[key];if(!t)return '';if(t.servers?.length>1)return '<ul class="hint test-result server-tests">'+t.servers.map(x=>'<li><span class="mono">'+esc(x.url)+'</span> · '+esc(testText(x))+'</li>').join('')+'</ul>';return '<p class="hint test-result">'+esc(t.pending?tl('Testing…'):testText(t))+'</p>';};
-  // Map servers: one per line, tried in order until one answers.
-  const servers=v=>'<label class="admin-field"><span class="label">'+esc(tl('Servers, one per line. The next is tried when one doesn\'t answer.'))+'</span><textarea class="set-field mono server-list" data-admin="'+v.key+'" rows="'+Math.max(2,(v.value||'').split(',').length+1)+'" placeholder="https://"'+(v.locked?' disabled':'')+' spellcheck="false" autocomplete="off">'+esc((v.value||'').split(',').join('\n'))+'</textarea></label>'+lock(v)+'<p class="form-error" data-error="'+v.key+'"></p>';
+  // Map servers: one row each, tried in order until one answers. A new row stays here until it has an address.
+  const serverRow=(v,url,i)=>{const t=adminState.tests[v.key],r=t?.servers?.find(x=>x.url===url)||(t&&!t.servers&&i===0?t:null);
+    return '<div class="server-row"><input class="set-field mono" data-server="'+v.key+'" data-index="'+i+'" value="'+esc(url)+'" placeholder="https://" aria-label="'+esc(tl('Server {n}',{n:i+1}))+'"'+(v.locked?' disabled':'')+' spellcheck="false" autocomplete="off">'
+      +(url&&v.set?'<button type="button" class="pill-button" data-test="'+v.key+'">'+esc(tl('Test'))+'</button>':'')
+      +(v.locked?'':'<button type="button" class="mini-button danger" data-server-remove="'+v.key+'" data-index="'+i+'" aria-label="'+esc(tl('Remove server {n}',{n:i+1}))+'">✕</button>')
+      +(t?.pending?'<p class="hint test-result">'+esc(tl('Testing…'))+'</p>':r?'<p class="hint test-result">'+esc(testText(r))+'</p>':'')+'</div>';};
+  const serverList=v=>{const list=adminState.serverDrafts[v.key]??(v.value?v.value.split(','):[]);
+    return '<span class="label">'+esc(tl('Servers, tried in order. The next is used when one doesn\'t answer.'))+'</span><div class="server-rows">'+(list.length?list.map((u,i)=>serverRow(v,u,i)).join(''):'<p class="muted">'+esc(tl('No servers yet.'))+'</p>')+'</div>'
+      +(v.locked?'':'<button type="button" class="pill-button" data-server-add="'+v.key+'">'+esc(tl('＋ Add server'))+'</button>')+lock(v)+'<p class="form-error" data-error="'+v.key+'"></p>';};
   const testButton=v=>v.set?'<button type="button" class="pill-button" data-test="'+v.key+'">'+esc(tl('Test connection'))+'</button>':'';
   const card=(title,hint,on,body)=>'<section class="set-card"><div class="card-top"><h3>'+esc(tl(title))+'</h3>'+status(on)+'</div><p class="hint">'+esc(tl(hint))+'</p>'+body+'</section>';
   let html='';
@@ -402,7 +409,7 @@ function renderAdmin(){
     html+='<section class="set-card"><h3>'+esc(tl('Add a person'))+'</h3><p class="hint">'+esc(tl('Members plan trips. Admins also change these settings and manage people.'))+'</p><form id="person-add" class="person-add"><input class="set-field" name="name" maxlength="60" required placeholder="'+esc(tl('Name'))+'" aria-label="'+esc(tl('Name'))+'"><select class="set-field" name="role" aria-label="'+esc(tl('Role'))+'"><option value="member">'+esc(tl('Member'))+'</option><option value="admin">'+esc(tl('Admin'))+'</option></select><button class="primary-button">'+esc(tl('Add'))+'</button></form><p class="form-error" id="person-error"></p></section>';
     html+='<section class="set-card"><h3>'+esc(tl('People'))+'</h3>'+adminState.users.map(u=>{const self=u.id===me.user?.id;return '<div class="set-row person-row"><div>'+esc(u.name)+(self?' <span class="hint">'+esc(tl('(you)'))+'</span>':'')+(u.setupPending?'<div class="hint">'+esc(tl('Waiting to set a password'))+'</div>':'')+'</div><div class="person-actions"><select class="set-field" data-role="'+esc(u.id)+'" aria-label="'+esc(tl('Role for {name}',{name:u.name}))+'"'+(self?' disabled':'')+'><option value="member"'+(u.role==='member'?' selected':'')+'>'+esc(tl('Member'))+'</option><option value="admin"'+(u.role==='admin'?' selected':'')+'>'+esc(tl('Admin'))+'</option></select>'+(self?'':'<button type="button" class="pill-button" data-code="'+esc(u.id)+'">'+esc(tl('New setup code'))+'</button><button type="button" class="mini-button danger" data-remove="'+esc(u.id)+'"><span aria-label="'+esc(tl('Warning'))+'">⚠</span> '+esc(tl('Remove'))+'</button>')+'</div></div>';}).join('')+'</section>';
   }else if(adminState.section==='maps'){
-    html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,d.providers[provider],servers(s[key])+testButton(s[key])+testLine(key))).join('');
+    html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,d.providers[provider],serverList(s[key]))).join('');
     html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
   }else if(adminState.section==='security'){
      const sec=adminState.security||{provider:'off'},crowd=sec.provider==='crowdsec',fail=sec.provider==='fail2ban';
@@ -477,6 +484,11 @@ function renderAdmin(){
   $('tunnel-test')?.addEventListener('click',async()=>{const b=$('tunnel-test');b.disabled=true;try{const result=await api('/api/admin/tunnel/test',{method:'POST'});$('tunnel-error').textContent=result.ok?'Cloudflare API token and account are valid.':result.error;}catch(err){$('tunnel-error').textContent=err.message;}finally{b.disabled=false;}});
   $('env-toggle')?.addEventListener('click',async()=>{try{await api('/api/admin/env/export',json('PUT',{enabled:!adminState.env.enabled}));adminState.env=await api('/api/admin/env');renderAdmin();}catch(err){$('env-error').textContent=err.message;}});
   $('tunnel-refresh')?.addEventListener('click',async()=>{try{adminState.tunnel=await api('/api/admin/tunnel');renderAdmin();}catch(err){toast(err.message);}});
+  const serverValues=key=>[...$('admin-body').querySelectorAll('[data-server="'+key+'"]')].map(i=>i.value.trim());
+  const saveServers=async(key,list)=>{adminState.serverDrafts[key]=list;const filled=list.filter(Boolean);if(!await saveAdmin({[key]:filled.join(',')||null},$('admin-body').querySelector('[data-error="'+key+'"]')))return;if(!list.some(x=>!x))delete adminState.serverDrafts[key];renderAdmin();};
+  $('admin-body').querySelectorAll('[data-server]').forEach(i=>i.addEventListener('change',()=>saveServers(i.dataset.server,serverValues(i.dataset.server))));
+  $('admin-body').querySelectorAll('[data-server-remove]').forEach(b=>b.addEventListener('click',()=>{const key=b.dataset.serverRemove,list=serverValues(key);list.splice(Number(b.dataset.index),1);saveServers(key,list);}));
+  $('admin-body').querySelectorAll('[data-server-add]').forEach(b=>b.addEventListener('click',()=>{const key=b.dataset.serverAdd;adminState.serverDrafts[key]=[...serverValues(key),''];renderAdmin();[...$('admin-body').querySelectorAll('[data-server="'+key+'"]')].pop()?.focus();}));
   $('admin-body').querySelectorAll('[data-test]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.test;adminState.tests[key]={pending:true};renderAdmin();try{adminState.tests[key]=await api('/api/admin/settings/'+key+'/test',{method:'POST'});}catch(err){adminState.tests[key]={error:err.message};}renderAdmin();}));
   const users=async()=>{({users:adminState.users}=await api('/api/admin/users'));renderAdmin();};
   const personName=id=>adminState.users.find(u=>u.id===id)?.name||'';
