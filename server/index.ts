@@ -14,7 +14,7 @@ const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
 const tripStore = openTripStore();
 const settings = new SettingsService(tripStore, process.env, createSecretBox());
-const tunnel = new TunnelManager(() => settings.effective());
+const tunnel = new TunnelManager(() => settings.effective(), host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
 const crowdsecEnabled = !envBool(process.env.CROWDSEC_DISABLE) && !!process.env.CROWDSEC_LAPI_URL?.trim() && !!process.env.BOUNCER_KEY_trip?.trim();
 const fail2banEnabled = !envBool(process.env.FAIL2BAN_DISABLE) && !!process.env.FAIL2BAN_DIR?.trim();
 if (crowdsecEnabled && fail2banEnabled) console.warn('Trip: CrowdSec and Fail2Ban are both configured; CrowdSec takes precedence.');
