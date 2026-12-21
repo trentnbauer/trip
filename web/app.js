@@ -612,6 +612,25 @@ function editStop(id){const found=findStop(id);if(found)openStopEditor(found.ent
 // What the stop keeps from a searched place, and when it was looked up.
 function placeDetails(p,metadata){const verifiedAt=p.source?.verifiedAt||metadata?.retrievedAt;return {...(p.address?{address:p.address}:{}),...(p.website?{website:p.website}:{}),...(p.openingHours?.length?{openingHours:p.openingHours}:{}),source:{provider:p.source?.provider||metadata?.provider||'unknown',...(p.source?.providerPlaceId?{providerPlaceId:p.source.providerPlaceId}:{}),...(verifiedAt?{verifiedAt}:{})}};}
 const providerNames={overpass:'OpenStreetMap (Overpass)',nominatim:'OpenStreetMap (Nominatim)'};
+// When the sun crosses altitude h (degrees) on a date at a place: the standard sunrise equation, good to about a minute.
+// Returns [rising, setting] as Dates, or null when the sun stays above or below h all day (polar summer or winter).
+function sunCrossing(date,lat,lon,h){
+  const r=Math.PI/180,[y,m,d]=date.split('-').map(Number);
+  const n=Math.round(Date.UTC(y,m-1,d,12)/864e5+2440587.5-2451545),j=n-lon/360;
+  const M=(357.5291+0.98560028*j)%360,C=1.9148*Math.sin(M*r)+0.02*Math.sin(2*M*r)+0.0003*Math.sin(3*M*r);
+  const lam=(M+C+180+102.9372)%360,transit=2451545+j+0.0053*Math.sin(M*r)-0.0069*Math.sin(2*lam*r);
+  const dec=Math.asin(Math.sin(lam*r)*Math.sin(23.4397*r)),cw=(Math.sin(h*r)-Math.sin(lat*r)*Math.sin(dec))/(Math.cos(lat*r)*Math.cos(dec));
+  if(Math.abs(cw)>1)return null;
+  const w=Math.acos(cw)/r/360,toDate=jd=>new Date((jd-2440587.5)*864e5);
+  return [toDate(transit-w),toDate(transit+w)];
+}
+// Golden hour here is the sun between the horizon and 6° up. shortcut: times show in the device's time zone, not the stop's.
+function sunTimes(date,location){
+  const sun=sunCrossing(date,location.latitude,location.longitude,-0.833),gold=sunCrossing(date,location.latitude,location.longitude,6);
+  if(!sun)return '';
+  const t=x=>x.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  return gold?tl('Sunrise {rise}, golden light until {morning}. Golden hour from {evening}, sunset {set}.',{rise:t(sun[0]),morning:t(gold[0]),evening:t(gold[1]),set:t(sun[1])}):tl('Sunrise {rise}, sunset {set}. The sun stays low all day.',{rise:t(sun[0]),set:t(sun[1])});
+}
 function stopDetailsHtml(stop,association,day){
   const d=stop.details||{},src=d.source;
   const checked=src?.verifiedAt?new Date(src.verifiedAt).toLocaleDateString():'';
@@ -620,6 +639,7 @@ function stopDetailsHtml(stop,association,day){
   const origin={manual:'Added by hand',generated:'Suggested by AI ideas',imported:'Imported'}[stop.origin]||'Added by hand';
   return '<p class="muted">'+esc(iconFor[stop.category]||'•')+' '+esc(tl(categories[stop.category]||stop.category))+' · '+esc(tl('{minutes} min visit',{minutes:stop.durationMinutes}))+'</p><dl class="stop-details">'
     +row('When',esc(when))
+    +(stop.category==='photography'&&day.date&&sunTimes(day.date,stop.location)?row('Light',esc(sunTimes(day.date,stop.location))):'')
     +row('Address',esc(d.address||stop.location.label))
     +row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>'):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>')
     +(d.website?row('Website','<a href="'+esc(d.website)+'" target="_blank" rel="noopener noreferrer">'+esc(d.website.replace(/^https?:\/\//,''))+'</a>'):'')
