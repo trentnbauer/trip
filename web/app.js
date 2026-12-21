@@ -376,7 +376,54 @@ function openTripSettings(){
   });
 }
 async function duplicateTrip(){if(!state.trip)return;const sourceId=state.trip.id;const result=await api('/api/trips/'+encodeURIComponent(sourceId)+'/duplicate',json('POST',{}));state.trip=result.trip;await loadTrips();toast('Trip duplicated');}
-function openNewTrip(){openEditor('New trip',[{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend'},{name:'startLabel',label:'Starting location',required:true,placeholder:'Town or address',full:true},{name:'latitude',label:'Start latitude',required:true,type:'number',step:'any',placeholder:'-37.8136'},{name:'longitude',label:'Start longitude',required:true,type:'number',step:'any',placeholder:'144.9631'}],async v=>{const trip=await api('/api/trips',json('POST',{name:v.name,startLocation:{label:v.startLabel,latitude:Number(v.latitude),longitude:Number(v.longitude)},preferences:newTripPreferences()}));await api('/api/trips/'+encodeURIComponent(trip.trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));await loadTrips();toast('Trip created');});}
+// A place field: search by name with the geocoding service, or type coordinates when it isn't set up or can't find the place.
+function placePickerHtml(key,label,required){
+  return '<div class="field full place-picker" data-picker="'+key+'"><label for="pp-'+key+'">'+esc(tl(label))+(required?' *':'')+'</label>'
+    +'<div class="place-search-row"><input id="pp-'+key+'" type="search" placeholder="'+esc(tl('Town, address or landmark'))+'" autocomplete="off"><button type="button" class="secondary-button" data-pick-search>'+esc(tl('Search'))+'</button></div>'
+    +'<div class="place-search-results" data-pick-results></div><p class="pick-chosen" data-pick-chosen></p>'
+    +'<details class="pick-manual"><summary>'+esc(tl('Enter coordinates instead'))+'</summary><div class="pick-coords"><input type="number" step="any" min="-90" max="90" data-pick-lat placeholder="'+esc(tl('Latitude'))+'" aria-label="'+esc(tl('Latitude'))+'"><input type="number" step="any" min="-180" max="180" data-pick-lng placeholder="'+esc(tl('Longitude'))+'" aria-label="'+esc(tl('Longitude'))+'"></div></details></div>';
+}
+/** Wires a picker; returns a function giving the chosen Location, null when empty, or undefined when text was typed but nothing chosen. */
+function bindPlacePicker(key){
+  const root=document.querySelector('[data-picker="'+key+'"]'),query=$('pp-'+key),button=root.querySelector('[data-pick-search]'),results=root.querySelector('[data-pick-results]'),chosen=root.querySelector('[data-pick-chosen]'),lat=root.querySelector('[data-pick-lat]'),lng=root.querySelector('[data-pick-lng]');
+  let picked=null;
+  const show=()=>{chosen.textContent=picked?'✓ '+picked.label:'';};
+  const search=async()=>{
+    const text=query.value.trim();if(!text)return;
+    button.disabled=true;results.innerHTML='<p class="muted">'+esc(tl('Searching…'))+'</p>';
+    try{
+      const locations=(await api('/api/providers/geocode',json('POST',{query:text,limit:6}))).data||[];
+      results.innerHTML=locations.length?locations.map((l,i)=>'<button type="button" class="place-result" data-index="'+i+'"><strong>'+esc(l.label)+'</strong><span>'+Number(l.latitude).toFixed(4)+', '+Number(l.longitude).toFixed(4)+'</span></button>').join(''):'<p class="muted">'+esc(tl('No matching places. Try a nearby town, or enter coordinates.'))+'</p>';
+      results.querySelectorAll('[data-index]').forEach(b=>b.addEventListener('click',()=>{picked=locations[Number(b.dataset.index)];lat.value='';lng.value='';results.innerHTML='';show();}));
+    }catch(err){results.innerHTML='<p class="form-error">'+esc(err.message)+'</p>';root.querySelector('details').open=true;}
+    finally{button.disabled=false;}
+  };
+  button.addEventListener('click',search);
+  query.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search();}});
+  for(const input of [lat,lng])input.addEventListener('input',()=>{picked=null;show();});
+  return ()=>{
+    if(picked)return {label:picked.label,latitude:picked.latitude,longitude:picked.longitude,...(picked.providerPlaceId?{providerPlaceId:picked.providerPlaceId}:{})};
+    if(lat.value!==''&&lng.value!=='')return {label:query.value.trim()||tl('Pinned location'),latitude:Number(lat.value),longitude:Number(lng.value)};
+    return query.value.trim()?undefined:null;
+  };
+}
+const addDays=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
+function openNewTrip(){
+  const html=fields([{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend',full:true},{name:'startDate',label:'Start date',type:'date'},{name:'endDate',label:'End date',type:'date'}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
+  openEditor('New trip',[],async v=>{
+    const startLocation=getStart(),endLocation=getEnd();
+    if(!startLocation)throw new Error(tl('Choose the starting place from the search results, or enter its coordinates.'));
+    if(endLocation===undefined)throw new Error(tl('Choose the destination from the search results, or clear it.'));
+    if(v.startDate&&v.endDate&&v.endDate<v.startDate)throw new Error(tl('The end date is before the start date.'));
+    const dates=v.startDate&&v.endDate?Array.from({length:Math.round((Date.parse(v.endDate)-Date.parse(v.startDate))/864e5)+1},(_,i)=>addDays(v.startDate,i)):[v.startDate||undefined];
+    if(dates.length>60)throw new Error(tl('Plan up to 60 days at a time.'));
+    const {trip}=await api('/api/trips',json('POST',{name:v.name,...(v.startDate?{startDate:v.startDate}:{}),...(v.endDate?{endDate:v.endDate}:{}),startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
+    for(const [i,date] of dates.entries())await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:i+1,...(date?{date}:{}),notes:''}));
+    state.trip=trip;await loadTrips();toast('Trip created');
+  },html);
+  const getStart=bindPlacePicker('start'),getEnd=bindPlacePicker('end');
+  $('f-name').focus();
+}
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
 function openStopEditor(existing,dayId,coords){
   const day=state.days.find(d=>d.id===dayId)||dayForNewStop();
