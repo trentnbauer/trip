@@ -90,13 +90,13 @@ services:
         attempt="$(date -u +%Y-%m-%dT%H:%M:%SZ)";
         last_success="$(sed -n 's/^lastSuccessAt=//p' /status/remote-copy-status 2>/dev/null || true)";
         if rclone copy /backups trip-remote:trip-backups --config /config/rclone/rclone.conf --include "trip-*.sqlite" --log-level INFO; then
-          state=success; last_success="$attempt"; echo "Remote backup copy completed";
+          state=success; last_success="$$attempt"; echo "Remote backup copy completed";
         else
           state=failed; echo "Remote backup copy failed; retrying in one hour" >&2;
         fi;
         tmp=/status/remote-copy-status.tmp;
-        { printf 'status=%s\nlastAttemptAt=%s\n' "$state" "$attempt"; if [ -n "$last_success" ]; then printf 'lastSuccessAt=%s\n' "$last_success"; fi; } > "$tmp";
-        mv "$tmp" /status/remote-copy-status;
+        { printf 'status=%s\nlastAttemptAt=%s\n' "$$state" "$$attempt"; if [ -n "$$last_success" ]; then printf 'lastSuccessAt=%s\n' "$$last_success"; fi; } > "$$tmp";
+        mv "$$tmp" /status/remote-copy-status;
         sleep 3600;
       done
     init: true
