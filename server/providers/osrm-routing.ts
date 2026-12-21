@@ -67,7 +67,12 @@ function parseRoute(value: unknown): { distanceMetres: number; durationSeconds: 
   return { distanceMetres: route.distance, durationSeconds: route.duration, geometry: route.geometry };
 }
 
-/** OSRM cannot guarantee toll avoidance or road-surface constraints; those requests are rejected. */
+/** A server whose profile can't exclude tolls answers 400 to exclude=toll (the bundled car profile can). */
+function tollsUnsupported(response: Response, options: RouteOptions): void {
+  if (options.avoidTolls && response.status === 400) throw new UnsupportedProviderCapabilityError('The configured OSRM profile cannot exclude toll roads.');
+}
+
+/** Tolls are left out with exclude=toll. OSRM cannot follow road-surface preferences; those requests are rejected. */
 export class OsrmRoutingProvider implements RoutingProvider {
   private readonly baseUrl: URL;
   private readonly providerName: string;
@@ -89,7 +94,6 @@ export class OsrmRoutingProvider implements RoutingProvider {
   async route(from: Location, to: Location, options: RouteOptions): Promise<ProviderResponse<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>> {
     validateLocation(from, 'Origin');
     validateLocation(to, 'Destination');
-    if (options.avoidTolls) throw new UnsupportedProviderCapabilityError('The configured OSRM profile cannot guarantee toll avoidance.');
     if (options.roadSurface !== 'any') throw new UnsupportedProviderCapabilityError('The configured OSRM profile cannot guarantee the requested road-surface preference.');
     return this.responseCache.getOrLoad(this.providerName + ':' + createProviderEndpointScope(this.baseUrl), 'route', { from, to, options }, async () => {
     const coordinates = [`${from.longitude},${from.latitude}`, `${to.longitude},${to.latitude}`].join(';');
@@ -97,7 +101,9 @@ export class OsrmRoutingProvider implements RoutingProvider {
     url.searchParams.set('overview', 'full');
     url.searchParams.set('geometries', 'polyline');
     url.searchParams.set('steps', 'true');
+    if (options.avoidTolls) url.searchParams.set('exclude', 'toll');
     const response = await requestProvider(url, {}, this.requestOptions);
+    tollsUnsupported(response, options);
     if (!response.ok) throw new Error(`OSRM routing request failed (HTTP ${response.status}).`);
     let payload: unknown;
     try { payload = await response.json(); } catch { throw new Error('OSRM returned invalid JSON.'); }
@@ -122,7 +128,6 @@ export class OsrmRoutingProvider implements RoutingProvider {
     if (!Number.isInteger(maxAlternatives) || maxAlternatives < 1 || maxAlternatives > 3) {
       throw new RangeError('Route alternatives must be a whole number between one and three.');
     }
-    if (options.avoidTolls) throw new UnsupportedProviderCapabilityError('The configured OSRM profile cannot guarantee toll avoidance.');
     if (options.roadSurface !== 'any') throw new UnsupportedProviderCapabilityError('The configured OSRM profile cannot guarantee the requested road-surface preference.');
     return this.alternativesResponseCache.getOrLoad(
       this.providerName + ':' + createProviderEndpointScope(this.baseUrl),
@@ -135,7 +140,9 @@ export class OsrmRoutingProvider implements RoutingProvider {
         url.searchParams.set('geometries', 'polyline');
         url.searchParams.set('steps', 'false');
         url.searchParams.set('alternatives', String(maxAlternatives));
+        if (options.avoidTolls) url.searchParams.set('exclude', 'toll');
         const response = await requestProvider(url, {}, this.requestOptions);
+        tollsUnsupported(response, options);
         if (!response.ok) throw new Error(`OSRM routing request failed (HTTP ${response.status}).`);
         let payload: unknown;
         try { payload = await response.json(); } catch { throw new Error('OSRM returned invalid JSON.'); }
