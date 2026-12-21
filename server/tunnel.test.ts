@@ -20,6 +20,7 @@ function fakeCloudflare({ records = [], tunnels = [] }: { records?: any[]; tunne
     if (path === '/zones/zone-1/dns_records' && method === 'GET') return ok(account.records.filter(x => x.name === u.searchParams.get('name')));
     if (path === '/zones/zone-1/dns_records' && method === 'POST') { account.records.push({ id: 'dns-1', ...body }); return ok({}); }
     if (path.startsWith('/zones/zone-1/dns_records/') && method === 'PUT') return ok({});
+    if (path.startsWith('/zones/zone-1/dns_records/') && method === 'DELETE') { account.records.splice(0, account.records.length, ...account.records.filter(x => !path.endsWith('/' + x.id))); return ok({}); }
     if (path.endsWith('/access/policies') && method === 'GET') return ok(account.policies);
     if (path.endsWith('/access/policies') && method === 'POST') { const p = { id: 'policy-1', ...body }; account.policies.push(p); return ok(p); }
     if (path.endsWith('/access/apps') && method === 'GET') return ok(account.apps);
@@ -65,8 +66,10 @@ test('creates a managed tunnel, Access policy, proxied DNS and ingress route', a
 test('refuses to overwrite unrelated DNS records and reports invalid API tokens', async () => {
   const occupied = fakeCloudflare({ records: [{ id: 'existing', name: 'trip.example.com', type: 'A', content: '203.0.113.5' }] });
   await assert.rejects(applyTunnel(config, 'api-token', occupied.request), /DNS record Trip did not create/);
-  const invalid = fakeCloudflare();
-  await assert.rejects(applyTunnel(config, 'wrong-token', invalid.request), /refused the API token/);
+  const invalid = fakeCloudflare({ records: [{ id: 'manual', name: 'trip.example.com', type: 'CNAME', content: 'someone-else.cfargotunnel.com' }] });
+  await assert.rejects(applyTunnel(config, 'api-token', invalid.request), /DNS record Trip did not create/);
+  const badToken = fakeCloudflare();
+  await assert.rejects(applyTunnel(config, 'wrong-token', badToken.request), /refused the API token/);
 });
 
 test('reuses the named tunnel and updates its Access policy and DNS target', async () => {
@@ -107,4 +110,11 @@ test('cloudflared runner tracks connections, stops cleanly and reports a missing
   for (let i = 0; i < 100 && missing.state().status !== 'error'; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.match(missing.state().error || '', /missing from this image/);
   missing.stop();
+});
+
+test('removes only the previous Trip-managed DNS record after the new hostname is live', async () => {
+  const cf = fakeCloudflare({ records: [{ id: 'old-dns', name: 'old.example.com', type: 'CNAME', content: 'old-tunnel.cfargotunnel.com', comment: 'Managed by Trip' }] });
+  const result = await applyTunnel({ ...config, prevUrl: 'old.example.com' }, 'api-token', cf.request);
+  assert.deepEqual(cf.account.records.map(x => x.name), ['trip.example.com']);
+  assert.ok(result.log.some(x => x.includes('removed previous Trip-managed hostname')));
 });
