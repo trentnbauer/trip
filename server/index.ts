@@ -20,11 +20,13 @@ import { securityHealth } from './security-health.ts';
 import { SecuritySignals } from './security-signals.ts';
 import { parseBackupSchedulerConfig } from './trips/backup-scheduler.ts';
 import { createBackupAdminService } from './backup-admin.ts';
+import { openActivityLogStore } from './activity-log.ts';
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
 const databasePath = join(process.env.DATA_DIR || resolve('data'), 'trips.sqlite');
 const tripStore = openTripStore(databasePath);
+const activityLog = openActivityLogStore(databasePath);
 const journalStore = openJournalStore(databasePath);
 const completionStore = openTripCompletionStore(databasePath);
 const photoStore = openTripPhotoStore(databasePath);
@@ -130,7 +132,7 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
   clientAddress: security.ipOf, onFailure: security.failure,
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired, blockWhenUnavailable: process.env.TURNSTILE_FAILURE_ACTION === 'block' } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, backupAdmin, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, backupAdmin, activityLog, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),
@@ -138,6 +140,7 @@ const server = createServer(createHandler({ tripStore, journalStore, completionS
 // docker stop sends SIGTERM: finish open requests, then close the database.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => {
   tunnel.stop();
+  activityLog.close();
   garageVehicleStore.close();
   trackStore.close();
   photoStore.close();
