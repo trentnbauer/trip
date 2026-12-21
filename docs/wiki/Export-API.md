@@ -4,6 +4,8 @@ The export endpoints download the stops already stored in a trip. They do not ge
 
 **Authentication is not implemented yet.** Keep the service on localhost or a trusted network. See [API](API) for general request and security notes.
 
+In the planner, **Export** lists every format. With a single day selected in the day filter, each link exports only that day (`?days=N`).
+
 ## Google My Maps CSV
 
 `GET /api/trips/{tripId}/exports/google-maps.csv`
