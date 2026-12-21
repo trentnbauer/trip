@@ -246,14 +246,47 @@ function renderSidebar(){
     const last=entries[entries.length-1]?.stop;
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
     if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(tl('Return'))+' · '+legSummary(returnLeg)+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+tollNote(returnLeg)+'</div>');
+    if(last&&!query&&state.days.indexOf(day)<state.days.length-1)html.push('<div class="stay-row">'+(last.category==='accommodation'
+      ?'🛏 '+esc(tl('Staying at {place}',{place:last.name}))+' <button class="text-button" data-stay="'+esc(day.id)+'">'+esc(tl('Change'))+'</button>'
+      :'<button class="text-button" data-stay="'+esc(day.id)+'">🛏 '+esc(tl('Where to stay tonight'))+'</button>')+'</div>');
   }
   $('stop-list').innerHTML=html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>';
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
+  $('stop-list').querySelectorAll('[data-stay]').forEach(b=>b.addEventListener('click',()=>openStay(b.dataset.stay).catch(err=>toast(err.message))));
   $('stop-list').querySelectorAll('[data-alt-leg]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();openAlternatives(b.dataset.altDay,b.dataset.altLeg).catch(err=>toast(err.message));}));
   $('stop-list').querySelectorAll('[data-visited]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();toggleStopVisited(b.dataset.dayId,b.dataset.visited).catch(err=>toast(err.message))}));
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
   $('stop-list').querySelectorAll('[data-up],[data-down]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();moveStop(b.dataset.dayId,b.dataset.up||b.dataset.down,b.hasAttribute('data-up')?-1:1)}));
+}
+// Overnight: real places to stay near where a day ends, from the places server. Picking one makes it the day's last stop,
+// so the next day's route starts there (refreshLegs recalculates both days).
+function nearestFirst(places,at,max=12){return places.map(p=>({...p,metres:metresBetween(at,p.location)})).sort((a,b)=>a.metres-b.metres).slice(0,max);}
+async function openStay(dayId){
+  const day=state.days.find(d=>d.id===dayId),entries=state.stops.get(dayId)||[],lastEntry=entries[entries.length-1];
+  if(!day||!lastEntry)return;
+  const staying=lastEntry.stop.category==='accommodation'?lastEntry.stop:null;
+  const at=(staying?entries[entries.length-2]?.stop:lastEntry.stop)?.location||lastEntry.stop.location;
+  const n=state.days.indexOf(day)+1,title=tl('Where to stay after day {n}',{n});
+  showDrawer(title,'<p class="muted">'+esc(tl('Searching…'))+'</p>');
+  let res;
+  try{res=await api('/api/providers/places',json('POST',{query:'',near:{latitude:at.latitude,longitude:at.longitude},radiusMetres:20000,categories:['accommodation'],limit:30}));}
+  catch(err){showDrawer(title,'<p class="form-error">'+esc(err.message)+'</p>');return;}
+  const list=nearestFirst((res.data||[]).filter(p=>p.category==='accommodation'&&p.id!==staying?.placeId),at);
+  showDrawer(title,'<p class="muted">'+esc(tl('Places to stay within 20 km of where day {n} ends, nearest first. Day {next} starts from the one you pick.',{n,next:n+1}))+'</p>'
+    +(list.map((p,i)=>'<div class="history-item"><strong>'+esc(p.name)+'</strong><p>'+esc([fmtDist(p.metres),p.address].filter(Boolean).join(' · '))+'</p><div class="stop-actions"><button class="mini-button" data-stay-pick="'+i+'">'+esc(tl('Stay here'))+'</button>'+(p.website?'<a class="mini-button" href="'+esc(p.website)+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Website'))+'</a>':'')+'</div></div>').join('')
+    ||'<div class="empty-state">'+esc(tl('No places to stay were found near here. Add one with + Stop.'))+'</div>'));
+  $('drawer-content').querySelectorAll('[data-stay-pick]').forEach(b=>b.addEventListener('click',async()=>{
+    const p=list[Number(b.dataset.stayPick)],base='/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops';
+    b.disabled=true;
+    try{
+      // Add the new place first, then take the old one off, so a failure never leaves the night empty.
+      await api(base,json('POST',{placeId:p.id,name:p.name,category:'accommodation',durationMinutes:0,location:p.location,...(p.description?{description:p.description}:{}),notes:'',details:placeDetails(p,res.metadata)}));
+      if(staying)await api(base+'/'+encodeURIComponent(staying.id),{method:'DELETE'});
+      await refreshLegs(dayId);await selectTrip(state.trip.id);
+      $('drawer').classList.add('hidden');toast(tl('Staying at {place}. Day {n} starts there.',{place:p.name,n:n+1}));
+    }catch(err){b.disabled=false;toast(err.message);}
+  }));
 }
 // Weather per day, at the day's first stop. Off (and not asked again) when the server has no weather provider.
 const OUTDOOR=new Set(['photography','scenic_lookout','beach']);
