@@ -89,6 +89,7 @@ const server = createServer(createHandler({ tripStore, providers: settings.provi
 } })).listen(port, host, () => console.log(`Listening on ${host}:${port} (version ${version})`));
 // docker stop sends SIGTERM: finish open requests, then close the database.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => {
+  tunnel.stop();
   tripStore.close();
   process.exit(0);
 }));
