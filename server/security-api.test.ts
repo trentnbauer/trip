@@ -20,6 +20,7 @@ test('exposes provider status and Fail2Ban activity through the Admin API', asyn
     remove: async () => {},
     fail2banBans: async () => [{ ip: '203.0.113.9' }],
     fail2banActivity: async () => [{ action: 'ban', ip: '203.0.113.9' }],
+    activity: async () => [{ type: 'trip_auth_failed', ip: '203.0.113.9', at: '2027-01-01T00:00:00.000Z' }],
   };
   const server = serverFor(service); server.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
@@ -29,6 +30,7 @@ test('exposes provider status and Fail2Ban activity through the Admin API', asyn
   assert.deepEqual(await (await fetch(origin + '/api/admin/security/status')).json(), { provider: 'fail2ban', enabled: true });
   assert.deepEqual(await (await fetch(origin + '/api/admin/security/fail2ban/bans')).json(), [{ ip: '203.0.113.9' }]);
   assert.deepEqual(await (await fetch(origin + '/api/admin/security/fail2ban/activity')).json(), [{ action: 'ban', ip: '203.0.113.9' }]);
+  assert.deepEqual(await (await fetch(origin + '/api/admin/security/activity')).json(), [{ type: 'trip_auth_failed', ip: '203.0.113.9', at: '2027-01-01T00:00:00.000Z' }]);
 });
 
 test('validates manual CrowdSec bans and supports removal by decision ID', async t => {
@@ -41,6 +43,7 @@ test('validates manual CrowdSec bans and supports removal by decision ID', async
     remove: async id => { removed.push(id); },
     fail2banBans: async () => [],
     fail2banActivity: async () => [],
+    activity: async () => [],
   };
   const server = serverFor(service); server.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));

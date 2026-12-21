@@ -65,6 +65,7 @@ const securityAdmin = {
   remove: async (id: string) => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); await cs.remove(id); },
   fail2banBans: async () => fail2banEnabled ? f2b.list() : [],
   fail2banActivity: async () => fail2banEnabled ? f2b.activity() : [],
+  activity: async () => crowdsecEnabled ? cs.activity() : fail2banEnabled ? f2b.activity() : [],
 };
 let failoverCheckedAt = 0, failoverRequired = false;
 async function turnstileRequired(): Promise<boolean> {

@@ -62,3 +62,17 @@ test('uses CF-Connecting-IP only when the request comes from Trip cloudflared on
   const noTunnel = crowdsec(() => config({ tunnel: false }));
   assert.equal(noTunnel.ipOf(request('127.0.0.1', '203.0.113.7')), '127.0.0.1');
 });
+
+
+test('returns a bounded newest-first feed of valid local auth events', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-crowdsec-activity-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'auth.log');
+  const cs = crowdsec(() => config({ logFile: file }));
+  cs.event('203.0.113.9', 'trip_auth_failed');
+  cs.event('198.51.100.4', 'trip_auth_failed');
+  const feed = cs.activity();
+  assert.equal(feed.length, 2);
+  assert.deepEqual(feed.map(item => item.ip), ['198.51.100.4', '203.0.113.9']);
+  assert.ok(feed.every(item => item.type === 'trip_auth_failed' && Number.isFinite(Date.parse(item.at))));
+});
