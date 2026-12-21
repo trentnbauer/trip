@@ -32,12 +32,19 @@ export interface SecurityProtection {
   failure(ip: string): void;
 }
 
+export interface SecurityProtection {
+  ipOf(req: IncomingMessage): string;
+  blocked(ip: string): Promise<boolean>;
+  failure(ip: string): void;
+}
+
 export interface AppOptions {
   tripStore?: TripStore;
   providers?: ProviderApiOptions;
   settings?: SettingsService;
   /** Sign-in. Without it every route is open (tests that don't need accounts). */
   auth?: Auth;
+  security?: SecurityProtection;
 }
 
 export function createHandler(options: AppOptions = {}) {
@@ -81,6 +88,13 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (path === '/healthz') {
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
+  }
+  if (options.security) {
+    const ip = options.security.ipOf(req);
+    if (ip && await options.security.blocked(ip)) {
+      res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address is temporarily blocked.') }));
+      return;
+    }
   }
   if (options.auth && await options.auth.handle(req, res)) return;
   if (await handleAdminApi(req, res, options.settings)) return;
