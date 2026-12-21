@@ -18,9 +18,24 @@ function keys(): string[] {
     const src = readFileSync(f, 'utf8');
     // web/app.js helpers that pass their first text through tl() themselves.
     for (const m of src.matchAll(/\b(?:t[lx]|toast|askConfirm|showDrawer|openEditor|row)\(\s*(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")/g)) out.add(m[1] != null ? unquote("'", m[1]) : unquote('"', m[2]));
+    if (f.includes('/web/')) {
+      // Field labels for openEditor, and label tables marked "// i18n: labels" (only their readable words, not keys such as NOMINATIM_BASE_URL).
+      for (const m of src.matchAll(/\blabel: *'((?:[^'\\\n]|\\.)*)'/g)) out.add(unquote("'", m[1]));
+      for (const line of src.split('\n').filter((l) => l.includes('// i18n: labels'))) for (const m of line.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) { const text = unquote("'", m[1]); if (/^[A-Z](?=.*[a-z])[^_]*$/.test(text)) out.add(text); }
+    }
     if (f.includes('/server/')) for (const m of src.matchAll(/\berror: *'((?:[^'\\\n]|\\.)*)'/g)) out.add(unquote("'", m[1]));
   }
+  for (const text of pageTexts(readFileSync(join(root, 'web/index.html'), 'utf8'))) out.add(text);
+  out.delete('');
   return [...out].sort();
+}
+/** The fixed words in web/index.html's body: text between tags and placeholder, aria-label and title attributes. web/app.js passes the same through tl() at start. */
+function pageTexts(html: string): string[] {
+  const body = (html.split(/<body[^>]*>/)[1] ?? '').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, '');
+  const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0' } as Record<string, string>)[e]);
+  const out = [...body.matchAll(/>([^<]+)</g)].map((m) => decode(m[1]).trim())
+    .concat([...body.matchAll(/\b(?:placeholder|aria-label|title)="([^"]*)"/g)].map((m) => decode(m[1]).trim()));
+  return out.filter((t) => /\p{L}/u.test(t));
 }
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
 
@@ -31,6 +46,14 @@ test('the catalogue lists every text in the code', () => {
   const have = JSON.parse(readFileSync(path, 'utf8'));
   assert.deepEqual(Object.keys(have).filter((k) => !(k in want)), [], 'in en.json but no longer in the code: run npm run i18n');
   assert.deepEqual(Object.keys(want).filter((k) => !(k in have)), [], 'in the code but not in en.json: run npm run i18n');
+});
+
+test('the page\'s fixed words and the label tables reach the catalogue', () => {
+  const html = '<html><head><title>x</title></head><body><button aria-label="Close panel">✕</button> <p title="A hint">Plan your <b>trip</b> &amp; go</p><script>"No"</script><input placeholder="Search…"></body>';
+  assert.deepEqual(pageTexts(html).sort(), ['A hint', 'Close panel', 'Plan your', 'Search…', 'trip', '& go'].sort());
+  const en = JSON.parse(readFileSync(join(root, 'lib/locales/en.json'), 'utf8'));
+  for (const k of ['Search stops…', 'Zoom in', 'Scenic lookout', 'Maps & places', 'Not dated yet', 'Odometer now (optional)']) assert.ok(k in en, k);
+  for (const k of ['NOMINATIM_BASE_URL', 'geocoding', 'scenic_lookout']) assert.ok(!(k in en), k);
 });
 
 test('every language file has every key, with the same placeholders, and is listed', () => {

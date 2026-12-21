@@ -26,7 +26,7 @@ What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-don
 - [x] **Admin › Activity log**: latest 100 sign-ins, account changes, setting changes, IP bans and backup events (PR #181).
 - [x] **Close issue #111** (restyle and settings). Planner restyle and personal Settings (PR #112), Maps & places / AI ideas (PR #113), Security / Tunnel / People / Env file (PR #113 and follow-ups), Backups and Activity log (PR #181), and published-demo screenshots for both themes, phone width, export and checklist drawers (PR #188).
 - [x] **Text that skips `tl()`** in `web/app.js`: the catalogue now reads `web/` too (it only read `web/src`, so most of the app's words were missing), including texts passed to `toast`, `askConfirm`, `showDrawer` and detail rows; the empty states, button states and errors that skipped `tl()` now go through it.
-- [ ] **The rest of translation** *(suggested)*: the fixed words in `web/index.html` (toolbar, dialogs, Settings labels) and the label tables in `web/app.js` (categories, trip groups) still reach no catalogue; give them `data-tl` or list them so a language file can cover them.
+- [x] **The rest of translation** *(suggested)*: the fixed words in `web/index.html` (toolbar, dialogs, Settings labels) and the label tables in `web/app.js` (categories, trip groups) still reach no catalogue; give them `data-tl` or list them so a language file can cover them.
 - [ ] **Wiki catch-up** once the basics settle (skipped for now at the owner's request): sign-in, trip lifecycle, stop details, Turnstile, Tunnel.
 
 - [ ] **Security review: the whole app as it stands.** Before Trip is offered to anyone else. Findings get fixed or written down here with a reason.
