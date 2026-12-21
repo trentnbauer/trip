@@ -264,19 +264,40 @@ function renderSidebar(){
 const viewOnly=()=>state.access?.[state.trip?.id]==='view';
 async function openShare(){
   if(!state.trip)return;
-  const url='/api/trips/'+encodeURIComponent(state.trip.id)+'/sharing',s=await api(url),title=tl('Who can see this trip');
+  const base='/api/trips/'+encodeURIComponent(state.trip.id),url=base+'/sharing',s=await api(url),title=tl('Who can see this trip');
   const levels=[['',tl('Can’t see it')],['view',tl('Can view')],['edit',tl('Can edit')]];
   const shared=new Map(s.shares.map(x=>[x.userId,x.access]));
-  showDrawer(title,'<p class="muted">'+esc(s.ownerId?tl('Owner: {name}. Admins can see every trip.',{name:s.ownerName}):tl('This trip was made before sharing, so everyone signed in can see and change it. Saving this list makes it private to you and the people you choose.'))+'</p>'
+  const people=s.signInOff?'<p class="muted">'+esc(tl('Sign-in is off on this server, so everyone who can reach it sees every trip.'))+'</p>'
+    :'<p class="muted">'+esc(s.ownerId?tl('Owner: {name}. Admins can see every trip.',{name:s.ownerName}):tl('This trip was made before sharing, so everyone signed in can see and change it. Saving this list makes it private to you and the people you choose.'))+'</p>'
     +(s.canManage
       ?(s.people.length?s.people.map(p=>'<label class="share-row"><span>'+esc(p.name)+'</span><select data-person="'+esc(p.id)+'">'+levels.map(([v,l])=>'<option value="'+v+'"'+((shared.get(p.id)||'')===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>').join('')
         +'<button class="primary-button" id="share-save">'+esc(tl('Save'))+'</button>':'<div class="empty-state">'+esc(tl('There is nobody else to share with yet. An admin can add people in Admin settings.'))+'</div>')
-      :(s.shares.map(x=>'<div class="share-row"><span>'+esc(x.name)+'</span><span class="muted">'+esc(x.access==='edit'?tl('Can edit'):tl('Can view'))+'</span></div>').join('')+'<p class="muted">'+esc(tl('Only the owner or an admin can change this.'))+'</p>')));
+      :(s.shares.map(x=>'<div class="share-row"><span>'+esc(x.name)+'</span><span class="muted">'+esc(x.access==='edit'?tl('Can edit'):tl('Can view'))+'</span></div>').join('')+'<p class="muted">'+esc(tl('Only the owner or an admin can change this.'))+'</p>'));
+  // A read-only link for someone without an account. Only a hash is kept on the server, so the link is shown once.
+  const link=(s.canManage||s.signInOff)?'<h3 class="share-heading">'+esc(tl('Read-only link'))+'</h3><p class="muted">'+esc(s.link
+      ?tl('A link is on. Anyone who has it can see the plan: days, stops and routes, but not notes, the journal or photos.')
+      :tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.'))+'</p>'
+    +'<div id="share-link-out"></div><div class="share-actions"><button class="secondary-button" id="share-link-make">'+esc(s.link?tl('Make a new link'):tl('Make a link'))+'</button>'
+    +(s.link?'<button class="secondary-button danger-text" id="share-link-off">'+esc(tl('Turn off the link'))+'</button>':'')+'</div>':'';
+  showDrawer(title,people+link);
   $('share-save')?.addEventListener('click',async e=>{
     e.target.disabled=true;
     const shares=[...$('drawer-content').querySelectorAll('[data-person]')].filter(x=>x.value).map(x=>({userId:x.dataset.person,access:x.value}));
     try{await api(url,json('PUT',{shares}));$('drawer').classList.add('hidden');toast(tl('Sharing saved.'));await loadTrips();}
     catch(err){e.target.disabled=false;toast(err.message);}
+  });
+  $('share-link-make')?.addEventListener('click',async()=>{
+    if(s.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
+    try{
+      const r=await api(base+'/share-link',{method:'POST'}),full=location.origin+r.path;
+      await openShare();
+      $('share-link-out').innerHTML='<p class="muted">'+esc(tl('Copy it now: it won’t be shown again.'))+'</p><div class="share-row"><input class="share-url" readonly value="'+esc(full)+'"><button class="secondary-button" id="share-copy">'+esc(tl('Copy'))+'</button></div>';
+      $('share-copy').addEventListener('click',()=>navigator.clipboard.writeText(full).then(()=>toast(tl('Link copied.')),()=>{$('drawer-content').querySelector('.share-url').select();}));
+    }catch(err){toast(err.message);}
+  });
+  $('share-link-off')?.addEventListener('click',async()=>{
+    if(!await askConfirm('Turn off the link?',tl('Anyone who has it will no longer see the trip.'),tl('Turn off the link')))return;
+    try{await api(base+'/share-link',{method:'DELETE'});toast(tl('The link is off.'));await openShare();}catch(err){toast(err.message);}
   });
 }
 // Overnight: real places to stay near where a day ends, from the places server. Picking one makes it the day's last stop,
@@ -489,7 +510,7 @@ async function submitAuth(e){
   try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
-function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');$('share-button').classList.toggle('hidden',me.authDisabled);}
+function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
 async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
 // Trips dashboard: the home screen. Trips are grouped by where they sit in time; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');

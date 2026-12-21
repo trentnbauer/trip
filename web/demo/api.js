@@ -76,7 +76,7 @@
       return reply(200, { fuelEstimate: { distanceKm: km, routeLegCount: allLegs(t).length, estimatedLitres: litres, estimatedCost: litres * body.fuelPricePerLitre } });
     }
     // The demo has one person, so there is nobody to share a trip with.
-    if (rest.length === 1 && rest[0] === 'sharing' && method === 'GET') return reply(200, { ownerId: 'demo', ownerName: 'Demo', access: 'owner', canManage: true, shares: [], people: [] });
+    if (rest.length === 1 && rest[0] === 'sharing' && method === 'GET') return reply(200, { ownerId: 'demo', ownerName: 'Demo', access: 'owner', canManage: true, link: false, shares: [], people: [] });
     if (rest[0] === 'checklist') {
       const list = fx[tripPath(t) + '/checklist'].items, item = list.find(i => i.id === rest[1]);
       if (method === 'POST' && !rest[1]) {

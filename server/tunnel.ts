@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { SHARE_LINK_PREFIX } from './trips/share-link.ts';
 import type { ChildProcess } from 'node:child_process';
 
 const API = 'https://api.cloudflare.com/client/v4';
@@ -92,6 +93,16 @@ export async function applyTunnel(
     name, domain: host, type: 'self_hosted', session_duration: '24h',
     policies: [{ id: savedPolicy.id, precedence: 1 }],
   }) as any;
+  // Read-only trip links are for people without an account, so Access lets that one path through; Trip still checks each link itself.
+  const linkPolicy = { name: 'Trip — read-only trip links', decision: 'bypass', include: [{ everyone: {} }] };
+  const oldLinkPolicy = policies.find(x => x.name === linkPolicy.name);
+  const savedLinkPolicy = await api(oldLinkPolicy ? 'PUT' : 'POST', `${account}/access/policies${oldLinkPolicy ? '/' + oldLinkPolicy.id : ''}`, linkPolicy) as any;
+  const linkName = (name + ' — trip links').slice(0, 64), linkDomain = host + SHARE_LINK_PREFIX.replace(/\/$/, '');
+  const oldLinkApp = apps.find(x => x.name === linkName);
+  await api(oldLinkApp ? 'PUT' : 'POST', `${account}/access/apps${oldLinkApp ? '/' + oldLinkApp.id : ''}`, {
+    name: linkName, domain: linkDomain, type: 'self_hosted', session_duration: '24h', policies: [{ id: savedLinkPolicy.id, precedence: 1 }],
+  });
+  log.push(`Cloudflare Access lets ${linkDomain} through for read-only trip links`);
   log.push(`Cloudflare Access ${policy.decision === 'allow' ? 'allows ' + policy.include.length + ' configured entr' + (policy.include.length === 1 ? 'y' : 'ies') : 'is public (bypass)'} for ${host}`);
 
   const zone = await zoneFor(api, host), target = `${tunnel.id}.cfargotunnel.com`;
