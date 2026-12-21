@@ -292,8 +292,38 @@ function renderAdmin(){
   }else if(adminState.section==='maps'){
     html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,d.providers[provider],input(s[key],'Server address','https://')+testButton(s[key])+testLine(key))).join('');
     html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
-  }else{
-    const keyView=s.AI_API_KEY;
+  }else if(adminState.section==='security'){
+     const sec=adminState.security||{provider:'off'},crowd=sec.provider==='crowdsec',fail=sec.provider==='fail2ban';
+     const when=value=>value?new Date(value).toLocaleString():'—';
+     html+='<section class="set-card"><div class="card-top"><h3>'+esc(tl('Intrusion prevention'))+'</h3>'+status(crowd||fail)+'</div><p class="hint">'+esc(tl('Trip can use one of two optional server-side protections. They are configured with the matching Docker Compose file and environment variables.'))+'</p>';
+     if(!crowd&&!fail){
+       html+='<p>'+esc(tl('No protection sidecar is enabled.'))+'</p><p class="hint">'+esc(tl('Deploy compose-crowdsec.yaml or compose-fail2ban.yaml, then restart Trip. Use only one.'))+'</p>';
+     }else if(crowd){
+       html+='<div class="set-row"><div><strong>CrowdSec LAPI</strong><div class="hint">'+esc(sec.engineError||tl('The bouncer can reach the engine.'))+'</div></div>'+status(!sec.engineError)+'</div>';
+       html+='<div class="set-row"><div><strong>'+esc(tl('Machine login'))+'</strong><div class="hint">'+esc(sec.machineError||tl('The machine login is accepted.'))+'</div></div>'+status(!sec.machineError)+'</div>';
+       html+='<div class="set-row"><div><strong>'+esc(tl('Auth event log'))+'</strong><div class="hint">'+esc(sec.lastEvent?tl('Last event: {time}',{time:when(sec.lastEvent.timestamp)}):sec.logExists?tl('No failed sign-in has been logged yet.'):tl('The shared log file is missing.'))+'</div></div>'+status(!!sec.logExists)+'</div>';
+       html+='<div class="set-row"><div><strong>'+esc(tl('Last CrowdSec ban'))+'</strong><div class="hint">'+esc(sec.lastBan?sec.lastBan.ip+' · '+when(sec.lastBan.at):tl('No ban alert is available yet.'))+'</div></div></div>';
+       html+='<p class="hint">'+esc(tl('Trusted proxies: {value}',{value:sec.trustedProxies||tl('None configured')}))+' · '+esc(tl('Outage behaviour: {value}',{value:sec.failureAction||'pass'}))+'</p>';
+       html+='<div class="person-actions"><button type="button" class="pill-button" id="security-test">'+esc(tl('Test connection'))+'</button><button type="button" class="pill-button" id="security-refresh">'+esc(tl('Refresh'))+'</button></div>';
+       if(adminState.securityTest)html+='<p class="hint test-result">'+esc(adminState.securityTest.engineError||adminState.securityTest.machineError||tl('CrowdSec connection and machine login are working.'))+'</p>';
+       const decisions=sec.decisions||[];
+       html+='<section class="set-card"><h3>'+esc(tl('CrowdSec blocklist'))+'</h3><p class="hint">'+esc(tl('Active local decisions from this engine. Community and imported lists are not shown.'))+'</p>';
+       html+=decisions.length?decisions.map(d=>'<div class="set-row"><div><strong class="mono">'+esc(d.value)+'</strong><div class="hint">'+esc((d.reason||d.origin||'')+' · '+(d.duration||''))+'</div></div><button type="button" class="mini-button danger" data-security-unban="'+esc(d.id)+'">'+esc(tl('Unblock'))+'</button></div>').join(''):'<p class="hint">'+esc(tl('No active local bans.'))+'</p>';
+       html+='<form id="security-ban-form" class="person-add"><input class="set-field mono" name="ip" required placeholder="203.0.113.10" aria-label="'+esc(tl('IP address'))+'"><select class="set-field" name="duration" aria-label="'+esc(tl('Ban duration'))+'"><option value="4h">4 hours</option><option value="24h" selected>1 day</option><option value="168h">1 week</option><option value="720h">30 days</option><option value="8760h">1 year</option></select><input class="set-field" name="reason" maxlength="100" placeholder="'+esc(tl('Reason (optional)'))+'"><button class="primary-button">'+esc(tl('Block IP'))+'</button></form><p class="form-error" id="security-error"></p></section>';
+     }else{
+       const bans=sec.bans||[],activity=sec.activity||[];
+       html+='<div class="set-row"><div><strong>'+esc(tl('Fail2Ban log'))+'</strong><div class="hint">'+esc(sec.logExists?tl('The shared auth.log exists.'):tl('The shared log file is missing.'))+'</div></div>'+status(!!sec.logExists)+'</div>';
+       html+='<div class="set-row"><div><strong>'+esc(tl('Active bans'))+'</strong><div class="hint">'+esc(tl('{count} active address bans',{count:bans.length}))+'</div></div>'+status(bans.length>0)+'</div>';
+       html+='<div class="person-actions"><button type="button" class="pill-button" id="security-refresh">'+esc(tl('Refresh'))+'</button></div>';
+       html+='<section class="set-card"><h3>'+esc(tl('Fail2Ban blocklist'))+'</h3>';
+       html+=bans.length?bans.map(b=>'<div class="set-row"><div><strong class="mono">'+esc(b.ip)+'</strong><div class="hint">'+esc(tl('Expires {time}',{time:when(b.expires)}))+' · '+esc(b.source)+'</div></div></div>').join(''):'<p class="hint">'+esc(tl('No active bans.'))+'</p>';
+       html+='</section><section class="set-card"><h3>'+esc(tl('Recent Fail2Ban activity'))+'</h3>';
+       html+=activity.length?activity.slice(0,20).map(a=>'<div class="set-row"><div><strong class="mono">'+esc(a.ip)+'</strong><div class="hint">'+esc(a.action)+' · '+esc(when(a.at))+'</div></div></div>').join(''):'<p class="hint">'+esc(tl('No activity recorded yet.'))+'</p>';
+       html+='</section>';
+     }
+     html+='</section>';
+   }else{
+     const keyView=s.AI_API_KEY;
     const keyNote=keyView.locked?lock(keyView):keyView.unreadable?'<p class="lock-note">'+esc(tl('The saved key could not be read with the current APP_SECRET_KEY. Enter it again.'))+'</p>':'';
     html+=card('AI ideas','Drafts itineraries from real place candidates. Any OpenAI-compatible service, including local ones. Needs an address and a model.',d.providers.itinerary,
       input(s.AI_BASE_URL,'Server address','https://api.example.com/v1')+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model','')+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as','')+'</div></div>');
@@ -612,4 +642,8 @@ $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor()
 window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else if(!$('trips-view').classList.contains('hidden')&&state.trip)closeTrips();}}});
 $('auth-form').addEventListener('submit',submitAuth);
 $('auth-switch').addEventListener('click',()=>showAuth(AUTH_MODES[authMode].other[0]));
-document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});
+document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}})   $('security-refresh')?.addEventListener('click',async()=>{try{adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
+   $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
+   $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
+   $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),'Unblock'))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
+;
