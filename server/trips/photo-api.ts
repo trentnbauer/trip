@@ -26,6 +26,20 @@ function header(req: IncomingMessage, name: string): string | undefined {
   return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
 }
 
+/** A hand-placed position: a plain JSON object with exactly latitude and longitude on the map. */
+async function readPlacement(req: IncomingMessage): Promise<{ latitude: number; longitude: number } | undefined> {
+  if (header(req, 'content-type')?.split(';', 1)[0].toLowerCase() !== 'application/json') return undefined;
+  let text = '';
+  for await (const chunk of req) { text += chunk; if (text.length > 1000) return undefined; }
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { return undefined; }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const { latitude, longitude, ...rest } = body as Record<string, unknown>;
+  if (Object.keys(rest).length || typeof latitude !== 'number' || typeof longitude !== 'number'
+    || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return undefined;
+  return { latitude, longitude };
+}
+
 /** Photo routes run after normal sign-in middleware. Uploads are raw image bodies, not multipart forms. */
 export async function handleTripPhotoApi(req: IncomingMessage, res: ServerResponse, photos?: TripPhotoStore, trips?: TripStore): Promise<boolean> {
   const match = /^\/api\/trips\/([^/]+)\/photos(?:\/([^/]+)(\/(?:original|thumbnail))?)?$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
@@ -78,6 +92,13 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
       const photo = photos.get(tripId, photoId);
       if (!photo) { send(res, 404, { error: tl('Photo not found.') }); return true; }
       const { data: _data, ...metadata } = photo; send(res, 200, metadata); return true;
+    }
+    if (photoId && !match[3] && req.method === 'PATCH') {
+      const body = await readPlacement(req);
+      if (!body) { send(res, 400, { error: tl('Validation failed') }); return true; }
+      const photo = photos.place(tripId, photoId, body);
+      if (!photo) { send(res, 404, { error: tl('Photo not found.') }); return true; }
+      send(res, 200, photo); return true;
     }
     if (photoId && !match[3] && req.method === 'DELETE') {
       if (!photos.delete(tripId, photoId)) { send(res, 404, { error: tl('Photo not found.') }); return true; }
