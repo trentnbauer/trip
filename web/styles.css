@@ -94,3 +94,5 @@ dialog{border-radius:20px}.dialog-heading h2{font:600 24px var(--serif)}
 .top-actions .subtle-button{white-space:nowrap}
 
 .turnstile-widget{display:flex;justify-content:flex-start;min-height:0}.turnstile-widget:not(.hidden){min-height:65px;margin:4px 0 12px}
+
+.tunnel-log{max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:11px;line-height:1.55}
