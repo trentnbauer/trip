@@ -36,12 +36,15 @@ export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
-  readonly store: UserStore; readonly disabled: boolean; readonly trustProxy: boolean;\n  private resolveAddress?: (req: IncomingMessage) => string;\n  private onFailure?: (ip: string) => void;
+  readonly store: UserStore; readonly disabled: boolean; readonly trustProxy: boolean;
+  private resolveAddress?: (req: IncomingMessage) => string;
+  private onFailure?: (ip: string) => void;
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   firstRunCode?: string;
   private failures = new Map<string, number[]>();
   constructor(options: AuthOptions) {
-    this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;\n    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure;
+    this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
+    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
       this.firstRunCode = newSetupCode();
