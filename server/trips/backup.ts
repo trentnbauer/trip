@@ -1,6 +1,7 @@
 import { SECRET_SETTING_KEYS } from '../settings.ts';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -52,6 +53,8 @@ export function backupTripDatabase(sourcePath: string, destinationPath: string):
       db.exec('PRAGMA busy_timeout = 5000');
       const escapedDestination = destination.replace(/'/g, "''");
       db.exec(`VACUUM INTO '${escapedDestination}'`);
+      // Trip backups contain private travel and account data; do not rely on the host umask.
+      chmodSync(destination, 0o600);
       created = true;
     } finally {
       db.close();
