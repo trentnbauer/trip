@@ -25,4 +25,6 @@ The client uses bounded request timeouts, rejects redirects, validates JSON resp
 
 This is a read-only integration. It does not write odometer readings, fuel records or maintenance jobs back to Garage.
 
-The current automated client tests use a local HTTP stand-in to verify bearer authentication, read-only requests, redirect handling, malformed responses and credential redaction. **A contract test against a real Garage container in CI is still required before this integration can be called complete.** The exact supported vehicle fields and required Garage API permission set must also be confirmed against the deployed Garage API version.
+Unit tests use a local HTTP stand-in for bearer authentication, read-only requests, redirect handling, malformed responses and credential redaction. CI also runs `docker/garage/test.sh` against the real `ghcr.io/trentnbauer/garage:0` image: it sets Garage up with a car, two fill-ups and an API key, then checks that Trip reads the car and its fuel economy, never logs the key, and reports a wrong key.
+
+Admin settings › Garage holds the address and the write-only key, tests the connection, and shows when Garage last answered and the last problem.
