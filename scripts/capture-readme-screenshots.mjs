@@ -1,6 +1,12 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
+
+// Toolbar tools sit in the Plan, Memories and Share menus: open the menu, then pick the tool.
+const openTool = async (page, id) => {
+  await page.locator('#' + id).evaluate(el => { const toggle = el.closest('.tool-menu')?.querySelector('.menu-toggle'); if (toggle?.getAttribute('aria-expanded') !== 'true') toggle?.click(); });
+  await page.locator('#' + id).click();
+};
 
 const baseUrl = (process.env.TRIP_DEMO_URL || 'https://trentnbauer.github.io/trip/').replace(/\/$/, '') + '/';
 const output = 'docs/screenshots';
@@ -52,12 +58,12 @@ try {
   await closeDrawer();
 
   // The two most-used planner drawers, also useful for the issue #111 review.
-  await page.locator('#export-button').click();
+  await openTool(page, 'export-button');
   await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Export itinerary');
   await capture('export-drawer');
   await closeDrawer();
 
-  await page.locator('#checklist-button').click();
+  await openTool(page, 'checklist-button');
   await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Checklist');
   await capture('checklist-drawer');
   await closeDrawer();
@@ -66,11 +72,11 @@ try {
   await page.locator('#theme-button').click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await capture('planner-dark');
-  await page.locator('#export-button').click();
+  await openTool(page, 'export-button');
   await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Export itinerary');
   await capture('export-drawer-dark');
   await closeDrawer();
-  await page.locator('#checklist-button').click();
+  await openTool(page, 'checklist-button');
   await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Checklist');
   await capture('checklist-drawer-dark');
   await closeDrawer();
@@ -84,28 +90,10 @@ try {
 
   // A seeded, completed trip in the demo.
   await selectTrip('Lakes day loop');
-  await page.locator('#journal-button').click();
+  await openTool(page, 'journal-button');
   await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Journal');
   await capture('finished-trip');
 
-  const primaryScreenshots = [
-    ['Trip overview', 'dashboard'], ['Planner', 'planner'],
-    ['Stop details', 'stop-details'], ['Finished trip', 'finished-trip'],
-  ].map(([label, file]) => `![${label}](docs/screenshots/${file}.webp)`).join('\\n\\n');
-  const reviewScreenshots = [
-    ['Planner — dark theme', 'planner-dark'],
-    ['Planner — mobile', 'planner-mobile'],
-    ['Export drawer — light theme', 'export-drawer'],
-    ['Export drawer — dark theme', 'export-drawer-dark'],
-    ['Checklist drawer — light theme', 'checklist-drawer'],
-    ['Checklist drawer — dark theme', 'checklist-drawer-dark'],
-  ].map(([label, file]) => `![${label}](docs/screenshots/${file}.webp)`).join('\\n\\n');
-  const screenshots = `${primaryScreenshots}\\n\\n<details>\\n<summary>More screenshots: themes, phone layout and drawers</summary>\\n\\n${reviewScreenshots}\\n\\n</details>`;
-  const readme = readFileSync('README.md', 'utf8');
-  const section = /## Screenshots[\s\S]*?(?=\n## |\s*$)/;
-  if (!section.test(readme)) throw new Error('Could not find the README Screenshots section.');
-  const updated = readme.replace(section, `## Screenshots\n\n${screenshots}`);
-  if (updated !== readme) writeFileSync('README.md', updated);
 } finally {
   await browser.close();
 }
