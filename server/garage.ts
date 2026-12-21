@@ -1,6 +1,7 @@
 export interface GarageConfig { baseUrl?: string; apiKey?: string }
 export class GarageError extends Error {
-  constructor(message: string, readonly status?: number) { super(message); this.name = 'GarageError'; }
+  readonly status?: number;
+  constructor(message: string, status?: number) { super(message); this.name = 'GarageError'; this.status = status; }
 }
 
 /** Read-only Garage API client. It never exposes or logs the bearer key. */
