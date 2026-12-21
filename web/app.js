@@ -95,7 +95,7 @@ function renderSidebar(){
       if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span></div>');
       else if(i>0)html.push('<div class="leg-row"><span>↳ Route estimate unavailable</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
-      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+' · '+Number(s.location.latitude).toFixed(3)+', '+Number(s.location.longitude).toFixed(3)+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
+      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
@@ -286,18 +286,8 @@ function closeEditor(){if($('editor').open)$('editor').close();}
 function openTripSettings(){
   if(!state.trip){showDrawer('Trip settings','<div class="empty-state">Create a trip before editing its settings.</div>');return;}
   const trip=state.trip,p=trip.preferences;
-  let selectedStart=null,selectedEnd=null,startLocationChanged=false,endLocationChanged=false;
-  const geocodeHtml='<div class="place-search"><label for="geocode-query">Find a location by name or address</label><div class="place-search-row"><select id="geocode-target"><option value="start">Starting location</option><option value="end">Destination</option></select><input id="geocode-query" type="search" placeholder="Town, address or landmark"><button id="geocode-search" type="button" class="secondary-button">Search</button></div><div id="geocode-results" class="place-search-results"></div></div>';
+  const top=fields([{name:'name',label:'Trip name',required:true,value:trip.name,full:true},{name:'startDate',label:'Start date',type:'date',value:trip.startDate||''},{name:'endDate',label:'End date',type:'date',value:trip.endDate||''}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
   openEditor('Trip settings',[
-    {name:'name',label:'Trip name',required:true,value:trip.name,full:true},
-    {name:'startDate',label:'Start date',type:'date',value:trip.startDate||''},
-    {name:'endDate',label:'End date',type:'date',value:trip.endDate||''},
-    {name:'startLabel',label:'Starting location',required:true,value:trip.startLocation.label,full:true},
-    {name:'startLatitude',label:'Start latitude',type:'number',step:'any',required:true,value:trip.startLocation.latitude},
-    {name:'startLongitude',label:'Start longitude',type:'number',step:'any',required:true,value:trip.startLocation.longitude},
-    {name:'endLabel',label:'Destination (optional)',value:trip.endLocation?.label||'',full:true},
-    {name:'endLatitude',label:'Destination latitude',type:'number',step:'any',value:trip.endLocation?.latitude??''},
-    {name:'endLongitude',label:'Destination longitude',type:'number',step:'any',value:trip.endLocation?.longitude??''},
     {name:'dailyDrivingTargetMinutes',label:'Daily driving target (minutes)',type:'number',required:true,value:p.dailyDrivingTargetMinutes},
     {name:'dailyDrivingMaxMinutes',label:'Daily driving maximum (minutes)',type:'number',required:true,value:p.dailyDrivingMaxMinutes},
     {name:'roadSurface',label:'Road surface preference',type:'select',value:p.roadSurface,options:[{value:'any',label:'Any road surface'},{value:'sealed_preferred',label:'Prefer sealed roads'},{value:'sealed_only',label:'Sealed roads only'},{value:'unsealed_preferred',label:'Prefer unsealed roads'}]},
@@ -314,25 +304,16 @@ function openTripSettings(){
     const invalid=interests.filter(value=>!allowed.has(value));
     if(invalid.length)throw new Error('Unknown interests: '+invalid.join(', ')+'. Use scenic, coastal, photography, food, history, nature, architecture or wildlife.');
     if(v.startDate&&v.endDate&&v.endDate<v.startDate)throw new Error('End date must not be before start date.');
-    const startLatitude=Number(v.startLatitude),startLongitude=Number(v.startLongitude);
-    if(!Number.isFinite(startLatitude)||startLatitude < -90||startLatitude>90||!Number.isFinite(startLongitude)||startLongitude < -180||startLongitude>180)throw new Error('Enter valid starting coordinates.');
-    const startLocation={label:v.startLabel,latitude:startLatitude,longitude:startLongitude,
-      ...(selectedStart?.providerPlaceId?{providerPlaceId:selectedStart.providerPlaceId}:!selectedStart&&!startLocationChanged&&trip.startLocation.providerPlaceId?{providerPlaceId:trip.startLocation.providerPlaceId}:{})};
-    let endLocation=null;
-    if(v.endLabel.trim()){
-      if(!v.endLatitude.trim()||!v.endLongitude.trim())throw new Error('Enter both destination coordinates or leave the destination blank.');
-      const latitude=Number(v.endLatitude),longitude=Number(v.endLongitude);
-      if(!Number.isFinite(latitude)||latitude < -90||latitude>90||!Number.isFinite(longitude)||longitude < -180||longitude>180)throw new Error('Enter valid destination coordinates.');
-      endLocation={label:v.endLabel.trim(),latitude,longitude,
-        ...(selectedEnd?.providerPlaceId?{providerPlaceId:selectedEnd.providerPlaceId}:!selectedEnd&&!endLocationChanged&&trip.endLocation?.providerPlaceId?{providerPlaceId:trip.endLocation.providerPlaceId}:{})};
-    }
+    const startLocation=getStart(),endLocation=getEnd();
+    if(!startLocation)throw new Error(tl('Choose the starting place from the search results, or enter its coordinates.'));
+    if(endLocation===undefined)throw new Error(tl('Choose the destination from the search results, or clear it.'));
     const splitLines=value=>value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
     const body={
       name:v.name,
       startDate:v.startDate||null,
       endDate:v.endDate||null,
       startLocation,
-      endLocation,
+      endLocation:endLocation||null,
       preferences:{
         dailyDrivingTargetMinutes:Number(v.dailyDrivingTargetMinutes),
         dailyDrivingMaxMinutes:Number(v.dailyDrivingMaxMinutes),
@@ -347,56 +328,31 @@ function openTripSettings(){
     await api('/api/trips/'+encodeURIComponent(trip.id),json('PATCH',body));
     await loadTrips();
     toast('Trip settings updated');
-  },geocodeHtml);
-  const results=$('geocode-results');
-  const locationFields={start:['f-startLabel','f-startLatitude','f-startLongitude'],end:['f-endLabel','f-endLatitude','f-endLongitude']};
-  for(const [target,ids] of Object.entries(locationFields)){
-    for(const id of ids){
-      const element=$(id);
-      const changed=()=>{if(target==='start'){selectedStart=null;startLocationChanged=true;}else{selectedEnd=null;endLocationChanged=true;}};
-      element.addEventListener('input',changed);element.addEventListener('change',changed);
-    }
-  }
-  $('geocode-search').addEventListener('click',async()=>{
-    const button=$('geocode-search'),query=$('geocode-query').value.trim();
-    if(!query){results.innerHTML='<p class="muted">Enter a town, address or landmark to search.</p>';return;}
-    button.disabled=true;button.textContent='Searching…';results.innerHTML='<p class="muted">Searching locations…</p>';
-    try{
-      const response=await api('/api/providers/geocode',json('POST',{query,limit:10}));
-      const locations=response.data||[];
-      const byIndex=new Map(locations.map((location,index)=>[String(index),location]));
-      results.innerHTML=locations.length?locations.map((location,index)=>'<button type="button" class="place-result" data-geocode-index="'+index+'"><strong>'+esc(location.label)+'</strong><span>'+Number(location.latitude).toFixed(4)+', '+Number(location.longitude).toFixed(4)+'</span></button>').join(''):'<p class="muted">No matching locations found.</p>';
-      results.querySelectorAll('[data-geocode-index]').forEach(result=>result.addEventListener('click',()=>{
-        const location=byIndex.get(result.dataset.geocodeIndex);if(!location)return;
-        const target=$('geocode-target').value,ids=locationFields[target];
-        $(ids[0]).value=location.label;$(ids[1]).value=location.latitude;$(ids[2]).value=location.longitude;
-        if(target==='start'){selectedStart=location;startLocationChanged=false;}else{selectedEnd=location;endLocationChanged=false;}
-        results.querySelectorAll('.place-result').forEach(item=>item.classList.toggle('selected',item===result));
-      }));
-    }catch(error){results.innerHTML='<p class="form-error">'+esc(error.message)+'</p>';}
-    finally{button.disabled=false;button.textContent='Search';}
-  });
+  },top);
+  const getStart=bindPlacePicker('start',trip.startLocation),getEnd=bindPlacePicker('end',trip.endLocation||null);
 }
 async function duplicateTrip(){if(!state.trip)return;const sourceId=state.trip.id;const result=await api('/api/trips/'+encodeURIComponent(sourceId)+'/duplicate',json('POST',{}));state.trip=result.trip;await loadTrips();toast('Trip duplicated');}
 // A place field: search by name with the geocoding service, or type coordinates when it isn't set up or can't find the place.
 function placePickerHtml(key,label,required){
   return '<div class="field full place-picker" data-picker="'+key+'"><label for="pp-'+key+'">'+esc(tl(label))+(required?' *':'')+'</label>'
     +'<div class="place-search-row"><input id="pp-'+key+'" type="search" placeholder="'+esc(tl('Town, address or landmark'))+'" autocomplete="off"><button type="button" class="secondary-button" data-pick-search>'+esc(tl('Search'))+'</button></div>'
-    +'<div class="place-search-results" data-pick-results></div><p class="pick-chosen" data-pick-chosen></p>'
-    +'<details class="pick-manual"><summary>'+esc(tl('Enter coordinates instead'))+'</summary><div class="pick-coords"><input type="number" step="any" min="-90" max="90" data-pick-lat placeholder="'+esc(tl('Latitude'))+'" aria-label="'+esc(tl('Latitude'))+'"><input type="number" step="any" min="-180" max="180" data-pick-lng placeholder="'+esc(tl('Longitude'))+'" aria-label="'+esc(tl('Longitude'))+'"></div></details></div>';
+    +'<div class="place-search-results" data-pick-results></div><p class="pick-chosen"><span data-pick-chosen></span> <button type="button" class="text-button hidden" data-pick-clear>'+esc(tl('Clear'))+'</button></p>'
+    +'<details class="pick-manual"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><div class="pick-coords"><input type="number" step="any" min="-90" max="90" data-pick-lat placeholder="'+esc(tl('Latitude'))+'" aria-label="'+esc(tl('Latitude'))+'"><input type="number" step="any" min="-180" max="180" data-pick-lng placeholder="'+esc(tl('Longitude'))+'" aria-label="'+esc(tl('Longitude'))+'"></div></details></div>';
 }
 /** Wires a picker; returns a function giving the chosen Location, null when empty, or undefined when text was typed but nothing chosen. */
-function bindPlacePicker(key){
-  const root=document.querySelector('[data-picker="'+key+'"]'),query=$('pp-'+key),button=root.querySelector('[data-pick-search]'),results=root.querySelector('[data-pick-results]'),chosen=root.querySelector('[data-pick-chosen]'),lat=root.querySelector('[data-pick-lat]'),lng=root.querySelector('[data-pick-lng]');
-  let picked=null;
-  const show=()=>{chosen.textContent=picked?'✓ '+picked.label:'';};
+function bindPlacePicker(key,initial=null){
+  const root=document.querySelector('[data-picker="'+key+'"]'),query=$('pp-'+key),button=root.querySelector('[data-pick-search]'),results=root.querySelector('[data-pick-results]'),chosen=root.querySelector('[data-pick-chosen]'),clear=root.querySelector('[data-pick-clear]'),lat=root.querySelector('[data-pick-lat]'),lng=root.querySelector('[data-pick-lng]');
+  let picked=initial,typed=false;
+  const show=()=>{chosen.textContent=picked?'✓ '+picked.label:'';clear.classList.toggle('hidden',!picked);};show();
+  clear.addEventListener('click',()=>{picked=null;lat.value='';lng.value='';show();});
+  query.addEventListener('input',()=>{typed=true;});
   const search=async()=>{
     const text=query.value.trim();if(!text)return;
     button.disabled=true;results.innerHTML='<p class="muted">'+esc(tl('Searching…'))+'</p>';
     try{
       const locations=(await api('/api/providers/geocode',json('POST',{query:text,limit:6}))).data||[];
       results.innerHTML=locations.length?locations.map((l,i)=>'<button type="button" class="place-result" data-index="'+i+'"><strong>'+esc(l.label)+'</strong><span>'+Number(l.latitude).toFixed(4)+', '+Number(l.longitude).toFixed(4)+'</span></button>').join(''):'<p class="muted">'+esc(tl('No matching places. Try a nearby town, or enter coordinates.'))+'</p>';
-      results.querySelectorAll('[data-index]').forEach(b=>b.addEventListener('click',()=>{picked=locations[Number(b.dataset.index)];lat.value='';lng.value='';results.innerHTML='';show();}));
+      results.querySelectorAll('[data-index]').forEach(b=>b.addEventListener('click',()=>{picked=locations[Number(b.dataset.index)];typed=false;lat.value='';lng.value='';results.innerHTML='';show();}));
     }catch(err){results.innerHTML='<p class="form-error">'+esc(err.message)+'</p>';root.querySelector('details').open=true;}
     finally{button.disabled=false;}
   };
@@ -404,8 +360,10 @@ function bindPlacePicker(key){
   query.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search();}});
   for(const input of [lat,lng])input.addEventListener('input',()=>{picked=null;show();});
   return ()=>{
+    if(typed&&query.value.trim()&&lat.value===''&&lng.value==='')return undefined;
     if(picked)return {label:picked.label,latitude:picked.latitude,longitude:picked.longitude,...(picked.providerPlaceId?{providerPlaceId:picked.providerPlaceId}:{})};
     if(lat.value!==''&&lng.value!=='')return {label:query.value.trim()||tl('Pinned location'),latitude:Number(lat.value),longitude:Number(lng.value)};
+    if(lat.value!==''||lng.value!=='')return undefined;
     return query.value.trim()?undefined:null;
   };
 }
@@ -431,67 +389,55 @@ function openStopEditor(existing,dayId,coords){
   const day=state.days.find(d=>d.id===dayId)||dayForNewStop();
   if(!day){toast('Add a trip day first');return;}
   const s=existing?.stop;
-  let selectedPlace=null;
-  let clearPlaceReference=false;
-  const searchHtml='<div class="place-search"><label for="place-search-query">Find a real place</label><div class="place-search-row"><input id="place-search-query" type="search" placeholder="Search nearby places"><button id="place-search-button" type="button" class="secondary-button">Search</button></div><div id="place-search-results" class="place-search-results"></div></div>';
-  openEditor(s?'Edit stop':'Add stop',[
-    {name:'name',label:'Stop name',required:true,value:s?.name||''},
-    {name:'category',label:'Category',type:'select',value:s?.category||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},
-    {name:'durationMinutes',label:'Visit duration (minutes)',type:'number',required:true,value:s?.durationMinutes??45},
-    {name:'latitude',label:'Latitude',type:'number',step:'any',required:true,value:s?.location.latitude??coords?.lat??''},
-    {name:'longitude',label:'Longitude',type:'number',step:'any',required:true,value:s?.location.longitude??coords?.lng??''},
-    {name:'label',label:'Location label',required:true,full:true,value:s?.location.label||''},
-    {name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}
-  ],async v=>{
+  // selectedPlace: a provider place (keeps its place record); providerPlaceId: from a place or an address. Moving the pin drops both.
+  let selectedPlace=null,clearPlaceReference=false,providerPlaceId=s?.location.providerPlaceId;
+  const where=s?'📍 '+s.location.label:coords?'📍 '+tl('The point you clicked on the map'):'';
+  const html='<div class="place-search"><label for="place-search-query">'+esc(tl('Find a place or an address'))+'</label><div class="place-search-row"><input id="place-search-query" type="search" placeholder="'+esc(tl('Shop, café, lookout, street or town'))+'" autocomplete="off"><button id="place-search-button" type="button" class="secondary-button">'+esc(tl('Search'))+'</button></div><div id="place-search-results" class="place-search-results"></div><p id="stop-where" class="pick-chosen">'+esc(where)+'</p></div>'
+    +fields([
+      {name:'name',label:'Stop name',required:true,value:s?.name||''},
+      {name:'category',label:'Category',type:'select',value:s?.category||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},
+      {name:'durationMinutes',label:'Visit duration (minutes)',type:'number',required:true,value:s?.durationMinutes??45},
+      {name:'label',label:'Address',value:s?.location.label||'',placeholder:tl('Street address or a short description')},
+      {name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}])
+    +'<details class="pick-manual field full"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><div class="pick-coords"><input id="f-latitude" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(s?.location.latitude??coords?.lat??'')+'" placeholder="'+esc(tl('Latitude'))+'" aria-label="'+esc(tl('Latitude'))+'"><input id="f-longitude" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(s?.location.longitude??coords?.lng??'')+'" placeholder="'+esc(tl('Longitude'))+'" aria-label="'+esc(tl('Longitude'))+'"></div></details>';
+  openEditor(s?'Edit stop':'Add stop',[],async v=>{
+    if(v.latitude===''||v.longitude==='')throw new Error(tl('Search for a place or an address, or click the map, to place this stop.'));
     const body={
       ...(selectedPlace?{placeId:selectedPlace.id}:!clearPlaceReference&&s?.placeId?{placeId:s.placeId}:{}),
       name:v.name,
       category:v.category,
       durationMinutes:Number(v.durationMinutes),
-      location:{
-        label:v.label||v.name,
-        latitude:Number(v.latitude),
-        longitude:Number(v.longitude),
-        ...(selectedPlace?.location.providerPlaceId?{providerPlaceId:selectedPlace.location.providerPlaceId}:!clearPlaceReference&&s?.location.providerPlaceId?{providerPlaceId:s.location.providerPlaceId}:{})
-      },
+      location:{label:v.label.trim()||v.name,latitude:Number(v.latitude),longitude:Number(v.longitude),...(providerPlaceId?{providerPlaceId}:{})},
       ...(selectedPlace?.description?{description:selectedPlace.description}:!clearPlaceReference&&s?.description?{description:s.description}:{}),
       notes:v.notes||''
     };
     if(s){await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops/'+encodeURIComponent(s.id),json('PATCH',body));}
     else{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops',json('POST',body));}
     await refreshLegs(day.id);await selectTrip(state.trip.id);toast(s?'Stop updated':'Stop added');
-  },searchHtml);
+  },html);
   const results=$('place-search-results');
-  const formFields=['f-name','f-category','f-latitude','f-longitude','f-label'];
-  for(const id of formFields){const element=$(id);element.addEventListener('input',()=>{if(!selectedPlace)return;selectedPlace=null;clearPlaceReference=true;});element.addEventListener('change',()=>{if(!selectedPlace)return;selectedPlace=null;clearPlaceReference=true;});}
-  $('place-search-button').addEventListener('click',async()=>{
-    const button=$('place-search-button');
-    button.disabled=true;button.textContent='Searching…';results.innerHTML='<p class="muted">Searching nearby places…</p>';
-    try{
-      const center=state.map.getCenter();
-      const response=await api('/api/providers/places',json('POST',{
-        query:$('place-search-query').value.trim(),
-        near:{latitude:center.lat,longitude:center.lng},
-        radiusMetres:20000,
-        interests:state.trip.preferences.interests,
-        limit:20
-      }));
-      const places=response.data||[];
-      const byId=new Map(places.map(place=>[place.id,place]));
-      results.innerHTML=places.length?places.map(place=>'<button type="button" class="place-result" data-place-id="'+esc(place.id)+'"><strong>'+esc(place.name)+'</strong><span>'+esc(categories[place.category]||place.category)+'</span><small>'+esc(place.address||place.location.label)+'</small></button>').join(''):'<p class="muted">No matching places found in this area.</p>';
-      results.querySelectorAll('[data-place-id]').forEach(result=>result.addEventListener('click',()=>{
-        const place=byId.get(result.dataset.placeId);if(!place)return;
-        selectedPlace=place;clearPlaceReference=false;
-        $('f-name').value=place.name;
-        $('f-category').value=place.category;
-        $('f-latitude').value=place.location.latitude;
-        $('f-longitude').value=place.location.longitude;
-        $('f-label').value=place.location.label;
-        results.querySelectorAll('.place-result').forEach(item=>item.classList.toggle('selected',item===result));
-      }));
-    }catch(error){results.innerHTML='<p class="form-error">'+esc(error.message)+'</p>';}
-    finally{button.disabled=false;button.textContent='Search';}
-  });
+  const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
+  for(const id of ['f-latitude','f-longitude'])$(id).addEventListener('input',moved);
+  const choose=(location,label)=>{$('f-latitude').value=location.latitude;$('f-longitude').value=location.longitude;$('f-label').value=label;providerPlaceId=location.providerPlaceId;$('stop-where').textContent='📍 '+label;results.innerHTML='';};
+  // Places (Overpass) near the map's centre and addresses (Nominatim) together; either service may be off.
+  const search=async()=>{
+    const query=$('place-search-query').value.trim();if(!query)return;
+    const button=$('place-search-button');button.disabled=true;results.innerHTML='<p class="muted">'+esc(tl('Searching…'))+'</p>';
+    const center=state.map?.getCenter()||{lat:state.trip.startLocation.latitude,lng:state.trip.startLocation.longitude};
+    const [places,addresses]=await Promise.allSettled([
+      api('/api/providers/places',json('POST',{query,near:{latitude:center.lat,longitude:center.lng},radiusMetres:20000,interests:state.trip.preferences.interests,limit:10})),
+      api('/api/providers/geocode',json('POST',{query,limit:5}))]);
+    button.disabled=false;
+    const placeList=places.status==='fulfilled'?places.value.data||[]:[],addressList=addresses.status==='fulfilled'?addresses.value.data||[]:[];
+    if(places.status==='rejected'&&addresses.status==='rejected'){results.innerHTML='<p class="form-error">'+esc(addresses.reason.message)+'</p>';return;}
+    results.innerHTML=placeList.map((p,i)=>'<button type="button" class="place-result" data-place="'+i+'"><strong>'+esc(p.name)+'</strong><span>'+esc(tl(categories[p.category]||p.category))+'</span><small>'+esc(p.address||p.location.label)+'</small></button>').join('')
+      +addressList.map((a,i)=>'<button type="button" class="place-result" data-address="'+i+'"><strong>'+esc(a.label)+'</strong><span>'+esc(tl('Address'))+'</span></button>').join('')
+      ||'<p class="muted">'+esc(tl('Nothing found. Try another name, or click the map.'))+'</p>';
+    results.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>{const p=placeList[Number(b.dataset.place)];selectedPlace=p;clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=p.category;choose(p.location,p.address||p.location.label);}));
+    results.querySelectorAll('[data-address]').forEach(b=>b.addEventListener('click',()=>{const a=addressList[Number(b.dataset.address)];selectedPlace=null;clearPlaceReference=true;if(!$('f-name').value.trim())$('f-name').value=a.label.split(',')[0];choose(a,a.label);}));
+  };
+  $('place-search-button').addEventListener('click',search);
+  $('place-search-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search();}});
 }
 async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});await refreshLegs(dayId);await selectTrip(state.trip.id);toast('Stop removed');}
 async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)||[];const ids=entries.map(x=>x.stop.id);const index=ids.indexOf(id),next=index+direction;if(index<0||next<0||next>=ids.length)return;[ids[index],ids[next]]=[ids[next],ids[index]];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',json('PATCH',{orderedStopIds:ids}));await refreshLegs(dayId);await selectTrip(state.trip.id);}

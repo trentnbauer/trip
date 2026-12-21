@@ -29,9 +29,9 @@ test('AI itinerary controls call the draft and apply endpoints', () => {
   assert.match(source, /lunchWindow/);
   assert.match(source, /requiredStops/);
   assert.match(source, /api\/providers\/places/);
-  assert.match(source, /data-place-id/);
+  assert.match(source, /data-place=/);
   assert.match(source, /api\/providers\/geocode/);
-  assert.match(source, /data-geocode-index/);
+  assert.match(source, /data-address=/);
   assert.match(source, /duplicate-trip/);
   assert.match(source, /\/duplicate/);
   assert.match(source, /\/fuel-estimate/);
@@ -111,4 +111,10 @@ test('new trips pick places by search, with coordinates as a fallback, and get o
   assert.match(source, /data-pick-lat/);
   assert.match(source, /addDays\(v\.startDate,i\)/);
   assert.doesNotMatch(source, /label:'Start latitude',required:true,type:'number',step:'any',placeholder/);
+});
+
+test('latitude and longitude are only ever behind an Advanced toggle', () => {
+  assert.doesNotMatch(source, /label:'(Start |Destination )?[Ll]atitude'/);
+  assert.match(source, /Advanced: latitude and longitude/);
+  assert.match(source, /bindPlacePicker\('start',trip\.startLocation\)/);
 });
