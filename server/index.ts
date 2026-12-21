@@ -5,7 +5,8 @@ import { createSecretBox, SettingsService } from './settings.ts';
 import { Auth } from './auth.ts';
 import { envBool } from './env.ts';
 import { existsSync, readFileSync } from 'node:fs';
-import { crowdsec } from './crowdsec.ts';
+import { crowdsec, shareConfig } from './crowdsec.ts';
+import { dirname, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
 
 const port = Number(process.env.PORT || 3000);
@@ -15,6 +16,8 @@ const settings = new SettingsService(tripStore, process.env, createSecretBox());
 const crowdsecEnabled = !envBool(process.env.CROWDSEC_DISABLE) && !!process.env.CROWDSEC_LAPI_URL?.trim() && !!process.env.BOUNCER_KEY_trip?.trim();
 const fail2banEnabled = !envBool(process.env.FAIL2BAN_DISABLE) && !!process.env.FAIL2BAN_DIR?.trim();
 if (crowdsecEnabled && fail2banEnabled) console.warn('Trip: CrowdSec and Fail2Ban are both configured; CrowdSec takes precedence.');
+const crowdsecLogFile = process.env.CROWDSEC_LOG_FILE || '';
+if (crowdsecEnabled && crowdsecLogFile) shareConfig(resolve('docker/crowdsec'), join(dirname(crowdsecLogFile), 'config'));
 const cs = crowdsec(() => {
   let machineId = process.env.CROWDSEC_MACHINE_ID || '', machinePass = process.env.CROWDSEC_MACHINE_PASSWORD || '';
   const file = process.env.CROWDSEC_MACHINE_FILE;
