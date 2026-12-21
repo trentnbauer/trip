@@ -2,9 +2,13 @@
 FROM node:22-alpine
 WORKDIR /app
 COPY package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+# The app never runs npm, yarn or corepack: remove them after installing so their bundled packages don't ship.
+RUN npm install --omit=dev --no-audit --no-fund \
+ && apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /root/.npm
 # Pinned Cloudflare Tunnel client; the upstream image publishes native amd64 and arm64 static binaries.
-COPY --from=cloudflare/cloudflared:2026.12.0 /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+COPY --from=cloudflare/cloudflared:2026.12.2 /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 # Optional corporate/proxy CA for networked build steps (docker build --secret id=extra_ca,src=ca.pem); never kept in a layer.
 COPY lib ./lib
 COPY server ./server
