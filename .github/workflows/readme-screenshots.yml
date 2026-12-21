@@ -51,7 +51,7 @@ jobs:
             Includes the trip overview, planner, stop details and completed-trip journal. Additional theme, mobile, export and checklist captures are included for review.
 
             Release label: `release: none`
-          labels: release: none
+          labels: 'release: none'
           add-paths: |
             README.md
             docs/screenshots/*.webp
