@@ -90,7 +90,26 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Restyle the planner to match Garage and add a personal Settings page (units, vehicle, planning defaults, meal windows, tolls, theme, accent).
 - [x] Add Admin settings for maps, places, routing and AI providers: saved in the database, environment wins, encrypted write-only API key left out of backups, live provider reload and connection tests.
 - [x] Add sign-in: first admin from a setup code in the log, people and roles in Admin settings, one-time setup codes, password change, sessions, rate-limited sign-in and `AUTH_DISABLE`.
-- [ ] Security integrations from Garage and Frames (TEMPLATE.md §5): Turnstile, CrowdSec or fail2ban fed by failed sign-ins, and the Cloudflare tunnel, each with a real-service test in CI.
+
+### Next: the basics
+
+Planner gaps against the MVP screens (§7), in the order they will be built:
+
+- [ ] Create a trip by searching for the starting place and destination, instead of typing latitude and longitude.
+- [ ] Work out driving time, distance and the route line whenever stops are added, moved or removed by hand (straight-line estimates, clearly labelled, when no routing service is set up).
+- [ ] Trips dashboard: upcoming, planned and completed trips with compact summaries and a create-trip entry point, in place of the trip dropdown.
+- [ ] Stop details: address, map position, category, notes, visit duration and where each detail came from.
+
+### Later: security integrations
+
+From Garage and Frames (TEMPLATE.md §5). Each one is finished only when a test against the real service runs in CI.
+
+- [ ] Real visitor address helper shared by everything below (`TRUST_PROXY`, `CF-Connecting-IP` only from the app's own `cloudflared`).
+- [ ] Cloudflare Turnstile on the sign-in page, letting people through if Cloudflare can't be reached; `TURNSTILE_DISABLE`.
+- [ ] CrowdSec: failed sign-ins, floods and probes sent as signals; ban list read as a stream; machine login created by the stack; `CROWDSEC_DISABLE`.
+- [ ] fail2ban as the alternative to CrowdSec (one or the other): failures written to a shared `auth.log`, bans read back from the shared volume.
+- [ ] Cloudflare tunnel: token-only mode, or API mode that creates the tunnel, hostname and Access login; `cloudflared` in the image.
+- [ ] Admin › Security section showing whether data is flowing (last event, engine answering, last action taken).
 
 ### In progress or awaiting merge
 
