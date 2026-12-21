@@ -20,26 +20,30 @@ export interface TripPhotoStore {
   create(input: CreateTripPhotoInput): TripPhotoMetadata;
   list(tripId: string): TripPhotoMetadata[];
   get(tripId: string, photoId: string): StoredTripPhoto | undefined;
-  getThumbnail(tripId: string, photoId: string): Uint8Array | undefined;\n  delete(tripId: string, photoId: string): boolean;
+  getThumbnail(tripId: string, photoId: string): Uint8Array | undefined;
+  delete(tripId: string, photoId: string): boolean;
   close(): void;
 }
 type PhotoRow = {
   id: string; trip_id: string; day_id: string | null; stop_id: string | null;
   mime_type: string; byte_length: number; sha256: string; taken_at: string | null;
   latitude: number | null; longitude: number | null; orientation: number | null;
-  placement_method: PhotoPlacementMethod; uploaded_at: string; data: Uint8Array; thumbnail_data: Uint8Array | null; thumbnail_byte_length: number | null;
+  placement_method: PhotoPlacementMethod; uploaded_at: string; data: Uint8Array;
+  thumbnail_data: Uint8Array | null; thumbnail_byte_length: number | null;
 };
 const metadataFromRow = (row: PhotoRow): TripPhotoMetadata => ({
   id: row.id, tripId: row.trip_id, ...(row.day_id ? { dayId: row.day_id } : {}),
   ...(row.stop_id ? { stopId: row.stop_id } : {}), mimeType: row.mime_type,
-  byteLength: row.byte_length, sha256: row.sha256, ...(row.thumbnail_byte_length !== null ? { thumbnailByteLength: row.thumbnail_byte_length } : {}), ...(row.taken_at ? { takenAt: row.taken_at } : {}),
+  byteLength: row.byte_length, sha256: row.sha256,
+  ...(row.thumbnail_byte_length !== null ? { thumbnailByteLength: row.thumbnail_byte_length } : {}),
+  ...(row.taken_at ? { takenAt: row.taken_at } : {}),
   ...(row.latitude !== null ? { latitude: row.latitude } : {}),
   ...(row.longitude !== null ? { longitude: row.longitude } : {}),
   ...(row.orientation !== null ? { orientation: row.orientation } : {}),
   placementMethod: row.placement_method, uploadedAt: row.uploaded_at,
 });
 
-/** Stores photo bytes in Trip's SQLite database so normal backups include the originals. */
+/** Stores originals and bounded thumbnails in SQLite so normal backups include both. */
 export function openTripPhotoStore(databasePath: string): TripPhotoStore {
   const db = new DatabaseSync(databasePath);
   try {
@@ -58,16 +62,22 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
         orientation INTEGER,
         placement_method TEXT NOT NULL CHECK (placement_method IN ('manual', 'gps', 'unassigned')),
         uploaded_at TEXT NOT NULL,
-        data BLOB NOT NULL
+        data BLOB NOT NULL,
+        thumbnail_data BLOB,
+        thumbnail_byte_length INTEGER
       );
       CREATE INDEX IF NOT EXISTS trip_photos_trip_time_idx ON trip_photos(trip_id, uploaded_at DESC);`);
+    const columns = new Set((db.prepare('PRAGMA table_info(trip_photos)').all() as { name: string }[]).map(column => column.name));
+    if (!columns.has('thumbnail_data')) db.exec('ALTER TABLE trip_photos ADD COLUMN thumbnail_data BLOB;');
+    if (!columns.has('thumbnail_byte_length')) db.exec('ALTER TABLE trip_photos ADD COLUMN thumbnail_byte_length INTEGER;');
   } catch (error) { db.close(); throw error; }
   const insert = db.prepare(`INSERT INTO trip_photos
-    (id, trip_id, day_id, stop_id, mime_type, byte_length, sha256, taken_at, latitude, longitude, orientation, placement_method, uploaded_at, data)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, trip_id, day_id, stop_id, mime_type, byte_length, sha256, taken_at, latitude, longitude, orientation, placement_method, uploaded_at, data, thumbnail_data, thumbnail_byte_length)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const select = db.prepare('SELECT * FROM trip_photos WHERE trip_id = ? AND id = ?');
-  const list = db.prepare(`SELECT id, trip_id, day_id, stop_id, mime_type, byte_length, sha256, taken_at, latitude, longitude, orientation, placement_method, uploaded_at
+  const list = db.prepare(`SELECT id, trip_id, day_id, stop_id, mime_type, byte_length, sha256, taken_at, latitude, longitude, orientation, placement_method, uploaded_at, thumbnail_byte_length
     FROM trip_photos WHERE trip_id = ? ORDER BY uploaded_at DESC, id ASC`);
+  const thumbnail = db.prepare('SELECT thumbnail_data FROM trip_photos WHERE trip_id = ? AND id = ?');
   const remove = db.prepare('DELETE FROM trip_photos WHERE trip_id = ? AND id = ?');
   return {
     create(input) {
@@ -78,12 +88,16 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
         input.placementMethod, uploadedAt, input.data, input.thumbnail, input.thumbnail.byteLength);
       return metadataFromRow(select.get(input.tripId, id) as PhotoRow);
     },
-    list(tripId) { return (list.all(tripId) as Omit<PhotoRow, 'data'>[]).map(row => metadataFromRow({ ...row, data: new Uint8Array() })); },
+    list(tripId) { return (list.all(tripId) as Omit<PhotoRow, 'data'>[]).map(row => metadataFromRow({ ...row, data: new Uint8Array(), thumbnail_data: null })); },
     get(tripId, photoId) {
       const row = select.get(tripId, photoId) as PhotoRow | undefined;
       return row ? { ...metadataFromRow(row), data: row.data } : undefined;
     },
-    getThumbnail(tripId, photoId) {\n      const row = db.prepare('SELECT thumbnail_data FROM trip_photos WHERE trip_id = ? AND id = ?').get(tripId, photoId) as { thumbnail_data: Uint8Array | null } | undefined;\n      return row?.thumbnail_data ?? undefined;\n    },\n    delete(tripId, photoId) { return remove.run(tripId, photoId).changes > 0; },
+    getThumbnail(tripId, photoId) {
+      const row = thumbnail.get(tripId, photoId) as { thumbnail_data: Uint8Array | null } | undefined;
+      return row?.thumbnail_data ?? undefined;
+    },
+    delete(tripId, photoId) { return remove.run(tripId, photoId).changes > 0; },
     close() { db.close(); },
   };
 }
