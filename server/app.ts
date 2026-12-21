@@ -26,7 +26,7 @@ langContext({ get: () => als.getStore(), run: (pair, fn) => als.run(pair, fn) })
 /** The browser's languages, best first, from an Accept-Language header such as "de-DE,de;q=0.9,en;q=0.8". */
 export const acceptLangs = (h = ''): string[] => h.split(',').map((x) => x.split(';')[0].trim()).filter(Boolean);
 
-export interface AppOptions {
+export interface SecurityProtection {\n  ipOf(req: IncomingMessage): string;\n  blocked(ip: string): Promise<boolean>;\n  failure(ip: string): void;\n}\n\nexport interface AppOptions {
   tripStore?: TripStore;
   providers?: ProviderApiOptions;
   settings?: SettingsService;
