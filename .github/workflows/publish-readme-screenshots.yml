@@ -1,0 +1,61 @@
+name: Publish README screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: publish-readme-screenshots
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the latest successful screenshot artifact and open a PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          run_id="$(gh run list --workflow readme-screenshots.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
+            echo "No successful screenshot capture run is available yet."
+            exit 0
+          fi
+          mkdir -p /tmp/readme-screenshots
+          gh run download "$run_id" --name readme-screenshots --dir /tmp/readme-screenshots
+
+          git fetch origin main
+          branch="automation/readme-screenshots"
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
+            git fetch origin "$branch"
+            git switch -C "$branch" FETCH_HEAD
+            git rebase origin/main
+          else
+            git switch -C "$branch" origin/main
+          fi
+
+          cp /tmp/readme-screenshots/README.md README.md
+          mkdir -p docs/screenshots
+          cp /tmp/readme-screenshots/docs/screenshots/*.webp docs/screenshots/
+          git add README.md docs/screenshots/*.webp
+          if git diff --cached --quiet; then
+            echo "The README screenshot PR branch is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Add screenshots from the published Trip demo"
+          git push --force origin "$branch"
+
+          pr_number="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')"
+          if [ -n "$pr_number" ] && [ "$pr_number" != "null" ]; then
+            gh pr edit "$pr_number" --title "Add current Trip demo screenshots to the README" --add-label "release: none"
+          else
+            gh pr create --base main --head "$branch" --title "Add current Trip demo screenshots to the README" --label "release: none" --body "Updates the README with screenshots captured from the published GitHub Pages demo. Includes trip overview, planner, stop details and completed-trip journal, plus dark-theme, mobile, export and checklist captures. Release label: release: none."
+          fi
+          gh workflow run ci.yml --ref "$branch"
