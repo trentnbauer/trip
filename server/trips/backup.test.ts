@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -80,4 +80,50 @@ test('refuses unsafe restore conditions and invalid backup paths', (t) => {
   assert.equal(resolveBackupPath(join(directory, 'backups'), 'daily.sqlite'), join(directory, 'backups', 'daily.sqlite'));
   assert.throws(() => resolveBackupPath(directory, '../outside.sqlite'), /simple filename/i);
   assert.throws(() => resolveBackupPath(directory, 'folder/file.sqlite'), /simple filename/i);
+});
+
+
+test('backs up a live WAL database, omits secrets and sessions, and restricts file permissions', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-db-backup-private-'));
+  const databasePath = join(directory, 'trips.sqlite');
+  const backupPath = join(directory, 'backups', 'private.sqlite');
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+
+  const store = openTripStore(databasePath);
+  const parsed = parseTripCreate({
+    name: 'WAL trip',
+    startLocation: { label: 'Example start', latitude: -37.8, longitude: 144.9 },
+  });
+  if (!parsed.ok) throw new Error('Test trip input is invalid.');
+  const trip = store.create(parsed.value);
+  store.saveAppSettings({ AI_API_KEY: 'must-not-be-backed-up', AI_MODEL: 'test-model' });
+  const user = store.createUser({ name: 'Backup admin', role: 'admin', passwordHash: 'test-password-hash' });
+  store.createSession('test-session-token-hash', user.id, new Date(Date.now() + 60_000).toISOString());
+
+  // Keep the source connection open: committed changes may still be in its WAL file.
+  backupTripDatabase(databasePath, backupPath);
+  const backupStore = openTripStore(backupPath);
+  assert.equal(backupStore.get(trip.id)?.name, 'WAL trip');
+  assert.deepEqual(backupStore.listAppSettings(), { AI_MODEL: 'test-model' });
+  assert.equal(backupStore.getSessionUser('test-session-token-hash', new Date().toISOString()), undefined);
+  assert.equal(backupStore.listUsers().some(item => item.id === user.id), true);
+  backupStore.close();
+  store.close();
+
+  assert.equal(statSync(backupPath).mode & 0o777, 0o600);
+});
+
+test('rejects a corrupt backup without changing the existing database', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-db-restore-corrupt-'));
+  const databasePath = join(directory, 'trips.sqlite');
+  const backupPath = join(directory, 'corrupt.sqlite');
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+
+  const trip = createTrip(databasePath, 'Keep this trip');
+  writeFileSync(backupPath, 'not a SQLite database');
+
+  assert.throws(() => restoreTripDatabase(backupPath, databasePath), /database|integrity/i);
+  const store = openTripStore(databasePath);
+  assert.equal(store.get(trip.id)?.name, 'Keep this trip');
+  store.close();
 });
