@@ -46,3 +46,25 @@ test('AI itinerary controls call the draft and apply endpoints', () => {
   assert.match(source, /visited-badge/);
   assert.match(source, /avoid','tolls/);
 });
+
+test('stop removal confirmation helper is defined and browser dialogs are not used', () => {
+  assert.match(source, /function askConfirm\(/);
+  assert.doesNotMatch(source, /window\.(confirm|alert|prompt)\(/);
+});
+
+test('export drawer offers every export format and the selected day', () => {
+  for (const file of ['google-maps.csv', 'itinerary.kml', 'itinerary.kmz', 'itinerary.gpx', 'itinerary.ics', 'itinerary.json']) assert.ok(source.includes(file), file);
+  assert.match(source, /'\?days='/);
+});
+
+test('checklist drawer calls the checklist API', () => {
+  assert.match(html, /id="checklist-button"/);
+  assert.match(source, /\/checklist'/);
+  assert.match(source, /data-check-id/);
+  assert.match(source, /data-remove-check/);
+});
+
+test('map uses a basemap that needs no API key', () => {
+  assert.match(source, /tile\.openstreetmap\.org/);
+  assert.doesNotMatch(source, /basemaps\.cartocdn\.com/);
+});
