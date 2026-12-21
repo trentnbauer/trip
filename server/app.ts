@@ -64,7 +64,7 @@ export const handle = createHandler();
 async function route(req: IncomingMessage, res: ServerResponse, options: AppOptions): Promise<void> {
   const tripStore = options.tripStore;
   const path = (req.url ?? '/').split('?')[0];
-  if (path !== '/healthz' && options.security {
+  if (path !== '/healthz' && options.security) {
     const ip = options.security.ipOf(req);
     if (ip && await options.security.blocked(ip)) {
       res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address is temporarily blocked.') }));
