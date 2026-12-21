@@ -1,4 +1,4 @@
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isIP } from 'node:net';
 
@@ -84,6 +84,25 @@ export function crowdsec(config: () => CrowdSecConfig, request: typeof fetch = f
       appendFileSync(c.logFile, line + String.fromCharCode(10), { mode: 0o644 });
     } catch (error) { console.warn('Trip CrowdSec event log:', (error as Error).message); }
   }
+  /** Recent locally generated auth events, newest first. Invalid or partial log lines are ignored. */
+  function activity(): Array<{ type: string; ip: string; at: string }> {
+    const file = config().logFile;
+    if (!file) return [];
+    const lines = [file + '.1', file].flatMap(path => {
+      try { return readFileSync(path, 'utf8').split(String.fromCharCode(10)); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Trip CrowdSec activity:', (error as Error).message); return []; }
+    });
+    return lines.slice(-2000).flatMap(line => {
+      if (!line || line.length > 4096) return [];
+      try {
+        const event = JSON.parse(line) as { type?: unknown; source_ip?: unknown; timestamp?: unknown };
+        if (typeof event.type !== 'string' || !/^[a-z0-9_:-]{1,80}$/i.test(event.type)
+          || typeof event.source_ip !== 'string' || !isIP(event.source_ip)
+          || typeof event.timestamp !== 'string' || !Number.isFinite(Date.parse(event.timestamp))) return [];
+        return [{ type: event.type, ip: event.source_ip, at: new Date(event.timestamp).toISOString() }];
+      } catch { return []; }
+    }).slice(-200).reverse();
+  }
   let jwt = { source: '', token: '', expires: 0 };
   async function machineToken(): Promise<string> {
     const c = config(), source = [c.lapiUrl, c.machineId, c.machinePass].join('|');
@@ -141,5 +160,5 @@ export function crowdsec(config: () => CrowdSecConfig, request: typeof fetch = f
       return response.ok ? '' : `CrowdSec answered ${response.status}; check the bouncer key.`;
     } catch (error) { return (error as Error).message; }
   }
-  return { ipOf, decision, event, list, add, remove, check, machineCheck, lastAlert };
+  return { ipOf, decision, event, activity, list, add, remove, check, machineCheck, lastAlert };
 }
