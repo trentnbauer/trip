@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tlog, tx } from '../lib/i18n.ts';
 import type { AppUser, TripStore, UserRole } from './trips/store.ts';
-import { verifyTurnstile } from './turnstile.ts';
+import { TURNSTILE_UNAVAILABLE, verifyTurnstile } from './turnstile.ts';
 
 type UserStore = Pick<TripStore, 'listUsers' | 'getUser' | 'getUserSecrets' | 'createUser' | 'updateUser' | 'deleteUser' | 'createSession' | 'getSessionUser' | 'deleteSession' | 'deleteUserSessions'>;
 
@@ -33,7 +33,7 @@ export function newSetupCode(): string {
 }
 const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile } }
+export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
@@ -133,8 +133,9 @@ export class Auth {
     const name = field(body, 'name', 60), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
     if (this.turnstile?.siteKey && this.turnstile.secret && await this.turnstile.required()) {
       const error = await (this.turnstile.verify || verifyTurnstile)(fetch, this.turnstile.secret, address, body.turnstileToken);
-      if (error) {
-        send(res, error.includes('reach Cloudflare') ? 503 : 403, { error, challenge: this.turnstile.siteKey });
+      if (error === TURNSTILE_UNAVAILABLE && !this.turnstile.blockWhenUnavailable) console.warn('Trip: Cloudflare Turnstile could not be reached; letting sign-in through (TURNSTILE_FAILURE_ACTION=pass).');
+      else if (error) {
+        send(res, error === TURNSTILE_UNAVAILABLE ? 503 : 403, { error, challenge: this.turnstile.siteKey });
         return;
       }
     }

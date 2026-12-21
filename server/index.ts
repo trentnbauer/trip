@@ -67,8 +67,10 @@ const security = {
   failure: (ip: string) => { if (crowdsecEnabled) cs.event(ip, 'trip_auth_failed'); else if (fail2banEnabled) f2b.failure(ip); },
   signal: (ip: string, type: 'trip_http_flood' | 'trip_http_probe') => { if (crowdsecEnabled) cs.event(ip, type); },
 };
-const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || '';
-const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim() || '';
+// TURNSTILE_DISABLE=true is the way back in: as if no keys were set.
+const turnstileOff = envBool(process.env.TURNSTILE_DISABLE);
+const turnstileSiteKey = turnstileOff ? '' : process.env.TURNSTILE_SITE_KEY?.trim() || '';
+const turnstileSecret = turnstileOff ? '' : process.env.TURNSTILE_SECRET_KEY?.trim() || '';
 const securityAdmin = {
   async status(): Promise<Record<string, unknown>> {
     if (crowdsecEnabled) {
@@ -116,7 +118,7 @@ async function turnstileRequired(): Promise<boolean> {
 }
 const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
   clientAddress: security.ipOf, onFailure: security.failure,
-  turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired } : undefined });
+  turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired, blockWhenUnavailable: process.env.TURNSTILE_FAILURE_ACTION === 'block' } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
 const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, tunnelAdmin: {
   status: () => tunnel.status(),

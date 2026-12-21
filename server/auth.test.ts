@@ -1,3 +1,4 @@
+import { TURNSTILE_UNAVAILABLE } from './turnstile.ts';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -199,4 +200,17 @@ test('Turnstile is not requested when CrowdSec or Fail2Ban is healthy', async ()
     const result = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
     assert.equal(result.status, 201);
   } finally { done(); }
+});
+
+test('when Cloudflare cannot be reached, sign-in goes through unless the admin chose to block', async () => {
+  for (const blockWhenUnavailable of [false, true]) {
+    const { call, auth, done } = await setup({ turnstile: {
+      siteKey: 'public-site-key', secret: 'private-secret', required: async () => true, blockWhenUnavailable,
+      verify: async () => TURNSTILE_UNAVAILABLE,
+    } });
+    try {
+      const result = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+      assert.equal(result.status, blockWhenUnavailable ? 503 : 201);
+    } finally { done(); }
+  }
 });
