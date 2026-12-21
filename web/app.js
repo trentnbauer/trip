@@ -7,16 +7,21 @@ const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:
 const esc = (s='') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api = async (path, options={}) => { const response = await fetch(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText; try { message = (await response.json()).error || message; } catch {} throw new Error(message); } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
+// Personal settings live in this browser only (no accounts yet); see renderSettings.
+const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', accent:'' };
+function loadPrefs(){ try{ const v=JSON.parse(localStorage.getItem('trip-prefs')||'{}'); return v&&typeof v==='object'&&!Array.isArray(v)?{...PREF_DEFAULTS,...v}:{...PREF_DEFAULTS}; }catch{ return {...PREF_DEFAULTS}; } }
+const prefs = loadPrefs();
+const fmtDist = (metres, digits=1) => prefs.distance==='mi' ? tl('{n} mi',{n:(metres/1609.344).toFixed(digits)}) : tl('{n} km',{n:(metres/1000).toFixed(digits)});
 function toast(message){ $('toast').textContent=tl(message); $('toast').classList.remove('hidden'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>$('toast').classList.add('hidden'),2600); }
 function activeDays(){ return state.filter==='all' ? state.days : state.days.filter(d=>d.id===state.filter); }
 function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===day.id))%colours.length]; }
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
-function totalStats(days){ let km=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){km+=leg.distanceMetres/1000;seconds+=leg.durationSeconds;}} return {km:Math.round(km),seconds,count}; }
+function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; $('trip-select').innerHTML=state.trips.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join(''); if(!state.trips.length){state.trip=null;state.days=[];render();return;} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips[0]; await selectTrip(selected.id); }
 async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-select').value=id; state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));render();fitRoute(); }
 function render(){ renderFilters();renderSidebar();renderMap(); }
 function renderFilters(){const html=['<button class="day-filter '+(state.filter==='all'?'active':'')+'" data-day="all">All days</button>'];state.days.forEach((d,i)=>html.push('<button class="day-filter '+(state.filter===d.id?'active':'')+'" data-day="'+esc(d.id)+'">Day '+(i+1)+'</button>'));$('day-filters').innerHTML=html.join('');$('day-filters').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.day;state.selected=null;render();fitRoute();}));}
-function legSummary(leg){return (leg.distanceMetres/1000).toFixed(1)+' km · '+fmtMinutes(leg.durationSeconds);}
+function legSummary(leg){return fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds);}
 function googleMapsStopUrl(stop){
   const url=new URL('https://www.google.com/maps/search/');
   url.searchParams.set('api','1');
@@ -45,7 +50,7 @@ function googleMapsRouteUrls(day){
     url.searchParams.set('origin',segment[0].latitude+','+segment[0].longitude);
     url.searchParams.set('destination',segment[segment.length-1].latitude+','+segment[segment.length-1].longitude);
     url.searchParams.set('travelmode','driving');
-    url.searchParams.set('avoid','tolls');
+    if(prefs.avoidTolls)url.searchParams.set('avoid','tolls');
     if(segment.length>2)url.searchParams.set('waypoints',segment.slice(1,-1).map(point=>point.latitude+','+point.longitude).join('|'));
     urls.push(url.toString());
     first=last;
@@ -70,7 +75,7 @@ function renderSidebar(){
   $('duplicate-trip').disabled=!trip;
   $('trip-heading').textContent=trip?.name||'Your trips';
   $('trip-subtitle').textContent=trip?(trip.startLocation?.label||'Trip itinerary')+' · '+state.days.length+' days':'Create a trip to start planning';
-  $('trip-stats').innerHTML=trip?'<span class="stat">'+stats.km+' km estimated</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+allEntries.length+' stops</span>'+(allEntries.length?'<span class="stat">'+visitedCount+'/'+allEntries.length+' visited</span>':''):'';
+  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(tl('{distance} estimated',{distance:fmtDist(stats.metres,0)}))+'</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+allEntries.length+' stops</span>'+(allEntries.length?'<span class="stat">'+visitedCount+'/'+allEntries.length+' visited</span>':''):'';
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">No trips yet.<br>Create a trip to start planning your route.</div>';return;}
   const query=$('stop-search').value.trim().toLowerCase();
   const html=[];
@@ -153,6 +158,38 @@ function fields(items){return items.map(f=>'<div class="field '+(f.full?'full':'
 function openEditor(title,items,onSave,extraHtml=''){$('editor-title').textContent=tl(title);$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();$('editor-form').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget).entries());try{await onSave(values);$('editor').close();}catch(error){$('editor-error').textContent=error.message;}};}
 // accept is the confirm button's label; danger styles it red with the warning icon (DESIGN.md: Removing data).
 function askConfirm(title,message,accept='Remove',danger=true){return new Promise(resolve=>{const dialog=$('confirm-dialog'),button=$('confirm-accept');$('confirm-title').textContent=tl(title);$('confirm-message').textContent=message;button.className=danger?'danger-button':'primary-button';button.innerHTML=(danger?'<span aria-label="'+esc(tl('Warning'))+'">⚠</span> ':'')+esc(tl(accept));const finish=value=>{dialog.close();resolve(value);};button.onclick=e=>{e.preventDefault();finish(true);};dialog.querySelectorAll('[data-confirm-cancel]').forEach(b=>b.onclick=()=>finish(false));dialog.oncancel=()=>resolve(false);dialog.showModal();});}
+function newTripPreferences(){const max=Math.round(Number(prefs.maxDrivingHours)*60);return {dailyDrivingMaxMinutes:max,dailyDrivingTargetMinutes:Math.min(180,max),roadSurface:prefs.sealed?'sealed_preferred':'any',lunchWindow:{start:prefs.lunchStart,end:prefs.lunchEnd},dinnerWindow:{start:prefs.dinnerStart,end:prefs.dinnerEnd}};}
+const ACCENTS=[['','Default'],['#ececec','White'],['#3fb8c9','Teal'],['#3fcf8e','Green'],['#e8b04b','Amber'],['#e8865a','Orange'],['#f2685f','Red'],['#b18cff','Violet']];
+// Light accents get dark text so buttons stay readable.
+const accentFg=hex=>{const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return 0.299*r+0.587*g+0.114*b>150?'#0b0b0b':'#fff';};
+function applyAccent(){const style=document.documentElement.style;if(/^#[0-9a-f]{6}$/i.test(prefs.accent)){style.setProperty('--accent',prefs.accent);style.setProperty('--accent-fg',accentFg(prefs.accent));}else{style.removeProperty('--accent');style.removeProperty('--accent-fg');}}
+function themeChoice(){const v=localStorage.getItem('trip-theme');return v==='light'||v==='dark'?v:'system';}
+function setTheme(choice){try{localStorage.setItem('trip-theme',choice);}catch{}document.documentElement.dataset.theme=choice==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):choice;state.theme=document.documentElement.dataset.theme;}
+function savePref(key,value){prefs[key]=value;try{localStorage.setItem('trip-prefs',JSON.stringify(prefs));}catch{}applyAccent();if(state.trip)renderSidebar();}
+function openSettings(){renderSettings();$('settings-view').classList.remove('hidden');$('settings-back').focus();}
+function closeSettings(){$('settings-view').classList.add('hidden');$('settings-button').focus();}
+function renderSettings(){
+  const seg=(key,opts,current,mono)=>'<div class="seg'+(mono?' mono':'')+'" role="radiogroup">'+opts.map(([v,l])=>'<button type="button" role="radio" aria-checked="'+(current===v)+'" data-seg="'+key+'" data-value="'+esc(v)+'">'+esc(tl(l))+'</button>').join('')+'</div>';
+  const row=(label,hint,control)=>'<div class="set-row"><div>'+esc(tl(label))+(hint?'<div class="hint">'+esc(tl(hint))+'</div>':'')+'</div>'+control+'</div>';
+  const field=(key,label,type,attrs='')=>'<label><span class="label">'+esc(tl(label))+'</span><input class="set-field mono" data-pref="'+key+'" type="'+type+'" value="'+esc(prefs[key])+'" '+attrs+'></label>';
+  const toggle=(key,label,hint)=>row(label,hint,'<button type="button" class="switch" role="switch" aria-checked="'+(!!prefs[key])+'" aria-label="'+esc(tl(label))+'" data-toggle="'+key+'"></button>');
+  const meal=(label,a,b)=>row(label,'','<div class="time-pair"><input class="set-field mono" data-pref="'+a+'" type="time" required value="'+esc(prefs[a])+'" aria-label="'+esc(tl('{meal} starts',{meal:tl(label)}))+'"><span>–</span><input class="set-field mono" data-pref="'+b+'" type="time" required value="'+esc(prefs[b])+'" aria-label="'+esc(tl('{meal} ends',{meal:tl(label)}))+'"></div>');
+  $('settings-body').innerHTML='<div class="set-col">'
+    +'<section class="set-card"><h3>'+esc(tl('Units'))+'</h3>'+row('Distance','Routes, legs and daily totals',seg('distance',[['mi','mi'],['km','km']],prefs.distance,true))+row('Currency','Fuel cost estimates',seg('currency',[['$','$'],['€','€'],['£','£']],prefs.currency))+'</section>'
+    +'<section class="set-card"><h3>'+esc(tl('Your vehicle'))+'</h3><p class="hint">'+esc(tl('Starting values for a trip\'s fuel estimate. Values you enter on a trip are remembered for that trip.'))+'</p><div class="set-grid">'+field('consumption','Consumption (L/100 km)','number','min="0.1" step="any"')+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+'</div></section>'
+    +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))+'</section>'
+    +'</div><div class="set-col">'
+    +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Google Maps route links skip toll roads')+'</section>'
+    +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
+    +'<section class="set-card"><h3>'+esc(tl('Accent colour'))+'</h3><p class="hint">'+esc(tl('Buttons, highlights and the selected day'))+'</p><div class="dots" role="radiogroup" aria-label="'+esc(tl('Accent colour'))+'">'+ACCENTS.map(([hex,name])=>'<button type="button" class="dot'+(hex?'':' dot-default')+'" role="radio" aria-checked="'+(prefs.accent===hex)+'" aria-label="'+esc(tl(name))+'" title="'+esc(tl(name))+'" data-accent="'+hex+'"'+(hex?' style="background:'+hex+'"':'')+'></button>').join('')+'</div></section>'
+    +'</div>';
+  const body=$('settings-body');
+  body.querySelectorAll('[data-seg]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.seg==='theme')setTheme(b.dataset.value);else savePref(b.dataset.seg,b.dataset.value);renderSettings();}));
+  body.querySelectorAll('[data-toggle]').forEach(b=>b.addEventListener('click',()=>{savePref(b.dataset.toggle,!prefs[b.dataset.toggle]);renderSettings();}));
+  body.querySelectorAll('[data-accent]').forEach(b=>b.addEventListener('click',()=>{savePref('accent',b.dataset.accent);renderSettings();}));
+  // Invalid input is reported and not saved, so a bad value never reaches a new trip.
+  body.querySelectorAll('[data-pref]').forEach(input=>input.addEventListener('change',()=>{if(!input.checkValidity()){input.reportValidity();return;}savePref(input.dataset.pref,input.type==='number'&&input.value!==''?Number(input.value):input.value);}));
+}
 function closeEditor(){if($('editor').open)$('editor').close();}
 function openTripSettings(){
   if(!state.trip){showDrawer('Trip settings','<div class="empty-state">Create a trip before editing its settings.</div>');return;}
@@ -249,7 +286,7 @@ function openTripSettings(){
   });
 }
 async function duplicateTrip(){if(!state.trip)return;const sourceId=state.trip.id;const result=await api('/api/trips/'+encodeURIComponent(sourceId)+'/duplicate',json('POST',{}));state.trip=result.trip;await loadTrips();toast('Trip duplicated');}
-function openNewTrip(){openEditor('New trip',[{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend'},{name:'startLabel',label:'Starting location',required:true,placeholder:'Town or address',full:true},{name:'latitude',label:'Start latitude',required:true,type:'number',step:'any',placeholder:'-37.8136'},{name:'longitude',label:'Start longitude',required:true,type:'number',step:'any',placeholder:'144.9631'}],async v=>{const trip=await api('/api/trips',json('POST',{name:v.name,startLocation:{label:v.startLabel,latitude:Number(v.latitude),longitude:Number(v.longitude)}}));await api('/api/trips/'+encodeURIComponent(trip.trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));await loadTrips();toast('Trip created');});}
+function openNewTrip(){openEditor('New trip',[{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend'},{name:'startLabel',label:'Starting location',required:true,placeholder:'Town or address',full:true},{name:'latitude',label:'Start latitude',required:true,type:'number',step:'any',placeholder:'-37.8136'},{name:'longitude',label:'Start longitude',required:true,type:'number',step:'any',placeholder:'144.9631'}],async v=>{const trip=await api('/api/trips',json('POST',{name:v.name,startLocation:{label:v.startLabel,latitude:Number(v.latitude),longitude:Number(v.longitude)},preferences:newTripPreferences()}));await api('/api/trips/'+encodeURIComponent(trip.trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));await loadTrips();toast('Trip created');});}
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
 function openStopEditor(existing,dayId,coords){
   const day=state.days.find(d=>d.id===dayId)||dayForNewStop();
@@ -325,15 +362,15 @@ function showDrawer(title,content,extra=''){state.drawer=title;$('drawer-title')
 function openAi(){
   if(!state.trip){showDrawer('AI ideas','<div class="empty-state">Create a trip before asking for itinerary suggestions.</div>');return;}
   state.aiDraft=null;
-  showDrawer('AI ideas','<div class="ai-intro"><p>Build a draft from your saved trip, real place candidates and configured providers.</p><p class="muted">Existing stops stay in their current day and order. New stops use the default visit duration below.</p></div><form id="ai-suggest-form" class="ai-controls"><label>Day start time<input id="ai-start-time" type="time" value="09:00" required></label><label>Default visit duration (minutes)<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="45" required></label><button id="ai-generate" class="primary-button" type="submit">Generate itinerary</button><p id="ai-error" class="form-error" role="alert"></p></form>');
+  showDrawer('AI ideas','<div class="ai-intro"><p>Build a draft from your saved trip, real place candidates and configured providers.</p><p class="muted">Existing stops stay in their current day and order. New stops use the default visit duration below.</p></div><form id="ai-suggest-form" class="ai-controls"><label>Day start time<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label><label>Default visit duration (minutes)<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.visitMinutes)+'" required></label><label>Photography stop duration (minutes)<input id="ai-photo-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.photoMinutes)+'" required></label><button id="ai-generate" class="primary-button" type="submit">Generate itinerary</button><p id="ai-error" class="form-error" role="alert"></p></form>');
   $('ai-suggest-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const startTime=$('ai-start-time').value;
-    const duration=Number($('ai-visit-duration').value);
-    if(!startTime||!Number.isInteger(duration)||duration<0||duration>1440){$('ai-error').textContent='Enter a valid start time and visit duration.';return;}
+    const duration=Number($('ai-visit-duration').value),photoDuration=Number($('ai-photo-duration').value);
+    if(!startTime||![duration,photoDuration].every(n=>Number.isInteger(n)&&n>=0&&n<=1440)){$('ai-error').textContent='Enter a valid start time and visit duration.';return;}
     const button=$('ai-generate');button.disabled=true;button.textContent='Generating…';$('ai-error').textContent='';
     try{
-      const query=new URLSearchParams({startTime,visitDurationMinutes:String(duration)});
+      const query=new URLSearchParams({startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration)});
       const draft=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/suggest-itinerary?'+query.toString(),{method:'POST'});
       renderAiDraft(draft);
     }catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent='Try again';}
@@ -360,7 +397,7 @@ function renderAiDraft(data){
   }).join('')||'<div class="empty-state">The AI provider did not return any itinerary days.</div>';
   const route=data.routeVerification||{};
   const routeSummary=route.status==='complete'
-    ? '<div class="ai-metrics"><strong>'+((route.totalDistanceMetres||0)/1000).toFixed(1)+' km</strong><span>'+fmtMinutes(route.totalDrivingSeconds||0)+' driving</span><span>'+(route.withinDailyMax===false?'Over daily limit':'Within daily limit')+'</span></div>'
+    ? '<div class="ai-metrics"><strong>'+fmtDist(route.totalDistanceMetres||0)+'</strong><span>'+fmtMinutes(route.totalDrivingSeconds||0)+' driving</span><span>'+(route.withinDailyMax===false?'Over daily limit':'Within daily limit')+'</span></div>'
     : '<p class="ai-warning">Route verification: '+esc(route.status||'unavailable')+'. '+esc((route.warnings||[]).join(' '))+'</p>';
   const warnings=(data.suggestion?.warnings||[]).map(warning=>'<li>'+esc(warning)+'</li>').join('');
   const unresolved=(data.unresolvedRequiredStops||[]);
@@ -402,8 +439,8 @@ function openFuelEstimate(){
   const tripId=state.trip.id,key='trip-fuel:'+tripId;
   let saved={};
   try{const parsed=JSON.parse(localStorage.getItem(key)||'{}');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))saved=parsed;}catch{}
-  const consumption=Number.isFinite(saved.consumptionLitresPer100Km)?saved.consumptionLitresPer100Km:'';
-  const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:'';
+  const consumption=Number.isFinite(saved.consumptionLitresPer100Km)?saved.consumptionLitresPer100Km:prefs.consumption;
+  const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:prefs.fuelPrice;
   showDrawer('Fuel estimate','<p class="muted">Enter your vehicle consumption and the fuel price. The estimate uses the saved route distances across all trip days.</p><form id="fuel-estimate-form" class="ai-controls"><label>Vehicle consumption (L/100 km)<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(consumption)+'" placeholder="e.g. 8.5"></label><label>Fuel price per litre<input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
   $('fuel-estimate-form').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -414,7 +451,7 @@ function openFuelEstimate(){
       const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));
       try{localStorage.setItem(key,JSON.stringify({consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));}catch{}
       const estimate=result.fuelEstimate;
-      resultElement.innerHTML='<div class="history-item"><strong>Estimated trip fuel</strong><p>'+Number(estimate.distanceKm).toFixed(1)+' km across '+estimate.routeLegCount+' route legs</p><p>'+Number(estimate.estimatedLitres).toFixed(1)+' L estimated fuel</p><p><strong>Estimated cost: '+Number(estimate.estimatedCost).toFixed(2)+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
+      resultElement.innerHTML='<div class="history-item"><strong>Estimated trip fuel</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+Number(estimate.estimatedLitres).toFixed(1)+' L estimated fuel</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
     }catch(error){errorElement.textContent=error.message;}
     finally{button.disabled=false;button.textContent='Estimate fuel';}
   });
@@ -441,9 +478,13 @@ $('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>to
 $('close-drawer').addEventListener('click',()=>$('drawer').classList.add('hidden'));
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
 $('show-panel').addEventListener('click',()=>{$('itinerary').classList.remove('hidden');$('show-panel').classList.add('hidden');});
-$('theme-button').addEventListener('click',()=>{state.theme=state.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=state.theme;localStorage.setItem('trip-theme',state.theme);});
+$('theme-button').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
+$('settings-button').addEventListener('click',openSettings);
+$('settings-back').addEventListener('click',closeSettings);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeChoice()==='system')setTheme('system');});
+applyAccent();
 $('zoom-in').addEventListener('click',()=>state.map?.zoomIn());$('zoom-out').addEventListener('click',()=>state.map?.zoomOut());$('fit-route').addEventListener('click',fitRoute);
 $('editor').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeEditor));
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor();});
-window.addEventListener('keydown',e=>{if(e.key==='Escape')state.addPin=false;});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!$('settings-view').classList.contains('hidden')&&!document.querySelector('dialog[open]'))closeSettings();}});
 document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await loadTrips();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});

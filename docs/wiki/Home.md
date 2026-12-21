@@ -15,6 +15,7 @@ One sentence on what __APP__ does. **[Live demo](https://__owner__.github.io/__A
 - [Route legs API](Route-Legs-API): persist and retrieve provider route estimates.
 - [Checklist API](Checklist-API): manage packing and preparation checklist items.
 - [Progress API](Progress-API): get trip-wide and per-day visit progress.
+- [Settings](Settings): personal settings saved in your browser.
 - [Environment variables](Environment-variables): every setting you can put in `.env`.
 - [Versions and releases](Versions-and-releases): how versions are numbered and how to update.
 - [Translating](Translating): add a language, and write text that can be translated.

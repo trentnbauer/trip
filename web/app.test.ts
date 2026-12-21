@@ -68,3 +68,23 @@ test('map uses a basemap that needs no API key', () => {
   assert.match(source, /tile\.openstreetmap\.org/);
   assert.doesNotMatch(source, /basemaps\.cartocdn\.com/);
 });
+
+test('settings screen is reachable and saves personal preferences in the browser', () => {
+  assert.match(html, /id="settings-button"/);
+  assert.match(html, /id="settings-view"/);
+  assert.match(source, /localStorage\.setItem\('trip-prefs'/);
+  assert.match(source, /function renderSettings\(/);
+});
+
+test('settings feed distances, new trips, AI ideas and Maps links', () => {
+  assert.match(source, /1609\.344/);
+  assert.match(source, /preferences:newTripPreferences\(\)/);
+  assert.match(source, /photographyVisitDurationMinutes/);
+  assert.match(source, /if\(prefs\.avoidTolls\)url\.searchParams\.set\('avoid','tolls'\)/);
+});
+
+test('theme offers System and is applied before first paint', () => {
+  assert.match(source, /\['system','System'\]/);
+  assert.match(html, /prefers-color-scheme: dark/);
+  assert.match(html, /trip-prefs/);
+});
