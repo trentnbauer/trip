@@ -332,3 +332,23 @@ test('offline trip keeps the tiles under the route, with no gaps, and the area a
   assert.equal(routeTiles([[[-37.81, 144.96], [-38.38, 142.48]]], [], 10).length, 10, 'capped');
   assert.ok(routeTiles([[[-37.81, 144.96], [-38.38, 142.48]]], [], 10).every((t) => t.startsWith('6/') || t.startsWith('7/') || t.startsWith('8/') || t.startsWith('9/')), 'low zooms are kept first');
 });
+
+test('no fuel nearby finds the longest stretch of a route with no station close to it', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf('const pt=('), end = source.indexOf('function fuelGap(');
+  const ctx: Record<string, unknown> = {};
+  const helpers = source.slice(source.indexOf('const toRad='), source.indexOf('\n', source.indexOf('const toRad='))) + '\n' + source.slice(source.indexOf('function metresBetween('), source.indexOf('\n', source.indexOf('function metresBetween(')));
+  runInNewContext(helpers + '\n' + source.slice(start, end) + ';this.samplePath=samplePath;this.longestFuelGap=longestFuelGap;', ctx);
+  const samplePath = ctx.samplePath as (p: number[][], step: number) => number[][];
+  const gap = ctx.longestFuelGap as (p: number[][], s: number[][]) => number;
+  // Due east along the equator: 0.01° is about 1.11 km. 300 km of road, sampled every km.
+  const road = samplePath([[0, 0], [0, 2.7]], 1000);
+  assert.ok(road.length > 290 && road.length < 310);
+  assert.deepEqual([...road[road.length - 1]], [0, 2.7], 'the end is kept');
+  assert.ok(Math.abs(gap(road, []) - 300_000) < 2000, 'no stations: the whole road');
+  // Stations at 0.9° (100 km) and 1.8° (200 km), one 2 km off the road: the longest stretch is 100 km, less the
+  // 3 km either side of a station that counts as near it.
+  assert.ok(Math.abs(gap(road, [[0, 0.9], [0.018, 1.8]]) - 97_000) < 3000);
+  // A station 10 km off the road doesn't count.
+  assert.ok(Math.abs(gap(road, [[0, 0.9], [0.09, 1.8]]) - 197_000) < 3000);
+});

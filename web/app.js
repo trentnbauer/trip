@@ -6,7 +6,7 @@ const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key]
   for(const a of ['placeholder','aria-label','title'])document.querySelectorAll('body ['+a+']').forEach(el=>{const t=el.getAttribute(a).trim();if(/\p{L}/u.test(t))el.setAttribute(a,tl(t));});
 })();
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), fuel: new Map(), addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' }; // i18n: labels
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
@@ -233,7 +233,7 @@ function renderSidebar(){
     const legs=state.legs.get(day.id)||[];
     const routeUrls=googleMapsRouteUrls(day);
     const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('');
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day));
     entries.forEach((entry,i)=>{
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
@@ -278,6 +278,47 @@ function dayWeather(day,entries){
   const outdoor=entries.filter(e=>OUTDOOR.has(e.stop.category)).map(e=>e.stop.name);
   return '<div class="day-weather" title="'+esc(tl('Weather data by Open-Meteo.com'))+'"><span aria-hidden="true">'+icon+'</span> '+esc(parts.join(' · '))+'</div>'
     +(wet(known)&&outdoor.length?'<div class="leg-warn day-weather-warn">'+esc(tl('Rain likely at outdoor stops: {stops}.',{stops:outdoor.join(', ')}))+'</div>':'');
+}
+// No fuel nearby: the longest stretch of a day's route with no fuel station within 3 km (OpenStreetMap, through the places server).
+const FUEL_GAP_METRES=150000;
+const pt=([latitude,longitude])=>({latitude,longitude});
+// Points along a path at most about `step` metres apart (long straight pieces are filled in), the first and last included.
+function samplePath(path,step){
+  if(path.length<2)return path;
+  const out=[path[0]];let run=0;
+  for(let i=1;i<path.length;i++){
+    const a=path[i-1],b=path[i],d=metresBetween(pt(a),pt(b));
+    if(d>step){const n=Math.ceil(d/step);for(let k=1;k<n;k++)out.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);out.push(b);run=0;continue;}
+    run+=d;if(run>=step||i===path.length-1){out.push(b);run=0;}
+  }
+  return out;
+}
+// Metres between points of the path that have a station within `near`; the start and end of the path close a stretch too.
+function longestFuelGap(path,stations,near=3000){
+  let longest=0,run=0;
+  for(let i=0;i<path.length;i++){
+    if(i)run+=metresBetween(pt(path[i-1]),pt(path[i]));
+    if(stations.some(s=>Math.abs(s[0]-path[i][0])<0.05&&metresBetween(pt(s),pt(path[i]))<=near)){longest=Math.max(longest,run);run=0;}
+  }
+  return Math.max(longest,run);
+}
+function fuelGap(day){
+  const legs=state.legs.get(day.id)||[];
+  if(state.fuelOff||!legs.length)return '';
+  const key=day.id+'|'+legs.map(l=>l.calculatedAt).join(),known=state.fuel.get(key);
+  if(known===undefined){state.fuel.set(key,null);
+    const path=legs.flatMap(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[[l.fromLocation.latitude,l.fromLocation.longitude],[l.toLocation.latitude,l.toLocation.longitude]]);
+    const length=legs.reduce((n,l)=>n+l.distanceMetres,0);
+    if(length<FUEL_GAP_METRES/2){state.fuel.set(key,0);return '';}
+    api('/api/providers/fuel-stations',json('POST',{path:samplePath(path,Math.max(2000,length/170)).slice(0,200)}))
+      .then(r=>{state.fuel.set(key,longestFuelGap(samplePath(path,Math.max(500,length/2000)),r.data||[]));renderSidebar();})
+      .catch(err=>{state.fuel.set(key,false);if([403,422,503].includes(err.status))state.fuelOff=true;});
+    return '';}
+  const v=tripVehicle(),range=Number(v?.rangeKm)*1000;
+  if(!known||known<Math.min(FUEL_GAP_METRES,range>0?range*0.8:Infinity))return '';
+  return '<div class="leg-warn day-weather-warn" role="note">⛽ '+esc(range>0&&known>range*0.8
+    ?tl('Up to {distance} of this day\'s drive has no fuel station near the road, close to the {vehicle}\'s range of {range}. Fill up before it.',{distance:fmtDist(known,0),vehicle:v.name,range:fmtDist(range,0)})
+    :tl('Up to {distance} of this day\'s drive has no fuel station near the road. Fill up before it.',{distance:fmtDist(known,0)}))+'</div>';
 }
 function renderMap(){
   if(!state.map||!state.layers)return;
