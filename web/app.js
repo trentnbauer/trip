@@ -1,11 +1,11 @@
 const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key] ?? '');
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' };
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
 const esc = (s='') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const api = async (path, options={}) => { const response = await (window.tripDemo?.fetch ?? fetch)(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText, signIn = false, challenge = ''; try { const body = await response.json(); message = body.error || message; signIn = body.signIn; challenge = body.challenge || ''; } catch {} if (signIn) showAuth('login'); const error = new Error(message); error.challenge = challenge; throw error; } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
+const api = async (path, options={}) => { const response = await (window.tripDemo?.fetch ?? fetch)(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText, signIn = false, challenge = ''; try { const body = await response.json(); message = body.error || message; signIn = body.signIn; challenge = body.challenge || ''; } catch {} if (signIn) showAuth('login'); const error = new Error(message); error.challenge = challenge; error.status = response.status; throw error; } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
 // Personal settings live in this browser only, not with the account; see renderSettings.
 const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', accent:'' };
@@ -171,7 +171,7 @@ function renderSidebar(){
     const legs=state.legs.get(day.id)||[];
     const routeUrls=googleMapsRouteUrls(day);
     const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('');
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>');
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries));
     entries.forEach((entry,i)=>{
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
@@ -192,6 +192,30 @@ function renderSidebar(){
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
   $('stop-list').querySelectorAll('[data-up],[data-down]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();moveStop(b.dataset.dayId,b.dataset.up||b.dataset.down,b.hasAttribute('data-up')?-1:1)}));
+}
+// Weather per day, at the day's first stop. Off (and not asked again) when the server has no weather provider.
+const OUTDOOR=new Set(['photography','scenic_lookout','beach']);
+function weatherText(code){
+  return code===0?['☀',tl('Clear')]:code<=2?['⛅',tl('Partly cloudy')]:code===3?['☁',tl('Cloudy')]:code<=48?['🌫',tl('Fog')]:code<=57?['🌦',tl('Drizzle')]:code<=67?['🌧',tl('Rain')]:code<=77?['🌨',tl('Snow')]:code<=82?['🌦',tl('Showers')]:code<=86?['🌨',tl('Snow showers')]:['⛈',tl('Thunderstorms')];
+}
+const wet=w=>(w.rainChance??0)>=50||(w.code>=51&&w.code<=67)||w.code>=80;
+const temp=c=>prefs.distance==='mi'?Math.round(c*9/5+32)+'°F':Math.round(c)+'°C';
+function dayWeather(day,entries){
+  const at=entries[0]?.stop.location;
+  if(!day.date||!at||state.weatherOff)return '';
+  const key=day.date+'|'+at.latitude.toFixed(2)+','+at.longitude.toFixed(2),known=state.weather.get(key);
+  if(known===undefined){state.weather.set(key,null);
+    api('/api/providers/weather',json('POST',{latitude:at.latitude,longitude:at.longitude,date:day.date}))
+      .then(r=>{state.weather.set(key,r.data||false);renderSidebar();})
+      .catch(err=>{if(err.status===503)state.weatherOff=true;else state.weather.set(key,false);});
+    return '';}
+  if(!known)return '';
+  const [icon,label]=weatherText(known.code),parts=[label];
+  if(known.maxC!==undefined&&known.minC!==undefined)parts.push(tl('{high} / {low}',{high:temp(known.maxC),low:temp(known.minC)}));
+  if(known.rainChance!==undefined)parts.push(tl('{n}% chance of rain',{n:known.rainChance}));
+  const outdoor=entries.filter(e=>OUTDOOR.has(e.stop.category)).map(e=>e.stop.name);
+  return '<div class="day-weather" title="'+esc(tl('Weather data by Open-Meteo.com'))+'"><span aria-hidden="true">'+icon+'</span> '+esc(parts.join(' · '))+'</div>'
+    +(wet(known)&&outdoor.length?'<div class="leg-warn day-weather-warn">'+esc(tl('Rain likely at outdoor stops: {stops}.',{stops:outdoor.join(', ')}))+'</div>':'');
 }
 function renderMap(){
   if(!state.map||!state.layers)return;
@@ -405,7 +429,7 @@ function importGarageVehicles(){
 }
 // Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
 const ADMIN_SECTIONS=[['people','People & roles'],['maps','Maps & places'],['ai','AI ideas'],['security','Security'],['tunnel','Cloudflare Tunnel'],['env','Env file']];
-const ADMIN_CARDS={maps:[['NOMINATIM_BASE_URL','Location search','Finds start points, destinations and stops by name. Nominatim-compatible.','geocoding'],['OVERPASS_ENDPOINT','Places','Lookouts, beaches, cafés and stays near the route, from OpenStreetMap via Overpass.','places'],['OSRM_BASE_URL','Routing','Driving times, distances and route lines between stops. OSRM-compatible. Off: legs show as straight-line estimates.','routing']]};
+const ADMIN_CARDS={maps:[['NOMINATIM_BASE_URL','Location search','Finds start points, destinations and stops by name. Nominatim-compatible.','geocoding'],['OVERPASS_ENDPOINT','Places','Lookouts, beaches, cafés and stays near the route, from OpenStreetMap via Overpass.','places'],['OSRM_BASE_URL','Routing','Driving times, distances and route lines between stops. OSRM-compatible. Off: legs show as straight-line estimates.','routing'],['WEATHER_BASE_URL','Weather','A forecast for each dated day, with a warning when rain is likely at outdoor stops. Open-Meteo-compatible, such as https://api.open-meteo.com (no key). Off: no forecast.','weather']]};
 const adminState={serverDrafts:{},section:'people',data:null,users:[],newCode:null,tests:{},security:null,securityTest:null,tunnel:null,env:null};
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}

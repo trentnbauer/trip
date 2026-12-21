@@ -66,6 +66,8 @@
     if (method === 'GET') return fx[p] ? reply(200, structuredClone(fx[p])) : reply(404, { error: say('Not found.') });
     if (p === '/api/providers/geocode') return reply(200, { data: places(body.query).slice(0, body.limit || 5).map(s => s.location) });
     if (p === '/api/providers/places') return reply(200, { data: places(body.query).slice(0, body.limit || 10).map(s => ({ id: 'sample-' + s.id, name: s.name, category: s.category, location: s.location, ...(s.details || { source: { provider: 'sample' } }) })) });
+    // Sample weather so the demo shows the feature; it is not a real forecast.
+    if (p === '/api/providers/weather') { const n = Number(String(body.date).slice(8, 10)) % 5; return reply(200, { data: { date: body.date, code: [1, 3, 61, 0, 80][n], maxC: 22 + n, minC: 12 + n / 2, rainChance: [10, 20, 70, 0, 60][n] }, metadata: { provider: 'sample', retrievedAt: new Date().toISOString() } }); }
     if (parts[2] !== 'trips' || !parts[3] || !trip(parts[3])) return refuse();
     const t = parts[3], rest = parts.slice(4);
     if (rest.length === 1 && ['start', 'complete', 'reopen'].includes(rest[0]) && method === 'POST') return lifecycle(t, rest[0], body);

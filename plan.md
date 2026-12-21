@@ -49,7 +49,7 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Recorded track — upload and map.** Upload a GPX file on a trip (⤳ Track) and draw the driven line next to the planned one; download or remove it. Backend PRs #150, #151.
 - [ ] **Today view on phones** *(suggested)*: the current day only, the next stop, "leave by" time, one tap to navigate, Mark visited. If you are running late, later stops show their new times.
 - [ ] **Offline trip** *(suggested)*: the current trip's itinerary and the map tiles along its route kept on the phone, for places with no signal. Only for the signed-in person, and cleared on sign-out.
-- [ ] **Weather per day** *(suggested)*: forecast at each day's stops from a free provider (Open-Meteo, no key), with a warning for rain at outdoor or photography stops. Off when no provider is set.
+- [x] **Weather per day** *(suggested)*: forecast at each day's stops from a free provider (Open-Meteo, no key), with a warning for rain at outdoor or photography stops. Off when no provider is set.
 - [x] **Sunrise, sunset and golden hour**: worked out locally from a stop's position and its day's date, shown as *Light* in a photography stop's details. No provider needed.
 - [ ] **AI ideas use the light** *(suggested)*: time photography stops for golden hour when AI ideas plans a day.
 - [x] **Fuel range check**: each vehicle in Settings can have its range on a full tank; the planner flags legs longer than the trip's vehicle can go.
