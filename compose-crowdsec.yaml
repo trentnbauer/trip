@@ -11,18 +11,17 @@ services:
       CROWDSEC_TRUSTED_PROXIES: ${CROWDSEC_TRUSTED_PROXIES:-}
     volumes:
       - crowdsec-logs:/crowdsec-logs
-    depends_on:
-      crowdsec:
-        condition: service_healthy
   crowdsec:
     image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.2}
     restart: unless-stopped
     entrypoint: ["/bin/bash", "/var/log/trip/config/start.sh"]
+    depends_on:
+      app:
+        condition: service_healthy
     volumes:
       - crowdsec-config:/etc/crowdsec
       - crowdsec-data:/var/lib/crowdsec/data
       - crowdsec-logs:/var/log/trip
-      - ./docker/crowdsec:/var/log/trip/config:ro
     environment:
       DISABLE_LOCAL_API: "false"
       CUSTOM_HOSTNAME: "Trip"
