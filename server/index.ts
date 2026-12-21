@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
 import { TunnelManager } from './tunnel.ts';
 import { GarageClient } from './garage.ts';
+import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
 
 const port = Number(process.env.PORT || 3000);
@@ -34,6 +35,11 @@ const garageAdmin = {
   },
   cars: () => garage.cars(),
   car: (id: string) => garage.car(id),
+  fuelSummary: async (id: string, units: 'km' | 'mi') => {
+    const result = await garage.car(id);
+    const history = Array.isArray(result.history) ? result.history as GarageFuelRecord[] : [];
+    return summariseGarageFuel(history, units);
+  },
   test: () => garage.test(),
 };
 const crowdsecEnabled = !envBool(process.env.CROWDSEC_DISABLE) && !!process.env.CROWDSEC_LAPI_URL?.trim() && !!process.env.BOUNCER_KEY_trip?.trim();

@@ -17,6 +17,7 @@ test('exposes configured status, connection test and read-only car routes', asyn
     test: async () => ({ ok: true, cars: 2, ms: 12 }),
     cars: async () => [{ id: 'car-1' }, { id: 'car-2' }],
     car: async id => ({ car: { id }, history: [], reminders: [], parts: [], notes: [], tasks: [] }),
+    fuelSummary: async (_id, units) => ({ distanceUnit: units, volumeUnit: units === 'km' ? 'L' : 'gal', economy: { value: 8.2, unit: units === 'km' ? 'L/100km' : 'mpg', fillupRecordIds: ['f1'] }, lastPriceByGrade: [], usualGrade: '95 RON' }),
   };
   const server = serverFor(service).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
@@ -27,13 +28,15 @@ test('exposes configured status, connection test and read-only car routes', asyn
   assert.deepEqual(await (await fetch(origin + '/api/admin/garage/test', { method: 'POST' })).json(), { ok: true, cars: 2, ms: 12 });
   assert.deepEqual(await (await fetch(origin + '/api/admin/garage/cars')).json(), { cars: [{ id: 'car-1' }, { id: 'car-2' }] });
   assert.deepEqual(await (await fetch(origin + '/api/admin/garage/cars/car-1')).json(), { car: { id: 'car-1' }, history: [], reminders: [], parts: [], notes: [], tasks: [] });
+  assert.deepEqual(await (await fetch(origin + '/api/admin/garage/cars/car-1/fuel-summary?units=km')).json(), { distanceUnit: 'km', volumeUnit: 'L', economy: { value: 8.2, unit: 'L/100km', fillupRecordIds: ['f1'] }, lastPriceByGrade: [], usualGrade: '95 RON' });
+  assert.equal((await fetch(origin + '/api/admin/garage/cars/car-1/fuel-summary?units=unknown')).status, 400);
 });
 
 test('returns a gateway error when the upstream Garage is unavailable', async t => {
   const service: GarageAdminService = {
     status: () => ({ configured: true }), test: async () => ({ ok: false, cars: 0, ms: 1 }),
     cars: async () => { throw new Error('Could not connect to Garage.'); },
-    car: async () => ({}),
+    car: async () => ({}), fuelSummary: async () => ({ distanceUnit: 'km', volumeUnit: 'L', economy: null, lastPriceByGrade: [] }),
   };
   const server = serverFor(service).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
