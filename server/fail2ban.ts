@@ -33,8 +33,7 @@ export function fail2ban(directory: string) {
       try {
         mkdirSync(join(directory, 'log'), { recursive: true });
         if (statSync(log, { throwIfNoEntry: false })?.size >= 4 * 1024 * 1024) renameSync(log, log + '.1');
-        appendFileSync(log, `${Math.floor(Date.now() / 1000)} trip_auth_failed ${client}\
-`, { mode: 0o644 });
+        appendFileSync(log, `${Math.floor(Date.now() / 1000)} trip_auth_failed ${client}${String.fromCharCode(10)}`, { mode: 0o644 });
       } catch (error) { console.warn('Trip Fail2Ban log:', (error as Error).message); }
     },
   };
