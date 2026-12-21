@@ -35,7 +35,7 @@ export function fail2ban(directory: string) {
       if (!log) return null;
       try {
         const line = (await readFile(log, 'utf8')).trim().split(String.fromCharCode(10)).at(-1) || '';
-        const match = /^(\\d+) trip_auth_failed (.+)$/.exec(line);
+        const match = /^(\d+) trip_auth_failed (.+)$/.exec(line);
         if (!match || !isIP(match[2])) return null;
         return { at: new Date(Number(match[1]) * 1000).toISOString(), ip: match[2] };
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Trip Fail2Ban last event:', (error as Error).message); return null; }
