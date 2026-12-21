@@ -31,6 +31,15 @@ export function fail2ban(directory: string) {
       }
       return rows.sort((a, b) => a.expires.localeCompare(b.expires));
     },
+    async lastEvent(): Promise<{ at: string; ip: string } | null> {
+      if (!log) return null;
+      try {
+        const line = (await readFile(log, 'utf8')).trim().split(String.fromCharCode(10)).at(-1) || '';
+        const match = /^(\\d+) trip_auth_failed (.+)$/.exec(line);
+        if (!match || !isIP(match[2])) return null;
+        return { at: new Date(Number(match[1]) * 1000).toISOString(), ip: match[2] };
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Trip Fail2Ban last event:', (error as Error).message); return null; }
+    },
     async activity() {
       if (!directory) return [];
       const files = ['activity.jsonl.1', 'activity.jsonl'];
