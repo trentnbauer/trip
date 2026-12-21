@@ -70,13 +70,13 @@ async function zoneFor(api: ReturnType<typeof cf>, host: string) {
 
 /** Create/update Trip's named tunnel, Access policy and proxied DNS. Access is installed before DNS is made live. */
 export async function applyTunnel(
-  config: { accountId: string; appUrl: string; allow: string; service: string; name?: string },
+  config: { accountId: string; appUrl: string; prevUrl?: string; allow: string; service: string; name?: string },
   token: string,
   doFetch: typeof fetch = fetch,
 ) {
   const api = cf(token, doFetch), account = `/accounts/${encodeURIComponent(config.accountId)}`;
   const name = (config.name || TUNNEL_NAME).trim().slice(0, 64) || TUNNEL_NAME;
-  const host = hostOf(config.appUrl), log: string[] = [];
+  const host = hostOf(config.appUrl), previousHost = config.prevUrl ? hostOf(config.prevUrl) : '', log: string[] = [];
   let tunnel = (await api('GET', `${account}/cfd_tunnel?name=${encodeURIComponent(name)}&is_deleted=false`) as any[])[0];
   if (tunnel) log.push(`Found tunnel "${name}"`);
   else { tunnel = await api('POST', `${account}/cfd_tunnel`, { name, config_src: 'cloudflare' }); log.push(`Created tunnel "${name}"`); }
@@ -106,6 +106,14 @@ export async function applyTunnel(
     config: { ingress: [{ hostname: host, service: config.service }, { service: 'http_status:404' }] },
   });
   log.push(`Route ${host} → ${config.service}`);
+  if (previousHost && previousHost !== host) {
+    const previousZone = await zoneFor(api, previousHost).catch(() => null);
+    const oldRecords = previousZone ? await api('GET', `/zones/${previousZone.id}/dns_records?name=${encodeURIComponent(previousHost)}`) as any[] : [];
+    for (const old of oldRecords.filter(x => x.comment === DNS_MARKER)) {
+      await api('DELETE', `/zones/${previousZone.id}/dns_records/${old.id}`);
+      log.push(`DNS: removed previous Trip-managed hostname ${previousHost}`);
+    }
+  }
   const runToken = await api('GET', `${account}/cfd_tunnel/${tunnel.id}/token`) as string;
   return { id: tunnel.id, runToken, log };
 }
@@ -172,7 +180,7 @@ export function runner(
 }
 
 export interface TunnelSettings {
-  TUNNEL_ENABLED?: string; TUNNEL_TOKEN?: string; TUNNEL_NAME?: string;
+  TUNNEL_ENABLED?: string; TUNNEL_TOKEN?: string; TUNNEL_NAME?: string; APP_HOSTNAME_PREVIOUS?: string;
   CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string; APP_HOSTNAME?: string; ACCESS_EMAILS?: string;
 }
 export class TunnelManager {
@@ -181,8 +189,9 @@ export class TunnelManager {
   private appliedAt: string | null = null;
   private error: string | null = null;
   private lastConfigLog: string[] = [];
+  private writePrevious?: (host: string) => void;
   private busy: Promise<void> | null = null;
-  constructor(read: () => TunnelSettings) { this.read = read; }
+  constructor(read: () => TunnelSettings, writePrevious?: (host: string) => void) { this.read = read; this.writePrevious = writePrevious; }
   enabled() { return /^(1|true|yes|on)$/i.test(this.read().TUNNEL_ENABLED || ''); }
   running() { return this.run.state().status === 'connected' || this.run.state().status === 'starting'; }
   async sync(): Promise<void> {
@@ -196,12 +205,13 @@ export class TunnelManager {
         if (apiToken || accountId) {
           if (!apiToken || !accountId || !c.APP_HOSTNAME?.trim()) throw new Error('API mode needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and APP_HOSTNAME.');
           const applied = await applyTunnel({
-            accountId, appUrl: c.APP_HOSTNAME, allow: c.ACCESS_EMAILS || '',
+            accountId, appUrl: c.APP_HOSTNAME, prevUrl: c.APP_HOSTNAME_PREVIOUS || '', allow: c.ACCESS_EMAILS || '',
             service: `http://127.0.0.1:${process.env.PORT || 3000}`, name: c.TUNNEL_NAME,
           }, apiToken);
           token = applied.runToken;
           this.lastConfigLog = applied.log;
           this.appliedAt = new Date().toISOString();
+          this.writePrevious?.(c.APP_HOSTNAME);
         }
         if (!token) throw new Error('Set TUNNEL_TOKEN for token-only mode, or configure Cloudflare API mode with its API token, account ID and hostname.');
         this.run.start(token);
