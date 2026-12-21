@@ -116,7 +116,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 
 - [x] **Route alternatives — screen.** *Other routes* on a leg draws up to three routes from the routing service on the map; *Use this route* saves it as the leg. A later route refresh (stops added, moved or removed) recalculates the leg (API PR #93).
 - [x] **Change one part, keep the rest** (§13 scenario 7): ask AI ideas to redo one day, or fill a gap, without touching locked or hand-made stops.
-- [ ] **Unsealed roads** (§13 scenario 3): show when a route uses unsealed roads, from the router's or OpenStreetMap's surface data, and respect "sealed preferred".
+- [x] **Unsealed roads** (§13 scenario 3): each day says how much of its route runs along roads OpenStreetMap marks unsealed (through the places server), and warns when the trip prefers sealed roads, pointing to Other routes. The router itself cannot avoid them (public OSRM has no surface data).
 - [x] **Avoid tolls** (§4): the Avoid tolls setting reaches the router, which leaves toll roads out (`exclude=toll`; the bundled OSRM can, servers that can't fall back to an ordinary road route).
 - [x] **Show toll roads on the route** *(suggested)*: mark legs that use toll roads (the `toll` class in OSRM's route steps) when tolls are allowed or the router can't leave them out.
 - [x] **Overnight planning**: each day but the last offers "Where to stay tonight": real places to stay within 20 km of where the day ends, nearest first. Picking one makes it the day's last stop, so the next day starts there; "Change" swaps it.

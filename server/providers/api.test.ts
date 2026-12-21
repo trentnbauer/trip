@@ -228,6 +228,9 @@ test('POST /api/providers/unsealed-roads checks the box and says when the places
     const response = await fetch(`http://127.0.0.1:${port}/api/providers/unsealed-roads`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ south: -37.7, west: 144, north: -37.4, east: 144.3 }) });
     assert.equal(response.status, 200);
     assert.equal((await response.json() as { data: Array<{ surface: string }> }).data[0].surface, 'gravel');
+    const along = (path: unknown) => fetch(`http://127.0.0.1:${port}/api/providers/unsealed-roads`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
+    assert.equal((await along([[-37.5, 144.1], [-37.6, 144.2]])).status, 200, 'along a day\'s route');
+    assert.equal((await along([[-37.5, 144.1]])).status, 400, 'a path needs two points');
   } finally { await new Promise<void>(resolve => withRoads.close(() => resolve())); }
 });
 

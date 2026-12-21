@@ -6,7 +6,7 @@ const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key]
   for(const a of ['placeholder','aria-label','title'])document.querySelectorAll('body ['+a+']').forEach(el=>{const t=el.getAttribute(a).trim();if(/\p{L}/u.test(t))el.setAttribute(a,tl(t));});
 })();
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), fuel: new Map(), addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), fuel: new Map(), unsealed: new Map(), addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' }; // i18n: labels
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
@@ -233,7 +233,7 @@ function renderSidebar(){
     const legs=state.legs.get(day.id)||[];
     const routeUrls=googleMapsRouteUrls(day);
     const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('');
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day));
     entries.forEach((entry,i)=>{
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
@@ -287,6 +287,36 @@ async function openStay(dayId){
       $('drawer').classList.add('hidden');toast(tl('Staying at {place}. Day {n} starts there.',{place:p.name,n:n+1}));
     }catch(err){b.disabled=false;toast(err.message);}
   }));
+}
+// Unsealed roads on the route: OpenStreetMap ways marked unpaved (or tracks with no surface) that the day's route runs along.
+// A stretch counts when two path points in a row are within `near` metres of one, so a dirt road that only crosses the route does not.
+function metresToSegment(p,a,b){
+  const k=Math.cos(toRad(p[0]))*111320,x=q=>[(q[1]-p[1])*k,(q[0]-p[0])*110540],[ax,ay]=x(a),[bx,by]=x(b),dx=bx-ax,dy=by-ay;
+  const t=dx||dy?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy))):0;
+  return Math.hypot(ax+t*dx,ay+t*dy);
+}
+function unsealedMetres(path,roads,near=30){
+  const on=path.map(p=>roads.some(r=>r.points.some((q,i)=>i&&Math.abs(q[0]-p[0])<0.05&&metresToSegment(p,r.points[i-1],q)<=near)));
+  let total=0;
+  for(let i=1;i<path.length;i++)if(on[i]&&on[i-1])total+=metresBetween(pt(path[i-1]),pt(path[i]));
+  return total;
+}
+function unsealedNote(day){
+  const legs=state.legs.get(day.id)||[];
+  if(state.unsealedOff||!legs.some(l=>l.geometry))return '';
+  const key=day.id+'|'+legs.map(l=>l.calculatedAt).join(),known=state.unsealed.get(key);
+  if(known===undefined){state.unsealed.set(key,null);
+    const path=legs.flatMap(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[]);
+    const length=legs.reduce((n,l)=>n+l.distanceMetres,0);
+    api('/api/providers/unsealed-roads',json('POST',{path:samplePath(path,Math.max(1000,length/190)).slice(0,200)}))
+      .then(r=>{state.unsealed.set(key,unsealedMetres(samplePath(path,Math.max(100,length/3000)),r.data||[]));renderSidebar();})
+      .catch(err=>{state.unsealed.set(key,false);if([403,422,503].includes(err.status))state.unsealedOff=true;});
+    return '';}
+  if(!known||known<1000)return '';
+  const surface=state.trip.preferences?.roadSurface,sealed=surface==='sealed_preferred'||surface==='sealed_only';
+  return '<div class="'+(sealed?'leg-warn ':'')+'day-weather-warn day-unsealed" role="note">〰 '+esc(sealed
+    ?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on its legs.',{distance:fmtDist(known,0)})
+    :tl('About {distance} of this day\'s route is on unsealed roads.',{distance:fmtDist(known,0)}))+'</div>';
 }
 // Weather per day, at the day's first stop. Off (and not asked again) when the server has no weather provider.
 const OUTDOOR=new Set(['photography','scenic_lookout','beach']);
