@@ -67,7 +67,7 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Photos — thumbnails** (issue #129, PR #172): new uploads are re-encoded as bounded WebP thumbnails (640 px maximum edge, 512 KiB maximum), stored in SQLite/backups and served by a dedicated authenticated endpoint. Existing photos need re-uploading to gain thumbnails.
 - [x] **Photos — placement on the road.** Place photos without GPS by their time against the recorded track, once the trip has a time zone. EXIF local times stay unplaced until then.
 - [x] **Trip journal — timeline and screens.** A day-by-day story of visited stops and times, photos, notes, weather, distance and driving time. Notes can be written during the trip or afterwards. Text backend done (PRs #137, #141).
-- [ ] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals.
+- [x] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals. Fuel is left out of the totals until trips record what was spent (see Trip costs).
 - [ ] **Sharing a journal.** A read-only link or a downloaded copy (HTML or PDF), with an option to hide exact photo locations and home addresses first.
 - [ ] **Trip costs** *(suggested; §4 "Later")*: fuel, food, accommodation and entry fees per day, totalled on the finished trip.
 
