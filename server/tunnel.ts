@@ -195,8 +195,7 @@ export class TunnelManager {
   enabled() { return /^(1|true|yes|on)$/i.test(this.read().TUNNEL_ENABLED || ''); }
   running() { return this.run.state().status === 'connected' || this.run.state().status === 'starting'; }
   async sync(): Promise<void> {
-    if (this.busy) await this.busy;
-    this.busy = (async () => {
+    const apply = async () => {
       const c = this.read();
       if (!/^(1|true|yes|on)$/i.test(c.TUNNEL_ENABLED || '')) { this.run.stop(); this.error = null; return; }
       try {
@@ -220,8 +219,11 @@ export class TunnelManager {
         this.error = error instanceof Error ? error.message : String(error);
         this.run.stop();
       }
-    })();
-    try { await this.busy; } finally { this.busy = null; }
+    };
+    const previous = this.busy || Promise.resolve();
+    const current = previous.then(apply, apply);
+    this.busy = current;
+    try { await current; } finally { if (this.busy === current) this.busy = null; }
   }
   async test(): Promise<{ ok: boolean; error?: string }> {
     const c = this.read(), token = c.CLOUDFLARE_API_TOKEN?.trim() || '', account = c.CLOUDFLARE_ACCOUNT_ID?.trim() || '';
