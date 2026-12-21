@@ -265,7 +265,7 @@ function renderSidebar(){
 }
 // Photos: uploaded to the trip, placed on the map from the camera's GPS or pinned by hand, and shown under the day they were taken.
 const photoBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/photos';
-const photoUrl=(p,original=false)=>photoBase()+'/'+encodeURIComponent(p.id)+(original||!p.thumbnailByteLength?'/original':'/thumbnail');
+const photoUrl=(p,original=false)=>(p.tripId?'/api/trips/'+encodeURIComponent(p.tripId)+'/photos':photoBase())+'/'+encodeURIComponent(p.id)+(original||!p.thumbnailByteLength?'/original':'/thumbnail');
 const photoAlt=p=>p.takenAt?tl('Photo taken {date}',{date:new Date(p.takenAt).toLocaleString()}):tl('Trip photo');
 // The day a photo belongs to: the one it was added to, else the day whose date it was taken on.
 function photoDay(p){return p.dayId||state.days.find(d=>d.date&&p.takenAt?.slice(0,10)===d.date)?.id;}
@@ -633,18 +633,52 @@ function noteEditor(existing,dayId){
     await openJournal();
   });
 }
+// Everything kept about a finished trip, for looking back: photos, notes, and its days with their stops.
+async function pastTrip(t){
+  const base='/api/trips/'+encodeURIComponent(t.id),[photos,notes,d]=await Promise.all([api(base+'/photos').catch(()=>[]),api(base+'/journal').catch(()=>[]),api(base+'/days').catch(()=>({days:[]}))]);
+  // shortcut: one request per day of every finished trip; add a summary route if people keep dozens of long trips.
+  const days=await Promise.all((d.days||[]).map(async day=>({day,stops:(await api(base+'/days/'+encodeURIComponent(day.id)+'/stops').catch(()=>({stops:[]}))).stops||[]})));
+  return {trip:t,photos:Array.isArray(photos)?photos:[],notes:Array.isArray(notes)?notes:[],days};
+}
+// Where a finished trip went: the stops marked visited, or every stop if none were marked.
+function pastPlaces(p){const all=p.days.flatMap(d=>d.stops),seen=all.filter(x=>x.association.visitedAt);return (seen.length?seen:all).map(x=>x.stop);}
+function lookingBack(past){
+  const s=past.reduce((n,p)=>{const x=state.summaries?.[p.trip.id]||{};return {days:n.days+(x.days||0),stops:n.stops+pastPlaces(p).length,metres:n.metres+(x.distanceMetres||0)};},{days:0,stops:0,metres:0});
+  const md=today().slice(5),year=today().slice(0,4);
+  const onThisDay=past.flatMap(p=>p.days.filter(d=>d.day.date?.slice(5)===md&&d.day.date.slice(0,4)<year).map(d=>({p,d})));
+  return '<p class="eyebrow jt-others">'+esc(tl('Looking back'))+'</p><p class="muted">'+esc(s.metres?tl('{trips} finished trips, {days} days, {distance} and {stops} places.',{trips:past.length,days:s.days,distance:fmtDist(s.metres,0),stops:s.stops}):tl('{trips} finished trips, {days} days and {stops} places.',{trips:past.length,days:s.days,stops:s.stops}))+'</p>'
+    +'<button class="mini-button" id="everywhere">'+esc(state.everywhere?tl('Hide everywhere you\'ve been'):tl('Show everywhere you\'ve been on the map'))+'</button>'
+    +onThisDay.map(({p,d})=>{const photos=p.photos.filter(ph=>(ph.dayId||(ph.takenAt?.slice(0,10)===d.day.date&&d.day.id))===d.day.id).slice(0,4);
+      return '<div class="jt-note on-this-day"><strong>'+esc(tl('On this day in {year}',{year:d.day.date.slice(0,4)}))+'</strong><p>'+esc(tl('Day {n} of {trip}',{n:d.day.dayNumber,trip:p.trip.name}))+'</p>'
+        +(photos.length?'<div class="journal-photos">'+photos.map(ph=>'<img loading="lazy" src="'+esc(photoUrl(ph))+'" alt="'+esc(photoAlt(ph))+'">').join('')+'</div>':'')+'</div>';}).join('')
+    +'<div class="search-row jt-search"><input id="journal-search" type="search" placeholder="'+esc(tl('Search notes from finished trips'))+'" aria-label="'+esc(tl('Search notes from finished trips'))+'"></div><div id="journal-results"></div>';
+}
+function toggleEverywhere(past){
+  if(state.everywhere){state.everywhere.remove();state.everywhere=null;return;}
+  const places=past.flatMap(pastPlaces).filter(s=>Number.isFinite(s.location?.latitude));
+  if(!places.length||!state.map){toast(tl('No places from finished trips yet.'));return;}
+  state.everywhere=L.layerGroup(places.map(s=>L.circleMarker([s.location.latitude,s.location.longitude],{radius:6,weight:2,className:'everywhere-pin'}).bindTooltip(s.name))).addTo(state.map);
+  // Keep the pins clear of the trip panel and the drawer, which sit over the map on wide screens.
+  const wide=innerWidth>900;
+  state.map.fitBounds(places.map(s=>[s.location.latitude,s.location.longitude]),{paddingTopLeft:wide?[400,100]:[30,90],paddingBottomRight:wide?[380,40]:[30,30],maxZoom:11});
+}
 async function openJournal(){
   const done=state.trips.filter(t=>tripGroup(t)==='done'&&t.id!==state.trip?.id).sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
   const current=state.trip?await journalTimeline():'';
   if(!done.length&&!current){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>');return;}
-  const photos=await Promise.all(done.map(t=>api('/api/trips/'+encodeURIComponent(t.id)+'/photos').catch(()=>[])));
-  showDrawer('Journal',current+(done.length?'<p class="eyebrow jt-others">'+esc(tl('Other finished trips'))+'</p>':'')+done.map((t,i)=>{
-    const list=Array.isArray(photos[i])?photos[i]:[],shown=list.slice(0,12),base='/api/trips/'+encodeURIComponent(t.id)+'/photos/';
-    // shortcut: loads full-size originals, switch to thumbnails once they exist (issue #129).
-    const grid=shown.length?'<div class="journal-photos">'+shown.map(ph=>'<a href="'+base+encodeURIComponent(ph.id)+'/original" target="_blank" rel="noopener"><img loading="lazy" src="'+base+encodeURIComponent(ph.id)+'/original" alt="'+esc(ph.takenAt?tl('Photo taken {date}',{date:new Date(ph.takenAt).toLocaleString()}):tl('Trip photo'))+'"></a>').join('')+'</div>'+(list.length>shown.length?'<p class="muted">'+esc(tl('{n} more photos',{n:list.length-shown.length}))+'</p>':'')
+  const past=await Promise.all(done.map(pastTrip));
+  showDrawer('Journal',current+(past.length?lookingBack(past):'')+past.map(({trip:t,photos:list})=>{
+    const [cover,...rest]=list,shown=rest.slice(0,11),one=ph=>'<a href="'+esc(photoUrl(ph,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(ph))+'" alt="'+esc(photoAlt(ph))+'"></a>';
+    const grid=cover?(shown.length?'<div class="journal-photos">'+shown.map(one).join('')+'</div>':'')+(rest.length>shown.length?'<p class="muted">'+esc(tl('{n} more photos',{n:rest.length-shown.length}))+'</p>':'')
       :'<p class="muted">'+esc(tl('No photos from this trip yet.'))+'</p>';
-    return '<div class="journal-entry">'+tripCard(t)+grid+'</div>';
+    return '<div class="journal-entry">'+(cover?'<img class="journal-cover" loading="lazy" src="'+esc(photoUrl(cover))+'" alt="'+esc(photoAlt(cover))+'">':'')+tripCard(t)+grid+'</div>';
   }).join(''));
+  $('everywhere')?.addEventListener('click',e=>{toggleEverywhere(past);e.target.textContent=state.everywhere?tl('Hide everywhere you\'ve been'):tl('Show everywhere you\'ve been on the map');});
+  $('journal-search')?.addEventListener('input',e=>{
+    const q=e.target.value.trim().toLowerCase(),hits=q?past.flatMap(p=>p.notes.filter(n=>(n.title+' '+n.body).toLowerCase().includes(q)).map(n=>({p,n}))).slice(0,20):[];
+    $('journal-results').innerHTML=q&&!hits.length?'<p class="muted">'+esc(tl('No notes match.'))+'</p>':hits.map(({p,n})=>'<button class="jt-note jt-hit" data-trip="'+esc(p.trip.id)+'">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body.length>160?n.body.slice(0,160)+'…':n.body)+'</p><span class="muted">'+esc(tl('{trip}, {date}',{trip:p.trip.name,date:new Date(n.occurredAt).toLocaleDateString()}))+'</span></button>').join('');
+    $('journal-results').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
+  });
   const content=$('drawer-content');
   content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
   content.querySelectorAll('[data-note-add]').forEach(b=>b.addEventListener('click',()=>noteEditor(null,b.dataset.noteAdd)));

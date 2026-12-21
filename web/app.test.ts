@@ -404,3 +404,16 @@ test('a photo belongs to the day it was added to, else the day it was taken on',
   assert.equal(photoDay({ takenAt: '2027-02-01T09:00:00' }), undefined);
   assert.equal(photoDay({}), undefined);
 });
+
+test('looking back maps the stops marked visited, or every stop when none were', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));
+  const ctx: Record<string, unknown> = {};
+  runInNewContext(line('function pastPlaces(') + ';this.pastPlaces=pastPlaces;', ctx);
+  const pastPlaces = ctx.pastPlaces as Function;
+  const stop = (name: string, visitedAt?: string) => ({ stop: { name }, association: visitedAt ? { visitedAt } : {} });
+  const names = (days: unknown[]) => JSON.parse(JSON.stringify(pastPlaces({ days }).map((s: { name: string }) => s.name)));
+  assert.deepEqual(names([{ stops: [stop('A', 'x'), stop('B')] }, { stops: [stop('C', 'y')] }]), ['A', 'C']);
+  assert.deepEqual(names([{ stops: [stop('A'), stop('B')] }]), ['A', 'B']);
+  assert.deepEqual(names([]), []);
+});
