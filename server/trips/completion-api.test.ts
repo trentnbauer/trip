@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { createHandler } from '../app.ts';
 import { openTripStore } from './store.ts';
 import { openTripCompletionStore } from './completion-store.ts';
+import { openTripTrackStore } from './track-store.ts';
 import { parseTripCreate } from './validation.ts';
 
 const tripInput = () => {
@@ -18,15 +19,15 @@ const tripInput = () => {
 
 test('starts, completes and reopens a trip over HTTP while preserving the planned itinerary', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'trip-completion-api-')), path = join(dir, 'trips.sqlite');
-  const trips = openTripStore(path), completions = openTripCompletionStore(path), trip = trips.create(tripInput());
+  const trips = openTripStore(path), completions = openTripCompletionStore(path), tracks = openTripTrackStore(path), trip = trips.create(tripInput());
   const day = trips.createDay(trip.id, { dayNumber: 1, date: '2027-03-12', startLocation: null, endLocation: null, notes: '' });
   const stop = trips.createStop({ name: 'Lookout', category: 'scenic_lookout', location: { label: 'Lookout', latitude: -37.9, longitude: 145 }, durationMinutes: 20, origin: 'manual' });
   trips.addStopToDay(day.id, stop.id, 1);
 
   const original = trips.listDayStops(day.id);
-  const server = createServer(createHandler({ tripStore: trips, completionStore: completions })).listen(0, '127.0.0.1');
+  const server = createServer(createHandler({ tripStore: trips, completionStore: completions, trackStore: tracks })).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
-  t.after(() => new Promise<void>(resolve => server.close(() => { completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  t.after(() => new Promise<void>(resolve => server.close(() => { tracks.close(); completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
   const endpoint = `http://127.0.0.1:${address.port}/api/trips/${trip.id}`;
   const started = await fetch(endpoint + '/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ actualStartedAt: '2027-03-12T08:00:00Z' }) });
@@ -59,4 +60,23 @@ test('rejects invalid completion distance and repeated completion', async t => {
   assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trackDistanceMetres: -1 }) })).status, 400);
   assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 200);
   assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 409);
+});
+
+test('uses an uploaded GPX track for completion distance and actual times', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-completion-track-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), completions = openTripCompletionStore(path), tracks = openTripTrackStore(path), trip = trips.create(tripInput());
+  const server = createServer(createHandler({ tripStore: trips, completionStore: completions, trackStore: tracks })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { tracks.close(); completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const endpoint = `http://127.0.0.1:${address.port}/api/trips/${trip.id}`;
+  const gpx = '<gpx><trk><trkseg><trkpt lat="1" lon="2"><time>2027-03-12T08:00:00Z</time></trkpt><trkpt lat="1.01" lon="2.01"><time>2027-03-12T08:10:00Z</time></trkpt></trkseg></trk></gpx>';
+  assert.equal((await fetch(endpoint + '/track', { method: 'POST', headers: { 'content-type': 'application/gpx+xml' }, body: gpx })).status, 201);
+  const response = await fetch(endpoint + '/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const result = await response.json() as { outcome: { distanceSource: string; distanceMetres: number; actualStartedAt?: string; actualEndedAt?: string } };
+  assert.equal(response.status, 200);
+  assert.equal(result.outcome.distanceSource, 'recorded_track');
+  assert.ok(result.outcome.distanceMetres > 1000);
+  assert.equal(result.outcome.actualStartedAt, '2027-03-12T08:00:00Z');
+  assert.equal(result.outcome.actualEndedAt, '2027-03-12T08:10:00Z');
 });

@@ -13,6 +13,8 @@ import { handleTripChecklistApi } from './trips/checklist-api.ts';
 import { handleTripJournalApi } from './trips/journal-api.ts';
 import { handleTripCompletionApi } from './trips/completion-api.ts';
 import { handleTripPhotoApi } from './trips/photo-api.ts';
+import { handleTripTrackApi } from './trips/track-api.ts';
+import type { TripTrackStore } from './trips/track-store.ts';
 import type { TripPhotoStore } from './trips/photo-store.ts';
 import type { TripCompletionStore } from './trips/completion-store.ts';
 import type { JournalStore } from './trips/journal-store.ts';
@@ -46,6 +48,7 @@ export interface AppOptions {
   journalStore?: JournalStore;
   completionStore?: TripCompletionStore;
   photoStore?: TripPhotoStore;
+  trackStore?: TripTrackStore;
   providers?: ProviderApiOptions;
   settings?: SettingsService;
   /** Sign-in. Without it every route is open (tests that don't need accounts). */
@@ -120,8 +123,9 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTripProgressApi(req, res, tripStore)) return;
   if (await handleTripChecklistApi(req, res, tripStore)) return;
   if (await handleTripJournalApi(req, res, options.journalStore, tripStore)) return;
-  if (await handleTripCompletionApi(req, res, options.completionStore, tripStore)) return;
+  if (await handleTripCompletionApi(req, res, options.completionStore, tripStore, options.trackStore)) return;
   if (await handleTripPhotoApi(req, res, options.photoStore, tripStore)) return;
+  if (await handleTripTrackApi(req, res, options.trackStore, tripStore)) return;
   if (await handleTripExportApi(req, res, tripStore)) return;
   if (await handleTripStopApi(req, res, tripStore)) return;
   if (await handleTripApi(req, res, tripStore)) return;
