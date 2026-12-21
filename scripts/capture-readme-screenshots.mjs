@@ -35,13 +35,12 @@ try {
     if (await page.locator('#drawer').isVisible()) await page.locator('#close-drawer').click();
   };
 
-  // Trip overview: the real demo's trip selector and sample trips.
+  // Trip overview: show the trip menu over a populated sample itinerary.
+  await selectTrip('Coast and hills weekend');
   await page.locator('#trip-switch').click();
   await page.locator('#trip-menu [data-trip]').first().waitFor({ state: 'visible' });
   await capture('dashboard');
   await page.locator('#trip-switch').click();
-
-  await selectTrip('Coast and hills weekend');
   await page.waitForSelector('article.stop-card');
   await capture('planner');
 
