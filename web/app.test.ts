@@ -77,6 +77,10 @@ test('each dated day shows its forecast and stops asking when weather is off', (
   assert.match(source, /Rain likely at outdoor stops: \{stops\}\./);
 });
 
+test('route refresh allows tolls only when the person turned Avoid tolls off', () => {
+  assert.match(source, /'\/route-legs\/refresh'\+\(prefs\.avoidTolls\?'':'\?tolls=allow'\)/);
+});
+
 test('map uses a basemap that needs no API key', () => {
   assert.match(source, /tile\.openstreetmap\.org/);
   assert.doesNotMatch(source, /basemaps\.cartocdn\.com/);

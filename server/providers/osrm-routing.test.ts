@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { OsrmRoutingProvider } from './osrm-routing.ts';
+import { UnsupportedProviderCapabilityError } from './contracts.ts';
 import type { Location } from '../trips/model.ts';
 const origin: Location = { label: 'Origin', latitude: -37.8136, longitude: 144.9631 };
 const destination: Location = { label: 'Destination', latitude: -37.8199, longitude: 144.9680 };
@@ -71,9 +72,24 @@ test('supports a custom provider identifier', async () => {
   assert.equal(result.data.provider, 'regional-osrm');
   assert.equal(result.metadata.provider, 'regional-osrm');
 });
-test('rejects toll avoidance and road-surface constraints it cannot guarantee', async () => {
+test('avoids tolls with exclude=toll, and says so when the server cannot', async () => {
+  let requested: URL | undefined;
+  const ok = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async input => {
+    requested = new URL(String(input));
+    return response({ code: 'Ok', routes: [{ distance: 10, duration: 5, geometry: 'g' }] });
+  } } });
+  await ok.route(origin, destination, { ...options, avoidTolls: true });
+  assert.equal(requested?.searchParams.get('exclude'), 'toll');
+  await ok.route(origin, destination, options);
+  assert.equal(requested?.searchParams.has('exclude'), false);
+  await ok.routeAlternatives(origin, destination, { ...options, avoidTolls: true }, 2);
+  assert.equal(requested?.searchParams.get('exclude'), 'toll');
+  const noProfile = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'InvalidValue' }, 400) } });
+  await assert.rejects(noProfile.route(origin, destination, { ...options, avoidTolls: true }), (error: Error) => error instanceof UnsupportedProviderCapabilityError);
+  await assert.rejects(noProfile.route(origin, destination, options), /HTTP 400/);
+});
+test('rejects road-surface constraints it cannot guarantee', async () => {
   const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { fetchImpl: async () => response({}) } });
-  await assert.rejects(provider.route(origin, destination, { ...options, avoidTolls: true }), /cannot guarantee toll avoidance/i);
   await assert.rejects(provider.route(origin, destination, { ...options, roadSurface: 'sealed_only' }), /cannot guarantee the requested road-surface/i);
   await assert.rejects(provider.route(origin, destination, { ...options, roadSurface: 'sealed_preferred' }), /cannot guarantee the requested road-surface/i);
 });

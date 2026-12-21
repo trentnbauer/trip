@@ -92,3 +92,25 @@ test('a routing server that cannot promise toll or surface rules still draws the
     assert.deepEqual(asked, [{ avoidTolls: true, roadSurface: 'any' }, { avoidTolls: false, roadSurface: 'any' }]);
   } finally { done(); }
 });
+
+test('tolls stay avoided when only the road-surface preference is refused, and can be allowed', async () => {
+  const { store, trip, day1, stop, done } = setup();
+  try {
+    store.update({ ...trip, preferences: { ...trip.preferences, roadSurface: 'sealed_preferred' } });
+    store.addStopToDay(day1.id, stop('A', -37.7, 144.8).id, 1);
+    const asked: unknown[] = [];
+    const routing: RoutingProvider = {
+      async route(from, to, options) {
+        asked.push(options);
+        if (options.roadSurface !== 'any') throw new UnsupportedProviderCapabilityError('cannot guarantee');
+        const calculatedAt = new Date().toISOString();
+        return { data: { fromLocation: from, toLocation: to, distanceMetres: 15000, durationSeconds: 900, provider: 'osrm', calculatedAt }, metadata: { provider: 'osrm', retrievedAt: calculatedAt } } as any;
+      },
+    };
+    await refreshDayRouteLegs(store, trip.id, day1.id, routing);
+    assert.deepEqual(asked, [{ avoidTolls: true, roadSurface: 'sealed_preferred' }, { avoidTolls: true, roadSurface: 'any' }], 'tolls are still avoided');
+    asked.length = 0;
+    await refreshDayRouteLegs(store, trip.id, day1.id, routing, false);
+    assert.deepEqual(asked, [{ avoidTolls: false, roadSurface: 'sealed_preferred' }, { avoidTolls: false, roadSurface: 'any' }]);
+  } finally { done(); }
+});

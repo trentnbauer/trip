@@ -1,4 +1,4 @@
-import { isProviderResponse, UnsupportedProviderCapabilityError, type RoutingProvider } from '../providers/contracts.ts';
+import { isProviderResponse, UnsupportedProviderCapabilityError, type RouteOptions, type RoutingProvider } from '../providers/contracts.ts';
 import type { Location, TripDayRouteLeg } from './model.ts';
 import type { TripStore } from './store.ts';
 
@@ -20,7 +20,7 @@ const same = (a: Location, b: Location) => Math.abs(a.latitude - b.latitude) < 1
  * End: the day's own end, else on the last day the trip's destination, or the trip start for a loop.
  * Legs the routing service can't answer fall back to straight lines, so totals always show; `fallback` says how many.
  */
-export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayId: string, routing?: RoutingProvider): Promise<{ routeLegs: TripDayRouteLeg[]; fallback: number }> {
+export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayId: string, routing?: RoutingProvider, avoidTolls = true): Promise<{ routeLegs: TripDayRouteLeg[]; fallback: number }> {
   const trip = store.get(tripId);
   const days = store.listDays(tripId).sort((a, b) => a.dayNumber - b.dayNumber);
   const index = days.findIndex(d => d.id === dayId);
@@ -47,10 +47,14 @@ export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayI
     let route: { distanceMetres: number; durationSeconds: number; provider: string; calculatedAt: string; geometry?: string } | undefined;
     if (routing) {
       try {
-        // A road route that may use tolls or the other surface beats a straight line, so ask again without those
-        // rules when the server can't promise them (OSRM can't). Google Maps links still avoid tolls.
-        const response = await routing.route(from.location, to.location, { avoidTolls: true, roadSurface: trip.preferences.roadSurface })
-          .catch(error => { if (error instanceof UnsupportedProviderCapabilityError) return routing.route(from.location, to.location, { avoidTolls: false, roadSurface: 'any' }); throw error; });
+        // A road route that breaks a preference beats a straight line, so drop the rules the server can't promise,
+        // the road surface first (OSRM can't follow it), then tolls (only some OSRM profiles can leave them out).
+        const tries: RouteOptions[] = [{ avoidTolls, roadSurface: trip.preferences.roadSurface }, { avoidTolls, roadSurface: 'any' }, { avoidTolls: false, roadSurface: 'any' }];
+        let response: unknown;
+        for (const options of tries.filter((t, i) => !tries.slice(0, i).some(u => u.avoidTolls === t.avoidTolls && u.roadSurface === t.roadSurface))) {
+          try { response = await routing.route(from.location, to.location, options); break; }
+          catch (error) { if (!(error instanceof UnsupportedProviderCapabilityError)) throw error; }
+        }
         const r = isProviderResponse(response) ? response.data : undefined;
         if (r && Number.isFinite(r.distanceMetres) && r.distanceMetres >= 0 && Number.isFinite(r.durationSeconds) && r.durationSeconds >= 0 && r.provider && !Number.isNaN(Date.parse(r.calculatedAt))) route = r;
       } catch { /* falls back to a straight line below */ }

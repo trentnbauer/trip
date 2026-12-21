@@ -90,7 +90,7 @@ export async function handleTripRouteLegApi(
         sendJson(res, 405, { error: tl('Method not allowed') }, { allow: 'POST' });
         return true;
       }
-      sendJson(res, 200, await refreshDayRouteLegs(store, tripId, dayId, providers?.routing));
+      sendJson(res, 200, await refreshDayRouteLegs(store, tripId, dayId, providers?.routing, new URL(req.url ?? '/', 'http://localhost').searchParams.get('tolls') !== 'allow'));
       return true;
     }
     if (req.method === 'GET') {
