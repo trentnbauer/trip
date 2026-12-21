@@ -12,7 +12,21 @@ test('the bundled OSRM service is wired into every compose file, .env.example an
   assert.match(osrm, /healthcheck:/, 'every service has a health check');
   assert.match(osrm, /OSRM_REGION: \$\{OSRM_REGION:-australia-oceania\/australia\}/);
   assert.doesNotMatch(osrm, /ports:/, 'routing is reachable inside the stack only');
-  for (const f of ['compose-crowdsec.yaml', 'compose-fail2ban.yaml']) assert.match(read(f), /  osrm:\n    extends:\n      file: compose.yaml\n      service: osrm/, f);
   assert.match(read('.env.example'), /^OSRM_REGION=australia-oceania\/australia$/m);
   assert.ok(ENV_ONLY.some(v => v.key === 'OSRM_REGION'));
+});
+
+// Each compose file stands alone (users download only one), so the shared services must not drift apart.
+test('the CrowdSec and Fail2Ban compose files repeat compose.yaml exactly, adding only their own parts', () => {
+  const base = read('compose.yaml');
+  const block = (text: string, name: string) => { const start = text.indexOf(`\n  ${name}:\n`); return text.slice(start, text.indexOf('\n\n', start)); };
+  for (const f of ['compose-crowdsec.yaml', 'compose-fail2ban.yaml']) {
+    const text = read(f);
+    assert.doesNotMatch(text, /extends:/, f);
+    for (const name of ['backup', 'osrm', 'backup-replication']) assert.ok(text.includes(block(base, name)), `${f}: ${name} matches compose.yaml`);
+    const app = block(text, 'app');
+    for (const line of block(base, 'app').split('\n')) assert.ok(app.includes(line), `${f}: app keeps "${line.trim()}"`);
+    for (const volume of ['data', 'backups', 'backup-status', 'osrm']) assert.match(text, new RegExp(`^  ${volume}:$`, 'm'), `${f}: volume ${volume}`);
+  }
+  assert.match(base, /image: \$\{APP_IMAGE:-ghcr\.io\/trentnbauer\/trip:latest\}/);
 });
