@@ -33,6 +33,7 @@
  "Journal request failed.": "Journal request failed.",
  "Keep at least one admin.": "Keep at least one admin.",
  "Method not allowed": "Method not allowed",
+ "Method not allowed.": "Method not allowed.",
  "Neither CrowdSec nor Fail2Ban is enabled.": "Neither CrowdSec nor Fail2Ban is enabled.",
  "New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.": "New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.",
  "No accommodation candidates were found for this multi-day trip; add an overnight stop manually or adjust the search area.": "No accommodation candidates were found for this multi-day trip; add an overnight stop manually or adjust the search area.",
