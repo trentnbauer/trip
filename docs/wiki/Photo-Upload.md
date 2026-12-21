@@ -11,7 +11,7 @@ All routes run after normal sign-in middleware.
 | GET | `/api/trips/:id/photos` | Lists photo metadata for a trip. |
 | POST | `/api/trips/:id/photos` | Uploads one image (maximum 20 MiB). |
 | GET | `/api/trips/:id/photos/:photoId` | Reads photo metadata. |
-| GET | `/api/trips/:id/photos/:photoId/original` | Streams the original image. 
+| GET | `/api/trips/:id/photos/:photoId/original` | Streams the original image. |
 | GET | `/api/trips/:id/photos/:photoId/thumbnail` | Streams a bounded WebP thumbnail. |
 | DELETE | `/api/trips/:id/photos/:photoId` | Deletes the photo and its stored bytes. |
 
