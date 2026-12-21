@@ -29,6 +29,10 @@ jobs:
           node-version: 22
       - run: npm install --no-save playwright sharp@0.35.6 --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
+      - name: Prepare the screenshot PR branch
+        run: |
+          git fetch origin main
+          git switch -C automation/readme-screenshots origin/main
       - name: Capture the published Pages demo
         run: node scripts/capture-readme-screenshots.mjs
         env:
@@ -40,7 +44,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           branch="automation/readme-screenshots"
-          git switch -C "$branch" "$GITHUB_SHA"
           git add README.md docs/screenshots/*.webp
           if git diff --cached --quiet; then
             echo "README screenshots are already up to date."
