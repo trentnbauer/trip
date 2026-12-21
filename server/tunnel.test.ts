@@ -36,7 +36,7 @@ const config = { accountId: 'account-1', appUrl: 'trip.example.com', allow: 'tre
 test('normalises and validates public hostnames', () => {
   assert.equal(hostOf('https://Trip.Example.com/path'), 'trip.example.com');
   assert.throws(() => hostOf('http://localhost:3000'), /valid public hostname/);
-  assert.throws(() => hostOf('https://example.com/path with spaces'), /valid public hostname/);
+  assert.throws(() => hostOf('https://example.com:8080'), /valid public hostname/);
 });
 
 test('Access policies allow listed email addresses and domains, or bypass when blank', () => {
