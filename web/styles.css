@@ -121,7 +121,7 @@ a.primary-button{text-decoration:none;display:inline-flex;align-items:center}
 .server-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center}.server-row .set-field{min-width:0}.server-row .test-result{grid-column:1/-1;margin:0}
 /* Settings › Your vehicles, and the vehicle picker in the fuel estimate. */
 .vehicle-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
-.vehicle-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 110px auto;gap:6px;align-items:center}
+.vehicle-row{display:grid;grid-template-columns:minmax(0,1fr) 80px 100px 80px auto;gap:6px;align-items:center}
 .vehicle-row .set-field{min-width:0}.vehicle-source{grid-column:1/-1;font-size:11px;color:var(--muted);margin-top:-2px}
 .fuel-economy{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ai-controls select{width:100%;border:1px solid var(--line);border-radius:10px;padding:0 9px;height:40px;background:var(--accent-soft);color:var(--text);font:inherit}
@@ -168,3 +168,4 @@ path.drive-route{stroke:var(--accent)}
 .drive-view[data-mode=nav] .drive-actions{position:absolute;z-index:3;left:16px;right:16px;bottom:max(14px,env(safe-area-inset-bottom))}
 .drive-view[data-mode=nav] .drive-actions>*{min-height:54px}
 path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff8a4c}
+.leg-warn{display:block;margin-top:3px;color:var(--warn);text-transform:none;letter-spacing:0;font-family:inherit;font-size:11px}
