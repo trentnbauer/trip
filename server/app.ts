@@ -174,7 +174,8 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     const asset = assets[path];
     if (asset) {
       const content = readFileSync(new URL(asset.file, import.meta.url));
-      res.writeHead(200, { 'content-type': asset.type, 'cache-control': path === '/' || path === '/sw.js' ? 'no-cache' : 'public, max-age=3600', 'content-length': content.byteLength });
+      // no-cache: the browser asks every time, so a page never runs last version's scripts after an update.
+      res.writeHead(200, { 'content-type': asset.type, 'cache-control': 'no-cache', 'content-length': content.byteLength });
       res.end(req.method === 'HEAD' ? undefined : content);
       return;
     }
