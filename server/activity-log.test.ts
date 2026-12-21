@@ -12,8 +12,8 @@ test('stores and returns a bounded, newest-first activity feed', t => {
   const directory = mkdtempSync(join(tmpdir(), 'trip-activity-'));
   const store = openActivityLogStore(join(directory, 'trip.sqlite'));
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
-  const first = store.record({ type: 'sign_in', actorId: 'user-1', actorName: 'Admin', ip: '192.0.2.10', summary: 'Admin signed in' });
-  const second = store.record({ type: 'settings_changed', actorName: 'Admin', summary: 'Changed settings: AI_MODEL', metadata: { keys: ['AI_MODEL'] } });
+  const first = store.record({ type: 'sign_in', actorId: 'user-1', actorName: 'Admin', ip: '192.0.2.10', summary: 'Admin signed in', createdAt: '2026-12-21T00:00:00.000Z' });
+  const second = store.record({ type: 'settings_changed', actorName: 'Admin', summary: 'Changed settings: AI_MODEL', metadata: { keys: ['AI_MODEL'] }, createdAt: '2026-12-21T00:00:01.000Z' });
   assert.equal(store.list(1)[0].id, second.id);
   assert.equal(store.list(100).length, 2);
   assert.equal(store.list(100)[1].id, first.id);
