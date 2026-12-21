@@ -173,7 +173,16 @@ export function validateAiItinerarySuggestion(
   for (const placeId of required) {
     if (!seenPlaceIds.has(placeId)) issues.push({ path: 'days', message: `Required place ${placeId} is missing from the suggestion.` });
   }
+  const flexible = locked.filter(stop => stop.dayNumber === request.flexibleDay).sort((a, b) => a.order - b.order);
+  if (flexible.length) {
+    const placeIds = suggestedDays.get(request.flexibleDay!) ?? [];
+    const positions = flexible.map(stop => placeIds.indexOf(stop.placeId));
+    if (positions.some((position, index) => position < 0 || (index > 0 && position < positions[index - 1]))) {
+      issues.push({ path: 'days', message: `The kept places on day ${request.flexibleDay} must all stay, in the same order.` });
+    }
+  }
   for (const stop of locked) {
+    if (stop.dayNumber === request.flexibleDay) continue;
     const placeIds = suggestedDays.get(stop.dayNumber);
     if (!placeIds || placeIds[stop.order - 1] !== stop.placeId) {
       issues.push({

@@ -100,6 +100,8 @@ export interface AiItineraryRequest {
   requiredPlaceIds: string[];
   /** Existing saved stops that regeneration must retain at the same day and position. */
   lockedStops: Array<{ placeId: string; dayNumber: number; order: number }>;
+  /** The one day being redone: its lockedStops keep their order, but stops may go before, between and after them. */
+  flexibleDay?: number;
 }
 
 export interface AiSuggestedDay {

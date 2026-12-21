@@ -112,6 +112,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
               'Each day has dayNumber, ordered placeIds, and optional rationale.',
               'Use only candidate placeId values. Never invent place IDs, place names, coordinates, distances, opening hours or travel times.',
               'Include every requiredPlaceId. Keep each lockedStops entry at its exact dayNumber and order position.',
+              'When flexibleDay is set, only that day is being redone: plan it afresh, keeping its lockedStops in the same order but with other stops before, between or after them, and return every other day exactly as its lockedStops give it.',
               'Use the supplied trip dates to keep dayNumber values within the available trip duration.',
               'When both trip dates are set, return exactly one day entry for every calendar day from day 1 through the final day, even when a day has no suitable candidate stops; use an empty placeIds array for that day.',
               'Keep each day geographically coherent and avoid obvious backtracking using candidate coordinates only as approximate proximity; the server calculates actual road routes and times.',

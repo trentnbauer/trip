@@ -562,3 +562,51 @@ test('requests accommodation candidates for multi-day trips even when interests 
   const body = await response.json() as { suggestion: { warnings: string[] } };
   assert.ok(body.suggestion.warnings.some(warning => warning.includes('No accommodation candidates were found')));
 });
+
+test('redoes one day: its untouched AI stops are replaced, hand-made stops stay in order and other days are left alone', async t => {
+  const routing: RoutingProvider = {
+    route: async () => ({
+      data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' },
+      metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' },
+    }),
+  };
+  const requests: AiItineraryRequest[] = [];
+  const itinerary: ItinerarySuggestionProvider = {
+    suggest: async input => {
+      requests.push(input);
+      const kept = (day: number) => input.lockedStops.filter(stop => stop.dayNumber === day).map(stop => stop.placeId);
+      const days = input.flexibleDay
+        // A new place before the kept one, and nothing on day 2: the server puts day 2 back as saved.
+        ? [{ dayNumber: 1, placeIds: ['osm:node:3', ...kept(1)] }, { dayNumber: 2, placeIds: [] }]
+        : [{ dayNumber: 1, placeIds: [...kept(1), 'osm:node:1'] }, { dayNumber: 2, placeIds: kept(2) }];
+      return { data: { days, warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } };
+    },
+  };
+  const places: PlacesProvider = { search: async () => ({ data: [place('osm:node:1', 'Scenic View'), place('osm:node:3', 'Third Place')], metadata: providerMetadata }) };
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, { routing, itinerary, places, requiredStops: [] });
+  assert.ok(dayId);
+  const day2 = store.createDay(tripId, { dayNumber: 2, notes: '' });
+  store.addStopToDay(day2.id, store.createStop({ name: 'Day Two Stop', category: 'attraction', location: { label: 'Two', latitude: -37.83, longitude: 144.93 }, durationMinutes: 30, origin: 'manual' }).id, 1);
+  const run = async (query: string) => {
+    const response = await fetch(origin + "/api/trips/" + tripId + "/suggest-itinerary" + query, { method: "POST" });
+    const draft = await response.json() as { draftId: string };
+    assert.equal(response.status, 200, JSON.stringify(draft));
+    const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draftId: draft.draftId, confirmWarnings: true }) });
+    assert.equal(applied.status, 200, await applied.clone().text());
+  };
+  await run('');
+  assert.deepEqual(store.listDayStops(dayId).map(item => item.stop.name), ['Saved Stop', 'Scenic View']);
+  const aiStop = store.listDayStops(dayId)[1].stop;
+
+  await run('?redoDay=1');
+  const redo = requests[1];
+  assert.equal(redo.flexibleDay, 1);
+  assert.ok(!redo.lockedStops.some(stop => stop.placeId === 'osm:node:1'), 'the AI stop on day 1 is up for replacing');
+  assert.equal(redo.lockedStops.filter(stop => stop.dayNumber === 2).length, 1);
+  assert.deepEqual(store.listDayStops(dayId).map(item => item.stop.name), ['Third Place', 'Saved Stop']);
+  assert.equal(store.getStop(aiStop.id), undefined, 'the replaced stop is gone');
+  assert.deepEqual(store.listDayStops(day2.id).map(item => item.stop.name), ['Day Two Stop'], 'day 2 is untouched');
+
+  const bad = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?redoDay=9', { method: 'POST' });
+  assert.equal(bad.status, 400, 'only a saved day can be redone');
+});

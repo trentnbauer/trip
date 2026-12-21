@@ -182,7 +182,8 @@ export async function handleTripStopApi(
         sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
         return true;
       }
-      if (!store.updateStop({ ...entry.stop, ...parsed.value })) {
+      // A stop someone edits is theirs now: redoing its day with AI ideas keeps it.
+      if (!store.updateStop({ ...entry.stop, ...parsed.value, origin: 'manual' })) {
         sendJson(res, 404, { error: tl('Not found') });
         return true;
       }

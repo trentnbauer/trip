@@ -133,3 +133,12 @@ test('rejects malformed suggestion objects and unknown fields', () => {
     assert.ok(result.issues.some(issue => issue.path === 'days[0].secret'));
   }
 });
+
+test('on the day being redone, kept places may move but must stay in order', () => {
+  const redo = (): AiItineraryRequest => ({ ...request(), requiredPlaceIds: ['place-1', 'place-2'], lockedStops: [{ placeId: 'place-2', dayNumber: 2, order: 1 }, { placeId: 'place-1', dayNumber: 2, order: 2 }], flexibleDay: 2 });
+  const day2 = (placeIds: string[]): AiItinerarySuggestion => ({ days: [{ dayNumber: 1, placeIds: [] }, { dayNumber: 2, placeIds }, { dayNumber: 3, placeIds: [] }], warnings: [] });
+  assert.equal(validateAiItinerarySuggestion(redo(), day2(['place-3', 'place-2', 'place-1'])).ok, true, 'a new stop before them');
+  assert.equal(validateAiItinerarySuggestion(redo(), day2(['place-2', 'place-3', 'place-1'])).ok, true, 'a new stop between them');
+  assert.equal(validateAiItinerarySuggestion(redo(), day2(['place-1', 'place-2', 'place-3'])).ok, false, 'swapped');
+  assert.equal(validateAiItinerarySuggestion({ ...redo(), flexibleDay: undefined }, day2(['place-3', 'place-2', 'place-1'])).ok, false, 'exact positions otherwise');
+});
