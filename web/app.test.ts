@@ -254,3 +254,10 @@ test('each vehicle can have a range, and legs longer than it are flagged in the 
   assert.match(source, /rangeWarning\(incoming\)/);
   assert.match(source, /rangeWarning\(returnLeg\)/);
 });
+
+test('a leg offers other routes, drawn on the map, and picking one saves it as the leg', () => {
+  assert.match(source, /'\/api\/providers\/route-alternatives'/);
+  assert.match(source, /altButton\(incoming,day\)/);
+  assert.match(source, /json\('PUT',\{legs:next\}\)/);
+  assert.match(source, /className:'alt-line'/);
+});

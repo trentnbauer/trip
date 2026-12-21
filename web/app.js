@@ -86,6 +86,25 @@ function rangeWarning(leg){
   const v=tripVehicle(),km=Number(v?.rangeKm);
   return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc(tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}))+'</span>':'';
 }
+// Route alternatives: other ways between a leg's two ends, drawn on the map; picking one saves it as the leg.
+const ALT_COLOURS=['#2f63e0','#d9480f','#0f8a5f'];
+const altButton=(leg,day)=>' <button class="text-button alt-button" data-alt-leg="'+esc(leg.id)+'" data-alt-day="'+esc(day.id)+'">'+esc(tl('Other routes'))+'</button>';
+async function openAlternatives(dayId,legId){
+  const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
+  const res=await api('/api/providers/route-alternatives',json('POST',{from:leg.fromLocation,to:leg.toLocation,options:{avoidTolls:false,roadSurface:'any'},maxAlternatives:3}));
+  const routes=(res?.data||[]).filter(r=>r.geometry);
+  if(!routes.length){toast(tl('No other routes were found.'));return;}
+  showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p><div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
+  if(state.map&&window.decodeTripPolyline){
+    state.alt=L.layerGroup(routes.map((r,i)=>L.polyline(decodeTripPolyline(r.geometry),{color:ALT_COLOURS[i%3],weight:6,opacity:.8,className:'alt-line'}))).addTo(state.map);
+    state.map.fitBounds(L.featureGroup(state.alt.getLayers()).getBounds().pad(.15));
+  }
+  document.querySelectorAll('[data-alt-use]').forEach(b=>b.addEventListener('click',async()=>{
+    const r=routes[Number(b.dataset.altUse)],keep=({id,dayId:_d,tripDayId:_t,...rest})=>rest;
+    const next=legs.map(l=>l.id===legId?{...keep(l),distanceMetres:r.distanceMetres,durationSeconds:r.durationSeconds,provider:r.provider,calculatedAt:r.calculatedAt,geometry:r.geometry}:keep(l));
+    try{const out=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/route-legs',json('PUT',{legs:next}));state.legs.set(dayId,out.routeLegs||[]);$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;render();toast(tl('Route changed.'));}catch(err){toast(err.message);}
+  }));
+}
 function legSummary(leg){const text=fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds);return leg.provider==='straight-line'?tl('≈ {estimate} · straight line',{estimate:text}):text;}
 // Recalculates driving legs for a day and the next one, which starts where this one ends. Never blocks the edit that caused it.
 async function refreshLegs(dayId){const i=state.days.findIndex(d=>d.id===dayId);for(const day of state.days.slice(Math.max(0,i),i+2)){try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/route-legs/refresh',{method:'POST'});}catch{}}}
@@ -157,17 +176,18 @@ function renderSidebar(){
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
       const incoming=legs.find(leg=>leg.toStopId===s.id);
-      if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+rangeWarning(incoming)+'</div>');
+      if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+altButton(incoming,day)+rangeWarning(incoming)+'</div>');
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
       html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
-    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(tl('Return'))+' · '+legSummary(returnLeg)+'</span>'+rangeWarning(returnLeg)+'</div>');
+    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(tl('Return'))+' · '+legSummary(returnLeg)+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+'</div>');
   }
   $('stop-list').innerHTML=html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>';
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
+  $('stop-list').querySelectorAll('[data-alt-leg]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();openAlternatives(b.dataset.altDay,b.dataset.altLeg).catch(err=>toast(err.message));}));
   $('stop-list').querySelectorAll('[data-visited]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();toggleStopVisited(b.dataset.dayId,b.dataset.visited).catch(err=>toast(err.message))}));
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
@@ -722,7 +742,7 @@ async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('Thi
 async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)||[];const ids=entries.map(x=>x.stop.id);const index=ids.indexOf(id),next=index+direction;if(index<0||next<0||next>=ids.length)return;[ids[index],ids[next]]=[ids[next],ids[index]];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',json('PATCH',{orderedStopIds:ids}));await refreshLegs(dayId);await selectTrip(state.trip.id);}
 async function addDay(){if(!state.trip)return;const last=state.days[state.days.length-1];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:state.days.length+1,notes:''}));await selectTrip(state.trip.id);if(last){await refreshLegs(last.id);await selectTrip(state.trip.id);}toast('Day added');}
 async function openHistory(){if(!state.trip)return;const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions');showDrawer('History', (data.revisions||[]).map(r=>'<div class="history-item"><strong>Revision '+r.revisionNumber+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||'Automatic snapshot')+'</p></div>').join('')||'<div class="empty-state">'+esc(tl('No saved revisions yet.'))+'</div>','<button id="snapshot-button" class="primary-button">＋ Save snapshot</button>');$('snapshot-button').addEventListener('click',async()=>{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions',json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');});}
-function showDrawer(title,content,extra=''){state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;$('drawer').classList.remove('hidden');}
+function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;$('drawer').classList.remove('hidden');}
 function openAi(){
   if(!state.trip){showDrawer('AI ideas','<div class="empty-state">'+esc(tl('Create a trip before asking for itinerary suggestions.'))+'</div>');return;}
   state.aiDraft=null;
@@ -868,7 +888,7 @@ $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',openFuelEstimate);
 $('track-button').addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));
 $('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
-$('close-drawer').addEventListener('click',()=>$('drawer').classList.add('hidden'));
+$('close-drawer').addEventListener('click',()=>{$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;});
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
 $('show-panel').addEventListener('click',()=>{$('itinerary').classList.remove('hidden');$('show-panel').classList.add('hidden');});
 $('theme-button').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
