@@ -62,8 +62,21 @@ const securityAdmin = {
   fail2banBans: async () => fail2banEnabled ? f2b.list() : [],
   fail2banActivity: async () => fail2banEnabled ? f2b.activity() : [],
 };
+const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || '';
+const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim() || '';
+let failoverCheckedAt = 0, failoverRequired = false;
+async function turnstileRequired(): Promise<boolean> {
+  if (!turnstileSiteKey || !turnstileSecret) return false;
+  if (Date.now() - failoverCheckedAt < 5000) return failoverRequired;
+  failoverCheckedAt = Date.now();
+  if (crowdsecEnabled) failoverRequired = !!(await cs.check());
+  else if (fail2banEnabled) failoverRequired = !f2b.healthy();
+  else failoverRequired = true;
+  return failoverRequired;
+}
 const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
-  clientAddress: security.ipOf, onFailure: security.failure });
+  clientAddress: security.ipOf, onFailure: security.failure,
+  turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired } : undefined });
 const server = createServer(createHandler({ tripStore, providers: settings.providers, settings, auth, security, securityAdmin })).listen(port, host, () => console.log(`Listening on ${host}:${port} (version ${version})`));
 // docker stop sends SIGTERM: finish open requests, then close the database.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => {
