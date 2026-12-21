@@ -2,6 +2,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import { estimateFuel } from './fuel.ts';
 import type { TripStore } from './store.ts';
+import type { GarageAdminService } from '../garage-api.ts';
+import type { GarageFuelSummary } from '../garage-fuel.ts';
+import type { TripGarageVehicleStore } from './garage-vehicle-store.ts';
+import { toMetricGarageFuelInputs } from '../garage-fuel-conversion.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -45,7 +49,7 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-function parseFuelInputs(value: unknown): { consumptionLitresPer100Km: number; fuelPricePerLitre: number } {
+function parseFuelInputs(value: unknown): { consumptionLitresPer100Km?: number; fuelPricePerLitre?: number } {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) {
     throw new RequestError(400, tl('Validation failed'));
   }
@@ -53,13 +57,18 @@ function parseFuelInputs(value: unknown): { consumptionLitresPer100Km: number; f
   if (Object.keys(body).some(key => key !== 'consumptionLitresPer100Km' && key !== 'fuelPricePerLitre')) {
     throw new RequestError(400, tl('Validation failed'));
   }
-  const consumption = body.consumptionLitresPer100Km;
-  const price = body.fuelPricePerLitre;
-  if (typeof consumption !== 'number' || !Number.isFinite(consumption) || consumption <= 0
-    || typeof price !== 'number' || !Number.isFinite(price) || price < 0) {
-    throw new RequestError(400, tl('Validation failed'));
+  const result: { consumptionLitresPer100Km?: number; fuelPricePerLitre?: number } = {};
+  if (body.consumptionLitresPer100Km !== undefined) {
+    const consumption = body.consumptionLitresPer100Km;
+    if (typeof consumption !== 'number' || !Number.isFinite(consumption) || consumption <= 0) throw new RequestError(400, tl('Validation failed'));
+    result.consumptionLitresPer100Km = consumption;
   }
-  return { consumptionLitresPer100Km: consumption, fuelPricePerLitre: price };
+  if (body.fuelPricePerLitre !== undefined) {
+    const price = body.fuelPricePerLitre;
+    if (typeof price !== 'number' || !Number.isFinite(price) || price < 0) throw new RequestError(400, tl('Validation failed'));
+    result.fuelPricePerLitre = price;
+  }
+  return result;
 }
 
 /** Estimate fuel from the saved route-leg distance and user-supplied vehicle/fuel figures. */
@@ -67,6 +76,8 @@ export async function handleTripFuelApi(
   req: IncomingMessage,
   res: ServerResponse,
   store?: TripStore,
+  garageVehicles?: TripGarageVehicleStore,
+  garage?: GarageAdminService,
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
@@ -93,21 +104,45 @@ export async function handleTripFuelApi(
   }
 
   try {
-    const input = parseFuelInputs(await readJsonBody(req));
+    const overrides = parseFuelInputs(await readJsonBody(req));
     const routeLegs = store.listDays(tripId).flatMap(day => store.listRouteLegs(day.id));
     if (!routeLegs.length) {
       sendJson(res, 422, { error: tl('Route estimates are not available for this trip yet. Calculate route estimates first.') });
       return true;
     }
+    let consumptionLitresPer100Km = overrides.consumptionLitresPer100Km;
+    let fuelPricePerLitre = overrides.fuelPricePerLitre;
+    let garageSource: { carId: string; volumeUnit: string; fuelGrade?: string; fillupRecordIds: string[] } | undefined;
+    if (consumptionLitresPer100Km === undefined || fuelPricePerLitre === undefined) {
+      const link = garageVehicles?.get(tripId);
+      if (!link) throw new RequestError(422, tl('Provide both fuel values manually or link a Garage car.'));
+      if (!garage) throw new RequestError(503, tl('Garage connection is unavailable.'));
+      if (!link.volumeUnit) throw new RequestError(422, tl('Garage volume unit must be selected for mile-based vehicles.'));
+      let summary: GarageFuelSummary;
+      try { summary = await garage.fuelSummary(link.carId, link.distanceUnit); }
+      catch { throw new RequestError(503, tl('Garage fuel history is unavailable.')); }
+      let metric;
+      try { metric = toMetricGarageFuelInputs(summary, link.volumeUnit); }
+      catch { throw new RequestError(422, tl('Garage fuel units do not match the selected vehicle settings.')); }
+      if (consumptionLitresPer100Km === undefined) consumptionLitresPer100Km = metric.consumptionLitresPer100Km ?? undefined;
+      if (fuelPricePerLitre === undefined) fuelPricePerLitre = metric.fuelPricePerLitre ?? undefined;
+      garageSource = { carId: link.carId, volumeUnit: link.volumeUnit, ...(metric.fuelGrade ? { fuelGrade: metric.fuelGrade } : {}), fillupRecordIds: metric.fillupRecordIds };
+    }
+    if (consumptionLitresPer100Km === undefined || fuelPricePerLitre === undefined) {
+      throw new RequestError(422, tl('Garage fuel history does not contain enough data; provide missing values manually.'));
+    }
     const distanceMetres = routeLegs.reduce((total, leg) => total + leg.distanceMetres, 0);
-    const estimate = estimateFuel({ distanceMetres, ...input });
+    const estimate = estimateFuel({ distanceMetres, consumptionLitresPer100Km, fuelPricePerLitre });
     sendJson(res, 200, {
       fuelEstimate: {
         ...estimate,
         distanceMetres,
         routeLegCount: routeLegs.length,
-        consumptionLitresPer100Km: input.consumptionLitresPer100Km,
-        fuelPricePerLitre: input.fuelPricePerLitre,
+        consumptionLitresPer100Km,
+        fuelPricePerLitre,
+        consumptionSource: overrides.consumptionLitresPer100Km === undefined ? 'garage' : 'manual',
+        fuelPriceSource: overrides.fuelPricePerLitre === undefined ? 'garage' : 'manual',
+        ...(garageSource ? { garageSource } : {}),
       },
     });
     return true;
