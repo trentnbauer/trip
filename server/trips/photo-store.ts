@@ -14,7 +14,7 @@ export interface StoredTripPhoto extends TripPhotoMetadata { data: Uint8Array }
 export interface CreateTripPhotoInput {
   tripId: string; dayId?: string; stopId?: string;
   upload: ValidatedPhotoUpload; metadata: JpegExifMetadata;
-  data: Uint8Array; thumbnail: Uint8Array; placementMethod: PhotoPlacementMethod;
+  data: Uint8Array; thumbnail?: Uint8Array; placementMethod: PhotoPlacementMethod;
 }
 export interface TripPhotoStore {
   create(input: CreateTripPhotoInput): TripPhotoMetadata;
@@ -85,7 +85,7 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
       insert.run(id, input.tripId, input.dayId ?? null, input.stopId ?? null, input.upload.mimeType,
         input.upload.byteLength, input.upload.sha256, input.metadata.takenAt ?? null,
         input.metadata.latitude ?? null, input.metadata.longitude ?? null, input.metadata.orientation ?? null,
-        input.placementMethod, uploadedAt, input.data, input.thumbnail, input.thumbnail.byteLength);
+        input.placementMethod, uploadedAt, input.data, input.thumbnail ?? null, input.thumbnail?.byteLength ?? null);
       return metadataFromRow(select.get(input.tripId, id) as PhotoRow);
     },
     list(tripId) { return (list.all(tripId) as Omit<PhotoRow, 'data'>[]).map(row => metadataFromRow({ ...row, data: new Uint8Array(), thumbnail_data: null })); },
