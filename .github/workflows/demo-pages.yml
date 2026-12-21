@@ -33,6 +33,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - run: npm install --no-audit --no-fund
       - run: node scripts/build-demo.ts
       - name: Stamp the deployed demo commit
         run: printf '%s' "$GITHUB_SHA" > dist-demo/build-sha.txt
