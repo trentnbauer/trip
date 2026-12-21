@@ -58,7 +58,7 @@ function renderLifecycle(){
   }else{
     const over=trip.endDate&&trip.endDate<localToday();
     text=esc(over?tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'):tl('Not started yet.'));
-    buttons=over?button('lifecycle-complete','Mark trip done','primary-button'):button('lifecycle-start','Start trip')+button('lifecycle-complete','Mark trip done');
+    buttons=over?button('lifecycle-complete','Mark trip done','primary-button'):button('lifecycle-start','Start trip','primary-button')+button('lifecycle-complete','Mark trip done');
   }
   box.innerHTML='<p>'+text+'</p>'+(buttons?'<div class="lifecycle-actions">'+buttons+'</div>':'');
   $('lifecycle-start')?.addEventListener('click',startTrip);
@@ -1329,6 +1329,11 @@ async function openTracks(){
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
+// Plan, Memories and Share: one open at a time; a pick, a click elsewhere or Escape closes it.
+function closeToolMenus(except){document.querySelectorAll('.menu-toggle').forEach(b=>{if(b===except)return;b.setAttribute('aria-expanded','false');$(b.getAttribute('aria-controls')).classList.add('hidden');});}
+document.querySelectorAll('.menu-toggle').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();closeTrips();closeToolMenus(b);const open=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',String(open));$(b.getAttribute('aria-controls')).classList.toggle('hidden',!open);if(open)$(b.getAttribute('aria-controls')).querySelector('.menu-item')?.focus();}));
+document.addEventListener('click',()=>closeToolMenus());
+window.addEventListener('keydown',e=>{if(e.key==='Escape')closeToolMenus();});
 document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();closeTrips();$('drawer').classList.add('hidden');fitRoute();});
 $('journal-button').addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
 $('photos-button').addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));
