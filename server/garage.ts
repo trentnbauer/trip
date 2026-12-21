@@ -4,7 +4,7 @@ export class GarageError extends Error {
   constructor(message: string, status?: number) { super(message); this.name = 'GarageError'; this.status = status; }
 }
 
-/** Read-only Garage API client. It never exposes or logs the bearer key. */
+/** Read-only Garage API client. It never exposes or logs the bearer key, and has no write methods. */
 export class GarageClient {
   private readonly config: () => GarageConfig;
   private readonly request: typeof fetch;
