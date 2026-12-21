@@ -215,3 +215,18 @@ test('invalid provider response envelopes return 502', async () => {
     await new Promise<void>((resolve, reject) => invalid.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test('POST /api/providers/unsealed-roads checks the box and says when the places server cannot list roads', async () => {
+  const post = (body: unknown) => fetch(origin + '/api/providers/unsealed-roads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await post({ south: -37.7, west: 144, north: -37.4, east: 144.3 })).status, 422, 'the test places provider has no unsealed roads');
+  assert.equal((await post({ south: -37.7, west: 144, north: -36, east: 144.3 })).status, 400, 'too big an area');
+  assert.equal((await post({ south: -37.4, west: 144, north: -37.7, east: 144.3 })).status, 400, 'upside down');
+  const withRoads = createServer(createHandler({ providers: { ...providers, places: { ...providers.places, unsealedRoads: async () => ({ data: [{ surface: 'gravel', points: [[-37.5, 144.1], [-37.51, 144.12]] }], metadata: { provider: 'test', retrievedAt: '2026-12-20T00:00:00.000Z' } }) } } }));
+  await new Promise<void>(resolve => withRoads.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (withRoads.address() as AddressInfo).port;
+    const response = await fetch(`http://127.0.0.1:${port}/api/providers/unsealed-roads`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ south: -37.7, west: 144, north: -37.4, east: 144.3 }) });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json() as { data: Array<{ surface: string }> }).data[0].surface, 'gravel');
+  } finally { await new Promise<void>(resolve => withRoads.close(() => resolve())); }
+});

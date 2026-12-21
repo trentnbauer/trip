@@ -110,6 +110,15 @@ function parsePlacesInput(value: unknown) {
     limit: parseLimit(value.limit, 20, 50),
   };
 }
+/** Kept small (about 60 km across at most) so one request stays light on a shared Overpass server. */
+function parseBoundingBox(value: unknown): { south: number; west: number; north: number; east: number } {
+  const ok = (n: unknown, max: number): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= max;
+  if (!isRecord(value) || !ok(value.south, 90) || !ok(value.north, 90) || !ok(value.west, 180) || !ok(value.east, 180)
+    || value.north <= value.south || value.east <= value.west || value.north - value.south > 0.6 || value.east - value.west > 0.6) {
+    throw new RequestError(400, tl('Validation failed: {field}', { field: 'box' }));
+  }
+  return { south: value.south, west: value.west, north: value.north, east: value.east };
+}
 function parseRouteInput(value: unknown): { from: Location; to: Location; options: RouteOptions } {
   if (!isRecord(value) || !isRecord(value.options) || typeof value.options.avoidTolls !== 'boolean'
     || typeof value.options.roadSurface !== 'string' || !roadSurfaces.has(value.options.roadSurface as RoadSurfacePreference)) {
@@ -122,7 +131,7 @@ function parseRouteInput(value: unknown): { from: Location; to: Location; option
   };
 }
 
-/** Handles POST /api/providers/{geocode,places,route}. Providers are injected by the server configuration. */
+/** Handles POST /api/providers/{geocode,places,route,route-alternatives,unsealed-roads}. Providers are injected by the server configuration. */
 export async function handleProviderApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -132,17 +141,18 @@ export async function handleProviderApi(
   const operation = pathname === '/api/providers/geocode' ? 'geocode'
     : pathname === '/api/providers/places' ? 'places'
       : pathname === '/api/providers/route' ? 'route'
-        : pathname === '/api/providers/route-alternatives' ? 'route-alternatives' : undefined;
+        : pathname === '/api/providers/route-alternatives' ? 'route-alternatives'
+          : pathname === '/api/providers/unsealed-roads' ? 'unsealed-roads' : undefined;
   if (!operation) return false;
   if (req.method !== 'POST') {
     res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
     res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
-  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' ? providers.places : providers.routing;
+  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' ? providers.places : providers.routing;
   if (!provider) {
     const message = operation === 'geocode' ? tl('Geocoding provider is not configured on this server.')
-      : operation === 'places' ? tl('Places provider is not configured on this server.')
+      : operation === 'places' || operation === 'unsealed-roads' ? tl('Places provider is not configured on this server.')
       : tl('Routing provider is not configured on this server.');
     sendJson(res, 503, { error: message });
     return true;
@@ -152,6 +162,11 @@ export async function handleProviderApi(
     let result: ProviderResponse<unknown>;
     if (operation === 'geocode') result = await providers.geocoding!.search(parseGeocodingInput(body));
     else if (operation === 'places') result = await providers.places!.search(parsePlacesInput(body));
+    else if (operation === 'unsealed-roads') {
+      const box = parseBoundingBox(body);
+      if (!providers.places!.unsealedRoads) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list unsealed roads.');
+      result = await providers.places!.unsealedRoads(box);
+    }
     else if (operation === 'route') {
       const input = parseRouteInput(body);
       result = await providers.routing!.route(input.from, input.to, input.options);

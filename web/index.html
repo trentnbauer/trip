@@ -24,6 +24,8 @@
       <div class="trip-picker"><button id="trip-switch" class="trip-switch" title="All trips" aria-haspopup="menu" aria-expanded="false" aria-controls="trip-menu"><span id="trip-switch-name">Trips</span> ▾</button><div id="trip-menu" class="trip-menu hidden" role="menu" aria-label="Trips"></div><button id="new-trip" class="icon-button" title="New trip" aria-label="New trip">＋</button><button id="duplicate-trip" class="icon-button" title="Duplicate selected trip" aria-label="Duplicate selected trip" disabled>⧉</button></div>
       <nav id="day-filters" class="day-filters" aria-label="Filter by day"></nav>
       <div class="top-actions">
+        <button id="drive-button" class="subtle-button drive-button" title="Driving mode: a compass to the next stop">▲ <span>Drive</span></button>
+        <button id="gmaps-button" class="subtle-button" title="Open this trip in Google Maps">↗ <span>Google Maps</span></button>
         <button id="trip-settings" class="subtle-button" title="Trip settings">✎ <span>Trip settings</span></button>
         <button id="ai-button" class="subtle-button" title="AI suggestions">✦ <span>AI ideas</span></button>
         <button id="journal-button" class="subtle-button" title="Finished trips and their photos">▤ <span>Journal</span></button>
@@ -44,6 +46,17 @@
       <div class="panel-footer"><button id="add-day" class="text-button">＋ Add day</button><span id="save-status" class="save-status">Connected to trip</span></div>
     </aside>
     <button id="show-panel" class="panel-reopen hidden">☷ Itinerary</button>
+    <section id="drive-view" class="drive-view hidden" aria-labelledby="drive-title">
+      <header class="drive-head"><h1 id="drive-title" class="drive-title">Driving</h1><div class="seg drive-modes" role="radiogroup" aria-label="Driving mode"><button type="button" role="radio" data-drive-mode="nav">Navigation</button><button type="button" role="radio" data-drive-mode="compass">Compass</button></div><span id="drive-gps" class="drive-gps" role="status"></span><button id="drive-exit" class="icon-button" aria-label="Leave driving mode">✕</button></header>
+      <div class="drive-next"><p class="eyebrow" id="drive-day"></p><h2 id="drive-stop"></h2><p id="drive-meta" class="muted"></p></div>
+      <div class="drive-compass" aria-live="polite">
+        <svg viewBox="0 0 200 200" class="compass" aria-hidden="true"><circle cx="100" cy="100" r="92" class="compass-ring"/><g id="drive-north" class="compass-north"><text x="100" y="26" text-anchor="middle">N</text></g><g id="drive-arrow" class="compass-arrow"><path d="M100 28 L128 120 L100 104 L72 120 Z"/></g></svg>
+        <div class="drive-distance"><strong id="drive-distance">—</strong><span id="drive-bearing" class="muted"></span></div>
+      </div>
+      <div id="drive-map" class="drive-map" aria-label="Map around you"></div>
+      <p id="drive-legend" class="drive-legend"><span class="legend-line rough"></span> <span>Rough way to the stop</span> <span class="legend-line unsealed"></span> <span>Unsealed road</span></p>
+      <div class="drive-actions"><a id="drive-navigate" class="secondary-button" target="_blank" rel="noopener noreferrer">↗ Navigate</a><button id="drive-skip" class="secondary-button">Skip</button><button id="drive-visited" class="primary-button">✓ Visited</button></div>
+    </section>
     <aside id="drawer" class="panel drawer hidden">
       <div class="drawer-heading"><div><p class="eyebrow" id="drawer-eyebrow">TRIP TOOLS</p><h2 id="drawer-title">History</h2></div><button id="close-drawer" class="icon-button" aria-label="Close">×</button></div>
       <div id="drawer-content" class="drawer-content"></div>
