@@ -5,12 +5,13 @@ on:
   push:
     branches: [main]
     paths:
+      - 'web/**'
+      - 'server/**'
+      - 'lib/**'
+      - 'scripts/build-demo.ts'
       - 'scripts/capture-readme-screenshots.mjs'
+      - '.github/workflows/demo-pages.yml'
       - '.github/workflows/readme-screenshots.yml'
-  workflow_run:
-    workflows: ['Publish demo']
-    types: [completed]
-    branches: [main]
 
 permissions:
   contents: read
@@ -21,7 +22,6 @@ concurrency:
 
 jobs:
   capture:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,14 +30,28 @@ jobs:
           node-version: 22
       - run: npm install --no-save playwright sharp@0.35.6 --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
+      - name: Wait for the matching Pages deployment
+        if: github.event_name == 'push'
+        run: |
+          for attempt in $(seq 1 36); do
+            deployed="$(curl -fsS https://trentnbauer.github.io/trip/build-sha.txt || true)"
+            if [ "$deployed" = "$GITHUB_SHA" ]; then
+              echo "Pages demo is deployed at $GITHUB_SHA"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Pages did not publish commit $GITHUB_SHA in time." >&2
+          exit 1
       - name: Capture the published Pages demo
         run: node scripts/capture-readme-screenshots.mjs
         env:
           TRIP_DEMO_URL: https://trentnbauer.github.io/trip/
       - uses: actions/upload-artifact@v7
-        if: always()
         with:
           name: readme-screenshots
-          path: docs/screenshots/*.png
-          if-no-files-found: warn
+          path: |
+            README.md
+            docs/screenshots/*.webp
+          if-no-files-found: error
           retention-days: 14

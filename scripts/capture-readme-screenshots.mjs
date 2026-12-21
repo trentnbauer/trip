@@ -1,5 +1,6 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import sharp from 'sharp';
 
 const baseUrl = (process.env.TRIP_DEMO_URL || 'https://trentnbauer.github.io/trip/').replace(/\/$/, '') + '/';
 const output = 'docs/screenshots';
@@ -18,11 +19,11 @@ try {
   await page.waitForSelector('#trip-menu', { state: 'attached' });
   await page.waitForTimeout(900);
 
-  const capture = (name) => page.screenshot({
-    path: `${output}/${name}.png`,
-    animations: 'disabled',
-    caret: 'hide',
-  });
+  const capture = async (name) => {
+    const png = await page.screenshot({ animations: 'disabled', caret: 'hide' });
+    await sharp(png).resize({ width: 1200, withoutEnlargement: true }).webp({ quality: 70, effort: 5 })
+      .toFile(`${output}/${name}.webp`);
+  };
   const selectTrip = async (name) => {
     await page.locator('#trip-switch').click();
     const item = page.locator('#trip-menu [data-trip]').filter({ hasText: name }).first();
@@ -65,6 +66,14 @@ try {
   await page.locator('#theme-button').click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await capture('planner-dark');
+  await page.locator('#export-button').click();
+  await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Export itinerary');
+  await capture('export-drawer-dark');
+  await closeDrawer();
+  await page.locator('#checklist-button').click();
+  await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Checklist');
+  await capture('checklist-drawer-dark');
+  await closeDrawer();
   await page.locator('#theme-button').click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
 
@@ -78,6 +87,15 @@ try {
   await page.locator('#journal-button').click();
   await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Journal');
   await capture('finished-trip');
+
+  const screenshots = [
+    ['Trip overview', 'dashboard'], ['Planner', 'planner'],
+    ['Stop details', 'stop-details'], ['Finished trip', 'finished-trip'],
+  ].map(([label, file]) => `![${label}](docs/screenshots/${file}.webp)`).join('\n\n');
+  const readme = readFileSync('README.md', 'utf8');
+  const updated = readme.replace(/## Screenshots[\s\S]*?(?=\n## |\s*$)/, `## Screenshots\n\n${screenshots}`);
+  if (updated === readme) throw new Error('Could not find the README Screenshots section.');
+  writeFileSync('README.md', updated);
 } finally {
   await browser.close();
 }
