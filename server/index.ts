@@ -17,6 +17,7 @@ import { TunnelManager } from './tunnel.ts';
 import { GarageClient } from './garage.ts';
 import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
+import { SecuritySignals } from './security-signals.ts';
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
@@ -59,10 +60,12 @@ const cs = crowdsec(() => {
     trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', logFile: process.env.CROWDSEC_LOG_FILE || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION === 'ban' ? 'ban' : 'pass', tunnel: tunnel.running() };
 });
 const f2b = fail2ban(process.env.FAIL2BAN_DIR || '');
+const securitySignals = crowdsecEnabled ? new SecuritySignals() : undefined;
 const security = {
   ipOf: (req: import('node:http').IncomingMessage) => cs.ipOf(req),
   blocked: async (ip: string) => crowdsecEnabled ? cs.decision(ip) : fail2banEnabled ? f2b.blocked(ip) : false,
   failure: (ip: string) => { if (crowdsecEnabled) cs.event(ip, 'trip_auth_failed'); else if (fail2banEnabled) f2b.failure(ip); },
+  signal: (ip: string, type: 'trip_http_flood' | 'trip_http_probe') => { if (crowdsecEnabled) cs.event(ip, type); },
 };
 const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || '';
 const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim() || '';
@@ -115,7 +118,7 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
   clientAddress: security.ipOf, onFailure: security.failure,
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securityAdmin, garageAdmin, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),

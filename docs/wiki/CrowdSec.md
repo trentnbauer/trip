@@ -38,3 +38,8 @@ Trip exposes a unified, read-only recent activity feed at `GET /api/admin/securi
 A normalized provider health summary is available at `GET /api/admin/security/health`. It reports provider enablement, engine reachability, CrowdSec machine authentication, auth-log ingestion (`fresh`, `stale`, `no_events`, or `not_configured`), the latest event timestamp, active ban count, and machine-readable degradation reasons. Ingestion is marked stale when the latest recorded auth event is older than 24 hours; this is an activity signal, not proof that the log collector itself is stopped.
 
 The initial Trip integration covers failed sign-ins and enforcement of CrowdSec ban decisions. Garage's CAPTCHA challenge flow, request-flood and scanner detection are not yet ported.
+
+
+## HTTP flood and probe signals
+
+Trip observes completed non-admin HTTP requests when CrowdSec is enabled. It emits a `trip_http_flood` event after 180 requests from one address within 60 seconds, and a `trip_http_probe` event after repeated failed requests to common secret-file, VCS, CMS, phpMyAdmin, CGI and actuator probe paths. Signals are rate-limited per address and contain only the event type and source IP; request paths, query strings and bodies are not written. CrowdSec's `trip/http-flood` and `trip/http-probe` trigger scenarios apply the configured remediation profile. These signals complement, rather than replace, failed-sign-in detection.

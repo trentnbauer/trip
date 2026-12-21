@@ -1,0 +1,9 @@
+type: trigger
+name: trip/http-flood
+description: Trip detected a sustained HTTP request flood from one source
+filter: "evt.Meta.log_type == 'trip_http_flood' && evt.Meta.source_ip != ''"
+groupby: evt.Meta.source_ip
+labels:
+  service: http
+  type: overflow
+  remediation: true
