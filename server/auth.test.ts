@@ -1,5 +1,6 @@
 import { TURNSTILE_UNAVAILABLE } from './turnstile.ts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -321,5 +322,31 @@ test('with sign-in off, anyone can make a read-only link', async () => {
     assert.equal(made.status, 201);
     assert.equal((await call(made.body.path)).status, 200);
     assert.deepEqual([(await call(`/api/trips/${trip.id}/sharing`)).body.signInOff, (await call(`/api/trips/${trip.id}/sharing`)).body.link], [true, true]);
+  } finally { done(); }
+});
+
+test('a read-only link can be made to stop working after some days', async () => {
+  const { call, store, done } = await setup({ disabled: true });
+  try {
+    const trip = store.create({ name: 'Short', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 }, preferences: { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, roadSurface: 'any', interests: [], exclusions: [], requiredStops: [], lunchWindow: { start: '11:00', end: '14:00' }, dinnerWindow: { start: '17:00', end: '20:00' } } });
+    const link = `/api/trips/${trip.id}/share-link`;
+    for (const body of [{ expiresInDays: 0 }, { expiresInDays: 366 }, { expiresInDays: 1.5 }, { expiresInDays: '7' }, { expiresInDays: 7, also: 1 }, [7]])
+      assert.equal((await call(link, { body })).status, 400, JSON.stringify(body));
+    const made = await call(link, { body: { expiresInDays: 7 } });
+    assert.equal(made.status, 201);
+    const days = (Date.parse(made.body.expiresAt) - Date.now()) / 864e5;
+    assert.ok(days > 6.9 && days <= 7, 'a week from now');
+    const page = await call(made.body.path);
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(page.body, new RegExp(trip.id), 'the page leads nowhere else: no trip ID');
+    assert.equal((await call(`/api/trips/${trip.id}/sharing`)).body.linkExpiresAt, made.body.expiresAt);
+    // The same token, as if a week had passed.
+    const token = made.body.path.slice('/shared/'.length);
+    store.setShareLinkHash(trip.id, createHash('sha256').update(token).digest('hex'), new Date(Date.now() - 1000).toISOString());
+    assert.equal((await call(made.body.path)).status, 404, 'expired');
+    assert.equal((await call(`/api/trips/${trip.id}/sharing`)).body.link, false, 'an expired link shows as off');
+    const forever = await call(link, { body: {} });
+    assert.equal(forever.body.expiresAt, undefined);
+    assert.equal((await call(forever.body.path)).status, 200);
   } finally { done(); }
 });

@@ -5,6 +5,7 @@ import type { TripTrackStore } from './track-store.ts';
 import type { TripStore } from './store.ts';
 
 const MAX_BYTES = 10 * 1024 * 1024;
+export const MAX_TRACKS_PER_TRIP = 50;
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
 }
@@ -39,6 +40,7 @@ export async function handleTripTrackApi(req: IncomingMessage, res: ServerRespon
       if (contentType && !['application/gpx+xml', 'application/xml', 'text/xml', 'application/octet-stream'].includes(contentType.split(';')[0])) {
         send(res, 415, { error: tl('GPX upload must be an XML file.') }); return true;
       }
+      if (tracks.list(tripId).length >= MAX_TRACKS_PER_TRIP) { send(res, 413, { error: tl('This trip already has {n} tracks, the most one trip can hold.', { n: MAX_TRACKS_PER_TRIP }) }); return true; }
       const data = await readTrack(req);
       const parsed = parseGpxTrack(data);
       send(res, 201, tracks.create(tripId, data, parsed)); return true;

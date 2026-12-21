@@ -325,6 +325,8 @@ async function openShare(){
   const link=(s.canManage||s.signInOff)?'<h3 class="share-heading">'+esc(tl('Read-only link'))+'</h3><p class="muted">'+esc(s.link
       ?tl('A link is on. Anyone who has it can see the plan: days, stops and routes, but not notes, the journal or photos.')
       :tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.'))+'</p>'
+    +(s.linkExpiresAt?'<p class="muted">'+esc(tl('It stops working on {date}.',{date:new Date(s.linkExpiresAt).toLocaleString()}))+'</p>':'')
+    +'<label class="share-row"><span>'+esc(tl('A new link lasts'))+'</span><select id="share-link-days">'+'<option value="">'+esc(tl('Until you turn it off'))+'</option>'+[1,7,30,90].map(n=>'<option value="'+n+'">'+esc(tl(n===1?'{n} day':'{n} days',{n}))+'</option>').join('')+'</select></label>'
     +'<div id="share-link-out"></div><div class="share-actions"><button class="secondary-button" id="share-link-make">'+esc(s.link?tl('Make a new link'):tl('Make a link'))+'</button>'
     +(s.link?'<button class="secondary-button danger-text" id="share-link-off">'+esc(tl('Turn off the link'))+'</button>':'')+'</div>':'';
   showDrawer(title,people+link);
@@ -337,7 +339,7 @@ async function openShare(){
   $('share-link-make')?.addEventListener('click',async()=>{
     if(s.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
     try{
-      const r=await api(base+'/share-link',{method:'POST'}),full=location.origin+r.path;
+      const days=Number($('share-link-days').value),r=await api(base+'/share-link',json('POST',days?{expiresInDays:days}:{})),full=location.origin+r.path;
       await openShare();
       $('share-link-out').innerHTML='<p class="muted">'+esc(tl('Copy it now: it won’t be shown again.'))+'</p><div class="share-row"><input class="share-url" readonly value="'+esc(full)+'"><button class="secondary-button" id="share-copy">'+esc(tl('Copy'))+'</button></div>';
       $('share-copy').addEventListener('click',()=>navigator.clipboard.writeText(full).then(()=>toast(tl('Link copied.')),()=>{$('drawer-content').querySelector('.share-url').select();}));

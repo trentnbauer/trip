@@ -24,6 +24,8 @@ export interface TripPhotoStore {
   getThumbnail(tripId: string, photoId: string): Uint8Array | undefined;
   delete(tripId: string, photoId: string): boolean;
   /** Pins a photo where someone says it was taken, replacing any camera position. A track position only fills a photo nobody has placed. */
+  /** How many photos this trip has, and the bytes all trips' photos take, thumbnails included. */
+  usage(tripId: string): { tripPhotos: number; totalBytes: number };
   place(tripId: string, photoId: string, at: { latitude: number; longitude: number; dayId?: string; stopId?: string }, method?: 'manual' | 'track'): TripPhotoMetadata | undefined;
   close(): void;
 }
@@ -50,7 +52,8 @@ const metadataFromRow = (row: PhotoRow): TripPhotoMetadata => ({
 export function openTripPhotoStore(databasePath: string): TripPhotoStore {
   const db = new DatabaseSync(databasePath);
   try {
-    db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;
+    // secure_delete: a removed photo's bytes are overwritten, not left in free pages of the database file.
+    db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS trip_photos (
         id TEXT PRIMARY KEY NOT NULL,
         trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
@@ -109,6 +112,11 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
       return row?.thumbnail_data ?? undefined;
     },
     delete(tripId, photoId) { return remove.run(tripId, photoId).changes > 0; },
+    usage(tripId) {
+      const trip = db.prepare('SELECT COUNT(*) AS n FROM trip_photos WHERE trip_id = ?').get(tripId) as { n: number };
+      const all = db.prepare('SELECT COALESCE(SUM(byte_length + COALESCE(thumbnail_byte_length, 0)), 0) AS bytes FROM trip_photos').get() as { bytes: number };
+      return { tripPhotos: trip.n, totalBytes: all.bytes };
+    },
     place(tripId, photoId, at, method = 'manual') {
       if (db.prepare(`UPDATE trip_photos SET latitude = ?, longitude = ?, placement_method = ?, day_id = COALESCE(?, day_id), stop_id = COALESCE(?, stop_id)
         WHERE trip_id = ? AND id = ?${method === 'track' ? " AND placement_method = 'unassigned'" : ''}`)
