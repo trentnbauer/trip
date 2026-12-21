@@ -27,7 +27,8 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 /** Admin-only status and local CrowdSec blocklist APIs. Auth.handle guards /api/admin before this handler runs. */
 export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerResponse, service?: SecurityAdminService): Promise<boolean> {
-  const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\\/+$/, '');
+  let path = new URL(req.url ?? '/', 'http://localhost').pathname;
+  while (path.endsWith('/')) path = path.slice(0, -1);
   if (!path.startsWith('/api/admin/security')) return false;
   if (!service) { send(res, 503, { error: tl('Security status is unavailable') }); return true; }
   try {
@@ -49,9 +50,11 @@ export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerRe
       await service.add(ip, duration, reason || 'Blocked in Trip');
       send(res, 201, { ok: true }); return true;
     }
-    const remove = /^\\/api\\/admin\\/security\\/decisions\\/([^/]+)$/.exec(path);
-    if (remove && req.method === 'DELETE') {
-      await service.remove(decodeURIComponent(remove[1]));
+    const removePrefix = '/api/admin/security/decisions/';
+    if (path.startsWith(removePrefix) && req.method === 'DELETE') {
+      const id = path.slice(removePrefix.length);
+      if (!id || id.includes('/')) throw new RangeError(tl('Invalid decision ID.'));
+      await service.remove(decodeURIComponent(id));
       send(res, 200, { ok: true }); return true;
     }
     if (path === '/api/admin/security/fail2ban/bans' && req.method === 'GET') {
