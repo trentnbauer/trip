@@ -97,7 +97,7 @@ Planner gaps against the MVP screens (§7), in the order they will be built:
 
 - [x] Create a trip by searching for the starting place and destination, instead of typing latitude and longitude.
 - [x] Work out driving time, distance and the route line whenever stops are added, moved or removed by hand (straight-line estimates, clearly labelled, when no routing service is set up).
-- [ ] Trips dashboard: upcoming, planned and completed trips with compact summaries and a create-trip entry point, in place of the trip dropdown.
+- [x] Trips dashboard: upcoming, planned and completed trips with compact summaries and a create-trip entry point, in place of the trip dropdown.
 - [ ] Stop details: address, map position, category, notes, visit duration and where each detail came from.
 
 ### Later: security integrations

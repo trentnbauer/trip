@@ -77,7 +77,7 @@ export async function handleTripApi(
   try {
     if (pathname === '/api/trips') {
       if (req.method === 'GET') {
-        sendJson(res, 200, { trips: store.list() });
+        sendJson(res, 200, { trips: store.list(), summaries: store.listTripSummaries() });
         return true;
       }
       if (req.method === 'POST') {

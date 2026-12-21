@@ -17,8 +17,8 @@ function activeDays(){ return state.filter==='all' ? state.days : state.days.fil
 function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===day.id))%colours.length]; }
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; $('trip-select').innerHTML=state.trips.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join(''); if(!state.trips.length){state.trip=null;state.days=[];render();return;} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips[0]; await selectTrip(selected.id); }
-async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-select').value=id; state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));render();fitRoute(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trips-view').classList.contains('hidden'))renderTrips(); }
+async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));render();fitRoute(); }
 function render(){ renderFilters();renderSidebar();renderMap(); }
 function renderFilters(){const html=['<button class="day-filter '+(state.filter==='all'?'active':'')+'" data-day="all">All days</button>'];state.days.forEach((d,i)=>html.push('<button class="day-filter '+(state.filter===d.id?'active':'')+'" data-day="'+esc(d.id)+'">Day '+(i+1)+'</button>'));$('day-filters').innerHTML=html.join('');$('day-filters').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.day;state.selected=null;render();fitRoute();}));}
 function legSummary(leg){const text=fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds);return leg.provider==='straight-line'?tl('≈ {estimate} · straight line',{estimate:text}):text;}
@@ -187,15 +187,48 @@ async function submitAuth(e){
   e.preventDefault();const form=$('auth-form');
   if(!form.checkValidity()){form.reportValidity();return;}
   const body=Object.fromEntries(new FormData(form));const button=$('auth-submit');button.disabled=true;
-  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();}
+  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();openTrips();}
   catch(err){$('auth-error').textContent=err.message;}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
 async function signOut(){await api('/api/auth/logout',{method:'POST'});me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
+// Trips dashboard: the home screen. Trips are grouped by where they sit in time; done means marked done (status completed or archived).
+const today=()=>new Date().toLocaleDateString('en-CA');
+function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(!t.startDate)return 'undated';if(t.startDate>now)return 'upcoming';if(end>=now)return 'now';return 'past';}
+const TRIP_GROUPS=[['now','Under way'],['upcoming','Upcoming'],['undated','Not dated yet'],['past','Past'],['done','Done']];
+const fmtDate=d=>new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+const shortPlace=l=>(l?.label||'').split(',')[0].trim();
+function tripCard(t){
+  const s=state.summaries?.[t.id]||{days:0,stops:0,visited:0,distanceMetres:0,durationSeconds:0},g=tripGroup(t),now=today();
+  const dates=t.startDate?(t.endDate&&t.endDate!==t.startDate?fmtDate(t.startDate)+' – '+fmtDate(t.endDate):fmtDate(t.startDate)):tl('No dates yet');
+  const days=Math.round((Date.parse(t.startDate+'T00:00:00Z')-Date.parse(now+'T00:00:00Z'))/864e5);
+  const when=g==='upcoming'?(days===1?tl('Tomorrow'):tl('In {n} days',{n:days})):g==='now'?tl('Day {n} of {total}',{n:1-days,total:s.days||1}):'';
+  const route=t.endLocation?tl('{from} → {to}',{from:shortPlace(t.startLocation),to:shortPlace(t.endLocation)}):tl('Loop from {from}',{from:shortPlace(t.startLocation)});
+  const stats=[tl(s.days===1?'{n} day':'{n} days',{n:s.days}),tl(s.stops===1?'{n} stop':'{n} stops',{n:s.stops})];
+  if(s.distanceMetres)stats.push(fmtDist(s.distanceMetres,0),fmtMinutes(s.durationSeconds)+' '+tl('driving'));
+  if(s.visited)stats.push(tl('{visited} of {stops} visited',{visited:s.visited,stops:s.stops}));
+  return '<button type="button" class="trip-card'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-card-top"><span class="trip-card-dates">'+esc(dates)+'</span>'+(when?'<span class="status-pill on">'+esc(when)+'</span>':'')+'</span><span class="trip-card-name">'+esc(t.name)+'</span><span class="trip-card-route">'+esc(route)+'</span><span class="trip-card-stats">'+stats.map(x=>'<span>'+esc(x)+'</span>').join('')+'</span></button>';
+}
+function renderTrips(){
+  const groups=new Map(TRIP_GROUPS.map(([k])=>[k,[]]));
+  for(const t of state.trips)groups.get(tripGroup(t)).push(t);
+  // Soonest first for what's ahead, most recent first for what's behind.
+  const by=(a,b)=>(a.startDate||'').localeCompare(b.startDate||'')||a.name.localeCompare(b.name);
+  groups.get('upcoming').sort(by);groups.get('now').sort(by);groups.get('undated').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+  for(const k of ['past','done'])groups.get(k).sort((a,b)=>by(b,a));
+  $('trips-kicker').textContent=state.trips.length===1?tl('1 trip'):tl('{n} trips',{n:state.trips.length});
+  $('trips-body').innerHTML=state.trips.length?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<section class="trip-group"><h2 class="label">'+esc(tl(label))+'</h2><div class="trip-grid">'+groups.get(k).map(tripCard).join('')+'</div></section>').join('')
+    :'<div class="set-card trips-empty"><h3>'+esc(tl('No trips yet'))+'</h3><p class="hint">'+esc(tl('Start with where you\'re leaving from. You can add stops, days and AI ideas after.'))+'</p><button type="button" class="primary-button" id="trips-empty-new">'+esc(tl('＋ Plan your first trip'))+'</button></div>';
+  $('trips-empty-new')?.addEventListener('click',openNewTrip);
+  $('trips-body').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
+}
+// Totals change with every edit, so the list is fetched fresh each time the dashboard opens.
+async function openTrips(){renderTrips();$('trips-view').classList.remove('hidden');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};renderTrips();}catch(err){toast(err.message);}}
+function closeTrips(){$('trips-view').classList.add('hidden');}
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;applyMe();
   if(!r.user){showAuth(r.needsSetup?'setup':'login');return;}
-  await loadTrips();
+  await loadTrips();openTrips();
 }
 function accountCard(){
   if(me.authDisabled)return '<section class="set-card"><h3>'+esc(tl('Account'))+'</h3><p class="hint">'+esc(tl('Sign-in is turned off on this server (AUTH_DISABLE), so everyone who can reach it is an admin.'))+'</p></section>';
@@ -379,7 +412,7 @@ function openNewTrip(){
     if(dates.length>60)throw new Error(tl('Plan up to 60 days at a time.'));
     const {trip}=await api('/api/trips',json('POST',{name:v.name,...(v.startDate?{startDate:v.startDate}:{}),...(v.endDate?{endDate:v.endDate}:{}),startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
     for(const [i,date] of dates.entries())await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:i+1,...(date?{date}:{}),notes:''}));
-    state.trip=trip;await loadTrips();toast('Trip created');
+    state.trip=trip;closeTrips();await loadTrips();toast('Trip created');
   },html);
   const getStart=bindPlacePicker('start'),getEnd=bindPlacePicker('end');
   $('f-name').focus();
@@ -548,7 +581,10 @@ async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div clas
   document.querySelectorAll('[data-remove-check]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove checklist item?',tl('This removes the item from the checklist. It can\'t be undone.'))))return;await api(base+'/'+encodeURIComponent(b.dataset.removeCheck),{method:'DELETE'});await openChecklist();}catch(err){toast(err.message);}}));
 }
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">The map library could not be loaded. Check your network connection.</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
-$('trip-select').addEventListener('change',e=>selectTrip(e.target.value).catch(err=>toast(err.message)));
+$('trip-switch').addEventListener('click',()=>openTrips());
+$('trips-new').addEventListener('click',openNewTrip);
+$('trips-settings').addEventListener('click',()=>{closeTrips();openSettings();});
+document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();openTrips();});
 $('new-trip').addEventListener('click',openNewTrip);
 $('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
 $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
@@ -573,7 +609,7 @@ applyAccent();
 $('zoom-in').addEventListener('click',()=>state.map?.zoomIn());$('zoom-out').addEventListener('click',()=>state.map?.zoomOut());$('fit-route').addEventListener('click',fitRoute);
 $('editor').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeEditor));
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor();});
-window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();}}});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else if(!$('trips-view').classList.contains('hidden')&&state.trip)closeTrips();}}});
 $('auth-form').addEventListener('submit',submitAuth);
 $('auth-switch').addEventListener('click',()=>showAuth(AUTH_MODES[authMode].other[0]));
 document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});
