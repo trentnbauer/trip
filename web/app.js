@@ -190,6 +190,44 @@ function renderSettings(){
   // Invalid input is reported and not saved, so a bad value never reaches a new trip.
   body.querySelectorAll('[data-pref]').forEach(input=>input.addEventListener('change',()=>{if(!input.checkValidity()){input.reportValidity();return;}savePref(input.dataset.pref,input.type==='number'&&input.value!==''?Number(input.value):input.value);}));
 }
+// Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
+const ADMIN_SECTIONS=[['maps','Maps & places'],['ai','AI ideas']];
+const ADMIN_CARDS={maps:[['NOMINATIM_BASE_URL','Location search','Finds start points, destinations and stops by name. Nominatim-compatible.','geocoding'],['OVERPASS_ENDPOINT','Places','Lookouts, beaches, cafés and stays near the route, from OpenStreetMap via Overpass.','places'],['OSRM_BASE_URL','Routing','Driving times, distances and route lines between stops. OSRM-compatible. Off: legs show as straight-line estimates.','routing']]};
+const adminState={section:'maps',data:null,tests:{}};
+async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
+function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
+async function loadAdmin(){try{adminState.data=await api('/api/admin/settings');}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
+async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();toast('Saved');}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);}}
+function renderAdmin(){
+  const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
+  const lock=v=>v.locked?'<p class="lock-note">🔒 '+esc(tl('Set by {key}. The environment wins on restart.',{key:v.key}))+'</p>':'';
+  const input=(v,label,placeholder)=>'<label class="admin-field"><span class="label">'+esc(tl(label))+'</span><input class="set-field mono" data-admin="'+v.key+'" value="'+esc(v.value||'')+'" placeholder="'+esc(placeholder||'')+'"'+(v.locked?' disabled':'')+' spellcheck="false" autocomplete="off"></label>'+lock(v)+'<p class="form-error" data-error="'+v.key+'"></p>';
+  const status=on=>'<span class="status-pill '+(on?'on':'off')+'">'+esc(on?tl('On'):tl('Off'))+'</span>';
+  const testLine=key=>{const t=adminState.tests[key];if(!t)return '';return '<p class="hint test-result">'+esc(t.pending?tl('Testing…'):t.ok?tl('Answering · {ms} ms (HTTP {status})',{ms:t.ms,status:t.status}):t.error)+'</p>';};
+  const testButton=v=>v.set?'<button type="button" class="pill-button" data-test="'+v.key+'">'+esc(tl('Test connection'))+'</button>':'';
+  const card=(title,hint,on,body)=>'<section class="set-card"><div class="card-top"><h3>'+esc(tl(title))+'</h3>'+status(on)+'</div><p class="hint">'+esc(tl(hint))+'</p>'+body+'</section>';
+  let html='';
+  const problems=(d.problems||[]).filter(p=>adminState.section==='ai'?/^AI_/.test(p):!/^AI_/.test(p));if(problems.length)html+='<div class="set-card warn-card">'+problems.map(p=>esc(tl('Off until this is fixed: {problem}',{problem:p}))).join('<br>')+'</div>';
+  if(adminState.section==='maps'){
+    html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,d.providers[provider],input(s[key],'Server address','https://')+testButton(s[key])+testLine(key))).join('');
+    html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
+  }else{
+    const keyView=s.AI_API_KEY;
+    const keyNote=keyView.locked?lock(keyView):keyView.unreadable?'<p class="lock-note">'+esc(tl('The saved key could not be read with the current APP_SECRET_KEY. Enter it again.'))+'</p>':'';
+    html+=card('AI ideas','Drafts itineraries from real place candidates. Any OpenAI-compatible service, including local ones. Needs an address and a model.',d.providers.itinerary,
+      input(s.AI_BASE_URL,'Server address','https://api.example.com/v1')+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model','')+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as','')+'</div></div>');
+    html+='<section class="set-card"><div class="card-top"><h3>'+esc(tl('API key'))+'</h3><span class="status-pill '+(keyView.set?'on':'off')+'">'+esc(keyView.set?tl('Saved'):tl('Not set'))+'</span></div><p class="hint">'+esc(tl('Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.'))+'</p>'
+      +'<div class="secret-row"><input id="ai-key-input" class="set-field mono" type="password" autocomplete="new-password" placeholder="'+esc(keyView.set?tl('Saved. Type a new one to change it'):tl('Paste the key'))+'"'+(keyView.locked?' disabled':'')+' aria-label="'+esc(tl('API key'))+'"><button type="button" id="ai-key-save" class="primary-button"'+(keyView.locked?' disabled':'')+'>'+esc(tl('Save'))+'</button></div>'+keyNote
+      +(keyView.set&&!keyView.locked?'<button type="button" id="ai-key-remove" class="mini-button danger"><span aria-label="'+esc(tl('Warning'))+'">⚠</span> '+esc(tl('Remove key'))+'</button>':'')+'<p class="form-error" data-error="AI_API_KEY"></p></section>';
+  }
+  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:d.providers.itinerary;return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(on?'dot-on':'dot-off')+'" aria-label="'+esc(on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
+  $('admin-body').innerHTML=html;
+  $('admin-nav').querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>{adminState.section=b.dataset.section;renderAdmin();}));
+  $('admin-body').querySelectorAll('[data-admin]').forEach(i=>i.addEventListener('change',()=>saveAdmin({[i.dataset.admin]:i.value.trim()||null},$('admin-body').querySelector('[data-error="'+i.dataset.admin+'"]'))));
+  $('admin-body').querySelectorAll('[data-test]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.test;adminState.tests[key]={pending:true};renderAdmin();try{adminState.tests[key]=await api('/api/admin/settings/'+key+'/test',{method:'POST'});}catch(err){adminState.tests[key]={error:err.message};}renderAdmin();}));
+  $('ai-key-save')?.addEventListener('click',()=>{const v=$('ai-key-input').value.trim();if(v)saveAdmin({AI_API_KEY:v},$('admin-body').querySelector('[data-error="AI_API_KEY"]'));});
+  $('ai-key-remove')?.addEventListener('click',async()=>{if(await askConfirm('Remove API key?',tl('AI ideas stop working with services that need a key until you add one again. This can\'t be undone.')))saveAdmin({AI_API_KEY:null});});
+}
 function closeEditor(){if($('editor').open)$('editor').close();}
 function openTripSettings(){
   if(!state.trip){showDrawer('Trip settings','<div class="empty-state">Create a trip before editing its settings.</div>');return;}
@@ -481,10 +519,12 @@ $('show-panel').addEventListener('click',()=>{$('itinerary').classList.remove('h
 $('theme-button').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
 $('settings-button').addEventListener('click',openSettings);
 $('settings-back').addEventListener('click',closeSettings);
+$('admin-open').addEventListener('click',()=>openAdmin().catch(err=>toast(err.message)));
+$('admin-back').addEventListener('click',closeAdmin);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeChoice()==='system')setTheme('system');});
 applyAccent();
 $('zoom-in').addEventListener('click',()=>state.map?.zoomIn());$('zoom-out').addEventListener('click',()=>state.map?.zoomOut());$('fit-route').addEventListener('click',fitRoute);
 $('editor').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeEditor));
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor();});
-window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!$('settings-view').classList.contains('hidden')&&!document.querySelector('dialog[open]'))closeSettings();}});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();}}});
 document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await loadTrips();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});

@@ -88,3 +88,11 @@ test('theme offers System and is applied before first paint', () => {
   assert.match(html, /prefers-color-scheme: dark/);
   assert.match(html, /trip-prefs/);
 });
+
+test('admin settings screen reads and writes the admin settings API', () => {
+  assert.match(html, /id="admin-view"/);
+  assert.match(html, /id="admin-open"/);
+  assert.match(source, /\/api\/admin\/settings/);
+  assert.match(source, /\/test'/);
+  assert.match(source, /type="password" autocomplete="new-password"/);
+});

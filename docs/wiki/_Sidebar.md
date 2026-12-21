@@ -13,6 +13,7 @@
 - [Checklist API](Checklist-API)
 - [Progress API](Progress-API)
 - [Settings](Settings)
+- [Admin settings](Admin-settings)
 - [Environment variables](Environment-variables)
 - [Versions and releases](Versions-and-releases)
 - [Translating](Translating)
