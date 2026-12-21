@@ -41,7 +41,7 @@ export function fail2ban(directory: string) {
       return logs.flatMap(log => log.split(String.fromCharCode(10))).slice(-2000).flatMap(line => {
         let event: { id?: string; at?: string; action?: string; ip?: string; reason?: string };
         try { event = JSON.parse(line); } catch { return []; }
-        if (!/^[a-f0-9]{32}$/.test(event.id || '') || !isIP(event.ip || '') ||
+        if (!event || typeof event !== 'object' || !/^[a-f0-9]{32}$/.test(event.id || '') || !isIP(event.ip || '') ||
             !['ban', 'unban'].includes(event.action || '') || !Number.isFinite(Date.parse(event.at || ''))) return [];
         return [{ id: event.id, at: new Date(event.at!).toISOString(), action: event.action, ip: event.ip, reason: event.reason || '' }];
       }).slice(-200).reverse();
