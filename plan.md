@@ -114,7 +114,7 @@ Trip works on its own, and Garage stays optional (§10). When an admin connects 
 
 Planning quality and the acceptance scenarios (§13) that are not met yet.
 
-- [ ] **Route alternatives — screen.** Compare routes on the map and pick one. API done (PR #93); nothing in the planner uses it.
+- [x] **Route alternatives — screen.** *Other routes* on a leg draws up to three routes from the routing service on the map; *Use this route* saves it as the leg. A later route refresh (stops added, moved or removed) recalculates the leg (API PR #93).
 - [ ] **Change one part, keep the rest** (§13 scenario 7): ask AI ideas to redo one day, or fill a gap, without touching locked or hand-made stops.
 - [ ] **Unsealed roads** (§13 scenario 3): show when a route uses unsealed roads, from the router's or OpenStreetMap's surface data, and respect "sealed preferred".
 - [ ] **Avoid tolls** (§4): pass the setting to the router and show toll roads on the route.
