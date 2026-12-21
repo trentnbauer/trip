@@ -18,8 +18,8 @@ async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
   });
   if (!parsed.ok) throw new Error('Test trip input is invalid.');
   const trip = store.create(parsed.value);
-  const firstDay = store.createDay(trip.id, { dayNumber: 1, notes: '' });
-  const secondDay = store.createDay(trip.id, { dayNumber: 2, notes: '' });
+  const firstDay = store.createDay(trip.id, { dayNumber: 1, date: '2027-03-12', notes: '' });
+  const secondDay = store.createDay(trip.id, { dayNumber: 2, date: '2027-03-13', notes: '' });
   const firstStop = store.createStop({
     name: 'First lookout', category: 'scenic_lookout',
     location: { label: 'Ridge', latitude: -37.7, longitude: 144.8 },
@@ -75,6 +75,31 @@ test('exports only selected days in portable JSON', async t => {
   assert.equal(response.status, 200);
   const document = await response.json() as { days: Array<{ dayNumber: number }> };
   assert.deepEqual(document.days.map(day => day.dayNumber), [2]);
+});
+
+test('downloads an iCalendar file with dated itinerary stops', async t => {
+  const { base, tripId } = await startApi(t);
+  const response = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.ics`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^text\/calendar/);
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Example-weekend-itinerary.ics"');
+  const calendar = await response.text();
+  assert.ok(calendar.includes('BEGIN:VCALENDAR'));
+  assert.ok(calendar.includes('SUMMARY:First lookout'));
+  assert.ok(calendar.includes('DTSTART;VALUE=DATE:20270312'));
+  assert.ok(calendar.includes('DTEND;VALUE=DATE:20270313'));
+  assert.ok(calendar.includes('SUMMARY:Second cafe'));
+  assert.ok(calendar.includes('DTSTART;VALUE=DATE:20270313'));
+  assert.ok(calendar.endsWith('END:VCALENDAR\r\n'));
+});
+
+test('exports only selected iCalendar days', async t => {
+  const { base, tripId } = await startApi(t);
+  const selected = await fetch(`${base}/api/trips/${tripId}/exports/itinerary.ics?days=2`);
+  assert.equal(selected.status, 200);
+  const calendar = await selected.text();
+  assert.ok(calendar.includes('Second cafe'));
+  assert.ok(!calendar.includes('First lookout'));
 });
 
 test('downloads Google My Maps CSV with the ordered trip stops', async t => {
