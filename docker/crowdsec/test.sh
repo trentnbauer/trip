@@ -21,14 +21,15 @@ for _ in $(seq 30); do cs cscli machines list 2>/dev/null | grep -q "trip " && b
 cs cscli machines list 2>/dev/null | grep -q "trip " || fail "stack did not create Trip's machine login"
 key="$(cs cscli bouncers add trip-test -o raw 2>/dev/null)" || fail "could not create a bouncer key"
 port="$(docker port "$name" 8080/tcp | head -1 | sed 's/.*://')"
-REPO="$repo" LAPI="http://127.0.0.1:$port" BOUNCER_KEY="$key" LOG_FILE="$dir/auth.log" MACHINE_FILE="$dir/machine.json" node --input-type=module <<'NODE'
+machine_id="$(cs cat /var/log/trip/machine.json | jq -r .id)"
+machine_pass="$(cs cat /var/log/trip/machine.json | jq -r .password)"
+REPO="$repo" LAPI="http://127.0.0.1:$port" BOUNCER_KEY="$key" LOG_FILE="$dir/auth.log" MACHINE_ID="$machine_id" MACHINE_PASS="$machine_pass" node --input-type=module <<NODE
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 const { crowdsec } = await import(pathToFileURL(process.env.REPO + '/server/crowdsec.ts'));
-const machine = JSON.parse(await (await import('node:fs/promises')).readFile(process.env.MACHINE_FILE, 'utf8'));
 const cs = crowdsec(() => ({
   enabled: true, lapiUrl: process.env.LAPI, key: process.env.BOUNCER_KEY,
-  machineId: machine.id, machinePass: machine.password, trustedProxies: '',
+  machineId: process.env.MACHINE_ID, machinePass: process.env.MACHINE_PASS, trustedProxies: '',
   logFile: process.env.LOG_FILE, failureAction: 'pass',
 }));
 for (let i = 0; i < 6; i++) cs.event('203.0.113.9', 'trip_auth_failed');
