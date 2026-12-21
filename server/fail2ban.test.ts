@@ -40,4 +40,8 @@ test('lists active Fail2Ban markers and validates activity entries', async (t) =
   const f2b = fail2ban(dir);
   assert.equal((await f2b.list()).length, 1);
   assert.deepEqual((await f2b.activity()).map(item => [item.action, item.ip]), [['ban', '203.0.113.9']]);
+  const eventLog = join(dir, 'log', 'auth.log');
+  mkdirSync(join(dir, 'log'));
+  writeFileSync(eventLog, `${Math.floor(Date.now() / 1000)} trip_auth_failed 203.0.113.10`);
+  assert.equal((await f2b.lastEvent())?.ip, '203.0.113.10');
 });
