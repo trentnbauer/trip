@@ -89,7 +89,7 @@ test('a secret sealed with another key reads as unreadable, not as a value', () 
 test('backups leave secrets and sessions out', () => {
   const { dir, service, store, done } = setup();
   try {
-    service.save({ AI_BASE_URL: 'https://ai.example.org/v1', AI_MODEL: 'm', AI_API_KEY: fakeKey() });
+    service.save({ AI_BASE_URL: 'https://ai.example.org/v1', AI_MODEL: 'm', AI_API_KEY: fakeKey(), GARAGE_BASE_URL: 'https://garage.example.org', GARAGE_API_KEY: fakeKey() });
     const user = store.createUser({ name: 'Ada', role: 'admin' });
     store.createSession('a'.repeat(64), user.id, new Date(Date.now() + 864e5).toISOString());
     const copy = backupTripDatabase(join(dir, 'trips.sqlite'), join(dir, 'backup.sqlite'));
