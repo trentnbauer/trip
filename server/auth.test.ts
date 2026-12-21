@@ -45,7 +45,7 @@ test('passwords are hashed with a salt and checked', () => {
 test('the first admin needs the setup code from the log, then everything needs a session', async () => {
   const { auth, call, done } = await setup();
   try {
-    assert.deepEqual((await call('/api/auth/me')).body, { user: null, needsSetup: true, authDisabled: false });
+    assert.deepEqual((await call('/api/auth/me')).body, { user: null, needsSetup: true, authDisabled: false, turnstileSiteKey: '' });
     assert.equal((await call('/api/trips')).status, 401);
     assert.equal((await call('/healthz')).status, 200);
     assert.equal((await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: 'WRONGONE' } })).status, 401);
@@ -186,7 +186,7 @@ test('Turnstile is required only while the configured security fail-over is acti
     const valid = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode, turnstileToken: 'valid-token' } });
     assert.equal(valid.status, 201);
     assert.equal(checked.length, 3);
-    assert.ok(checked.every((entry: any) => entry.secret === 'private-secret' && entry.ip === '127.0.0.1'));
+    assert.ok(checked.every((entry: any) => entry.secret === 'private-secret' && ['127.0.0.1', '::ffff:127.0.0.1'].includes(entry.ip)));
   } finally { done(); }
 });
 
