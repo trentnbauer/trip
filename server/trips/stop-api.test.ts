@@ -30,6 +30,7 @@ async function startApi(t: { after(fn: () => void | Promise<void>): void }) {
   return {
     base: `http://127.0.0.1:${address.port}`,
     collection: `http://127.0.0.1:${address.port}/api/trips/${trip.id}/days/${day.id}/stops`,
+    store, dayId: day.id,
   };
 }
 
@@ -105,6 +106,15 @@ test('updates stop details but keeps the origin server-controlled', async t => {
   assert.equal(updated.stop.name, 'Updated name');
   assert.equal(updated.stop.notes, undefined);
   assert.equal(updated.stop.origin, 'manual');
+});
+
+test('an AI stop someone edits becomes theirs, so redoing its day keeps it', async t => {
+  const { collection, store, dayId } = await startApi(t);
+  const stop = store.createStop({ name: 'From AI', category: 'attraction', location: { label: 'Here', latitude: -37.8, longitude: 144.9 }, durationMinutes: 30, origin: 'generated' });
+  store.addStopToDay(dayId, stop.id, 1);
+  const response = await fetch(`${collection}/${stop.id}`, json({ notes: 'Bring the tripod' }, 'PATCH'));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json() as { stop: { origin: string } }).stop.origin, 'manual');
 });
 
 test('reorders only when every associated stop appears exactly once', async t => {

@@ -98,7 +98,8 @@ export interface TripStore {
   /** snapshot: false when the edit that caused the recalculation already saved a revision. */
   replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[], options?: { snapshot?: boolean }): TripDayRouteLeg[];
   listRouteLegs(tripDayId: string): TripDayRouteLeg[];
-  applyItinerarySuggestion(tripId: string, expectedRevisionNumber: number, days: readonly ApplyItineraryDayInput[]): TripSnapshot;
+  /** With redoDay, only that day is supplied: its hand-made and locked stops stay in order, and its other AI stops are replaced. */
+  applyItinerarySuggestion(tripId: string, expectedRevisionNumber: number, days: readonly ApplyItineraryDayInput[], options?: { redoDay?: number }): TripSnapshot;
   createRevision(tripId: string, reason?: string): TripRevision;
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
@@ -837,7 +838,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       }
       return (selectChecklistItems.all(tripId) as ChecklistItemRow[]).map(fromChecklistItemRow);
     },
-    applyItinerarySuggestion(tripId, expectedRevisionNumber, days) {
+    applyItinerarySuggestion(tripId, expectedRevisionNumber, days, options = {}) {
       const tripRow = selectTrip.get(tripId) as TripRow | undefined;
       if (!tripRow) throw new RangeError('Trip does not exist.');
       if (!Number.isInteger(expectedRevisionNumber) || expectedRevisionNumber < 0) {
@@ -853,14 +854,22 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
 
       const dayRows = selectDays.all(tripId) as TripDayRow[];
       const existingDays = new Map(dayRows.map(row => [row.day_number, row]));
+      const redoDay = options.redoDay;
+      if (redoDay !== undefined && (days.length !== 1 || days[0]?.dayNumber !== redoDay || !existingDays.has(redoDay))) {
+        throw new RangeError('Redoing a day supplies that saved day only.');
+      }
       const existingAssociations = new Map<string, { dayNumber: number; order: number }>();
+      // Redoing a day: its AI stops that nobody edited or locked can go; everything else must stay, in order.
+      const replaceable = new Set<string>();
       for (const dayRow of dayRows) {
         const associations = selectAssociations.all(dayRow.id) as TripDayStopRow[];
         for (const row of associations) {
-          if (existingAssociations.has(row.stop_id)) {
+          if (existingAssociations.has(row.stop_id) || replaceable.has(row.stop_id)) {
             throw new RangeError('A saved stop is associated with multiple trip days and cannot be applied safely.');
           }
-          existingAssociations.set(row.stop_id, { dayNumber: dayRow.day_number, order: row.visit_order });
+          if (redoDay !== undefined && dayRow.day_number !== redoDay) continue;
+          if (redoDay !== undefined && row.locked !== 1 && (selectStop.get(row.stop_id) as { origin?: string } | undefined)?.origin === 'generated') replaceable.add(row.stop_id);
+          else existingAssociations.set(row.stop_id, { dayNumber: dayRow.day_number, order: row.visit_order });
         }
       }
 
@@ -881,6 +890,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           throw new RangeError('Applied itinerary day contains too many stops or route legs.');
         }
         const dayPlaceIds = new Set<string>();
+        let lastKeptOrder = 0;
         for (const [index, stop] of day.stops.entries()) {
           if (typeof stop.placeId !== 'string' || !stop.placeId.trim() || stop.placeId.length > 500
             || placeIds.has(stop.placeId) || stop.place?.id !== stop.placeId
@@ -900,11 +910,12 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           dayPlaceIds.add(stop.placeId);
           if (stop.existingStopId) {
             const existing = existingAssociations.get(stop.existingStopId);
-            if (!existing || existing.dayNumber !== day.dayNumber || existing.order !== index + 1
-              || suppliedExisting.has(stop.existingStopId)) {
+            if (!existing || existing.dayNumber !== day.dayNumber || suppliedExisting.has(stop.existingStopId)
+              || (redoDay === undefined ? existing.order !== index + 1 : existing.order < lastKeptOrder)) {
               throw new RangeError('Existing saved stops must remain in their original day and order.');
             }
             suppliedExisting.add(stop.existingStopId);
+            lastKeptOrder = existing.order;
           }
         }
         for (const [index, leg] of day.routeLegs.entries()) {
@@ -946,6 +957,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           }
 
           const dayId = dayRow.id;
+          for (const stopId of replaceable) {
+            deleteAssociation.run(dayId, stopId);
+            if (!selectTripIdsForStop.all(stopId).length) deleteStop.run(stopId);
+          }
           const current = selectAssociations.all(dayId) as TripDayStopRow[];
           if (current.length) {
             const offset = Math.max(...current.map(item => item.visit_order)) + day.stops.length + 1000;

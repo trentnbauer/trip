@@ -35,6 +35,8 @@ interface StoredSuggestionDraft {
   unresolvedRequiredStops: string[];
   defaultVisitDurationMinutes: number;
   missingOvernightAccommodationDays: number[];
+  /** Only this day is applied; see TripStore.applyItinerarySuggestion. */
+  redoDay?: number;
 }
 const suggestionDrafts = new Map<string, StoredSuggestionDraft>();
 const SUGGESTION_DRAFT_TTL_MS = 15 * 60 * 1000;
@@ -152,7 +154,7 @@ function buildApplyDays(draft: StoredSuggestionDraft, store: TripStore): ApplyIt
   const schedules = new Map(draft.daySchedules.days.map(day => [day.dayNumber, day.schedule]));
   const routes = new Map(draft.routeVerification.days.map(day => [day.dayNumber, day]));
   const savedDays = store.listDays(draft.tripId);
-  return [...draft.suggestion.days].sort((a, b) => a.dayNumber - b.dayNumber).map(day => {
+  return [...draft.suggestion.days].filter(day => draft.redoDay === undefined || day.dayNumber === draft.redoDay).sort((a, b) => a.dayNumber - b.dayNumber).map(day => {
     const schedule = schedules.get(day.dayNumber);
     const route = routes.get(day.dayNumber);
     if (!schedule || !route) throw new RangeError('A suggested day is missing its verified schedule or route.');
@@ -247,7 +249,7 @@ async function handleApplySuggestion(
   }
   try {
     const days = buildApplyDays(draft, store);
-    const snapshot = store.applyItinerarySuggestion(tripId, draft.revisionNumber, days);
+    const snapshot = store.applyItinerarySuggestion(tripId, draft.revisionNumber, days, { redoDay: draft.redoDay });
     suggestionDrafts.delete(draft.id);
     sendJson(res, 200, { snapshot, appliedAt: new Date().toISOString() });
   } catch (error) {
@@ -310,7 +312,9 @@ export async function handleItinerarySuggestionApi(
     const startTime = parseStartTime(url);
     const defaultVisitDurationMinutes = parseIntegerParameter(url, 'visitDurationMinutes', 45, 0, 1440);
     const photographyVisitDurationMinutes = parseIntegerParameter(url, 'photographyVisitDurationMinutes', 60, 0, 1440);
+    const redoDay = url.searchParams.has('redoDay') ? parseIntegerParameter(url, 'redoDay', 1, 1, 366) : undefined;
     const days = store.listDays(tripId);
+    if (redoDay !== undefined && !days.some(day => day.dayNumber === redoDay)) throw new RequestError('Invalid redoDay query parameter.');
     const centers = new Map<string, { latitude: number; longitude: number }>();
     const addCenter = (location: Trip['startLocation'] | undefined) => {
       if (!location) return;
@@ -358,6 +362,8 @@ export async function handleItinerarySuggestionApi(
     const lockedStops: AiItineraryRequest['lockedStops'] = [];
     for (const day of days) {
       for (const { association, stop } of store.listDayStops(day.id)) {
+        // Redoing a day: its AI stops that nobody edited or locked are left out, to be planned afresh.
+        if (day.dayNumber === redoDay && stop.origin === 'generated' && !association.locked) continue;
         const candidate = savedStopCandidate(stop);
         if (existingStopIdsByPlaceId.has(candidate.placeId)) {
           sendJson(res, 422, { error: tl('The saved itinerary contains duplicate place references that cannot be safely regenerated.') });
@@ -415,13 +421,22 @@ export async function handleItinerarySuggestionApi(
       candidates: [...candidates.values()],
       requiredPlaceIds,
       lockedStops,
+      ...(redoDay !== undefined ? { flexibleDay: redoDay } : {}),
     };
     const response = await providers.itinerary.suggest(input);
     if (!isProviderResponse(response)) throw new Error('AI provider returned an invalid response envelope.');
-    const validation = validateAiItinerarySuggestion(input, response.data);
+    // Redoing a day: every other day stays exactly as saved, whatever the model returned for it.
+    const suggested = redoDay === undefined || !isRecord(response.data) || !Array.isArray(response.data.days) ? response.data : {
+      ...response.data,
+      days: response.data.days.map((day: unknown) => !isRecord(day) || day.dayNumber === redoDay ? day : {
+        ...day, placeIds: lockedStops.filter(stop => stop.dayNumber === day.dayNumber).sort((a, b) => a.order - b.order).map(stop => stop.placeId),
+      }),
+    };
+    const validation = validateAiItinerarySuggestion(input, suggested);
     if (!validation.ok || validation.value.days.length === 0 || validation.value.days.every(day => day.placeIds.length === 0)) {
       throw new Error('AI provider returned an invalid or empty itinerary suggestion.');
     }
+    if (redoDay !== undefined && !validation.value.days.some(day => day.dayNumber === redoDay)) throw new Error('AI provider left out the day being redone.');
     const routeVerification = await verifySuggestionRoutes(
       trip, days, validation.value, [...candidates.values()].map(candidate => candidate.place), providers.routing,
     );
@@ -440,7 +455,7 @@ export async function handleItinerarySuggestionApi(
       .map(candidate => candidate.placeId));
     const missingOvernightAccommodationDays = isMultiDay
       ? validation.value.days.slice(0, -1)
-        .filter(day => !day.placeIds.some(placeId => accommodationPlaceIds.has(placeId)))
+        .filter(day => (redoDay === undefined || day.dayNumber === redoDay) && !day.placeIds.some(placeId => accommodationPlaceIds.has(placeId)))
         .map(day => day.dayNumber)
       : [];
     const overnightAccommodationWarnings = missingOvernightAccommodationDays.map(dayNumber =>
@@ -467,6 +482,7 @@ export async function handleItinerarySuggestionApi(
       unresolvedRequiredStops,
       defaultVisitDurationMinutes,
       missingOvernightAccommodationDays,
+      ...(redoDay !== undefined ? { redoDay } : {}),
     });
     sendJson(res, 200, {
       draftId,
@@ -478,6 +494,7 @@ export async function handleItinerarySuggestionApi(
       daySchedules,
       openingHoursChecks,
       unresolvedRequiredStops,
+      ...(redoDay !== undefined ? { redoDay } : {}),
     });
     return true;
   } catch (error) {

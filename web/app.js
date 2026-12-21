@@ -874,7 +874,7 @@ function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;s
 function openAi(){
   if(!state.trip){showDrawer('AI ideas','<div class="empty-state">'+esc(tl('Create a trip before asking for itinerary suggestions.'))+'</div>');return;}
   state.aiDraft=null;
-  showDrawer('AI ideas','<div class="ai-intro"><p>Build a draft from your saved trip, real place candidates and configured providers.</p><p class="muted">Existing stops stay in their current day and order. New stops use the default visit duration below.</p></div><form id="ai-suggest-form" class="ai-controls"><label>Day start time<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label><label>Default visit duration (minutes)<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.visitMinutes)+'" required></label><label>Photography stop duration (minutes)<input id="ai-photo-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.photoMinutes)+'" required></label><button id="ai-generate" class="primary-button" type="submit">Generate itinerary</button><p id="ai-error" class="form-error" role="alert"></p></form>');
+  showDrawer('AI ideas','<div class="ai-intro"><p>Build a draft from your saved trip, real place candidates and configured providers.</p><p class="muted">Existing stops stay in their current day and order. New stops use the default visit duration below.</p></div><form id="ai-suggest-form" class="ai-controls">'+(state.days.length?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')+'<label>Day start time<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label><label>Default visit duration (minutes)<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.visitMinutes)+'" required></label><label>Photography stop duration (minutes)<input id="ai-photo-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.photoMinutes)+'" required></label><button id="ai-generate" class="primary-button" type="submit">Generate itinerary</button><p id="ai-error" class="form-error" role="alert"></p></form>');
   $('ai-suggest-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const startTime=$('ai-start-time').value;
@@ -883,6 +883,7 @@ function openAi(){
     const button=$('ai-generate');button.disabled=true;button.textContent=tl('Generating…');$('ai-error').textContent='';
     try{
       const query=new URLSearchParams({startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration)});
+      if($('ai-redo-day')?.value)query.set('redoDay',$('ai-redo-day').value);
       const draft=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/suggest-itinerary?'+query.toString(),{method:'POST'});
       renderAiDraft(draft);
     }catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent=tl('Try again');}
@@ -893,7 +894,7 @@ function renderAiDraft(data){
   const places=new Map((data.candidates||[]).map(place=>[place.id,place]));
   const scheduleDays=new Map((data.daySchedules?.days||[]).map(day=>[day.dayNumber,day.schedule]));
   const openingChecks=new Map((data.openingHoursChecks?.checks||[]).map(check=>[check.placeId,check]));
-  const daysHtml=(data.suggestion?.days||[]).map(day=>{
+  const daysHtml=(data.suggestion?.days||[]).filter(day=>!data.redoDay||day.dayNumber===data.redoDay).map(day=>{
     const schedule=scheduleDays.get(day.dayNumber);
     const scheduled=new Map((schedule?.stops||[]).map(stop=>[stop.stopId,stop]));
     const stops=(day.placeIds||[]).map((placeId,index)=>{
@@ -923,7 +924,7 @@ function renderAiDraft(data){
     daysHtml+
     '<p class="ai-apply-note">'+esc(applyNote)+'</p>'+
     '<div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">Regenerate</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
-  $('ai-regenerate').addEventListener('click',openAi);
+  $('ai-regenerate').addEventListener('click',()=>{openAi();if(data.redoDay&&$('ai-redo-day'))$('ai-redo-day').value=String(data.redoDay);});
   $('ai-apply').addEventListener('click',()=>applyAiDraft().catch(error=>toast(error.message)));
 }
 async function applyAiDraft(){
