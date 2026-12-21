@@ -21,6 +21,7 @@ export const SETTINGS = [
   { key: 'CLOUDFLARE_ACCOUNT_ID', section: 'tunnel', url: false, secret: false },
   { key: 'CLOUDFLARE_API_TOKEN', section: 'tunnel', url: false, secret: true },
   { key: 'APP_HOSTNAME', section: 'tunnel', url: false, secret: false },
+  { key: 'APP_HOSTNAME_PREVIOUS', section: 'tunnel', url: false, secret: false },
   { key: 'ACCESS_EMAILS', section: 'tunnel', url: false, secret: false },
   { key: 'TUNNEL_TOKEN', section: 'tunnel', url: false, secret: true },
 ] as const;
@@ -132,8 +133,11 @@ export class SettingsService {
       const max = key === 'TUNNEL_TOKEN' || key === 'CLOUDFLARE_API_TOKEN' ? 4096 : key === 'ACCESS_EMAILS' ? 2048 : 500;
       if (value.length > max) throw new RangeError(tx('{key} is too long.', { key }));
       if (value && key === 'APP_HOSTNAME') {
-        const host = value.replace(/^https?:\\/\\//i, '').split('/')[0].toLowerCase();
-        if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(host) || value.includes('@')) throw new RangeError(tx('APP_HOSTNAME must be a public hostname such as trip.example.com.'));
+        const labels = value.toLowerCase().split('.');
+        const validLabel = (label: string) => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);
+        if (value.length > 253 || labels.length < 2 || labels.some((label, i) => i === labels.length - 1 ? !/^[a-z]{2,63}$/.test(label) : !validLabel(label))) {
+          throw new RangeError(tx('APP_HOSTNAME must be a public hostname such as trip.example.com.'));
+        }
       }
       if (value && def.url) {
         let url: URL | undefined;
