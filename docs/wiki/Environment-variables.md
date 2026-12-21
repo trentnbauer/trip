@@ -19,6 +19,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |
 | `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. |
 
+| `CROWDSEC_IMAGE` | `crowdsecurity/crowdsec:v1.8.2` | Optional CrowdSec engine image override; the default is version-pinned. |
 | `CROWDSEC_DISABLE` | `false` | Turns off CrowdSec enforcement and event logging in the app. |
 | `CROWDSEC_LAPI_URL` | empty | CrowdSec Local API URL. |
 | `BOUNCER_KEY_trip` | empty | CrowdSec bouncer key; read-only decisions. |
