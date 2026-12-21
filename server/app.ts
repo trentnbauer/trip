@@ -28,6 +28,8 @@ import { handleItinerarySuggestionApi } from './trips/suggestions-api.ts';
 import { handleAdminApi, type SettingsService } from './settings.ts';
 import { handleEnvExportApi } from './env-export.ts';
 import { handleBackupAdminApi, type BackupAdminService } from './backup-admin.ts';
+import { handleActivityLogApi } from './activity-log-api.ts';
+import type { ActivityLogStore } from './activity-log.ts';
 import type { Auth } from './auth.ts';
 import { handleSecurityAdminApi, type SecurityAdminService } from './security-api.ts';
 import { handleTunnelAdminApi, type TunnelAdminService } from './tunnel-api.ts';
@@ -67,6 +69,7 @@ export interface AppOptions {
   tunnelAdmin?: TunnelAdminService;
   garageAdmin?: GarageAdminService;
   backupAdmin?: BackupAdminService;
+  activityLog?: ActivityLogStore;
 }
 
 export function createHandler(options: AppOptions = {}) {
@@ -133,6 +136,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleGarageVehiclesApi(req, res, options.garageAdmin)) return;
   if (await handleEnvExportApi(req, res, options.settings, options.auth)) return;
   if (handleBackupAdminApi(req, res, options.backupAdmin, options.auth)) return;
+  if (handleActivityLogApi(req, res, options.activityLog, options.auth)) return;
   if (await handleAdminApi(req, res, options.settings)) return;
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
