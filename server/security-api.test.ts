@@ -3,9 +3,9 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { handleSecurityAdminApi, type SecurityAdminService } from './security-api.ts';
 
-function serverFor(service: SecurityAdminService) {
+function serverFor(service: SecurityAdminService, onActivity?: Parameters<typeof handleSecurityAdminApi>[3]) {
   return createServer((req, res) => {
-    void handleSecurityAdminApi(req, res, service).then(handled => {
+    void handleSecurityAdminApi(req, res, service, onActivity).then(handled => {
       if (!handled && !res.headersSent) res.writeHead(404).end();
     });
   });
@@ -36,7 +36,7 @@ test('exposes provider status and Fail2Ban activity through the Admin API', asyn
 });
 
 test('validates manual CrowdSec bans and supports removal by decision ID', async t => {
-  const added: unknown[] = [], removed: string[] = [];
+  const added: unknown[] = [], removed: string[] = [], events: unknown[] = [];
   const service: SecurityAdminService = {
     status: async () => ({ provider: 'crowdsec' }),
     test: async () => ({ engineError: '' }),
@@ -48,7 +48,7 @@ test('validates manual CrowdSec bans and supports removal by decision ID', async
     activity: async () => [],
     health: async () => ({ provider: 'crowdsec', enabled: true, healthy: true }),
   };
-  const server = serverFor(service); server.listen(0, '127.0.0.1');
+  const server = serverFor(service, (_req, event) => events.push(event)); server.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
@@ -61,4 +61,8 @@ test('validates manual CrowdSec bans and supports removal by decision ID', async
   const deleted = await fetch(origin + '/api/admin/security/decisions/12', { method: 'DELETE' });
   assert.equal(deleted.status, 200);
   assert.deepEqual(removed, ['12']);
+  assert.deepEqual(events, [
+    { type: 'ban_added', targetIp: '203.0.113.9', duration: '24h' },
+    { type: 'ban_removed', decisionId: '12' },
+  ]);
 });

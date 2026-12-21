@@ -28,6 +28,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: node --check scripts/capture-readme-screenshots.mjs
+      - run: node --check web/src/admin-panels.js
+      - run: node --check scripts/capture-readme-screenshots.mjs
       - run: npm test
       - run: docker compose config --quiet
       - run: docker compose -f compose-crowdsec.yaml config --quiet
@@ -116,12 +120,15 @@ jobs:
           retention-days: 1
 
   security-integrations:
-    runs-on: ubuntu-latest
+    # Playwright's --with-deps currently hits a broken Microsoft apt feed on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: Install application dependencies
+        run: npm install --no-audit --no-fund
       - name: Test CrowdSec against the real engine
         run: bash docker/crowdsec/test.sh
       - name: Test Fail2Ban against the real sidecar

@@ -16,4 +16,27 @@ Then open http://localhost:3000.
 
 ## Screenshots
 
-<!-- 3 to 5 screenshots of the home page and the most-used screens, from docs/screenshots/ (see AGENTS.md). -->
+![Trip overview](docs/screenshots/dashboard.webp)
+
+![Planner](docs/screenshots/planner.webp)
+
+![Stop details](docs/screenshots/stop-details.webp)
+
+![Finished trip](docs/screenshots/finished-trip.webp)
+
+<details>
+<summary>More screenshots: themes, phone layout and drawers</summary>
+
+![Planner — dark theme](docs/screenshots/planner-dark.webp)
+
+![Planner — mobile](docs/screenshots/planner-mobile.webp)
+
+![Export drawer — light theme](docs/screenshots/export-drawer.webp)
+
+![Export drawer — dark theme](docs/screenshots/export-drawer-dark.webp)
+
+![Checklist drawer — light theme](docs/screenshots/checklist-drawer.webp)
+
+![Checklist drawer — dark theme](docs/screenshots/checklist-drawer-dark.webp)
+
+</details>

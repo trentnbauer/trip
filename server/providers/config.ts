@@ -6,6 +6,29 @@ import type { ProviderApiOptions } from './api.ts';
 
 export type ProviderEnvironment = Record<string, string | undefined>;
 
+/** Map servers can be listed several to a setting, separated by commas or new lines, and are tried in that order. */
+export const splitServers = (value: string | undefined): string[] => (value ?? '').split(/[\s,]+/).filter(Boolean);
+
+/**
+ * One provider that asks each server in turn and answers with the first that works, so a busy or
+ * unreachable server doesn't turn the feature off. Only the last server's error reaches the caller.
+ */
+export function firstThatAnswers<T extends object>(providers: T[]): T {
+  if (providers.length === 1) return providers[0];
+  return new Proxy(providers[0], {
+    get(target, prop) {
+      if (typeof (target as any)[prop] !== 'function') return (target as any)[prop];
+      return async (...args: unknown[]) => {
+        let last: unknown;
+        for (const provider of providers) {
+          try { return await (provider as any)[prop](...args); } catch (error) { last = error; }
+        }
+        throw last;
+      };
+    },
+  });
+}
+
 function value(env: ProviderEnvironment, key: string): string | undefined {
   const result = env[key]?.trim();
   return result || undefined;
@@ -16,16 +39,14 @@ function value(env: ProviderEnvironment, key: string): string | undefined {
  * No public service endpoint is selected automatically.
  */
 export function createProvidersFromEnv(env: ProviderEnvironment = process.env): ProviderApiOptions {
-  const nominatimBaseUrl = value(env, 'NOMINATIM_BASE_URL');
-  const overpassEndpoint = value(env, 'OVERPASS_ENDPOINT');
-  const osrmBaseUrl = value(env, 'OSRM_BASE_URL');
+  const nominatim = splitServers(env.NOMINATIM_BASE_URL), overpass = splitServers(env.OVERPASS_ENDPOINT), osrm = splitServers(env.OSRM_BASE_URL);
   const aiBaseUrl = value(env, 'AI_BASE_URL');
   const aiModel = value(env, 'AI_MODEL');
   const aiApiKey = value(env, 'AI_API_KEY');
   const aiProviderName = value(env, 'AI_PROVIDER_NAME');
   const userAgent = value(env, 'PROVIDER_USER_AGENT');
 
-  if ((nominatimBaseUrl || overpassEndpoint) && !userAgent) {
+  if ((nominatim.length || overpass.length) && !userAgent) {
     throw new Error('PROVIDER_USER_AGENT is required when Nominatim or Overpass is configured.');
   }
   if (!!aiBaseUrl !== !!aiModel) {
@@ -36,9 +57,9 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env): 
   }
 
   return {
-    ...(nominatimBaseUrl ? { geocoding: new NominatimGeocodingProvider({ baseUrl: nominatimBaseUrl, userAgent: userAgent! }) } : {}),
-    ...(overpassEndpoint ? { places: new OverpassPlacesProvider({ endpoint: overpassEndpoint, userAgent: userAgent! }) } : {}),
-    ...(osrmBaseUrl ? { routing: new OsrmRoutingProvider({ baseUrl: osrmBaseUrl }) } : {}),
+    ...(nominatim.length ? { geocoding: firstThatAnswers(nominatim.map(baseUrl => new NominatimGeocodingProvider({ baseUrl, userAgent: userAgent! }))) } : {}),
+    ...(overpass.length ? { places: firstThatAnswers(overpass.map(endpoint => new OverpassPlacesProvider({ endpoint, userAgent: userAgent! }))) } : {}),
+    ...(osrm.length ? { routing: firstThatAnswers(osrm.map(baseUrl => new OsrmRoutingProvider({ baseUrl }))) } : {}),
     ...(aiBaseUrl && aiModel ? {
       itinerary: new OpenAICompatibleItineraryProvider({
         baseUrl: aiBaseUrl,

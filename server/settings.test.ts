@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createHandler } from './app.ts';
+import { openActivityLogStore } from './activity-log.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
 import { openTripStore } from './trips/store.ts';
 import { backupTripDatabase } from './trips/backup.ts';
@@ -104,8 +105,9 @@ test('backups leave secrets and sessions out', () => {
 });
 
 test('admin API reads and writes settings and validates bodies', async () => {
-  const { service, store, done } = setup();
-  const server = createServer(createHandler({ tripStore: store, providers: service.providers, settings: service })).listen(0);
+  const { service, store, dir, done } = setup();
+  const activityLog = openActivityLogStore(join(dir, 'trips.sqlite'));
+  const server = createServer(createHandler({ tripStore: store, providers: service.providers, settings: service, activityLog })).listen(0);
   try {
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/admin/settings`;
     const patch = (body: unknown) => fetch(base, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -118,8 +120,10 @@ test('admin API reads and writes settings and validates bodies', async () => {
     const body = await ok.json();
     assert.equal(ok.status, 200);
     assert.equal(body.providers.routing, true);
+    assert.equal(activityLog.list()[0].type, 'settings_changed');
+    assert.deepEqual(activityLog.list()[0].metadata?.keys, ['OSRM_BASE_URL']);
     assert.equal((await fetch(base.replace('settings', 'settings/AI_MODEL/test'), { method: 'POST' })).status, 400);
-  } finally { server.close(); done(); }
+  } finally { server.close(); activityLog.close(); done(); }
 });
 
 test('Cloudflare tunnel secrets are encrypted and environment settings take precedence', () => {
@@ -151,5 +155,27 @@ test('Garage API key is encrypted, write-only, and cleared when its address chan
     assert.equal(service.views().find(v => v.key === 'GARAGE_BASE_URL')?.value, 'https://garage.example.org');
     service.save({ GARAGE_BASE_URL: 'https://other-garage.example.org' });
     assert.equal(service.views().find(v => v.key === 'GARAGE_API_KEY')!.set, false);
+  } finally { done(); }
+});
+
+test('map settings take several servers, each checked, saved in order and each tested', async () => {
+  const { service, done } = setup();
+  try {
+    service.save({ OSRM_BASE_URL: ' https://one.example.org\nhttps://two.example.org , https://three.example.org ' });
+    assert.equal(service.effective().OSRM_BASE_URL, 'https://one.example.org,https://two.example.org,https://three.example.org');
+    assert.ok(service.providers.routing);
+    assert.throws(() => service.save({ OSRM_BASE_URL: 'https://ok.example.org, ftp://bad.example.org' }), /http or https/);
+    assert.throws(() => service.save({ OVERPASS_ENDPOINT: Array.from({ length: 6 }, (_, i) => `https://s${i}.example.org`).join(',') }), /up to 5/);
+    assert.equal(service.effective().OSRM_BASE_URL, 'https://one.example.org,https://two.example.org,https://three.example.org');
+    // Two local servers: one answering, one not listening.
+    const up = createServer((_req, res) => res.writeHead(204).end()).listen(0, '127.0.0.1');
+    await new Promise<void>(r => up.once('listening', r));
+    const port = (up.address() as { port: number }).port;
+    try {
+      service.save({ OSRM_BASE_URL: `http://127.0.0.1:${port},http://127.0.0.1:1` });
+      const result = await service.test('OSRM_BASE_URL');
+      assert.equal(result.ok, true);
+      assert.deepEqual(result.servers?.map(s => s.ok), [true, false]);
+    } finally { up.close(); }
   } finally { done(); }
 });

@@ -117,6 +117,8 @@ a.primary-button{text-decoration:none;display:inline-flex;align-items:center}
 .demo-banner{position:absolute;z-index:350;left:390px;bottom:22px;max-width:calc(100vw - 460px);background:var(--surface-solid);border:1px solid var(--accent);box-shadow:var(--shadow);border-radius:999px;padding:8px 13px;color:var(--text);font-size:11px}
 .demo-banner a{color:var(--accent);font-weight:700}
 @media(max-width:850px){.demo-banner{left:12px;bottom:62px;max-width:calc(100vw - 24px);border-radius:12px}}
+.server-rows{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+.server-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center}.server-row .set-field{min-width:0}.server-row .test-result{grid-column:1/-1;margin:0}
 /* Settings › Your vehicles, and the vehicle picker in the fuel estimate. */
 .vehicle-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
 .vehicle-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 110px auto;gap:6px;align-items:center}

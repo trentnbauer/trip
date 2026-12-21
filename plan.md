@@ -20,11 +20,11 @@ What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-don
 
 - [x] **Env file export** (TEMPLATE.md §3): Admin › Env file, admins only, lists every variable the running config produces with its status (secret values never shown) and downloads `trip.env` with the secrets. Off until an admin turns it on within 5 minutes of signing in; refused while `AUTH_DISABLE` is on; `ALLOW_ENV_EXPORT=false` locks it off and the file contains that line.
 - [x] **Pages demo**: the real web app on GitHub Pages, its API answered in the browser from sample trips (`scripts/build-demo.ts` seeds the real server and records its answers; `web/demo/api.js` serves them). Stops, visits, routes, the checklist and starting or finishing a trip change in memory until a reload; sign-in, new trips, settings, exports and AI say they are switched off. `web/demo/api.test.ts` fails when the app calls a route the demo doesn't know. Published by `demo-pages.yml` on changes to main and daily.
-- [ ] **README screenshots** in `docs/screenshots/`, taken from the demo: dashboard, planner, stop details, a finished trip.
+- [x] **README screenshots** in `docs/screenshots/`, captured from the published demo: dashboard, planner, stop details, finished trip, both themes, phone width, export and checklist drawers (PR #188).
 - [ ] **Cloudflare Tunnel real-service test** in CI. The code is merged (PR #126); AGENTS.md counts a security integration as done only once the real loop is tested.
-- [ ] **Admin › Backups** section: last backup, next run, off-host copy status, "Back up now". The scheduler exists (PRs #36, #76, #81) but nothing shows it.
-- [ ] **Admin › Activity log**: sign-ins, setting changes, bans, backups. Listed in the Admin design (issue #111) and not built.
-- [ ] **Close issue #111** (restyle and settings). Done in PRs #112 and #113; what is left of it is above and in DESIGN.md. The Light / Dark / System switch is in.
+- [x] **Admin › Backups** section: latest/recent backups, next run, retention, off-host copy status and "Back up now" (PR #181).
+- [x] **Admin › Activity log**: latest 100 sign-ins, account changes, setting changes, IP bans and backup events (PR #181).
+- [x] **Close issue #111** (restyle and settings). Planner restyle and personal Settings (PR #112), Maps & places / AI ideas (PR #113), Security / Tunnel / People / Env file (PR #113 and follow-ups), Backups and Activity log (PR #181), and published-demo screenshots for both themes, phone width, export and checklist drawers (PR #188).
 - [ ] **Text that skips `tl()`** *(suggested)*: a pass over `web/app.js` for strings shown without `tl()` (for example the Turnstile load error), so translation is complete.
 - [ ] **Wiki catch-up** once the basics settle (skipped for now at the owner's request): sign-in, trip lifecycle, stop details, Turnstile, Tunnel.
 
@@ -56,12 +56,12 @@ Make a saved trip useful in the car, on a phone.
 
 - [x] **Mark a trip done — backend.** Persist start, complete and reopen transitions; retain completion history and a plan revision; record visited/skipped stops and distance from a GPX track, odometer readings or planned route (PRs #136, #142, #150, #151).
 - [x] **Mark a trip done — UI.** Offer completion after the end date and add start, early-complete and reopen controls to the planner (PR #159).
-- [x] **Photos — backend upload and storage.** Extract bounded JPEG EXIF metadata, validate JPEG/PNG/WebP uploads, store originals and metadata in SQLite, and include them in normal backups (PRs #135, #138, #143).
+- [x] **Photos — backend upload and storage.** Validate JPEG/PNG/WebP uploads, extract bounded JPEG EXIF metadata (verified against a real Nikon COOLPIX P6000 sample), store originals and metadata in SQLite, and include them in normal backups (PRs #135, #138, #143, #186).
 - [x] **Photos — GPS placement foundation.** Match geotagged photos conservatively to nearby visited stops; allow explicit day/stop association (PRs #139, #143).
 - [x] **Recorded track — backend.** Parse and validate GPX, persist the original file and measurements in SQLite/backups, and use the latest track's distance and timestamps when completing a trip (PRs #150, #151).
 - [x] **Trip journal — text backend.** Persist day-associated journal entries with create/list/update/delete/search APIs and backup coverage (PRs #137, #141).
 - [ ] **Photos — upload screen and map.** Add photos to a trip, see them on the map and in the day list, and pin a photo by hand. Backend done (PRs #135, #138, #139, #143).
-- [ ] **Photos — thumbnails** (issue #129): bounded thumbnails made on upload, so lists and the map don't load originals.
+- [x] **Photos — thumbnails** (issue #129, PR #172): new uploads are re-encoded as bounded WebP thumbnails (640 px maximum edge, 512 KiB maximum), stored in SQLite/backups and served by a dedicated authenticated endpoint. Existing photos need re-uploading to gain thumbnails.
 - [ ] **Photos — placement on the road.** Place photos without GPS by their time against the recorded track, once the trip has a time zone. EXIF local times stay unplaced until then.
 - [ ] **Trip journal — timeline and screens.** A day-by-day story of visited stops and times, photos, notes, weather, distance and driving time. Notes can be written during the trip or afterwards. Text backend done (PRs #137, #141).
 - [ ] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals.
@@ -136,7 +136,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - **#111** Restyle and settings: done in PRs #112 and #113; what is left is in Phase 1.
 - **#127** Record completed trips: backend done (PRs #136, #142, #150, #151), screens done (PR #159). Can be closed.
 - **#128** Trip journal storage and API: done (PRs #137, #141). The journal screens are in Phase 3. Can be closed.
-- **#129** Photo upload and EXIF: done except thumbnails (PRs #135, #138, #139, #143). Thumbnails are in Phase 3; close the issue once they ship.
+- **#129** Photo upload and EXIF: implementation complete (PRs #135, #138, #139, #143, #172, #186), including bounded thumbnails, backup coverage, privacy documentation and a real camera EXIF fixture. Close after #186 merges.
 
 ## Done so far
 

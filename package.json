@@ -12,5 +12,8 @@
     "i18n": "WRITE_I18N=1 node --test --test-name-pattern=catalogue lib/i18n.test.ts",
     "db:backup": "node scripts/trip-db.ts backup",
     "db:restore": "node scripts/trip-db.ts restore"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
   }
 }

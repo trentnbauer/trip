@@ -29,15 +29,15 @@ export function parseBackupSchedulerConfig(args: string[] = process.argv.slice(2
     if (values.has(match[1])) throw new TypeError('Backup scheduler options must not be repeated.');
     values.set(match[1], match[2]);
   }
-  const runOnStartValue = (values.get('run-on-start') ?? 'true').toLowerCase();
+  const runOnStartValue = (values.get('run-on-start') ?? env.BACKUP_RUN_ON_START ?? 'true').toLowerCase();
   if (runOnStartValue !== 'true' && runOnStartValue !== 'false') {
     throw new TypeError('--run-on-start must be true or false.');
   }
   return {
     databasePath: join(env.DATA_DIR || '/data', 'trips.sqlite'),
     backupDirectory: env.BACKUP_DIR || '/backups',
-    intervalHours: positiveInteger(values.get('interval-hours'), 24, '--interval-hours', 8760),
-    retentionDays: positiveInteger(values.get('retention-days'), 30, '--retention-days', 3650),
+    intervalHours: positiveInteger(values.get('interval-hours') ?? env.BACKUP_INTERVAL_HOURS, 24, '--interval-hours', 8760),
+    retentionDays: positiveInteger(values.get('retention-days') ?? env.BACKUP_RETENTION_DAYS, 30, '--retention-days', 3650),
     runOnStart: runOnStartValue === 'true',
   };
 }
@@ -91,11 +91,12 @@ export function runBackupCycle(config: Pick<BackupSchedulerConfig, 'databasePath
 const delay = (milliseconds: number) => new Promise<void>(resolve => setTimeout(resolve, milliseconds));
 
 /** Runs an initial backup (by default), then repeats at the configured interval. */
-export async function runBackupScheduler(config = parseBackupSchedulerConfig()): Promise<never> {
+export async function runBackupScheduler(config = parseBackupSchedulerConfig(), onBackup?: (backupPath: string) => void): Promise<never> {
   const run = () => {
     try {
       const result = runBackupCycle(config);
       console.log('Backup created: ' + result.backupPath);
+      try { onBackup?.(result.backupPath); } catch (error) { console.warn('Could not write scheduled backup activity event:', error); }
       if (result.removedBackups.length) console.log('Expired backups removed: ' + result.removedBackups.length);
     } catch (error) {
       console.error('Scheduled backup failed: ' + (error instanceof Error ? error.message : 'Unknown error'));

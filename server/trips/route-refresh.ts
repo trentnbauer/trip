@@ -1,4 +1,4 @@
-import { isProviderResponse, type RoutingProvider } from '../providers/contracts.ts';
+import { isProviderResponse, UnsupportedProviderCapabilityError, type RoutingProvider } from '../providers/contracts.ts';
 import type { Location, TripDayRouteLeg } from './model.ts';
 import type { TripStore } from './store.ts';
 
@@ -47,7 +47,10 @@ export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayI
     let route: { distanceMetres: number; durationSeconds: number; provider: string; calculatedAt: string; geometry?: string } | undefined;
     if (routing) {
       try {
-        const response = await routing.route(from.location, to.location, { avoidTolls: true, roadSurface: trip.preferences.roadSurface });
+        // A road route that may use tolls or the other surface beats a straight line, so ask again without those
+        // rules when the server can't promise them (OSRM can't). Google Maps links still avoid tolls.
+        const response = await routing.route(from.location, to.location, { avoidTolls: true, roadSurface: trip.preferences.roadSurface })
+          .catch(error => { if (error instanceof UnsupportedProviderCapabilityError) return routing.route(from.location, to.location, { avoidTolls: false, roadSurface: 'any' }); throw error; });
         const r = isProviderResponse(response) ? response.data : undefined;
         if (r && Number.isFinite(r.distanceMetres) && r.distanceMetres >= 0 && Number.isFinite(r.durationSeconds) && r.durationSeconds >= 0 && r.provider && !Number.isNaN(Date.parse(r.calculatedAt))) route = r;
       } catch { /* falls back to a straight line below */ }

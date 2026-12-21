@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createProvidersFromEnv } from './config.ts';
+import { createProvidersFromEnv, firstThatAnswers, splitServers } from './config.ts';
 import { NominatimGeocodingProvider } from './nominatim-geocoding.ts';
 import { OverpassPlacesProvider } from './overpass-places.ts';
 import { OsrmRoutingProvider } from './osrm-routing.ts';
@@ -40,4 +40,17 @@ test('requires AI base URL and model together and does not accept an orphan API 
 
 test('rejects malformed provider endpoint URLs during startup configuration', () => {
   assert.throws(() => createProvidersFromEnv({ OSRM_BASE_URL: 'file:///etc/passwd' }), /HTTP or HTTPS/);
+});
+
+test('several servers for one setting are tried in order until one answers', async () => {
+  const calls: string[] = [];
+  const make = (name: string, fails: boolean) => ({ async search(q: string) { calls.push(name); if (fails) throw new Error(`${name} is down`); return `${name}:${q}`; }, label: name });
+  const one = make('a', true), two = make('b', false), three = make('c', false);
+  const provider = firstThatAnswers([one, two, three]);
+  assert.equal(await provider.search('x'), 'b:x');
+  assert.deepEqual(calls, ['a', 'b'], 'stops at the first that answers');
+  assert.equal(provider.label, 'a', 'other properties come from the first');
+  await assert.rejects(firstThatAnswers([make('d', true), make('e', true)]).search('y'), /e is down/);
+  assert.equal(firstThatAnswers([two]), two);
+  assert.deepEqual(splitServers(' https://a.example,https://b.example\nhttps://c.example '), ['https://a.example', 'https://b.example', 'https://c.example']);
 });
