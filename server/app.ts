@@ -66,7 +66,8 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   const path = (req.url ?? '/').split('?')[0];
   if (path !== '/healthz' && options.security) {
     const ip = options.security.ipOf(req);
-    if (ip && await options.security.blocked(ip)) {
+    const admin = options.auth?.userFor(req)?.role === 'admin';
+    if (!admin && ip && await options.security.blocked(ip)) {
       res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address is temporarily blocked.') }));
       return;
     }
