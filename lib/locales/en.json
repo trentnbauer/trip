@@ -21,6 +21,7 @@
  "Enter a valid IP address and ban duration.": "Enter a valid IP address and ban duration.",
  "Estimated driving exceeds the configured daily maximum on day {dayNumber}.": "Estimated driving exceeds the configured daily maximum on day {dayNumber}.",
  "Fill in {field}.": "Fill in {field}.",
+ "Garage distance units must be km or mi.": "Garage distance units must be km or mi.",
  "Garage integration is unavailable.": "Garage integration is unavailable.",
  "Geocoding provider is not configured on this server.": "Geocoding provider is not configured on this server.",
  "Internal server error": "Internal server error",
