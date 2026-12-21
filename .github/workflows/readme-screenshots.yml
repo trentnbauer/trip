@@ -1,0 +1,43 @@
+name: Capture README screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/capture-readme-screenshots.mjs'
+      - '.github/workflows/readme-screenshots.yml'
+  workflow_run:
+    workflows: ['Publish demo']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readme-screenshots
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright sharp@0.35.6 --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Capture the published Pages demo
+        run: node scripts/capture-readme-screenshots.mjs
+        env:
+          TRIP_DEMO_URL: https://trentnbauer.github.io/trip/
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: readme-screenshots
+          path: docs/screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 14
