@@ -78,8 +78,8 @@ function openCompleteTrip(){
     await api(lifecycleUrl('complete'),json('POST',body));await loadTrips();toast('Trip marked done.');
   },'<p class="field full muted">'+esc(tl('Stops you did not mark visited are recorded as skipped. The distance comes from a recorded track if there is one, then the odometer readings, then the planned route. Your plan is not changed.'))+'</p>');
 }
-async function reopenTrip(){if(!(await askConfirm('Reopen this trip?',tl('It goes back to planned so you can change it. The record of the finished drive is kept in its history.'),'Reopen',false)))return;await api(lifecycleUrl('reopen'),json('POST',{}));await loadTrips();toast('Trip reopened.');}
-function renderFilters(){const html=['<button class="day-filter '+(state.filter==='all'?'active':'')+'" data-day="all">All days</button>'];state.days.forEach((d,i)=>html.push('<button class="day-filter '+(state.filter===d.id?'active':'')+'" data-day="'+esc(d.id)+'">Day '+(i+1)+'</button>'));$('day-filters').innerHTML=html.join('');$('day-filters').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.day;state.selected=null;render();fitRoute();}));}
+async function reopenTrip(){if(!(await askConfirm('Reopen this trip?',tl('It goes back to planned so you can change it. The record of the finished drive is kept in its history.'),tl('Reopen'),false)))return;await api(lifecycleUrl('reopen'),json('POST',{}));await loadTrips();toast('Trip reopened.');}
+function renderFilters(){const html=['<button class="day-filter '+(state.filter==='all'?'active':'')+'" data-day="all">'+esc(tl('All days'))+'</button>'];state.days.forEach((d,i)=>html.push('<button class="day-filter '+(state.filter===d.id?'active':'')+'" data-day="'+esc(d.id)+'">'+esc(tl('Day {n}',{n:i+1}))+'</button>'));$('day-filters').innerHTML=html.join('');$('day-filters').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.day;state.selected=null;render();fitRoute();}));}
 function legSummary(leg){const text=fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds);return leg.provider==='straight-line'?tl('≈ {estimate} · straight line',{estimate:text}):text;}
 // Recalculates driving legs for a day and the next one, which starts where this one ends. Never blocks the edit that caused it.
 async function refreshLegs(dayId){const i=state.days.findIndex(d=>d.id===dayId);for(const day of state.days.slice(Math.max(0,i),i+2)){try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/route-legs/refresh',{method:'POST'});}catch{}}}
@@ -137,7 +137,7 @@ function renderSidebar(){
   $('trip-heading').textContent=trip?.name||'Your trips';
   $('trip-subtitle').textContent=trip?(trip.startLocation?.label||'Trip itinerary')+' · '+state.days.length+' days':'Create a trip to start planning';
   $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(tl('{distance} estimated',{distance:fmtDist(stats.metres,0)}))+'</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+allEntries.length+' stops</span>'+(allEntries.length?'<span class="stat">'+visitedCount+'/'+allEntries.length+' visited</span>':''):'';
-  if(!trip){$('stop-list').innerHTML='<div class="empty-state">No trips yet.<br>Create a trip to start planning your route.</div>';return;}
+  if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'</div>';return;}
   const query=$('stop-search').value.trim().toLowerCase();
   const html=[];
   for(const day of days){
@@ -160,7 +160,7 @@ function renderSidebar(){
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
     if(returnLeg)html.push('<div class="leg-row"><span>↳ Return · '+legSummary(returnLeg)+'</span></div>');
   }
-  $('stop-list').innerHTML=html.join('')||'<div class="empty-state">No stops match your search, or this day has no stops yet.</div>';
+  $('stop-list').innerHTML=html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>';
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
   $('stop-list').querySelectorAll('[data-visited]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();toggleStopVisited(b.dataset.dayId,b.dataset.visited).catch(err=>toast(err.message))}));
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
@@ -237,7 +237,7 @@ const AUTH_MODES={
 };
 let authMode='login',turnstileSiteKey='',turnstileToken='',turnstileWidget=null,turnstileScriptPromise=null;
 function loadTurnstile(){if(window.turnstile)return Promise.resolve();if(!turnstileScriptPromise)turnstileScriptPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.defer=true;s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Cloudflare Turnstile.'));document.head.appendChild(s);});return turnstileScriptPromise;}
-async function renderTurnstile(siteKey){turnstileSiteKey=siteKey;turnstileToken='';const box=$('turnstile-widget');box.classList.remove('hidden');box.innerHTML='';try{await loadTurnstile();turnstileWidget=window.turnstile.render(box,{sitekey:siteKey,callback:token=>{turnstileToken=token;},'expired-callback':()=>{turnstileToken='';},'error-callback':()=>{turnstileToken='';$('auth-error').textContent='Cloudflare could not complete the check. Try again.';}});}catch(error){$('auth-error').textContent=error.message;}}
+async function renderTurnstile(siteKey){turnstileSiteKey=siteKey;turnstileToken='';const box=$('turnstile-widget');box.classList.remove('hidden');box.innerHTML='';try{await loadTurnstile();turnstileWidget=window.turnstile.render(box,{sitekey:siteKey,callback:token=>{turnstileToken=token;},'expired-callback':()=>{turnstileToken='';},'error-callback':()=>{turnstileToken='';$('auth-error').textContent=tl('Cloudflare could not complete the check. Try again.');}});}catch(error){$('auth-error').textContent=error.message;}}
 function clearTurnstile(){turnstileToken='';if(turnstileWidget!==null&&window.turnstile)window.turnstile.remove(turnstileWidget);turnstileWidget=null;$('turnstile-widget').classList.add('hidden');$('turnstile-widget').innerHTML='';}
 function showAuth(mode){
   authMode=mode;clearTurnstile();const m=AUTH_MODES[mode];
@@ -452,7 +452,7 @@ function renderAdmin(){
      html+='<section class="set-card"><div class="card-top"><h3>Cloudflare Tunnel</h3>'+status(t.enabled&&t.status==='connected')+'</div><p class="hint">Run cloudflared inside Trip. No inbound port needs to be opened to the internet. Trip can provision the tunnel, DNS and Cloudflare Access, or run a tunnel token you create yourself.</p>';
      html+='<div class="set-row"><div><strong>Connector · '+esc(t.mode||'off')+'</strong><div class="hint">'+esc(t.status||'stopped')+(t.since?' · connected since '+esc(new Date(t.since).toLocaleString()):'')+'</div></div>'+status(t.status==='connected')+'</div>';
      if(t.setupError||t.runError)html+='<p class="form-error">'+esc(t.setupError||t.runError)+'</p>';
-     if(t.appliedAt)html+='<p class="hint">Cloudflare configuration last applied '+esc(new Date(t.appliedAt).toLocaleString())+'</p>';
+     if(t.appliedAt)html+='<p class="hint">'+esc(tl('Cloudflare configuration last applied {date}',{date:new Date(t.appliedAt).toLocaleString()}))+'</p>';
      html+='<form id="tunnel-form"><label class="admin-field"><span class="label">Tunnel</span><select class="set-field" name="TUNNEL_ENABLED"'+(s.TUNNEL_ENABLED?.locked?' disabled':'')+'><option value="false"'+(!enabled?' selected':'')+'>Disabled</option><option value="true"'+(enabled?' selected':'')+'>Enabled</option></select></label>';
      html+=field('TUNNEL_NAME','Tunnel name','Trip')+'<h3>API-managed mode</h3><p class="hint">Trip creates the tunnel, Cloudflare Access policy, proxied DNS record and ingress route. Requires Cloudflare API token permissions: Account · Cloudflare Tunnel Edit; Account · Access Apps and Policies Edit; Zone · DNS Edit.</p>';
      html+=field('CLOUDFLARE_ACCOUNT_ID','Cloudflare account ID','32-character account ID')+secret('CLOUDFLARE_API_TOKEN','Cloudflare API token',t.hasApiToken)+field('APP_HOSTNAME','Public hostname','trip.example.com');
@@ -501,13 +501,13 @@ function renderAdmin(){
   $('security-refresh')?.addEventListener('click',async()=>{try{adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
   $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}finally{const current=$('security-test');if(current){current.disabled=false;current.textContent=tl('Test connection');}}});
   $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
-  $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),'Unblock'))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
+  $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
   $('ai-key-save')?.addEventListener('click',()=>{const v=$('ai-key-input').value.trim();if(v)saveAdmin({AI_API_KEY:v},$('admin-body').querySelector('[data-error="AI_API_KEY"]'));});
   $('ai-key-remove')?.addEventListener('click',async()=>{if(await askConfirm('Remove API key?',tl('AI ideas stop working with services that need a key until you add one again. This can\'t be undone.')))saveAdmin({AI_API_KEY:null});});
 }
 function closeEditor(){if($('editor').open)$('editor').close();}
 function openTripSettings(){
-  if(!state.trip){showDrawer('Trip settings','<div class="empty-state">Create a trip before editing its settings.</div>');return;}
+  if(!state.trip){showDrawer('Trip settings','<div class="empty-state">'+esc(tl('Create a trip before editing its settings.'))+'</div>');return;}
   const trip=state.trip,p=trip.preferences;
   const top=fields([{name:'name',label:'Trip name',required:true,value:trip.name,full:true},{name:'startDate',label:'Start date',type:'date',value:trip.startDate||''},{name:'endDate',label:'End date',type:'date',value:trip.endDate||''}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
   openEditor('Trip settings',[
@@ -695,23 +695,23 @@ function openStopEditor(existing,dayId,coords){
 async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});await refreshLegs(dayId);await selectTrip(state.trip.id);toast('Stop removed');}
 async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)||[];const ids=entries.map(x=>x.stop.id);const index=ids.indexOf(id),next=index+direction;if(index<0||next<0||next>=ids.length)return;[ids[index],ids[next]]=[ids[next],ids[index]];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',json('PATCH',{orderedStopIds:ids}));await refreshLegs(dayId);await selectTrip(state.trip.id);}
 async function addDay(){if(!state.trip)return;const last=state.days[state.days.length-1];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:state.days.length+1,notes:''}));await selectTrip(state.trip.id);if(last){await refreshLegs(last.id);await selectTrip(state.trip.id);}toast('Day added');}
-async function openHistory(){if(!state.trip)return;const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions');showDrawer('History', (data.revisions||[]).map(r=>'<div class="history-item"><strong>Revision '+r.revisionNumber+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||'Automatic snapshot')+'</p></div>').join('')||'<div class="empty-state">No saved revisions yet.</div>','<button id="snapshot-button" class="primary-button">＋ Save snapshot</button>');$('snapshot-button').addEventListener('click',async()=>{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions',json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');});}
-function showDrawer(title,content,extra=''){state.drawer=title;$('drawer-title').textContent=title;$('drawer-content').innerHTML=extra+content;$('drawer').classList.remove('hidden');}
+async function openHistory(){if(!state.trip)return;const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions');showDrawer('History', (data.revisions||[]).map(r=>'<div class="history-item"><strong>Revision '+r.revisionNumber+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||'Automatic snapshot')+'</p></div>').join('')||'<div class="empty-state">'+esc(tl('No saved revisions yet.'))+'</div>','<button id="snapshot-button" class="primary-button">＋ Save snapshot</button>');$('snapshot-button').addEventListener('click',async()=>{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions',json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');});}
+function showDrawer(title,content,extra=''){state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;$('drawer').classList.remove('hidden');}
 function openAi(){
-  if(!state.trip){showDrawer('AI ideas','<div class="empty-state">Create a trip before asking for itinerary suggestions.</div>');return;}
+  if(!state.trip){showDrawer('AI ideas','<div class="empty-state">'+esc(tl('Create a trip before asking for itinerary suggestions.'))+'</div>');return;}
   state.aiDraft=null;
   showDrawer('AI ideas','<div class="ai-intro"><p>Build a draft from your saved trip, real place candidates and configured providers.</p><p class="muted">Existing stops stay in their current day and order. New stops use the default visit duration below.</p></div><form id="ai-suggest-form" class="ai-controls"><label>Day start time<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label><label>Default visit duration (minutes)<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.visitMinutes)+'" required></label><label>Photography stop duration (minutes)<input id="ai-photo-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.photoMinutes)+'" required></label><button id="ai-generate" class="primary-button" type="submit">Generate itinerary</button><p id="ai-error" class="form-error" role="alert"></p></form>');
   $('ai-suggest-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const startTime=$('ai-start-time').value;
     const duration=Number($('ai-visit-duration').value),photoDuration=Number($('ai-photo-duration').value);
-    if(!startTime||![duration,photoDuration].every(n=>Number.isInteger(n)&&n>=0&&n<=1440)){$('ai-error').textContent='Enter a valid start time and visit duration.';return;}
-    const button=$('ai-generate');button.disabled=true;button.textContent='Generating…';$('ai-error').textContent='';
+    if(!startTime||![duration,photoDuration].every(n=>Number.isInteger(n)&&n>=0&&n<=1440)){$('ai-error').textContent=tl('Enter a valid start time and visit duration.');return;}
+    const button=$('ai-generate');button.disabled=true;button.textContent=tl('Generating…');$('ai-error').textContent='';
     try{
       const query=new URLSearchParams({startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration)});
       const draft=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/suggest-itinerary?'+query.toString(),{method:'POST'});
       renderAiDraft(draft);
-    }catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent='Try again';}
+    }catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent=tl('Try again');}
   });
 }
 function renderAiDraft(data){
@@ -731,12 +731,12 @@ function renderAiDraft(data){
       const hoursLabel=hours?hours.status:'unknown';
       return '<article class="ai-stop"><span class="ai-stop-number">'+(index+1)+'</span><div class="ai-stop-main"><strong>'+esc(place.name)+'</strong><p>'+esc(categories[place.category]||place.category||'Stop')+' · '+visit+'</p><small>'+timeLabel+' · Opening hours: '+esc(hoursLabel)+'</small></div></article>';
     }).join('');
-    return '<section class="ai-day"><div class="ai-day-heading"><strong>Day '+day.dayNumber+'</strong>'+(schedule?'<span>'+esc(schedule.startTime)+' – '+esc(schedule.finishTime)+'</span>':'<span>Schedule unavailable</span>')+'</div>'+stops+'</section>';
-  }).join('')||'<div class="empty-state">The AI provider did not return any itinerary days.</div>';
+    return '<section class="ai-day"><div class="ai-day-heading"><strong>Day '+day.dayNumber+'</strong>'+(schedule?'<span>'+esc(schedule.startTime)+' – '+esc(schedule.finishTime)+'</span>':'<span>'+esc(tl('Schedule unavailable'))+'</span>')+'</div>'+stops+'</section>';
+  }).join('')||'<div class="empty-state">'+esc(tl('The AI provider did not return any itinerary days.'))+'</div>';
   const route=data.routeVerification||{};
   const routeSummary=route.status==='complete'
     ? '<div class="ai-metrics"><strong>'+fmtDist(route.totalDistanceMetres||0)+'</strong><span>'+fmtMinutes(route.totalDrivingSeconds||0)+' driving</span><span>'+(route.withinDailyMax===false?'Over daily limit':'Within daily limit')+'</span></div>'
-    : '<p class="ai-warning">Route verification: '+esc(route.status||'unavailable')+'. '+esc((route.warnings||[]).join(' '))+'</p>';
+    : '<p class="ai-warning">'+esc(tl('Route verification: {status}. {warnings}',{status:route.status||tl('unavailable'),warnings:(route.warnings||[]).join(' ')}))+'</p>';
   const warnings=(data.suggestion?.warnings||[]).map(warning=>'<li>'+esc(warning)+'</li>').join('');
   const unresolved=(data.unresolvedRequiredStops||[]);
   const canApply=route.status==='complete'&&data.daySchedules?.status==='complete'&&unresolved.length===0;
@@ -773,7 +773,7 @@ async function applyAiDraft(){
   toast('AI itinerary applied');
 }
 function openFuelEstimate(){
-  if(!state.trip){showDrawer('Fuel estimate','<div class="empty-state">Create a trip before estimating fuel.</div>');return;}
+  if(!state.trip){showDrawer('Fuel estimate','<div class="empty-state">'+esc(tl('Create a trip before estimating fuel.'))+'</div>');return;}
   const tripId=state.trip.id,key='trip-fuel:'+tripId;
   let saved={};
   try{const parsed=JSON.parse(localStorage.getItem(key)||'{}');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))saved=parsed;}catch{}
@@ -788,15 +788,15 @@ function openFuelEstimate(){
   $('fuel-estimate-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const entered=Number($('fuel-consumption').value),unit=$('fuel-unit').value,consumption=toLitres(entered,unit),fuelPrice=Number($('fuel-price').value);
-    if(!Number.isFinite(consumption)||consumption<=0||!Number.isFinite(fuelPrice)||fuelPrice<0){$('fuel-estimate-error').textContent='Enter a positive consumption value and a non-negative fuel price.';return;}
-    const button=$('fuel-estimate-submit'),errorElement=$('fuel-estimate-error'),resultElement=$('fuel-estimate-result');button.disabled=true;button.textContent='Calculating…';errorElement.textContent='';
+    if(!Number.isFinite(consumption)||consumption<=0||!Number.isFinite(fuelPrice)||fuelPrice<0){$('fuel-estimate-error').textContent=tl('Enter a positive consumption value and a non-negative fuel price.');return;}
+    const button=$('fuel-estimate-submit'),errorElement=$('fuel-estimate-error'),resultElement=$('fuel-estimate-result');button.disabled=true;button.textContent=tl('Calculating…');errorElement.textContent='';
     try{
       const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));
       try{localStorage.setItem(key,JSON.stringify({vehicleId:$('fuel-vehicle').value,economy:entered,unit,fuelPricePerLitre:fuelPrice}));}catch{}
       const estimate=result.fuelEstimate;
       resultElement.innerHTML='<div class="history-item"><strong>Estimated trip fuel</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+Number(estimate.estimatedLitres).toFixed(1)+' L estimated fuel</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
     }catch(error){errorElement.textContent=error.message;}
-    finally{button.disabled=false;button.textContent='Estimate fuel';}
+    finally{button.disabled=false;button.textContent=tl('Estimate fuel');}
   });
 }
 function exportTrip(){if(!state.trip)return;const day=state.days.find(d=>d.id===state.filter);const query=day?'?days='+day.dayNumber:'';const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/exports/';const formats=[['Google My Maps CSV','Ordered stop pins for import into Google My Maps.','google-maps.csv','Download CSV ↗'],['KML','Trip stops and itinerary structure.','itinerary.kml','Download KML ↗'],['KMZ','Packaged KML itinerary.','itinerary.kmz','Download KMZ ↗'],['GPX','Stops and saved driving routes for GPS apps.','itinerary.gpx','Download GPX ↗'],['iCalendar','Scheduled stops as calendar events.','itinerary.ics','Download iCalendar ↗'],['JSON','Portable copy of the itinerary with routes and visit details.','itinerary.json','Download JSON ↗']];showDrawer('Export itinerary','<p class="muted">'+esc(day?tl('Exporting day {n} only. Choose All days to export the whole trip.',{n:day.dayNumber}):tl('Exporting the whole trip. Choose a day above to export only that day.'))+'</p>'+formats.map(([name,text,file,label])=>'<div class="history-item"><strong>'+esc(tl(name))+'</strong><p>'+esc(tl(text))+'</p><a class="export-link" href="'+base+file+query+'">'+esc(tl(label))+'</a></div>').join(''));}
@@ -825,7 +825,7 @@ async function openTracks(){
   $('track-form').addEventListener('submit',async e=>{e.preventDefault();const file=$('track-file').files[0];if(!file)return;try{await api(trackBase(),{method:'POST',body:file,headers:{'content-type':'application/gpx+xml'}});toast(tl('Track uploaded.'));await loadTracks();await openTracks();}catch(err){toast(err.message);}});
   document.querySelectorAll('[data-remove-track]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove track?',tl('This removes the uploaded GPX file from the trip. It can\'t be undone.'))))return;await api(trackBase()+'/'+encodeURIComponent(b.dataset.removeTrack),{method:'DELETE'});await loadTracks();await openTracks();}catch(err){toast(err.message);}}));
 }
-function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">The map library could not be loaded. Check your network connection.</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
+function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
 document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();closeTrips();$('drawer').classList.add('hidden');fitRoute();});
@@ -861,8 +861,8 @@ $('auth-switch').addEventListener('click',()=>showAuth(AUTH_MODES[authMode].othe
 $('security-refresh')?.addEventListener('click',async()=>{try{adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
    $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
    $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
-   $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),'Unblock'))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
-document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
+   $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
+document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('Could not load trips: {error}',{error:error.message}))+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
 function openGoogleMaps(){
   if(!state.trip){showDrawer('Google Maps','<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
   const days=state.days.map((day,i)=>{const urls=googleMapsRouteUrls(day);return '<div class="history-item"><strong>'+esc(tl('Day {n}',{n:i+1}))+(day.date?' · '+esc(fmtDate(day.date)):'')+'</strong>'+(urls.length?'<div class="gmaps-links">'+urls.map((u,j)=>'<a class="secondary-button" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(urls.length>1?tl('Part {n} ↗',{n:j+1}):tl('Open day ↗'))+'</a>').join('')+'</div>':'<p>'+esc(tl('No stops on this day yet.'))+'</p>')+'</div>';}).join('');
