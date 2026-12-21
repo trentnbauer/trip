@@ -352,3 +352,16 @@ test('no fuel nearby finds the longest stretch of a route with no station close 
   // A station 10 km off the road doesn't count.
   assert.ok(Math.abs(gap(road, [[0, 0.9], [0.09, 1.8]]) - 197_000) < 3000);
 });
+
+test('places to stay are offered nearest first, a dozen at most', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));
+  const ctx: Record<string, unknown> = {};
+  runInNewContext(line('const toRad=') + '\n' + line('function metresBetween(') + '\n' + line('function nearestFirst(') + ';this.nearestFirst=nearestFirst;', ctx);
+  const at = { latitude: -37.8, longitude: 144.9 };
+  const place = (name: string, latitude: number) => ({ name, location: { latitude, longitude: 144.9 } });
+  const out = (ctx.nearestFirst as Function)([place('Far', -37.9), place('Near', -37.81), place('Mid', -37.85)], at);
+  assert.deepEqual(Array.from(out, (p: any) => p.name), ['Near', 'Mid', 'Far']);
+  assert.ok(Math.abs(out[0].metres - 1112) < 5);
+  assert.equal((ctx.nearestFirst as Function)(Array.from({ length: 20 }, (_, i) => place('P' + i, -37.8 - i / 100)), at).length, 12);
+});

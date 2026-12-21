@@ -119,7 +119,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - [ ] **Unsealed roads** (§13 scenario 3): show when a route uses unsealed roads, from the router's or OpenStreetMap's surface data, and respect "sealed preferred".
 - [x] **Avoid tolls** (§4): the Avoid tolls setting reaches the router, which leaves toll roads out (`exclude=toll`; the bundled OSRM can, servers that can't fall back to an ordinary road route).
 - [x] **Show toll roads on the route** *(suggested)*: mark legs that use toll roads (the `toll` class in OSRM's route steps) when tolls are allowed or the router can't leave them out.
-- [ ] **Overnight planning**: pick where to stay each night from real candidates, with the next day starting there. Candidates exist (PR #96); choosing and using them does not.
+- [x] **Overnight planning**: each day but the last offers "Where to stay tonight": real places to stay within 20 km of where the day ends, nearest first. Picking one makes it the day's last stop, so the next day starts there; "Change" swaps it.
 - [x] **Import places** *(suggested)*: add stops from a GPX, KML or CSV file, or a saved list exported from Google Maps. Google's export only carries coordinates in some links; places without one are listed as left out.
 - [x] **Packing list templates** *(suggested)*: start a checklist from a saved list (camping, photography, a weekend away).
 - [ ] **Trip visibility per person** *(suggested)*: today every signed-in person sees every trip. Add an owner, and share a trip with named people, read-only or editing.
