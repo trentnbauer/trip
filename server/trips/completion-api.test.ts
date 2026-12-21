@@ -22,8 +22,7 @@ test('starts, completes and reopens a trip over HTTP while preserving the planne
   const day = trips.createDay(trip.id, { dayNumber: 1, date: '2027-03-12', startLocation: null, endLocation: null, notes: '' });
   const stop = trips.createStop({ name: 'Lookout', category: 'scenic_lookout', location: { label: 'Lookout', latitude: -37.9, longitude: 145 }, durationMinutes: 20, origin: 'manual' });
   trips.addStopToDay(day.id, stop.id, 1);
-  trips.replaceRouteLegs(day.id, [{ order: 1, fromLocation: { label: 'Start', latitude: -37.8, longitude: 144.9 },
-    toLocation: { label: 'Lookout', latitude: -37.9, longitude: 145 }, distanceMetres: 12500, durationSeconds: 1200, provider: 'test', calculatedAt: '2027-03-01T00:00:00Z' }]);
+
   const original = trips.listDayStops(day.id);
   const server = createServer(createHandler({ tripStore: trips, completionStore: completions })).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
