@@ -1,4 +1,4 @@
-import type { Location, Stop, StopCategory } from './model.ts';
+import type { Location, Stop, StopCategory, StopDetails } from './model.ts';
 import type { ValidationIssue, ValidationResult } from './validation.ts';
 
 export type StopCreateInput = Omit<Stop, 'id' | 'origin'>;
@@ -37,6 +37,33 @@ function parseLocation(value: unknown, issues: ValidationIssue[]): Location | un
   };
 }
 
+const httpUrl = (value: unknown) => { try { return typeof value === 'string' && value.length <= 2000 && /^https?:$/.test(new URL(value).protocol); } catch { return false; } };
+const shortText = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+/** A stop's place details, as the browser copies them from a provider result. Unknown keys are dropped. */
+export function parseStopDetails(value: unknown, issues: ValidationIssue[]): StopDetails | undefined {
+  if (!isRecord(value) || !isRecord(value.source) || !shortText(value.source.provider, 100)) {
+    issues.push({ path: 'details', message: 'Must be an object with a source provider.' });
+    return undefined;
+  }
+  const source = value.source;
+  const bad = (path: string) => issues.push({ path: `details.${path}`, message: 'Invalid value.' });
+  if (value.address !== undefined && !shortText(value.address, 500)) bad('address');
+  if (value.website !== undefined && !httpUrl(value.website)) bad('website');
+  if (value.openingHours !== undefined && (!Array.isArray(value.openingHours) || value.openingHours.length > 20 || !value.openingHours.every(h => shortText(h, 300)))) bad('openingHours');
+  if (source.providerPlaceId !== undefined && !shortText(source.providerPlaceId, 500)) bad('source.providerPlaceId');
+  if (source.verifiedAt !== undefined && (typeof source.verifiedAt !== 'string' || Number.isNaN(Date.parse(source.verifiedAt)))) bad('source.verifiedAt');
+  return {
+    ...(typeof value.address === 'string' ? { address: value.address.trim() } : {}),
+    ...(typeof value.website === 'string' ? { website: value.website } : {}),
+    ...(Array.isArray(value.openingHours) ? { openingHours: value.openingHours as string[] } : {}),
+    source: {
+      provider: (source.provider as string).trim(),
+      ...(typeof source.providerPlaceId === 'string' ? { providerPlaceId: source.providerPlaceId } : {}),
+      ...(typeof source.verifiedAt === 'string' ? { verifiedAt: source.verifiedAt } : {}),
+    },
+  };
+}
+
 /** Validate a manually-created stop at the network boundary. Generated/imported origins remain server-controlled. */
 export function parseStopCreate(input: unknown): ValidationResult<StopCreateInput> {
   if (!isRecord(input)) return { ok: false, issues: [{ path: '', message: 'Request body must be a plain JSON object.' }] };
@@ -54,6 +81,7 @@ export function parseStopCreate(input: unknown): ValidationResult<StopCreateInpu
     issues.push({ path: 'description', message: 'Must be a string of at most 2000 characters.' });
   if (input.notes !== undefined && (typeof input.notes !== 'string' || input.notes.length > 4000))
     issues.push({ path: 'notes', message: 'Must be a string of at most 4000 characters.' });
+  const details = input.details === undefined ? undefined : parseStopDetails(input.details, issues);
   if (issues.length || !location || !name || typeof input.category !== 'string' || !CATEGORIES.has(input.category as StopCategory)
     || !Number.isInteger(input.durationMinutes)) return { ok: false, issues };
   return {
@@ -66,6 +94,7 @@ export function parseStopCreate(input: unknown): ValidationResult<StopCreateInpu
       ...(typeof input.description === 'string' ? { description: input.description } : {}),
       durationMinutes: input.durationMinutes as number,
       ...(typeof input.notes === 'string' ? { notes: input.notes } : {}),
+      ...(details ? { details } : {}),
     },
   };
 }

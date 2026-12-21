@@ -95,7 +95,7 @@ test('migrates a version 1 database to the current schema without losing trips',
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 8);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
   check.close();
 });
 
@@ -246,7 +246,7 @@ test('migrates a version 2 database to the current schema', (t) => {
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 8);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
   check.close();
   assert.deepEqual(store.listRouteLegs('no-day'), []);
 });
@@ -570,6 +570,7 @@ test('applies a generated itinerary atomically while preserving saved stops and 
         place: {
           id: newPlaceId, name: 'New waterfall', category: 'attraction',
           location: { label: 'Waterfall', latitude: -37.71, longitude: 144.81 },
+          address: '2 Falls Road', website: 'https://example.org/falls',
           source: { provider: 'overpass' },
         },
         durationMinutes: 45,
@@ -599,6 +600,9 @@ test('applies a generated itinerary atomically while preserving saved stops and 
   assert.equal(applied.days[0].stops[0].stop.durationMinutes, 30);
   assert.equal(applied.days[0].stops[0].association.plannedArrival, '09:10');
   assert.equal(applied.days[0].stops[1].stop.durationMinutes, 45);
+  assert.deepEqual(applied.days[0].stops[1].stop.details, {
+    address: '2 Falls Road', website: 'https://example.org/falls', source: { provider: 'overpass' },
+  }, 'AI stops keep where their place data came from');
   assert.equal(applied.days[0].routeLegs.length, 2);
   assert.equal(applied.days[0].routeLegs[1].fromStopId, saved.id);
   assert.equal(applied.days[0].routeLegs[1].toStopId, applied.days[0].stops[1].stop.id);
@@ -751,7 +755,7 @@ test('persists visited timestamps in trip snapshots and restores them', t => {
   assert.equal(store.listDayStops(day.id)[0].association.visitedAt, marked?.visitedAt);
 
   const schema = new DatabaseSync(databasePath);
-  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 8);
+  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
   assert.ok((schema.prepare('PRAGMA table_info(trip_day_stops)').all() as Array<{ name: string }>).some(column => column.name === 'visited_at'));
   schema.close();
 });

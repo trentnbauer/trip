@@ -5,7 +5,7 @@ import { parseStopCreate } from './stop-validation.ts';
 import { parseStopUpdate } from './stop-update-validation.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
-const STOP_CREATE_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes']);
+const STOP_CREATE_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes', 'details']);
 
 class RequestError extends Error {
   readonly status: number;

@@ -158,3 +158,30 @@ test('marks a stop visited and allows clearing its visit state', async t => {
   assert.equal(wrongMethod.status, 405);
   assert.equal(wrongMethod.headers.get('allow'), 'PATCH');
 });
+
+test('stops keep their place details, which are validated and can be cleared', async t => {
+  const { collection } = await startApi(t);
+  const details = {
+    address: '1 Example Road, Lorne',
+    website: 'https://example.org/lookout',
+    openingHours: ['Mo-Su 09:00-17:00'],
+    source: { provider: 'overpass', providerPlaceId: 'node/1', verifiedAt: '2026-12-21T00:00:00.000Z' },
+    extra: 'dropped',
+  };
+  const response = await fetch(collection, json({ ...stopInput('With details'), details }));
+  const created = await response.json() as { stop: { id: string; details: unknown } };
+  assert.equal(response.status, 201, JSON.stringify(created));
+  const { extra, ...kept } = details; void extra;
+  assert.deepEqual(created.stop.details, kept);
+  const listed = await (await fetch(collection)).json() as { stops: Array<{ stop: { details?: unknown } }> };
+  assert.deepEqual(listed.stops[0].stop.details, kept);
+
+  assert.equal((await fetch(collection, json({ ...stopInput('Bad link'), details: { ...details, website: 'javascript:alert(1)' } }))).status, 400);
+  assert.equal((await fetch(collection, json({ ...stopInput('No source'), details: { address: 'x' } }))).status, 400);
+
+  const item = `${collection}/${created.stop.id}`;
+  const renamed = await (await fetch(item, json({ name: 'Renamed' }, 'PATCH'))).json() as { stop: { details?: unknown } };
+  assert.deepEqual(renamed.stop.details, kept, 'other edits keep the details');
+  const cleared = await (await fetch(item, json({ details: null }, 'PATCH'))).json() as { stop: { details?: unknown } };
+  assert.equal(cleared.stop.details, undefined);
+});

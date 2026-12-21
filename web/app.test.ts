@@ -145,3 +145,12 @@ test('sign-in UI can render and submit a Cloudflare Turnstile challenge', () => 
   assert.match(source, /turnstile-widget/);
   assert.match(source, /turnstileSiteKey/);
 });
+
+test('stop cards open a details drawer, and Edit works again', () => {
+  assert.match(source, /function editStop\(id\)/, 'the Edit button calls editStop, which must exist');
+  assert.match(source, /openStopDetails\(el\.dataset\.stop\)/);
+  for (const text of ['Opening hours unknown, check before you go.', 'Added by hand', 'Suggested by AI ideas', 'Place details from {provider}, checked {date}.'])
+    assert.ok(source.includes(text), text);
+  assert.match(source, /details=placeDetails\(p,places\.value\.metadata\)/, 'a picked place keeps its details');
+  assert.match(source, /details=null;/, 'moving the pin by hand drops place details');
+});
