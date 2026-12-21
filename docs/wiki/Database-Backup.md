@@ -1,6 +1,6 @@
 # Database backup and restore
 
-The backend provides a verified SQLite backup utility and CLI. Docker Compose runs a separate backup sidecar for scheduled local backups and retention. An optional rclone profile can copy completed backup files to an off-host remote.
+Trip backs up its database on a schedule by itself, and keeps a set number of days of backups. There is also a backup and restore command line.
 
 ## Create a backup
 
@@ -27,61 +27,19 @@ The backup is verified before replacement. If a target database already exists, 
 - Keep backups outside the live database directory where practical.
 - Store backup files on a separate volume or remote backup target for disaster recovery.
 - Test restores periodically; a backup file existing is not proof that an application-level recovery will succeed.
-- The standalone CLI does not schedule backups. Docker Compose handles the local schedule and retention; the optional rclone profile handles off-host copies.
-- The app does not encrypt backup files itself. Configure an encrypted rclone remote (such as an rclone crypt remote) if encryption at the remote destination is required.
+- The app does not encrypt backup files itself.
 
 
-## Automatic backups with Docker Compose
+## Automatic backups
 
-The `backup` service runs the same application image as a separate, unprivileged container. It waits for the app health check, mounts the SQLite data volume and the backup volume, and has no network access. It creates a backup when it starts (by default), then repeats at the configured interval.
+The app creates a backup when it starts (by default), then repeats at the configured interval. Set the schedule in `.env`:
 
-Set the schedule in the `backup` service's `command` in `compose.yaml`:
-
-| Option | Default | Meaning |
+| Variable | Default | Meaning |
 | --- | ---: | --- |
-| `--interval-hours` | `24` | Hours between backup runs (1–8760). |
-| `--retention-days` | `30` | Remove Trip-managed backup files older than this many days (1–3650). |
-| `--run-on-start` | `true` | Create a backup immediately when the sidecar starts. |
+| `BACKUP_INTERVAL_HOURS` | `24` | Hours between backups (1–8760). |
+| `BACKUP_RETENTION_DAYS` | `30` | Remove Trip's backup files older than this many days (1–3650). |
+| `BACKUP_RUN_ON_START` | `true` | Create a backup when the app starts. |
 
-Backups are written to the Compose `backups` volume as timestamped `trip-*.sqlite` files. Retention only deletes regular files matching that naming convention; unrelated files and directories are left alone. A new backup is integrity-checked before old backups are pruned.
+Backups are written to the `backups` volume as timestamped `trip-*.sqlite` files. Retention only deletes regular files matching that naming; other files are left alone. A new backup is integrity-checked before old backups are removed. *Admin settings › Backups* lists them and can make one now.
 
-Check the sidecar with:
-
-```sh
-docker compose logs backup
-docker compose ps backup
-```
-
-The backup volume is separate from the live database volume, but it is still on the same Docker host. It is not a substitute for off-host replication. Keep an independent copy of important backups until remote replication is configured.
-
-
-## Off-host replication with rclone
-
-An optional `remote-backup` Compose profile copies completed backup files to a remote supported by rclone. The remote service is disabled unless the profile is explicitly enabled. It mounts the local backup volume read-only and uses a separate, writable rclone configuration directory so rclone can refresh OAuth tokens. The host directory is not part of the backup volume.
-
-1. Create the configuration directory and make it readable/writable by UID 1000 (the sidecar user):
-
-   ```sh
-   mkdir -p rclone-config
-   sudo chown 1000:1000 rclone-config
-   chmod 700 rclone-config
-   ```
-
-2. Create an rclone remote named `trip-remote` using the pinned rclone image:
-
-   ```sh
-   docker run --rm -it --user 1000:1000 -v "$PWD/rclone-config:/config/rclone" rclone/rclone:1.76.1 config
-   ```
-
-   Configure the remote for your storage provider and protect the resulting `rclone-config/rclone.conf` file (for example, `chmod 600 rclone-config/rclone.conf`). It contains access credentials and is excluded from Git.
-
-3. Enable replication:
-
-   ```sh
-   docker compose --profile remote-backup up -d
-   docker compose logs -f backup-replication
-   ```
-
-The service copies files every hour to `trip-remote:trip-backups`. Change that destination in the Compose command if needed. It uses `rclone copy`, not `sync`, so it does not delete remote objects when local retention prunes old backups. Only final `trip-*.sqlite` files are copied; the local scheduler publishes each backup with an atomic rename after its integrity check succeeds.
-
-The remote profile has outbound network access. It runs as UID 1000 with a read-only root filesystem, drops Linux capabilities, mounts local backups read-only and mounts only the dedicated rclone configuration directory read-write so provider tokens can be refreshed. Remote credentials and provider-specific setup are user-managed. No live remote provider has been tested by this project.
+To keep backups in a folder on the host (for example one your own backup tool copies off the machine), replace `backups:/backups` in the compose file with a path such as `./backups:/backups`. The folder must be writable by the container's `node` user (UID 1000).

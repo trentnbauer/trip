@@ -4,7 +4,7 @@
 # Put the key it prints in .env as BOUNCER_KEY_trip, then run the first command again.
 services:
   app:
-    image: ${APP_IMAGE:-ghcr.io/trentnbauer/trip:latest}
+    image: ghcr.io/trentnbauer/trip:${TRIP_VER:-latest}
     init: true
     restart: unless-stopped
     stop_grace_period: 15s
@@ -13,21 +13,21 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     ports:
-      # This machine only by default. Keep sign-in on (AUTH_DISABLE=false) before using 0.0.0.0 (every interface).
-      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
+      # Reachable from other devices on your network. Sign-in is on unless AUTH_DISABLE=true.
+      - ${TRIP_PORT:-3000}:3000
     environment:
-      TZ: ${TZ:-Etc/UTC}
+      # Backups are made by the app on its own schedule (BACKUP_INTERVAL_HOURS). To keep them in a folder on
+      # this machine, replace "backups:/backups" below with a path such as "./backups:/backups".
       BACKUP_DIR: /backups
-      BACKUP_STATUS_DIR: /backup-status
-      # Routing uses the osrm service below unless you set your own servers.
-      OSRM_BASE_URL: ${OSRM_BASE_URL:-http://osrm:5000}
+      # Routing uses the osrm service below; set your own servers in Admin settings.
+      OSRM_BASE_URL: http://osrm:5000
       CROWDSEC_LAPI_URL: http://crowdsec:8080
       CROWDSEC_LOG_FILE: /crowdsec-logs/auth.log
       CROWDSEC_MACHINE_FILE: /crowdsec-logs/machine.json
     env_file:
       - path: .env
         required: false
-    # Same check as the image's, so it holds whatever image APP_IMAGE points at.
+    # Same check as the image's, so it holds whatever image TRIP_VER points at.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
@@ -37,47 +37,17 @@ services:
     volumes:
       - data:/data
       - backups:/backups
-      - backup-status:/backup-status:ro
       - crowdsec-logs:/crowdsec-logs
-
-  backup:
-    # Runs the same image as the app, sharing only its database and backup volumes.
-    image: ${APP_IMAGE:-ghcr.io/trentnbauer/trip:latest}
-    init: true
-    restart: unless-stopped
-    stop_grace_period: 15s
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    network_mode: none
-    command: ["node", "scripts/trip-db-scheduler.ts"]
-    environment:
-      TZ: ${TZ:-Etc/UTC}
-      DATA_DIR: /data
-      BACKUP_DIR: /backups
-      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
-    depends_on:
-      app:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "node", "-e", "process.kill(1,0)"]
-      interval: 1m
-      timeout: 5s
-      start_period: 10s
-      retries: 3
-    volumes:
-      - data:/data
-      - backups:/backups
 
   osrm:
     # Road routing for driving times, route lines and turn-by-turn. On first start it downloads OSRM_REGION
     # from Geofabrik and prepares it (Australia: about 1 GB to download, several GB of memory and up to an hour),
     # then answers on http://osrm:5000 inside the stack only. OSRM_REGION=off turns it off.
-    image: ${OSRM_IMAGE:-ghcr.io/project-osrm/osrm-backend:v6.0.0}
+    image: ghcr.io/project-osrm/osrm-backend:${OSRM_VER:-v6.0.0}
     init: true
+    env_file:
+      - path: .env
+        required: false
     restart: unless-stopped
     stop_grace_period: 15s
     read_only: true
@@ -119,48 +89,8 @@ services:
     volumes:
       - osrm:/data
 
-  backup-replication:
-    profiles: ["remote-backup"]
-    image: rclone/rclone:1.76.1
-    entrypoint: ["/bin/sh", "-c"]
-    command: >
-      while true; do
-        attempt="$(date -u +%Y-%m-%dT%H:%M:%SZ)";
-        last_success="$(sed -n 's/^lastSuccessAt=//p' /status/remote-copy-status 2>/dev/null || true)";
-        if rclone copy /backups trip-remote:trip-backups --config /config/rclone/rclone.conf --include "trip-*.sqlite" --log-level INFO; then
-          state=success; last_success="$$attempt"; echo "Remote backup copy completed";
-        else
-          state=failed; echo "Remote backup copy failed; retrying in one hour" >&2;
-        fi;
-        tmp=/status/remote-copy-status.tmp;
-        { printf 'status=%s\nlastAttemptAt=%s\n' "$$state" "$$attempt"; if [ -n "$$last_success" ]; then printf 'lastSuccessAt=%s\n' "$$last_success"; fi; } > "$$tmp";
-        mv "$$tmp" /status/remote-copy-status;
-        sleep 3600;
-      done
-    init: true
-    restart: unless-stopped
-    stop_grace_period: 15s
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    user: "1000:1000"
-    depends_on:
-      backup:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "kill -0 1"]
-      interval: 1m
-      timeout: 5s
-      start_period: 10s
-      retries: 3
-    volumes:
-      - backups:/backups:ro
-      - backup-status:/status
-      - ./rclone-config:/config/rclone
-
   crowdsec:
-    image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.2}
+    image: crowdsecurity/crowdsec:${CROWDSEC_VER:-v1.8.2}
     restart: unless-stopped
     # Trip puts its CrowdSec files in the shared volume at start. start.sh installs them, makes Trip a machine login, then starts CrowdSec.
     entrypoint: ["/bin/bash", "/var/log/trip/config/start.sh"]
@@ -186,7 +116,6 @@ services:
 volumes:
   data:
   backups:
-  backup-status:
   osrm:
   crowdsec-config:
   crowdsec-data:

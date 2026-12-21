@@ -77,16 +77,11 @@
       const status = await api('/api/admin/backups');
       if (sequence !== renderSequence || activeSection !== 'backups') return;
       const latest = status.latestBackup;
-      const remote = status.remoteCopy || { state: 'unknown' };
       setDot('backups', !!latest);
-      const remoteLabel = remote.state === 'success' ? tl('Successful') :
-        remote.state === 'failed' ? tl('Failed') : tl('No report yet');
-      const remoteClass = remote.state === 'success' ? 'on' : 'off';
       const backups = Array.isArray(status.backups) ? status.backups : [];
       body.innerHTML =
         '<section class="set-card">' +
-          '<div class="card-top"><h3>' + escapeHtml(tl('Backups')) + '</h3><span class="status-pill ' + remoteClass + '">' +
-            escapeHtml(tl('Remote copy: {status}', { status: remoteLabel })) + '</span></div>' +
+          '<div class="card-top"><h3>' + escapeHtml(tl('Backups')) + '</h3></div>' +
           '<p class="hint">' + escapeHtml(tl('Create and inspect local database backups. The scheduler and retention policy are configured through environment variables.')) + '</p>' +
           (notice ? '<p class="hint activity-notice" role="status">' + escapeHtml(notice) + '</p>' : '') +
           '<div class="admin-extra-grid">' +
@@ -98,12 +93,7 @@
               escapeHtml(tl('Every {hours} hours', { hours: status.intervalHours })) + '</span></div>' +
             '<div class="admin-extra-stat"><span class="label">' + escapeHtml(tl('Retention')) + '</span><strong>' +
               escapeHtml(tl('{days} days', { days: status.retentionDays })) + '</strong><span class="hint">' +
-              escapeHtml(tl('Older backups are pruned by the scheduler.')) + '</span></div>' +
-            '<div class="admin-extra-stat"><span class="label">' + escapeHtml(tl('Off-host copy')) + '</span><strong>' +
-              escapeHtml(remoteLabel) + '</strong><span class="hint">' +
-              escapeHtml(remote.lastAttemptAt ? tl('Last attempt: {time}', { time: dateLabel(remote.lastAttemptAt) }) : tl('No remote-copy report yet. Enable the optional remote-backup profile to report status.')) +
-              (remote.lastSuccessAt ? '<br>' + escapeHtml(tl('Last successful copy: {time}', { time: dateLabel(remote.lastSuccessAt) })) : '') +
-            '</span></div>' +
+              escapeHtml(tl('Older backups are removed automatically.')) + '</span></div>' +
           '</div>' +
           '<div class="person-actions"><button type="button" class="primary-button" id="backup-run">' + escapeHtml(tl('Create backup now')) +
             '</button><button type="button" class="pill-button" id="backup-refresh">' + escapeHtml(tl('Refresh')) + '</button></div>' +

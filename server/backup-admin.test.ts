@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,18 +10,15 @@ import { createBackupAdminService } from './backup-admin.ts';
 import { openActivityLogStore } from './activity-log.ts';
 import { openTripStore } from './trips/store.ts';
 
-test('reports backups and off-host copy state, and creates a manual backup', t => {
+test('reports backups and creates a manual backup', t => {
   const directory = mkdtempSync(join(tmpdir(), 'trip-backup-admin-'));
   const databasePath = join(directory, 'trips.sqlite');
   const backupDirectory = join(directory, 'backups');
-  const statusDirectory = join(directory, 'status');
-  mkdirSync(statusDirectory);
   const trips = openTripStore(databasePath);
   t.after(() => { trips.close(); rmSync(directory, { recursive: true, force: true }); });
-  const service = createBackupAdminService({ databasePath, backupDirectory, statusDirectory, intervalHours: 24, retentionDays: 30 });
+  const service = createBackupAdminService({ databasePath, backupDirectory, intervalHours: 24, retentionDays: 30 });
 
   assert.deepEqual(service.status().backups, []);
-  assert.equal(service.status().remoteCopy.state, 'unknown');
 
   const created = service.runNow();
   assert.match(created.createdBackup, /^trip-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite$/);
@@ -29,12 +26,6 @@ test('reports backups and off-host copy state, and creates a manual backup', t =
   assert.ok((created.latestBackup?.sizeBytes ?? 0) > 0);
   assert.ok(created.nextRunAt);
   assert.equal(service.status().backups.length, 1);
-
-  writeFileSync(join(statusDirectory, 'remote-copy-status'),
-    'status=success\nlastAttemptAt=2026-12-21T08:00:00.000Z\nlastSuccessAt=2026-12-21T08:00:00.000Z\n');
-  assert.deepEqual(service.status().remoteCopy, {
-    state: 'success', lastAttemptAt: '2026-12-21T08:00:00.000Z', lastSuccessAt: '2026-12-21T08:00:00.000Z',
-  });
 });
 
 test('backup admin routes require a signed-in administrator', async t => {
@@ -43,7 +34,7 @@ test('backup admin routes require a signed-in administrator', async t => {
   const trips = openTripStore(databasePath), activityLog = openActivityLogStore(databasePath);
   t.after(() => { activityLog.close(); trips.close(); rmSync(directory, { recursive: true, force: true }); });
   const service = createBackupAdminService({
-    databasePath, backupDirectory: join(directory, 'backups'), statusDirectory: join(directory, 'status'),
+    databasePath, backupDirectory: join(directory, 'backups'),
     intervalHours: 24, retentionDays: 30,
   });
   let role: 'admin' | 'member' = 'member';

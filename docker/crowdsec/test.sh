@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-image="${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.2}"
+image="crowdsecurity/crowdsec:${CROWDSEC_VER:-v1.8.2}"
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 dir="$(mktemp -d)"
 name="trip-crowdsec-test-$RANDOM"
