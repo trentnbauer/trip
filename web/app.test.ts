@@ -104,3 +104,11 @@ test('sign-in screen covers first setup, sign-in and setup codes, and a 401 brin
   assert.match(source, /\/api\/auth\/me/);
   assert.match(source, /\/api\/admin\/users/);
 });
+
+test('new trips pick places by search, with coordinates as a fallback, and get one day per date', () => {
+  assert.match(source, /function bindPlacePicker/);
+  assert.match(source, /placePickerHtml\('start'/);
+  assert.match(source, /data-pick-lat/);
+  assert.match(source, /addDays\(v\.startDate,i\)/);
+  assert.doesNotMatch(source, /label:'Start latitude',required:true,type:'number',step:'any',placeholder/);
+});
