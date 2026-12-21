@@ -10,7 +10,7 @@ The backend provides a verified SQLite backup utility and CLI. Docker Compose ru
 npm run db:backup -- /path/to/trips.sqlite /path/to/backups/trips-2027-01-01.sqlite
 ```
 
-The destination must not already exist. The backup is checked with SQLite's integrity check before the command succeeds.
+The destination must not already exist. The backup is checked with SQLite's integrity check before the command succeeds. Backup files are explicitly created with owner-only (`0600`) permissions, independent of the host's default umask.
 
 ## Restore a backup
 
