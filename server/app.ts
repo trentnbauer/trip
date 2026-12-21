@@ -32,12 +32,6 @@ export interface SecurityProtection {
   failure(ip: string): void;
 }
 
-export interface SecurityProtection {
-  ipOf(req: IncomingMessage): string;
-  blocked(ip: string): Promise<boolean>;
-  failure(ip: string): void;
-}
-
 export interface AppOptions {
   tripStore?: TripStore;
   providers?: ProviderApiOptions;
