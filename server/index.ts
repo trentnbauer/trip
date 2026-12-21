@@ -19,6 +19,7 @@ import { GarageClient } from './garage.ts';
 import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
 import { SecuritySignals } from './security-signals.ts';
+import { rateLimiter } from './rate-limit.ts';
 import { parseBackupSchedulerConfig } from './trips/backup-scheduler.ts';
 import { createBackupAdminService } from './backup-admin.ts';
 import { openActivityLogStore } from './activity-log.ts';
@@ -139,7 +140,7 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
   },
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired, blockWhenUnavailable: process.env.TURNSTILE_FAILURE_ACTION === 'block' } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, backupAdmin, activityLog, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, rateLimit: rateLimiter(Number.parseInt(process.env.RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, activityLog, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),

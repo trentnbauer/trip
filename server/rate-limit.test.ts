@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { rateLimiter } from './rate-limit.ts';
+
+test('limits each address per minute and resets after the window', () => {
+  const limiter = rateLimiter(2);
+  assert.deepEqual([1, 2, 3].map(() => limiter.over('203.0.113.9', 0)), [false, false, true]);
+  assert.equal(limiter.over('203.0.113.10', 0), false);
+  assert.equal(limiter.over('203.0.113.9', 60_000), false);
+});
+
+test('never limits loopback, and 0 turns the limit off', () => {
+  const limiter = rateLimiter(1);
+  for (let i = 0; i < 5; i++) assert.equal(limiter.over('127.0.0.1', 0), false);
+  const off = rateLimiter(0);
+  for (let i = 0; i < 5; i++) assert.equal(off.over('203.0.113.9', 0), false);
+});
+
+test('forgets the oldest address once the table is full', () => {
+  const limiter = rateLimiter(1, 2);
+  limiter.over('203.0.113.1', 0); limiter.over('203.0.113.2', 0); limiter.over('203.0.113.3', 0);
+  assert.equal(limiter.over('203.0.113.1', 0), false);
+});

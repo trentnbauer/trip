@@ -14,6 +14,7 @@ export const ENV_ONLY: ReadonlyArray<{ key: string; secret?: boolean }> = [
   { key: 'CROWDSEC_DISABLE' }, { key: 'CROWDSEC_LAPI_URL' }, { key: 'BOUNCER_KEY_trip', secret: true },
   { key: 'CROWDSEC_TRUSTED_PROXIES' }, { key: 'CROWDSEC_FAILURE_ACTION' }, { key: 'CROWDSEC_LOG_FILE' },
   { key: 'CROWDSEC_MACHINE_FILE' }, { key: 'CROWDSEC_MACHINE_ID' }, { key: 'CROWDSEC_MACHINE_PASSWORD', secret: true },
+  { key: 'RATE_LIMIT_PER_MINUTE' },
   { key: 'FAIL2BAN_DISABLE' }, { key: 'FAIL2BAN_DIR' },
   { key: 'TURNSTILE_SITE_KEY' }, { key: 'TURNSTILE_SECRET_KEY', secret: true }, { key: 'TURNSTILE_FAILURE_ACTION' }, { key: 'TURNSTILE_DISABLE' },
 ];

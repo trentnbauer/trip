@@ -27,6 +27,8 @@ services:
       # Cloudflare Turnstile (keys go in .env). pass lets sign-in through when Cloudflare can't be reached; true turns it off.
       TURNSTILE_FAILURE_ACTION: ${TURNSTILE_FAILURE_ACTION:-pass}
       TURNSTILE_DISABLE: ${TURNSTILE_DISABLE:-false}
+      # Requests one address may make a minute before it gets "Too many requests"; 0 turns the limit off.
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
       BACKUP_DIR: /backups
       BACKUP_STATUS_DIR: /backup-status
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
