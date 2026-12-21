@@ -18,6 +18,8 @@ import { GarageClient } from './garage.ts';
 import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
 import { SecuritySignals } from './security-signals.ts';
+import { parseBackupSchedulerConfig } from './trips/backup-scheduler.ts';
+import { createBackupAdminService } from './backup-admin.ts';
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
@@ -28,6 +30,14 @@ const completionStore = openTripCompletionStore(databasePath);
 const photoStore = openTripPhotoStore(databasePath);
 const trackStore = openTripTrackStore(databasePath);
 const garageVehicleStore = openTripGarageVehicleStore(databasePath);
+const backupConfig = parseBackupSchedulerConfig([
+  '--interval-hours=' + (process.env.BACKUP_INTERVAL_HOURS || '24'),
+  '--retention-days=' + (process.env.BACKUP_RETENTION_DAYS || '30'),
+  '--run-on-start=' + (process.env.BACKUP_RUN_ON_START || 'true'),
+], process.env);
+const backupAdmin = createBackupAdminService({ databasePath, backupDirectory: backupConfig.backupDirectory,
+  statusDirectory: process.env.BACKUP_STATUS_DIR || '/backup-status', intervalHours: backupConfig.intervalHours,
+  retentionDays: backupConfig.retentionDays });
 const settings = new SettingsService(tripStore, process.env, createSecretBox());
 const tunnel = new TunnelManager(() => settings.effective(), host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
 const garage = new GarageClient(() => ({ baseUrl: settings.effective().GARAGE_BASE_URL, apiKey: settings.effective().GARAGE_API_KEY }));
@@ -120,7 +130,7 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
   clientAddress: security.ipOf, onFailure: security.failure,
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired, blockWhenUnavailable: process.env.TURNSTILE_FAILURE_ACTION === 'block' } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, backupAdmin, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),

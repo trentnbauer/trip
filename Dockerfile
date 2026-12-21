@@ -12,9 +12,9 @@ COPY docker/crowdsec ./docker/crowdsec
 COPY scripts/trip-db-scheduler.ts ./scripts/trip-db-scheduler.ts
 COPY web ./web
 # The app runs as the unprivileged "node" user, so it must own the data folders (a fresh named volume copies this ownership).
-RUN mkdir -p /data /backups && chown node:node /data /backups && chmod 0700 /backups
+RUN mkdir -p /data /backups /backup-status && chown node:node /data /backups /backup-status && chmod 0700 /backups
 ARG VERSION=dev
-ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0 DATA_DIR=/data BACKUP_DIR=/backups APP_VERSION=$VERSION
+ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0 DATA_DIR=/data BACKUP_DIR=/backups BACKUP_STATUS_DIR=/backup-status APP_VERSION=$VERSION
 USER node
 EXPOSE 3000
 VOLUME ["/data", "/backups"]

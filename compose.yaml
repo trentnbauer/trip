@@ -27,6 +27,11 @@ services:
       # Cloudflare Turnstile (keys go in .env). pass lets sign-in through when Cloudflare can't be reached; true turns it off.
       TURNSTILE_FAILURE_ACTION: ${TURNSTILE_FAILURE_ACTION:-pass}
       TURNSTILE_DISABLE: ${TURNSTILE_DISABLE:-false}
+      BACKUP_DIR: /backups
+      BACKUP_STATUS_DIR: /backup-status
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
     env_file:
       - path: .env
         required: false
@@ -41,6 +46,7 @@ services:
     volumes:
       - data:/data
       - backups:/backups
+      - backup-status:/backup-status:ro
 
   backup:
     # Runs the same release image as the app, sharing only its database and backup volumes.
@@ -54,11 +60,14 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     network_mode: none
-    command: ["node", "scripts/trip-db-scheduler.ts", "--interval-hours=24", "--retention-days=30", "--run-on-start=true"]
+    command: ["node", "scripts/trip-db-scheduler.ts"]
     environment:
       TZ: ${TZ:-Etc/UTC}
       DATA_DIR: /data
       BACKUP_DIR: /backups
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
     depends_on:
       app:
         condition: service_healthy
@@ -78,11 +87,16 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command: >
       while true; do
+        attempt="$(date -u +%Y-%m-%dT%H:%M:%SZ)";
+        last_success="$(sed -n 's/^lastSuccessAt=//p' /status/remote-copy-status 2>/dev/null || true)";
         if rclone copy /backups trip-remote:trip-backups --config /config/rclone/rclone.conf --include "trip-*.sqlite" --log-level INFO; then
-          echo "Remote backup copy completed";
+          state=success; last_success="$$attempt"; echo "Remote backup copy completed";
         else
-          echo "Remote backup copy failed; retrying in one hour" >&2;
+          state=failed; echo "Remote backup copy failed; retrying in one hour" >&2;
         fi;
+        tmp=/status/remote-copy-status.tmp;
+        { printf 'status=%s\nlastAttemptAt=%s\n' "$$state" "$$attempt"; if [ -n "$$last_success" ]; then printf 'lastSuccessAt=%s\n' "$$last_success"; fi; } > "$$tmp";
+        mv "$$tmp" /status/remote-copy-status;
         sleep 3600;
       done
     init: true
@@ -104,8 +118,10 @@ services:
       retries: 3
     volumes:
       - backups:/backups:ro
+      - backup-status:/status
       - ./rclone-config:/config/rclone
 
 volumes:
   data:
   backups:
+  backup-status:
