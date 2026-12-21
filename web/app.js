@@ -563,7 +563,7 @@ function savePref(key,value){prefs[key]=value;try{localStorage.setItem('trip-pre
 // Sign-in (server/auth.ts). setup: the first admin, with the code from the log; claim: a new person, with the code an admin gave them.
 const me={user:null,authDisabled:false};
 const AUTH_MODES={
-  setup:{title:'Create the admin account',hint:'Nobody has an account on this server yet. The setup code is printed in trip\'s log when it starts.',submit:'Create account',fields:[['name','Your name','text','username'],['setupCode','Setup code','text','one-time-code'],['newPassword','Password (at least 10 characters)','password','new-password']]},
+  setup:{title:'Create the admin account',hint:'Nobody has an account on this server yet. You will be its admin.',submit:'Create account',fields:[['name','Your name','text','username'],['newPassword','Password (at least 10 characters)','password','new-password']]},
   login:{title:'Sign in',hint:'',submit:'Sign in',fields:[['name','Name','text','username'],['password','Password','password','current-password']],other:['claim','I have a setup code']},
   claim:{title:'Set up your account',hint:'Use the name and the setup code an admin gave you, then choose your password.',submit:'Set password and sign in',fields:[['name','Name','text','username'],['setupCode','Setup code','text','one-time-code'],['newPassword','New password (at least 10 characters)','password','new-password']],other:['login','I already have a password']},
 };

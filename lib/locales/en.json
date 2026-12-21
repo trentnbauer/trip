@@ -647,7 +647,6 @@
  "That API key no longer exists.": "That API key no longer exists.",
  "That name and password don’t match.": "That name and password don’t match.",
  "That setup code doesn’t match or has expired. Ask an admin for a new one.": "That setup code doesn’t match or has expired. Ask an admin for a new one.",
- "That setup code doesn’t match. Use the one in trip’s log.": "That setup code doesn’t match. Use the one in trip’s log.",
  "The AI provider did not return any itinerary days.": "The AI provider did not return any itinerary days.",
  "The CrowdSec decision will be removed from this engine.": "The CrowdSec decision will be removed from this engine.",
  "The bouncer can reach the engine.": "The bouncer can reach the engine.",
