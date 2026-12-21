@@ -97,6 +97,10 @@ try {
 
   let version = 'dev';
   try { version = execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
+  // What's new: the releases as GitHub lists them when the demo is built, shown as running the latest tag.
+  const releases = await keep('/api/releases');
+  releases.current = version.replace(/^v/, '');
+  releases.releases = [];
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'demo'), { recursive: true });

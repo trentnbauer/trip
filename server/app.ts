@@ -38,6 +38,7 @@ import type { ActivityEventInput, ActivityLogStore } from './activity-log.ts';
 import type { Auth } from './auth.ts';
 import { handleSecurityAdminApi, type SecurityAdminService } from './security-api.ts';
 import { handleTunnelAdminApi, type TunnelAdminService } from './tunnel-api.ts';
+import type { ReleasesInfo } from './releases.ts';
 import { handleGarageAdminApi, handleGarageVehiclesApi, type GarageAdminService } from './garage-api.ts';
 
 // The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
@@ -77,6 +78,8 @@ export interface AppOptions {
   tunnelAdmin?: TunnelAdminService;
   garageAdmin?: GarageAdminService;
   backupAdmin?: BackupAdminService;
+  /** What's new: this version and Trip's recent GitHub releases. */
+  releases?: (current: string) => Promise<ReleasesInfo>;
   activityLog?: ActivityLogStore;
 }
 
@@ -192,6 +195,12 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTunnelAdminApi(req, res, options.tunnelAdmin, (request, keys) => logActivity(request, {
     type: 'settings_changed', summary: 'Updated tunnel settings: ' + keys.join(', '), metadata: { keys },
   }))) return;
+  if (path === '/api/releases' && req.method === 'GET') {
+    // Behind sign-in (auth.handle above); without a releases source the version alone is still shown.
+    const info = options.releases ? await options.releases(version) : { current: version, releases: [], all: [], source: 'none' };
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(info));
+    return;
+  }
   if (await handleGarageAdminApi(req, res, options.garageAdmin)) return;
   if (await handleGarageVehiclesApi(req, res, options.garageAdmin)) return;
   if (await handleEnvExportApi(req, res, options.settings, options.auth)) return;
