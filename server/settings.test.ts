@@ -153,3 +153,25 @@ test('Garage API key is encrypted, write-only, and cleared when its address chan
     assert.equal(service.views().find(v => v.key === 'GARAGE_API_KEY')!.set, false);
   } finally { done(); }
 });
+
+test('map settings take several servers, each checked, saved in order and each tested', async () => {
+  const { service, done } = setup();
+  try {
+    service.save({ OSRM_BASE_URL: ' https://one.example.org\nhttps://two.example.org , https://three.example.org ' });
+    assert.equal(service.effective().OSRM_BASE_URL, 'https://one.example.org,https://two.example.org,https://three.example.org');
+    assert.ok(service.providers.routing);
+    assert.throws(() => service.save({ OSRM_BASE_URL: 'https://ok.example.org, ftp://bad.example.org' }), /http or https/);
+    assert.throws(() => service.save({ OVERPASS_ENDPOINT: Array.from({ length: 6 }, (_, i) => `https://s${i}.example.org`).join(',') }), /up to 5/);
+    assert.equal(service.effective().OSRM_BASE_URL, 'https://one.example.org,https://two.example.org,https://three.example.org');
+    // Two local servers: one answering, one not listening.
+    const up = createServer((_req, res) => res.writeHead(204).end()).listen(0, '127.0.0.1');
+    await new Promise<void>(r => up.once('listening', r));
+    const port = (up.address() as { port: number }).port;
+    try {
+      service.save({ OSRM_BASE_URL: `http://127.0.0.1:${port},http://127.0.0.1:1` });
+      const result = await service.test('OSRM_BASE_URL');
+      assert.equal(result.ok, true);
+      assert.deepEqual(result.servers?.map(s => s.ok), [true, false]);
+    } finally { up.close(); }
+  } finally { done(); }
+});

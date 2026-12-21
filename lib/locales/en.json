@@ -134,5 +134,6 @@
  "{key} is set by the environment, which wins on restart.": "{key} is set by the environment, which wins on restart.",
  "{key} is too long.": "{key} is too long.",
  "{key} must be an http or https address.": "{key} must be an http or https address.",
- "{key} must be text.": "{key} must be text."
+ "{key} must be text.": "{key} must be text.",
+ "{key} takes up to {max} servers.": "{key} takes up to {max} servers."
 }

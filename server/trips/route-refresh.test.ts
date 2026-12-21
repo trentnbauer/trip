@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { openTripStore } from './store.ts';
 import { refreshDayRouteLegs, straightLineMetres, STRAIGHT_LINE } from './route-refresh.ts';
-import type { RoutingProvider } from '../providers/contracts.ts';
+import { UnsupportedProviderCapabilityError, type RoutingProvider } from '../providers/contracts.ts';
 
 function setup(endLocation?: { label: string; latitude: number; longitude: number }) {
   const dir = mkdtempSync(join(tmpdir(), 'trip-route-refresh-'));
@@ -71,4 +71,24 @@ test('POST …/route-legs/refresh recalculates over HTTP', async () => {
     assert.equal((await res.json()).routeLegs.length, 1);
     assert.equal((await fetch(url)).status, 405);
   } finally { server.close(); done(); }
+});
+
+test('a routing server that cannot promise toll or surface rules still draws the road route', async () => {
+  const { store, trip, day1, stop, done } = setup();
+  try {
+    store.addStopToDay(day1.id, stop('A', -37.7, 144.8).id, 1);
+    const asked: unknown[] = [];
+    const routing: RoutingProvider = {
+      async route(from, _to, options) {
+        asked.push(options);
+        if (options.avoidTolls || options.roadSurface !== 'any') throw new UnsupportedProviderCapabilityError('cannot guarantee');
+        const calculatedAt = new Date().toISOString();
+        return { data: { fromLocation: from, toLocation: _to, distanceMetres: 15000, durationSeconds: 900, provider: 'osrm', calculatedAt }, metadata: { provider: 'osrm', retrievedAt: calculatedAt } } as any;
+      },
+    };
+    const result = await refreshDayRouteLegs(store, trip.id, day1.id, routing);
+    assert.equal(result.routeLegs[0].provider, 'osrm');
+    assert.equal(result.fallback, 0);
+    assert.deepEqual(asked, [{ avoidTolls: true, roadSurface: 'any' }, { avoidTolls: false, roadSurface: 'any' }]);
+  } finally { done(); }
 });

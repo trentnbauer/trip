@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
 import { tl, tlog, tx } from '../lib/i18n.ts';
-import { createProvidersFromEnv, type ProviderEnvironment } from './providers/config.ts';
+import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
 
 /** Admin settings, named by the environment variable that sets each one. */
@@ -27,6 +27,9 @@ export const SETTINGS = [
   { key: 'GARAGE_BASE_URL', section: 'garage', url: true, secret: false },
   { key: 'GARAGE_API_KEY', section: 'garage', url: false, secret: true },
 ] as const;
+/** Settings that take several servers, tried in order. */
+export const MULTI_SERVER_KEYS: ReadonlySet<string> = new Set(['NOMINATIM_BASE_URL', 'OVERPASS_ENDPOINT', 'OSRM_BASE_URL']);
+const MAX_SERVERS = 5;
 /** Stored next to the settings but never set from the environment or the settings form. */
 const ENV_EXPORT_SWITCH = 'ENV_EXPORT_SWITCHED_ON';
 export type SettingKey = typeof SETTINGS[number]['key'];
@@ -151,7 +154,12 @@ export class SettingsService {
       if (!def || !view) throw new RangeError(tx('Unknown setting {key}.', { key }));
       if (view.locked) throw new RangeError(tx('{key} is set by the environment, which wins on restart.', { key }));
       if (raw !== null && typeof raw !== 'string') throw new RangeError(tx('{key} must be text.', { key }));
-      const value = typeof raw === 'string' ? raw.trim() : '';
+      let value = typeof raw === 'string' ? raw.trim() : '';
+      if (MULTI_SERVER_KEYS.has(key)) {
+        const servers = splitServers(value);
+        if (servers.length > MAX_SERVERS) throw new RangeError(tx('{key} takes up to {max} servers.', { key, max: MAX_SERVERS }));
+        value = servers.join(',');
+      }
       const max = key === 'TUNNEL_TOKEN' || key === 'CLOUDFLARE_API_TOKEN' ? 4096 : key === 'ACCESS_EMAILS' ? 2048 : 500;
       if (value.length > max) throw new RangeError(tx('{key} is too long.', { key }));
       if (value && key === 'APP_HOSTNAME') {
@@ -161,9 +169,9 @@ export class SettingsService {
           throw new RangeError(tx('APP_HOSTNAME must be a public hostname such as trip.example.com.'));
         }
       }
-      if (value && def.url) {
+      for (const one of value && def.url ? (MULTI_SERVER_KEYS.has(key) ? value.split(',') : [value]) : []) {
         let url: URL | undefined;
-        try { url = new URL(value); } catch { /* reported below */ }
+        try { url = new URL(one); } catch { /* reported below */ }
         if (!url || !['http:', 'https:'].includes(url.protocol)) throw new RangeError(tx('{key} must be an http or https address.', { key }));
         if (key === 'GARAGE_BASE_URL' && (url.username || url.password || url.search || url.hash)) {
           throw new RangeError('GARAGE_BASE_URL must not contain credentials, a query or a fragment.');
@@ -181,11 +189,18 @@ export class SettingsService {
     this.reload();
   }
 
-  /** Asks the configured address for any HTTP answer, to show whether it is reachable. */
-  async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string }> {
+  /** Asks each configured address for any HTTP answer, to show whether it is reachable. Answers for the first, with every server listed. */
+  async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string; servers?: Array<{ url: string; ok: boolean; status?: number; ms: number; error?: string }> }> {
     const def = byKey.get(key);
-    const url = def?.url ? resolveSettings(this.env, this.store.listAppSettings(), this.box).effective[key] : undefined;
-    if (!url) throw new RangeError(tx('{key} is not set.', { key }));
+    const value = def?.url ? resolveSettings(this.env, this.store.listAppSettings(), this.box).effective[key] : undefined;
+    if (!value) throw new RangeError(tx('{key} is not set.', { key }));
+    if (!MULTI_SERVER_KEYS.has(key)) return this.testOne(value);
+    const servers = await Promise.all(splitServers(value).map(async url => ({ url, ...await this.testOne(url) })));
+    const { url: _url, ...first } = servers[0];
+    return { ...first, servers };
+  }
+
+  private async testOne(url: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string }> {
     const started = Date.now();
     try {
       const response = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': this.views().find(v => v.key === 'PROVIDER_USER_AGENT')?.value || 'trip' } });
