@@ -164,7 +164,7 @@ test('failed login, setup-code and claim attempts are sent to the intrusion-prev
     const added = await call('/api/admin/users', { body: { name: 'Bob' }, cookie: adminCookie });
     assert.equal((await call('/api/auth/claim', { body: { name: 'Bob', setupCode: 'WRONGCODE', newPassword: pw('b') } })).status, 401);
     assert.equal(failures.length, 3);
-    assert.ok(failures.every(ip => ip === '127.0.0.1'));
+    assert.ok(failures.every(ip => ip === '127.0.0.1' || ip === '::ffff:127.0.0.1'));
     assert.equal(added.status, 201);
   } finally { done(); }
 });
