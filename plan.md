@@ -49,7 +49,8 @@ Make a saved trip useful in the car, on a phone.
 - [ ] **Today view on phones** *(suggested)*: the current day only, the next stop, "leave by" time, one tap to navigate, Mark visited. If you are running late, later stops show their new times.
 - [ ] **Offline trip** *(suggested)*: the current trip's itinerary and the map tiles along its route kept on the phone, for places with no signal. Only for the signed-in person, and cleared on sign-out.
 - [ ] **Weather per day** *(suggested)*: forecast at each day's stops from a free provider (Open-Meteo, no key), with a warning for rain at outdoor or photography stops. Off when no provider is set.
-- [ ] **Sunrise, sunset and golden hour** *(suggested)*: worked out locally from a stop's position and date, shown on photography stops and used by AI ideas when it times them. No provider needed.
+- [x] **Sunrise, sunset and golden hour**: worked out locally from a stop's position and its day's date, shown as *Light* in a photography stop's details. No provider needed.
+- [ ] **AI ideas use the light** *(suggested)*: time photography stops for golden hour when AI ideas plans a day.
 - [ ] **Fuel range check** *(suggested)*: warn about legs longer than the car's range, or long stretches with no fuel stop nearby. Range is entered by hand, or comes from Garage in Phase 4.
 
 ### Phase 3 — After the trip: journal, photos and looking back
