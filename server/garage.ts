@@ -6,7 +6,12 @@ export class GarageError extends Error {
 
 /** Read-only Garage API client. It never exposes or logs the bearer key. */
 export class GarageClient {
-  constructor(private readonly config: () => GarageConfig, private readonly request = fetch) {}
+  private readonly config: () => GarageConfig;
+  private readonly request: typeof fetch;
+  constructor(config: () => GarageConfig, request: typeof fetch = fetch) {
+    this.config = config;
+    this.request = request;
+  }
 
   private endpoint(path: string): { url: string; key: string } {
     const { baseUrl, apiKey } = this.config();
