@@ -66,6 +66,14 @@ try {
   await page.locator('#theme-button').click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await capture('planner-dark');
+  await page.locator('#export-button').click();
+  await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Export itinerary');
+  await capture('export-drawer-dark');
+  await closeDrawer();
+  await page.locator('#checklist-button').click();
+  await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Checklist');
+  await capture('checklist-drawer-dark');
+  await closeDrawer();
   await page.locator('#theme-button').click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
 
