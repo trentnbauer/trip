@@ -239,3 +239,11 @@ test('sunrise, sunset and golden hour are worked out locally for a date and plac
   assert.equal(sunCrossing('2026-06-21', 78.2, 15.6, -0.833), null, 'midnight sun in Svalbard');
   assert.match(source, /stop\.category==='photography'&&day\.date&&sunTimes/);
 });
+
+test('a recorded GPX track can be uploaded, drawn on the map and removed', () => {
+  assert.match(html, /id="track-button"/);
+  assert.match(source, /method:'POST',body:file,headers:\{'content-type':'application\/gpx\+xml'\}/);
+  assert.match(source, /getElementsByTagName\('trkpt'\)/);
+  assert.match(source, /className:'track-line'/);
+  assert.match(source, /data-remove-track/);
+});

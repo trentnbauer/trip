@@ -1,6 +1,6 @@
 const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key] ?? '');
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' };
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
@@ -25,7 +25,7 @@ function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===d
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);render();fitRoute(); }
+async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];render();fitRoute();loadTracks().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
@@ -170,6 +170,7 @@ function renderSidebar(){
 function renderMap(){
   if(!state.map||!state.layers)return;
   state.layers.clearLayers();state.markers.clear();
+  for(const t of state.tracks)if(t.points.length>1)L.polyline(t.points,{className:'track-line',weight:4,opacity:.9}).bindTooltip(esc(tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)}))).addTo(state.layers);
   const drawLine=(points,day,dashed=false)=>{
     if(!points||points.length<2)return;
     const style={color:colour(day),weight:dashed?3:4,opacity:dashed?.45:.8,className:'route-line'};
@@ -824,6 +825,26 @@ async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div clas
   document.querySelectorAll('[data-check-id]').forEach(box=>box.addEventListener('change',()=>api(base+'/'+encodeURIComponent(box.dataset.checkId),json('PATCH',{completed:box.checked})).then(openChecklist).catch(err=>toast(err.message))));
   document.querySelectorAll('[data-remove-check]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove checklist item?',tl('This removes the item from the checklist. It can\'t be undone.'))))return;await api(base+'/'+encodeURIComponent(b.dataset.removeCheck),{method:'DELETE'});await openChecklist();}catch(err){toast(err.message);}}));
 }
+// Recorded tracks (GPX). The server keeps the file; the browser reads its points to draw the driven line.
+function gpxPoints(text){
+  const pts=[...new DOMParser().parseFromString(text,'application/xml').getElementsByTagName('trkpt')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b));
+  const step=Math.ceil(pts.length/2000)||1;return pts.filter((_,i)=>i%step===0||i===pts.length-1);
+}
+const trackBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/track';
+async function loadTracks(){
+  const id=state.trip?.id,list=await api(trackBase());
+  const tracks=await Promise.all((list||[]).map(async t=>({...t,points:gpxPoints(await (await api(trackBase()+'/'+encodeURIComponent(t.id)+'/original')).text())})));
+  if(state.trip?.id!==id)return;state.tracks=tracks;renderMap();
+}
+async function openTracks(){
+  if(!state.trip){showDrawer(tl('Track'),'<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
+  const list=await api(trackBase());
+  const row=t=>'<div class="history-item"><strong>'+esc(t.startedAt?fmtDate(t.startedAt.slice(0,10)):tl('Uploaded {date}',{date:fmtDate(t.uploadedAt.slice(0,10))}))+'</strong><p>'+esc([fmtDist(t.distanceMetres),t.durationSeconds?fmtMinutes(t.durationSeconds):null,tl('{n} points',{n:t.pointCount})].filter(Boolean).join(' · '))+'</p><div class="stop-actions"><a class="mini-button" href="'+esc(trackBase()+'/'+encodeURIComponent(t.id)+'/original')+'" download>'+esc(tl('Download GPX'))+'</a><button class="mini-button danger" data-remove-track="'+esc(t.id)+'">'+esc(tl('Remove'))+'</button></div></div>';
+  showDrawer(tl('Track'),(list.length?list.map(row).join(''):'<div class="empty-state">'+esc(tl('No recorded track yet. Upload a GPX file from your phone, car or GPS to see the road you actually drove next to the plan.'))+'</div>'),
+    '<form id="track-form" class="search-row"><input id="track-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" required aria-label="'+esc(tl('GPX file'))+'"><button class="primary-button">'+esc(tl('Upload'))+'</button></form>');
+  $('track-form').addEventListener('submit',async e=>{e.preventDefault();const file=$('track-file').files[0];if(!file)return;try{await api(trackBase(),{method:'POST',body:file,headers:{'content-type':'application/gpx+xml'}});toast(tl('Track uploaded.'));await loadTracks();await openTracks();}catch(err){toast(err.message);}});
+  document.querySelectorAll('[data-remove-track]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove track?',tl('This removes the uploaded GPX file from the trip. It can\'t be undone.'))))return;await api(trackBase()+'/'+encodeURIComponent(b.dataset.removeTrack),{method:'DELETE'});await loadTracks();await openTracks();}catch(err){toast(err.message);}}));
+}
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">The map library could not be loaded. Check your network connection.</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
@@ -839,6 +860,7 @@ $('ai-button').addEventListener('click',openAi);
 $('trip-settings').addEventListener('click',openTripSettings);
 $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',openFuelEstimate);
+$('track-button').addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));
 $('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
 $('close-drawer').addEventListener('click',()=>$('drawer').classList.add('hidden'));
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
