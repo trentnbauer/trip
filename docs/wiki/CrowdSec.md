@@ -35,4 +35,6 @@ Set `CROWDSEC_TRUSTED_PROXIES` to exact comma-separated IP addresses of reverse 
 
 Trip exposes a unified, read-only recent activity feed at `GET /api/admin/security/activity`. It reads the app's own auth-event log, validates each JSONL record, ignores partial or malformed lines, and returns up to 200 events newest first. The same endpoint returns Fail2Ban activity when Fail2Ban is the active provider. The endpoint is part of the admin API and requires an authenticated admin session.
 
+A normalized provider health summary is available at `GET /api/admin/security/health`. It reports provider enablement, engine reachability, CrowdSec machine authentication, auth-log ingestion (`fresh`, `stale`, `no_events`, or `not_configured`), the latest event timestamp, active ban count, and machine-readable degradation reasons. Ingestion is marked stale when the latest recorded auth event is older than 24 hours; this is an activity signal, not proof that the log collector itself is stopped.
+
 The initial Trip integration covers failed sign-ins and enforcement of CrowdSec ban decisions. Garage's CAPTCHA challenge flow, request-flood and scanner detection are not yet ported.
