@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createHandler, version } from './app.ts';
 import { openTripStore } from './trips/store.ts';
 import { openJournalStore } from './trips/journal-store.ts';
+import { openTripCostStore } from './trips/costs.ts';
 import { openTripCompletionStore } from './trips/completion-store.ts';
 import { openTripPhotoStore } from './trips/photo-store.ts';
 import { openTripTrackStore } from './trips/track-store.ts';
@@ -28,6 +29,7 @@ const databasePath = join(process.env.DATA_DIR || resolve('data'), 'trips.sqlite
 const tripStore = openTripStore(databasePath);
 const activityLog = openActivityLogStore(databasePath);
 const journalStore = openJournalStore(databasePath);
+const costStore = openTripCostStore(databasePath);
 const completionStore = openTripCompletionStore(databasePath);
 const photoStore = openTripPhotoStore(databasePath);
 const trackStore = openTripTrackStore(databasePath);
@@ -137,7 +139,7 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
   },
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired, blockWhenUnavailable: process.env.TURNSTILE_FAILURE_ACTION === 'block' } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, backupAdmin, activityLog, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, backupAdmin, activityLog, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),
@@ -151,6 +153,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() =
   photoStore.close();
   completionStore.close();
   journalStore.close();
+  costStore.close();
   tripStore.close();
   process.exit(0);
 }));
