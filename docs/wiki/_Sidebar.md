@@ -14,6 +14,8 @@
 - [Progress API](Progress-API)
 - [Settings](Settings)
 - [Admin settings](Admin-settings)
+- [CrowdSec](CrowdSec)
+- [Fail2Ban](Fail2Ban)
 - [Environment variables](Environment-variables)
 - [Versions and releases](Versions-and-releases)
 - [Translating](Translating)
