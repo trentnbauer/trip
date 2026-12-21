@@ -15,7 +15,7 @@ try {
     const heading = document.querySelector('#trip-heading')?.textContent?.trim() || '';
     return heading.length > 0 && heading !== 'Your trips';
   });
-  await page.waitForSelector('#trip-menu');
+  await page.waitForSelector('#trip-menu', { state: 'attached' });
   await page.waitForTimeout(900);
 
   const capture = (name) => page.screenshot({
