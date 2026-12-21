@@ -20,11 +20,11 @@ What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-don
 
 - [x] **Env file export** (TEMPLATE.md §3): Admin › Env file, admins only, lists every variable the running config produces with its status (secret values never shown) and downloads `trip.env` with the secrets. Off until an admin turns it on within 5 minutes of signing in; refused while `AUTH_DISABLE` is on; `ALLOW_ENV_EXPORT=false` locks it off and the file contains that line.
 - [x] **Pages demo**: the real web app on GitHub Pages, its API answered in the browser from sample trips (`scripts/build-demo.ts` seeds the real server and records its answers; `web/demo/api.js` serves them). Stops, visits, routes, the checklist and starting or finishing a trip change in memory until a reload; sign-in, new trips, settings, exports and AI say they are switched off. `web/demo/api.test.ts` fails when the app calls a route the demo doesn't know. Published by `demo-pages.yml` on changes to main and daily.
-- [ ] **README screenshots** in `docs/screenshots/`, taken from the demo: dashboard, planner, stop details, a finished trip.
+- [x] **README screenshots** in `docs/screenshots/`, captured from the published demo: dashboard, planner, stop details, finished trip, both themes, phone width, export and checklist drawers (PR #188).
 - [ ] **Cloudflare Tunnel real-service test** in CI. The code is merged (PR #126); AGENTS.md counts a security integration as done only once the real loop is tested.
 - [x] **Admin › Backups** section: latest/recent backups, next run, retention, off-host copy status and "Back up now" (PR #181).
 - [x] **Admin › Activity log**: latest 100 sign-ins, account changes, setting changes, IP bans and backup events (PR #181).
-- [ ] **Close issue #111** (restyle and settings). Done in PRs #112 and #113; what is left of it is above and in DESIGN.md. The Light / Dark / System switch is in.
+- [x] **Close issue #111** (restyle and settings). Planner restyle and personal Settings (PR #112), Maps & places / AI ideas (PR #113), Security / Tunnel / People / Env file (PR #113 and follow-ups), Backups and Activity log (PR #181), and published-demo screenshots for both themes, phone width, export and checklist drawers (PR #188).
 - [ ] **Text that skips `tl()`** *(suggested)*: a pass over `web/app.js` for strings shown without `tl()` (for example the Turnstile load error), so translation is complete.
 - [ ] **Wiki catch-up** once the basics settle (skipped for now at the owner's request): sign-in, trip lifecycle, stop details, Turnstile, Tunnel.
 
