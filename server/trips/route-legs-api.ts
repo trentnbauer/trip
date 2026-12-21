@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { TripStore } from './store.ts';
 import { parseRouteLegsReplace } from './route-leg-validation.ts';
+import { refreshDayRouteLegs } from './route-refresh.ts';
+import type { RoutingProvider } from '../providers/contracts.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -54,11 +56,13 @@ export async function handleTripRouteLegApi(
   req: IncomingMessage,
   res: ServerResponse,
   store?: TripStore,
+  providers?: { routing?: RoutingProvider },
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
-  if (parts.length !== 4 || parts[1] !== 'days' || parts[3] !== 'route-legs') return false;
+  const refresh = parts.length === 5 && parts[4] === 'refresh';
+  if ((parts.length !== 4 && !refresh) || parts[1] !== 'days' || parts[3] !== 'route-legs') return false;
 
   if (!store) {
     sendJson(res, 503, { error: tl('Trip storage is unavailable') });
@@ -80,6 +84,15 @@ export async function handleTripRouteLegApi(
   }
 
   try {
+    if (refresh) {
+      // Recalculates the day's legs from its stops: the routing service when set up, straight lines otherwise.
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { error: tl('Method not allowed') }, { allow: 'POST' });
+        return true;
+      }
+      sendJson(res, 200, await refreshDayRouteLegs(store, tripId, dayId, providers?.routing));
+      return true;
+    }
     if (req.method === 'GET') {
       sendJson(res, 200, { routeLegs: store.listRouteLegs(dayId) });
       return true;
