@@ -8,8 +8,82 @@ import { handleTripExportApi } from './trips/export-api.ts';
 import { handleTripRevisionApi } from './trips/revision-api.ts';
 import { handleTripRouteLegApi } from './trips/route-legs-api.ts';
 import { handleTripFuelApi } from './trips/fuel-api.ts';
-import { handleTripChecklistApi } from './trips/checklist-api.ts';
 import { handleTripProgressApi } from './trips/progress-api.ts';
+import { handleTripChecklistApi } from './trips/checklist-api.ts';
 import type { TripStore } from './trips/store.ts';
 import { handleProviderApi, type ProviderApiOptions } from './providers/api.ts';
 import { handleItinerarySuggestionApi } from './trips/suggestions-api.ts';
+
+// The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
+export const version = process.env.APP_VERSION || 'dev';
+
+// Each request keeps its own language across awaits, so tl() answers in the reader's language (wiki: Translating).
+const als = new AsyncLocalStorage<readonly [string, string]>();
+langContext({ get: () => als.getStore(), run: (pair, fn) => als.run(pair, fn) });
+
+/** The browser's languages, best first, from an Accept-Language header such as "de-DE,de;q=0.9,en;q=0.8". */
+export const acceptLangs = (h = ''): string[] => h.split(',').map((x) => x.split(';')[0].trim()).filter(Boolean);
+
+export interface AppOptions {
+  tripStore?: TripStore;
+  providers?: ProviderApiOptions;
+}
+
+export function createHandler(options: AppOptions = {}) {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    // shortcut: the browser's languages only; once there are accounts, use the person's saved choice first (langOf in lib/i18n.ts).
+    const langs = acceptLangs(req.headers['accept-language']), l = resolveLang(undefined, langs);
+    inLang(l, localeFor(l, langs), () => {
+      void route(req, res, options).catch(() => {
+        if (res.headersSent) {
+          res.destroy();
+          return;
+        }
+        const body = JSON.stringify({ error: tl('Internal server error') });
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(body);
+      });
+    });
+  };
+}
+
+/** Default handler retained for health checks and tests that do not need a trip database. */
+export const handle = createHandler();
+
+async function route(req: IncomingMessage, res: ServerResponse, options: AppOptions): Promise<void> {
+  const tripStore = options.tripStore;
+  const path = (req.url ?? '/').split('?')[0];
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const assets: Record<string, { file: string; type: string }> = {
+      '/': { file: '../web/index.html', type: 'text/html; charset=utf-8' },
+      '/app.js': { file: '../web/app.js', type: 'text/javascript; charset=utf-8' },
+      '/polyline.js': { file: '../web/polyline.js', type: 'text/javascript; charset=utf-8' },
+      '/styles.css': { file: '../web/styles.css', type: 'text/css; charset=utf-8' },
+    };
+    const asset = assets[path];
+    if (asset) {
+      const content = readFileSync(new URL(asset.file, import.meta.url));
+      res.writeHead(200, { 'content-type': asset.type, 'cache-control': path === '/' ? 'no-cache' : 'public, max-age=3600', 'content-length': content.byteLength });
+      res.end(req.method === 'HEAD' ? undefined : content);
+      return;
+    }
+  }
+  if (path === '/healthz') {
+    res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+    return;
+  }
+  if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
+  if (await handleProviderApi(req, res, options.providers)) return;
+  if (await handleTripRevisionApi(req, res, tripStore)) return;
+  if (await handleTripRouteLegApi(req, res, tripStore)) return;
+  if (await handleTripFuelApi(req, res, tripStore)) return;
+  if (await handleTripProgressApi(req, res, tripStore)) return;
+  if (await handleTripChecklistApi(req, res, tripStore)) return;
+  if (await handleTripExportApi(req, res, tripStore)) return;
+  if (await handleTripStopApi(req, res, tripStore)) return;
+  if (await handleTripApi(req, res, tripStore)) return;
+  if (path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-language': lang() }).end(`<!doctype html><html lang="${lang()}"><title>App</title><p>${tl('Running version {version}.', { version })}</p></html>`);
+    return;
+  }
+  res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end(tl('Not found'));
+}
