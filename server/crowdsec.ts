@@ -3,9 +3,9 @@ import { dirname } from 'node:path';
 import { isIP } from 'node:net';
 
 const normal = (ip: string) => ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4 ? ip.slice(7) : ip;
-const LOOPBACK = /^127\\.|^::1$/;
-const UA = 'trip/' + (/^v?(\\d+\\.\\d+\\.\\d+)/.exec(process.env.APP_VERSION || '')?.[1] || '0.0.0');
-export const proxyList = (value = ''): string[] => value.split(/[\\s,]+/).map(x => normal(x.trim())).filter(x => isIP(x));
+const LOOPBACK = /^127\.|^::1$/;
+const UA = 'trip/' + (/^v?(\d+\.\d+\.\d+)/.exec(process.env.APP_VERSION || '')?.[1] || '0.0.0');
+export const proxyList = (value = ''): string[] => value.split(/[\s,]+/).map(x => normal(x.trim())).filter(x => isIP(x));
 
 export interface CrowdSecConfig {
   enabled: boolean; lapiUrl: string; key: string; machineId: string; machinePass: string;
@@ -69,12 +69,14 @@ export function crowdsec(config: () => CrowdSecConfig, request: typeof fetch = f
     try {
       mkdirSync(dirname(c.logFile), { recursive: true });
       if (statSync(c.logFile, { throwIfNoEntry: false })?.size >= 4 * 1024 * 1024) renameSync(c.logFile, c.logFile + '.1');
-      appendFileSync(c.logFile, line + '\\n', { mode: 0o644 });
+      appendFileSync(c.logFile, line + '\
+', { mode: 0o644 });
     } catch (error) { console.warn('Trip CrowdSec event log:', (error as Error).message); }
   }
   let jwt = { source: '', token: '', expires: 0 };
   async function machineToken(): Promise<string> {
-    const c = config(), source = [c.lapiUrl, c.machineId, c.machinePass].join('\\n');
+    const c = config(), source = [c.lapiUrl, c.machineId, c.machinePass].join('\
+');
     if (!c.machineId || !c.machinePass) throw new Error('CrowdSec machine credentials are not configured.');
     if (jwt.source === source && jwt.expires > Date.now()) return jwt.token;
     const response = await call('/v1/watchers/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ machine_id: c.machineId, password: c.machinePass, scenarios: [] }) });
