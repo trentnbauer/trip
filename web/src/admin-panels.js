@@ -127,7 +127,7 @@
         try {
           const result = await api('/api/admin/backups/run', { method: 'POST' });
           await renderBackups(tl('Created backup {name}', { name: result.createdBackup }));
-          if (typeof toast === 'function') toast('Backup created');
+          if (typeof toast === 'function') toast(tl('Backup created'));
         } catch (err) {
           error.textContent = err.message;
           button.disabled = false;
@@ -150,9 +150,9 @@
       const events = Array.isArray(result.events) ? result.events : [];
       setDot('activity', events.length > 0);
       const labels = {
-        sign_in: 'Sign-in', account_created: 'Account created', account_claimed: 'Account claimed',
-        settings_changed: 'Settings changed', ban_added: 'IP ban added', ban_removed: 'IP ban removed',
-        backup_created: 'Manual backup', scheduled_backup_created: 'Scheduled backup',
+        sign_in: tl('Sign-in'), account_created: tl('Account created'), account_claimed: tl('Account claimed'),
+        settings_changed: tl('Settings changed'), ban_added: tl('IP ban added'), ban_removed: tl('IP ban removed'),
+        backup_created: tl('Manual backup'), scheduled_backup_created: tl('Scheduled backup'),
       };
       body.innerHTML =
         '<section class="set-card"><div class="card-top"><h3>' + escapeHtml(tl('Activity log')) +
@@ -163,7 +163,7 @@
               escapeHtml(item.summary || tl(labels[item.type] || 'Activity')) + '</div><div class="activity-event-meta">' +
               '<span>' + escapeHtml(item.actorName || tl('System')) + '</span>' +
               (item.ip ? '<span class="mono">' + escapeHtml(item.ip) + '</span>' : '') +
-              '<span>' + escapeHtml(tl(labels[item.type] || 'Activity')) + '</span>' +
+              '<span>' + escapeHtml(labels[item.type] || tl('Activity')) + '</span>' +
             '</div></div><time class="activity-event-time" datetime="' + escapeHtml(item.createdAt) + '">' +
               escapeHtml(dateLabel(item.createdAt)) + '</time></article>'
           ).join('') + '</div>' : '<p class="hint">' + escapeHtml(tl('No activity has been recorded yet.')) + '</p>') +
