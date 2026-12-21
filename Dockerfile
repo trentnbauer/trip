@@ -14,8 +14,9 @@ COPY lib ./lib
 COPY server ./server
 COPY docker/crowdsec ./docker/crowdsec
 COPY web ./web
-# The app runs as the unprivileged "node" user, so it must own the data folders (a fresh named volume copies this ownership).
-RUN mkdir -p /data /backups && chown node:node /data /backups && chmod 0700 /backups
+# The app runs as "node", so it must own every folder a volume is mounted on: a new named volume copies this ownership.
+# /crowdsec-logs and /fail2ban are the shared folders of the CrowdSec and Fail2Ban stacks.
+RUN mkdir -p /data /backups /crowdsec-logs /fail2ban && chown node:node /data /backups /crowdsec-logs /fail2ban && chmod 0700 /backups
 ARG VERSION=dev
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0 DATA_DIR=/data BACKUP_DIR=/backups APP_VERSION=$VERSION
 USER node
