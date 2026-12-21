@@ -887,6 +887,54 @@ async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div clas
   document.querySelectorAll('[data-remove-check]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove checklist item?',tl('This removes the item from the checklist. It can\'t be undone.'))))return;await api(base+'/'+encodeURIComponent(b.dataset.removeCheck),{method:'DELETE'});await openChecklist();}catch(err){toast(err.message);}}));
 }
 // Recorded tracks (GPX). The server keeps the file; the browser reads its points to draw the driven line.
+// Import places: GPX waypoints, KML points and CSV rows (name plus latitude and longitude columns, or a map link holding them,
+// as in a Google Maps saved list). Coordinates come from the file, never typed in.
+function csvRows(text){
+  const rows=[];let row=[],cell='',quoted=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(quoted){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++;}else quoted=false;}else cell+=c;}
+    else if(c==='"')quoted=true;else if(c===','){row.push(cell);cell='';}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell='';}
+    else cell+=c;}
+  row.push(cell);rows.push(row);return rows.filter(r=>r.some(x=>x.trim()));
+}
+function placesFromCsv(text){
+  const [head,...rows]=csvRows(text.replace(/^\uFEFF/,''));if(!head)return [];
+  const h=head.map(x=>x.trim().toLowerCase()),col=(...names)=>h.findIndex(x=>names.includes(x));
+  const n=col('name','title','label'),la=col('lat','latitude'),lo=col('lon','lng','long','longitude'),note=col('note','notes','description','comment'),url=col('url','link');
+  return rows.map(r=>{
+    let lat=la>=0&&r[la]?.trim()?Number(r[la]):NaN,lon=lo>=0&&r[lo]?.trim()?Number(r[lo]):NaN;
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)){let link=url<0?'':url===h.length-1?r.slice(url).join(','):r[url]||'';try{link=decodeURIComponent(link);}catch{}const m=/(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/.exec(link);lat=m?+m[1]:NaN;lon=m?+m[2]:NaN;}
+    return {name:n>=0?r[n]||'':'',latitude:lat,longitude:lon,notes:note>=0?r[note]||'':''};
+  });
+}
+function placesFromFile(text,fileName){
+  let list;
+  if(/\.csv$/i.test(fileName))list=placesFromCsv(text);
+  else{const doc=new DOMParser().parseFromString(text,'application/xml'),t=(el,tag)=>el.getElementsByTagName(tag)[0]?.textContent||'';
+    if(/\.kml$/i.test(fileName))list=[...doc.getElementsByTagName('Placemark')].filter(p=>p.getElementsByTagName('Point')[0]).map(p=>{const [lon,lat]=t(p.getElementsByTagName('Point')[0],'coordinates').trim().split(/\s+/)[0].split(',').map(Number);return {name:t(p,'name'),latitude:lat,longitude:lon,notes:t(p,'description').replace(/<[^>]*>/g,' ')};});
+    else{const pts=[...doc.getElementsByTagName('wpt')];list=(pts.length?pts:[...doc.getElementsByTagName('rtept')]).map(p=>({name:t(p,'name'),latitude:+p.getAttribute('lat'),longitude:+p.getAttribute('lon'),notes:t(p,'desc')}));}}
+  const places=[],ok=p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180;
+  for(const p of list.slice(0,200))if(ok(p))places.push({name:p.name.replace(/\s+/g,' ').trim().slice(0,120)||tl('Place {n}',{n:places.length+1}),latitude:p.latitude,longitude:p.longitude,notes:p.notes.replace(/\s+/g,' ').trim().slice(0,2000)});
+  return {places,skipped:list.length-places.length};
+}
+function openImport(){
+  if(!state.days.length){showDrawer('Import places','<div class="empty-state">'+esc(tl('Add a day to the trip first, then import places into it.'))+'</div>');return;}
+  showDrawer('Import places','<p class="muted">'+esc(tl('Add stops from a GPX, KML or CSV file, such as a Google Maps saved list. Each place keeps the location in the file.'))+'</p><input id="import-file" class="import-file" type="file" accept=".gpx,.kml,.csv" aria-label="'+esc(tl('File to import'))+'"><div id="import-preview"></div>');
+  $('import-file').addEventListener('change',async()=>{const file=$('import-file').files[0];if(!file)return;
+    let found;try{found=placesFromFile(await file.text(),file.name);}catch{found={places:[],skipped:0};}
+    const {places,skipped}=found;
+    if(!places.length){$('import-preview').innerHTML='<div class="empty-state">'+esc(tl('No places with a location were found in this file.'))+'</div>';return;}
+    $('import-preview').innerHTML='<form id="import-form"><p class="muted">'+esc(tl('Places found: {n}.',{n:places.length}))+(skipped?' '+esc(tl('Left out, with no location: {n}.',{n:skipped})):'')+'</p>'
+      +places.map((p,i)=>'<label class="checklist-item"><span><input type="checkbox" data-import="'+i+'" checked> '+esc(p.name)+'</span></label>').join('')
+      +'<div class="import-options"><select id="import-day" aria-label="'+esc(tl('Day'))+'">'+state.days.map((d,i)=>'<option value="'+esc(d.id)+'">'+esc(tl('Day {n}',{n:i+1}))+'</option>').join('')+'</select><select id="import-category" aria-label="'+esc(tl('Category'))+'">'+Object.entries(categories).map(([v,l])=>'<option value="'+v+'">'+esc(tl(l))+'</option>').join('')+'</select></div>'
+      +'<button class="primary-button">'+esc(tl('Add the ticked places'))+'</button></form>';
+    $('import-form').addEventListener('submit',async e=>{e.preventDefault();const dayId=$('import-day').value,category=$('import-category').value,base='/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops';
+      const chosen=[...document.querySelectorAll('[data-import]:checked')].map(b=>places[Number(b.dataset.import)]);let added=0;
+      try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:Number(prefs.visitMinutes)||45,location:{label:p.name,latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
+      if(added){await refreshLegs(dayId);await selectTrip(state.trip.id);}toast(tl('Stops added: {n}.',{n:added}));});
+  });
+}
 function gpxPoints(text){
   const pts=[...new DOMParser().parseFromString(text,'application/xml').getElementsByTagName('trkpt')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b));
   const step=Math.ceil(pts.length/2000)||1;return pts.filter((_,i)=>i%step===0||i===pts.length-1);
@@ -914,6 +962,7 @@ $('journal-button').addEventListener('click',()=>openJournal().catch(err=>toast(
 $('new-trip').addEventListener('click',openNewTrip);
 $('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
 $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
+$('import-places').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}openImport();});
 $('add-stop').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}state.addPin=true;toast('Click the map to place the stop');});
 $('stop-search').addEventListener('input',renderSidebar);
 $('history-button').addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));
