@@ -9,6 +9,7 @@ COPY package.json ./
 #     npm ci --omit=dev
 COPY lib ./lib
 COPY server ./server
+COPY docker/crowdsec ./docker/crowdsec
 COPY scripts/trip-db-scheduler.ts ./scripts/trip-db-scheduler.ts
 COPY web ./web
 # The app runs as the unprivileged "node" user, so it must own the data folders (a fresh named volume copies this ownership).
