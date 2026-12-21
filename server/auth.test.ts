@@ -42,7 +42,7 @@ test('reports account setup and successful sign-ins to the audit hook', async ()
   });
   try {
     const setupResult = await call('/api/auth/setup', {
-      body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode },
+      body: { name: 'Ada', newPassword: pw('a') },
     });
     assert.equal(setupResult.status, 201);
     const login = await call('/api/auth/login', { body: { name: 'Ada', password: pw('a') } });
@@ -63,15 +63,14 @@ test('passwords are hashed with a salt and checked', () => {
   assert.equal(verifySecret(secret, undefined), false);
 });
 
-test('the first admin needs the setup code from the log, then everything needs a session', async () => {
+test('the first person creates the admin account without a code, then everything needs a session', async () => {
   const { auth, call, done } = await setup();
   try {
     assert.deepEqual((await call('/api/auth/me')).body, { user: null, needsSetup: true, authDisabled: false, turnstileSiteKey: '' });
     assert.equal((await call('/api/trips')).status, 401);
     assert.equal((await call('/healthz')).status, 200);
-    assert.equal((await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: 'WRONGONE' } })).status, 401);
-    assert.equal((await call('/api/auth/setup', { body: { name: 'Ada', newPassword: 'short', setupCode: auth.firstRunCode } })).status, 400);
-    const made = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode!.toLowerCase() } });
+    assert.equal((await call('/api/auth/setup', { body: { name: 'Ada', newPassword: 'short' } })).status, 400);
+    const made = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
     assert.equal(made.status, 201);
     assert.equal(made.body.user.role, 'admin');
     assert.equal(JSON.stringify(made.body).includes('scrypt'), false);
@@ -90,7 +89,7 @@ test('the first admin needs the setup code from the log, then everything needs a
 test('an admin adds a person who claims the account with a one-time code', async () => {
   const { auth, call, done } = await setup();
   try {
-    const admin = (await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } })).cookie;
+    const admin = (await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } })).cookie;
     const added = await call('/api/admin/users', { body: { name: 'Bob' }, cookie: admin });
     assert.equal(added.status, 201);
     assert.equal(added.body.user.role, 'member');
@@ -121,7 +120,7 @@ test('an admin adds a person who claims the account with a one-time code', async
 test('an admin can never lock themselves out', async () => {
   const { auth, call, store, done } = await setup();
   try {
-    const admin = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    const admin = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
     const id = admin.body.user.id, cookie = admin.cookie;
     assert.equal((await call(`/api/admin/users/${id}`, { method: 'DELETE', cookie })).status, 400);
     assert.equal((await call(`/api/admin/users/${id}`, { method: 'PATCH', body: { role: 'member' }, cookie })).status, 400);
@@ -136,7 +135,7 @@ test('an admin can never lock themselves out', async () => {
 test('changing a password needs the current one and signs out other devices', async () => {
   const { auth, call, done } = await setup();
   try {
-    const first = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    const first = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
     const second = await call('/api/auth/login', { body: { name: 'Ada', password: pw('a') } });
     assert.equal((await call('/api/auth/password', { body: { name: 'Ada', currentPassword: pw('x'), newPassword: pw('n') }, cookie: first.cookie })).status, 401);
     assert.equal((await call('/api/auth/password', { body: { name: 'Ada', currentPassword: pw('a'), newPassword: pw('n') }, cookie: first.cookie })).status, 200);
@@ -149,7 +148,7 @@ test('changing a password needs the current one and signs out other devices', as
 test('five wrong passwords lock that name for 15 minutes', async () => {
   const { auth, call, done } = await setup();
   try {
-    await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
     for (let i = 0; i < 5; i++) assert.equal((await call('/api/auth/login', { body: { name: 'Ada', password: pw('x') } })).status, 401);
     assert.equal((await call('/api/auth/login', { body: { name: 'Ada', password: pw('a') } })).status, 429);
   } finally { done(); }
@@ -174,17 +173,16 @@ test('request bodies must be plain JSON objects', async () => {
   } finally { done(); }
 });
 
-test('failed login, setup-code and claim attempts are sent to the intrusion-prevention callback', async () => {
+test('failed login and claim attempts are sent to the intrusion-prevention callback', async () => {
   const failures: string[] = [];
   const { auth, call, done } = await setup({ onFailure: ip => failures.push(ip) });
   try {
-    assert.equal((await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: 'WRONGONE' } })).status, 401);
-    const admin = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    const admin = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
     const adminCookie = admin.cookie;
     assert.equal((await call('/api/auth/login', { body: { name: 'Ada', password: pw('wrong') } })).status, 401);
     const added = await call('/api/admin/users', { body: { name: 'Bob' }, cookie: adminCookie });
     assert.equal((await call('/api/auth/claim', { body: { name: 'Bob', setupCode: 'WRONGCODE', newPassword: pw('b') } })).status, 401);
-    assert.equal(failures.length, 3);
+    assert.equal(failures.length, 2);
     assert.ok(failures.every(ip => ip === '127.0.0.1' || ip === '::ffff:127.0.0.1'));
     assert.equal(added.status, 201);
   } finally { done(); }
@@ -199,12 +197,12 @@ test('Turnstile is required only while the configured security fail-over is acti
   } });
   try {
     assert.equal((await call('/api/auth/me')).body.turnstileSiteKey, 'public-site-key');
-    const missing = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    const missing = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
     assert.equal(missing.status, 403);
     assert.equal(missing.body.challenge, 'public-site-key');
-    const invalid = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode, turnstileToken: 'invalid' } });
+    const invalid = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), turnstileToken: 'invalid' } });
     assert.equal(invalid.status, 403);
-    const valid = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode, turnstileToken: 'valid-token' } });
+    const valid = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), turnstileToken: 'valid-token' } });
     assert.equal(valid.status, 201);
     assert.equal(checked.length, 3);
     assert.ok(checked.every((entry: any) => entry.secret === 'private-secret' && ['127.0.0.1', '::ffff:127.0.0.1'].includes(entry.ip)));
@@ -217,7 +215,7 @@ test('Turnstile is not requested when CrowdSec or Fail2Ban is healthy', async ()
     verify: async () => { throw new Error('should not run'); },
   } });
   try {
-    const result = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    const result = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
     assert.equal(result.status, 201);
   } finally { done(); }
 });
@@ -229,7 +227,7 @@ test('when Cloudflare cannot be reached, sign-in goes through unless the admin c
       verify: async () => TURNSTILE_UNAVAILABLE,
     } });
     try {
-      const result = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+      const result = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
       assert.equal(result.status, blockWhenUnavailable ? 503 : 201);
     } finally { done(); }
   }
@@ -238,7 +236,7 @@ test('when Cloudflare cannot be reached, sign-in goes through unless the admin c
 test('a trip is seen only by its owner, the people it is shared with, and admins', async () => {
   const { auth, call, store, done } = await setup();
   try {
-    const ada = (await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } })).cookie;
+    const ada = (await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } })).cookie;
     const person = async (name: string, tag: string) => {
       const added = await call('/api/admin/users', { body: { name }, cookie: ada });
       return { id: added.body.user.id as string, cookie: (await call('/api/auth/claim', { body: { name, setupCode: added.body.setupCode, newPassword: pw(tag) } })).cookie };
@@ -281,7 +279,7 @@ test('a trip is seen only by its owner, the people it is shared with, and admins
 test('a read-only link opens the plan without an account, until it is replaced or turned off', async () => {
   const { auth, call, store, done } = await setup();
   try {
-    const ada = (await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } })).cookie;
+    const ada = (await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } })).cookie;
     const added = await call('/api/admin/users', { body: { name: 'Bob' }, cookie: ada });
     const bob = (await call('/api/auth/claim', { body: { name: 'Bob', setupCode: added.body.setupCode, newPassword: pw('b') } })).cookie;
     const prefs = { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, roadSurface: 'any', interests: [], exclusions: [], requiredStops: [], lunchWindow: { start: '11:00', end: '14:00' }, dinnerWindow: { start: '17:00', end: '20:00' } };
@@ -356,7 +354,7 @@ test('API keys: made once, read or write scope, only on /api/v1, and removable',
   const keyCall = (path: string, key?: string, method = 'GET', body?: unknown) => fetch(base + path, { method,
     headers: { 'content-type': 'application/json', ...(key ? { authorization: 'Bearer ' + key } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
   try {
-    const { cookie } = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } });
+    const { cookie } = await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } });
     const read = (await call('/api/me/api-keys', { cookie, body: { name: 'Home Assistant', scope: 'read' } })).body;
     const write = (await call('/api/me/api-keys', { cookie, body: { name: 'Shortcut', scope: 'write' } })).body;
     assert.match(read.secret, /^trip_[0-9a-f]{64}$/);

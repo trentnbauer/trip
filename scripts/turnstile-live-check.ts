@@ -29,11 +29,11 @@ async function withApp(env: Record<string, string>, run: (signIn: (token?: strin
       if (i > 50) throw new Error(`The app did not start.\n${output}`);
       await new Promise(r => setTimeout(r, 200));
     }
-    // A wrong setup code: 401 means Turnstile let the request through, 403 means Turnstile stopped it.
+    // A wrong password: 401 means Turnstile let the request through, 403 means Turnstile stopped it.
     await run(async token => {
-      const res = await fetch(`${base}/api/auth/setup`, {
+      const res = await fetch(`${base}/api/auth/login`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: 'Ada', newPassword: 'long enough for the check', setupCode: 'WRONG-CODE', ...(token === undefined ? {} : { turnstileToken: token }) }),
+        body: JSON.stringify({ name: 'Ada', password: 'long enough for the check', ...(token === undefined ? {} : { turnstileToken: token }) }),
       });
       return { status: res.status, body: await res.json() };
     });

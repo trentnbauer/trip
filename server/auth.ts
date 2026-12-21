@@ -49,7 +49,8 @@ export class Auth {
   private onAuthenticated?: AuthOptions['onAuthenticated'];
   private turnstile?: AuthOptions['turnstile'];
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
-  firstRunCode?: string;
+  /** No account exists yet: the first person to open trip creates the admin account. */
+  needsFirstAdmin = false;
   private failures = new Map<string, number[]>();
   /** The key a request to /api/v1 was made with; only those requests act as the key's owner. */
   private keyed = new WeakMap<IncomingMessage, { user: AppUser; key: ApiKey }>();
@@ -61,8 +62,8 @@ export class Auth {
     this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.turnstile = options.turnstile;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
-      this.firstRunCode = newSetupCode();
-      console.log(`No account yet. Open trip and create the admin account with this setup code: ${this.firstRunCode} (it changes on every restart until an account exists).`);
+      this.needsFirstAdmin = true;
+      console.log('No account yet. The first person to open trip creates the admin account.');
     }
   }
 
@@ -185,7 +186,7 @@ export class Auth {
 
   private async authRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (path === '/api/auth/me' && req.method === 'GET') {
-      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: !!this.firstRunCode, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '' });
+      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: this.needsFirstAdmin, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '' });
       return;
     }
     if (req.method !== 'POST') throw new HttpError(405, tx('Method not allowed'));
@@ -210,10 +211,9 @@ export class Auth {
     if (this.limited(keys)) throw new HttpError(429, tx('Too many tries. Wait 15 minutes and try again.'));
 
     if (path === '/api/auth/setup') {
-      if (!this.firstRunCode) throw new HttpError(409, tx('This server already has an admin. Sign in instead.'));
-      if (normaliseCode(field(body, 'setupCode', 20)) !== normaliseCode(this.firstRunCode)) { this.fail(keys); this.onFailure?.(address); throw new HttpError(401, tx('That setup code doesn’t match. Use the one in trip’s log.')); }
+      if (!this.needsFirstAdmin) throw new HttpError(409, tx('This server already has an admin. Sign in instead.'));
       const user = this.store.createUser({ name, role: 'admin', passwordHash: hashSecret(password(body)) });
-      this.firstRunCode = undefined;
+      this.needsFirstAdmin = false;
       console.log(`${user.name} created the admin account.`);
       this.startSession(req, res, user);
       this.onAuthenticated?.(user, address, 'account_created');

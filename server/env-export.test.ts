@@ -36,7 +36,7 @@ async function setup(env: Record<string, string> = {}, authOptions: { disabled?:
     return { status: res.status, headers: res.headers, cookie: res.headers.get('set-cookie')?.split(';')[0], body: res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text };
   };
   const quiet = async <T>(fn: () => Promise<T>) => { const l = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = l; } };
-  const admin = async () => (await quiet(() => call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } }))).cookie!;
+  const admin = async () => (await quiet(() => call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } }))).cookie!;
   // Moves every session's sign-in time back, as if the admin signed in a while ago.
   const age = (minutes: number) => {
     const db = new DatabaseSync(file);
