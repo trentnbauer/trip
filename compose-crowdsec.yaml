@@ -35,3 +35,6 @@ volumes:
   crowdsec-config:
   crowdsec-data:
   crowdsec-logs:
+
+  data:
+  backups:
