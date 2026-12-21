@@ -1,0 +1,36 @@
+# CrowdSec
+
+Trip can use an existing CrowdSec Security Engine or the bundled optional stack. The engine's Local API is queried for each client address (one-second cache); active ban decisions return HTTP 403. Failed sign-ins are written as JSON events for CrowdSec to parse.
+
+## Bundled engine
+
+Copy `.env.example` to `.env`, then start the stack once so the engine can initialise:
+
+```sh
+docker compose -f compose-crowdsec.yaml up -d
+docker compose -f compose-crowdsec.yaml exec crowdsec cscli bouncers add trip
+```
+
+Copy the generated key into `BOUNCER_KEY_trip` in `.env`, then apply it:
+
+```sh
+docker compose -f compose-crowdsec.yaml up -d
+```
+
+The CrowdSec sidecar installs Trip's acquisition, parser and scenario files, creates a machine login on first start, and stores its password in the shared `crowdsec-logs` volume for the app to read. The bouncer key is still supplied by you; the machine login is used for future manual add/remove actions.
+
+Five failed sign-ins from one address within one minute raise the `trip/auth-bf` scenario. CrowdSec's profile decides the resulting remediation duration. Verify acquisition with `cscli metrics show acquisition`, parser with `cscli parsers list`, and decisions with `cscli decisions list`.
+
+## Existing engine
+
+Set `CROWDSEC_LAPI_URL`, `BOUNCER_KEY_trip`, and optionally `CROWDSEC_MACHINE_ID` / `CROWDSEC_MACHINE_PASSWORD`. To send events to your own engine, mount a writable shared log file and set `CROWDSEC_LOG_FILE`; install the three YAML files from `docker/crowdsec` into the matching CrowdSec acquisition, parser and scenario directories.
+
+## Trusted proxies
+
+Set `CROWDSEC_TRUSTED_PROXIES` to exact comma-separated IP addresses of reverse proxies that overwrite or safely append `X-Forwarded-For`. Untrusted headers are ignored. Do not list arbitrary clients or networks.
+
+## Failure behaviour
+
+`CROWDSEC_FAILURE_ACTION=pass` (default) fails open if the LAPI cannot be reached; `ban` fails closed. `CROWDSEC_DISABLE=true` disables the integration. CrowdSec takes precedence over Fail2Ban if both are configured, but use only one Compose variant.
+
+The initial Trip integration covers failed sign-ins and enforcement of CrowdSec ban decisions. Garage's Admin security controls, CAPTCHA challenge flow, request-flood and scanner detection, and live blocklist management are not yet ported.

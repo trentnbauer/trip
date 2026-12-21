@@ -32,16 +32,19 @@ export function newSetupCode(): string {
 }
 const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean }
+export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void }
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
   readonly store: UserStore; readonly disabled: boolean; readonly trustProxy: boolean;
+  private resolveAddress?: (req: IncomingMessage) => string;
+  private onFailure?: (ip: string) => void;
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   firstRunCode?: string;
   private failures = new Map<string, number[]>();
   constructor(options: AuthOptions) {
     this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
+    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
       this.firstRunCode = newSetupCode();
@@ -50,6 +53,7 @@ export class Auth {
   }
 
   clientAddress(req: IncomingMessage): string {
+    if (this.resolveAddress) return this.resolveAddress(req) || req.socket.remoteAddress || 'unknown';
     const forwarded = this.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
     return forwarded || req.socket.remoteAddress || 'unknown';
   }
@@ -129,7 +133,7 @@ export class Auth {
 
     if (path === '/api/auth/setup') {
       if (!this.firstRunCode) throw new HttpError(409, tx('This server already has an admin. Sign in instead.'));
-      if (normaliseCode(field(body, 'setupCode', 20)) !== normaliseCode(this.firstRunCode)) { this.fail(keys); throw new HttpError(401, tx('That setup code doesn’t match. Use the one in trip’s log.')); }
+      if (normaliseCode(field(body, 'setupCode', 20)) !== normaliseCode(this.firstRunCode)) { this.fail(keys); this.onFailure?.(address); throw new HttpError(401, tx('That setup code doesn’t match. Use the one in trip’s log.')); }
       const user = this.store.createUser({ name, role: 'admin', passwordHash: hashSecret(password(body)) });
       this.firstRunCode = undefined;
       console.log(`${user.name} created the admin account.`);

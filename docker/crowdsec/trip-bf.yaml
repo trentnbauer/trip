@@ -1,0 +1,12 @@
+type: leaky
+name: trip/auth-bf
+description: Repeated Trip authentication failures
+filter: "evt.Meta.log_type == 'trip_auth_failed' && evt.Meta.source_ip != ''"
+groupby: evt.Meta.source_ip
+capacity: 5
+leakspeed: 1m
+blackhole: 5m
+labels:
+  service: trip
+  type: bruteforce
+  remediation: true

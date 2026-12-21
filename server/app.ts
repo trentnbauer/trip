@@ -26,12 +26,19 @@ langContext({ get: () => als.getStore(), run: (pair, fn) => als.run(pair, fn) })
 /** The browser's languages, best first, from an Accept-Language header such as "de-DE,de;q=0.9,en;q=0.8". */
 export const acceptLangs = (h = ''): string[] => h.split(',').map((x) => x.split(';')[0].trim()).filter(Boolean);
 
+export interface SecurityProtection {
+  ipOf(req: IncomingMessage): string;
+  blocked(ip: string): Promise<boolean>;
+  failure(ip: string): void;
+}
+
 export interface AppOptions {
   tripStore?: TripStore;
   providers?: ProviderApiOptions;
   settings?: SettingsService;
   /** Sign-in. Without it every route is open (tests that don't need accounts). */
   auth?: Auth;
+  security?: SecurityProtection;
 }
 
 export function createHandler(options: AppOptions = {}) {
@@ -57,6 +64,14 @@ export const handle = createHandler();
 async function route(req: IncomingMessage, res: ServerResponse, options: AppOptions): Promise<void> {
   const tripStore = options.tripStore;
   const path = (req.url ?? '/').split('?')[0];
+  if (path !== '/healthz' && options.security) {
+    const ip = options.security.ipOf(req);
+    const admin = !!options.auth && !options.auth.disabled && options.auth.userFor(req)?.role === 'admin';
+    if (!admin && ip && await options.security.blocked(ip)) {
+      res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address is temporarily blocked.') }));
+      return;
+    }
+  }
   if (req.method === 'GET' || req.method === 'HEAD') {
     const assets: Record<string, { file: string; type: string }> = {
       '/': { file: '../web/index.html', type: 'text/html; charset=utf-8' },
@@ -76,6 +91,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
+
   if (options.auth && await options.auth.handle(req, res)) return;
   if (await handleAdminApi(req, res, options.settings)) return;
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;

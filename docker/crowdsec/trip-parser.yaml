@@ -1,0 +1,15 @@
+name: trip/auth
+description: Parse Trip authentication failures
+filter: "evt.Line.Labels.type == 'trip'"
+onsuccess: next_stage
+nodes:
+  - grok:
+      pattern: '%{GREEDYDATA:trip_json}'
+      apply_on: message
+    statics:
+      - parsed: trip_type
+        expression: JsonExtract(evt.Parsed.trip_json, "type")
+      - meta: source_ip
+        expression: JsonExtract(evt.Parsed.trip_json, "source_ip")
+      - meta: log_type
+        expression: JsonExtract(evt.Parsed.trip_json, "type")

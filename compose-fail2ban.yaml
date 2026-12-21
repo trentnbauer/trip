@@ -1,0 +1,31 @@
+# Optional Fail2Ban stack. Use this instead of the base compose file's app service.
+services:
+  app:
+    extends:
+      file: compose.yaml
+      service: app
+    environment:
+      FAIL2BAN_DIR: /fail2ban
+    volumes:
+      - fail2ban-exchange:/fail2ban
+    depends_on:
+      fail2ban:
+        condition: service_healthy
+  fail2ban:
+    build: ./docker/fail2ban
+    restart: unless-stopped
+    network_mode: none
+    volumes:
+      - fail2ban-exchange:/fail2ban
+      - fail2ban-state:/var/lib/fail2ban
+    healthcheck:
+      test: ["CMD", "fail2ban-client", "status", "trip"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+volumes:
+  fail2ban-exchange:
+  fail2ban-state:
+
+  data:
+  backups:
