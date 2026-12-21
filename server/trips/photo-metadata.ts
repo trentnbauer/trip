@@ -123,3 +123,29 @@ export function readJpegExif(buffer: Buffer): JpegExifMetadata | null {
   }
   return {};
 }
+
+const tiffOf = (chunk: Buffer) => tiffMetadata(chunk.toString('ascii', 0, 6) === 'Exif\0\0' ? chunk.subarray(6) : chunk);
+
+/** Reads EXIF from a JPEG APP1 segment, a PNG `eXIf` chunk or a WebP `EXIF` chunk. Absent or malformed EXIF returns an empty object. */
+export function readImageExif(buffer: Buffer): JpegExifMetadata {
+  const jpeg = readJpegExif(buffer);
+  if (jpeg) return jpeg;
+  try {
+    if (buffer.length > 8 && buffer.readUInt32BE(0) === 0x89504e47) {
+      for (let at = 8; at + 12 <= buffer.length;) {
+        const length = buffer.readUInt32BE(at), type = buffer.toString('ascii', at + 4, at + 8);
+        if (at + 12 + length > buffer.length || type === 'IDAT' || type === 'IEND') break;
+        if (type === 'eXIf') return tiffOf(buffer.subarray(at + 8, at + 8 + length));
+        at += 12 + length;
+      }
+    } else if (buffer.length > 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') {
+      for (let at = 12; at + 8 <= buffer.length;) {
+        const type = buffer.toString('ascii', at, at + 4), length = buffer.readUInt32LE(at + 4);
+        if (at + 8 + length > buffer.length) break;
+        if (type === 'EXIF') return tiffOf(buffer.subarray(at + 8, at + 8 + length));
+        at += 8 + length + (length & 1);
+      }
+    }
+  } catch { /* malformed container: no metadata */ }
+  return {};
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { readJpegExif } from './photo-metadata.ts';
+import { readImageExif, readJpegExif } from './photo-metadata.ts';
 
 function jpegWithDate(date = '2026:12:21 08:30:00'): Buffer {
   const tiff = Buffer.alloc(190);
@@ -60,4 +60,19 @@ test('reads real camera EXIF date, GPS coordinates and orientation from a Nikon 
     longitude: 11.885126666663888,
     orientation: 1,
   });
+});
+
+test('reads GPS from PNG eXIf and WebP EXIF chunks too', () => {
+  const tiff = jpegWithDate().subarray(12, -2);
+  const pngChunk = (type: string, body: Buffer) => { const h = Buffer.alloc(8); h.writeUInt32BE(body.length, 0); h.write(type, 4, 'ascii'); return Buffer.concat([h, body, Buffer.alloc(4)]); };
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', Buffer.alloc(13)), pngChunk('eXIf', tiff), pngChunk('IEND', Buffer.alloc(0))]);
+  const riff = (type: string, body: Buffer) => { const h = Buffer.alloc(8); h.write(type, 0, 'ascii'); h.writeUInt32LE(body.length, 4); return Buffer.concat([h, body, Buffer.alloc(body.length & 1)]); };
+  const inner = Buffer.concat([Buffer.from('WEBP', 'ascii'), riff('VP8X', Buffer.alloc(10)), riff('EXIF', Buffer.concat([Buffer.from('Exif\0\0', 'ascii'), tiff]))]);
+  const webp = Buffer.concat([Buffer.from('RIFF', 'ascii'), Buffer.alloc(4), inner]);
+  for (const image of [png, webp]) {
+    const meta = readImageExif(image);
+    assert.equal(meta.latitude, 37.80833333333333);
+    assert.equal(meta.longitude, -144.95);
+  }
+  assert.deepEqual(readImageExif(Buffer.from('RIFF\xff\xff\xff\xffWEBPEXIF\xff\xff\xff\x7f', 'latin1')), {});
 });
