@@ -1,0 +1,5 @@
+source: file
+filenames:
+  - /var/log/trip/*.log
+labels:
+  type: trip
