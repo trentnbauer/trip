@@ -59,7 +59,7 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Recorded track — backend.** Parse and validate GPX, persist the original file and measurements in SQLite/backups, and use the latest track's distance and timestamps when completing a trip (PRs #150, #151).
 - [x] **Trip journal — text backend.** Persist day-associated journal entries with create/list/update/delete/search APIs and backup coverage (PRs #137, #141).
 - [ ] **Photos — upload screen and map.** Add photos to a trip, see them on the map and in the day list, and pin a photo by hand. Backend done (PRs #135, #138, #139, #143).
-- [ ] **Photos — thumbnails** (issue #129): bounded thumbnails made on upload, so lists and the map don't load originals.
+- [x] **Photos — thumbnails** (issue #129, PR #172): new uploads are re-encoded as bounded WebP thumbnails (640 px maximum edge, 512 KiB maximum), stored in SQLite/backups and served by a dedicated authenticated endpoint. Existing photos need re-uploading to gain thumbnails.
 - [ ] **Photos — placement on the road.** Place photos without GPS by their time against the recorded track, once the trip has a time zone. EXIF local times stay unplaced until then.
 - [ ] **Trip journal — timeline and screens.** A day-by-day story of visited stops and times, photos, notes, weather, distance and driving time. Notes can be written during the trip or afterwards. Text backend done (PRs #137, #141).
 - [ ] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals.
