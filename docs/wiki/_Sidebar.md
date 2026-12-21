@@ -10,6 +10,7 @@
 - [Revision API](Revision-API)
 - [AI suggestions](AI-Suggestions)
 - [Route legs API](Route-Legs-API)
+- [Progress API](Progress-API)
 - [Environment variables](Environment-variables)
 - [Versions and releases](Versions-and-releases)
 - [Translating](Translating)
