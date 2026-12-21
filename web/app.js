@@ -102,7 +102,7 @@ function renderSidebar(){
     if(returnLeg)html.push('<div class="leg-row"><span>↳ Return · '+legSummary(returnLeg)+'</span></div>');
   }
   $('stop-list').innerHTML=html.join('')||'<div class="empty-state">No stops match your search, or this day has no stops yet.</div>';
-  $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>focusStop(el.dataset.stop)));
+  $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
   $('stop-list').querySelectorAll('[data-visited]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();toggleStopVisited(b.dataset.dayId,b.dataset.visited).catch(err=>toast(err.message))}));
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
@@ -477,12 +477,41 @@ function openNewTrip(){
   $('f-name').focus();
 }
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
+function findStop(id){for(const day of state.days){const entry=(state.stops.get(day.id)||[]).find(x=>x.stop.id===id);if(entry)return {day,entry};}return null;}
+function editStop(id){const found=findStop(id);if(found)openStopEditor(found.entry,found.day.id);}
+// What the stop keeps from a searched place, and when it was looked up.
+function placeDetails(p,metadata){const verifiedAt=p.source?.verifiedAt||metadata?.retrievedAt;return {...(p.address?{address:p.address}:{}),...(p.website?{website:p.website}:{}),...(p.openingHours?.length?{openingHours:p.openingHours}:{}),source:{provider:p.source?.provider||metadata?.provider||'unknown',...(p.source?.providerPlaceId?{providerPlaceId:p.source.providerPlaceId}:{}),...(verifiedAt?{verifiedAt}:{})}};}
+const providerNames={overpass:'OpenStreetMap (Overpass)',nominatim:'OpenStreetMap (Nominatim)'};
+function stopDetailsHtml(stop,association,day){
+  const d=stop.details||{},src=d.source;
+  const checked=src?.verifiedAt?new Date(src.verifiedAt).toLocaleDateString():'';
+  const row=(label,value)=>'<div class="detail-row"><dt>'+esc(tl(label))+'</dt><dd>'+value+'</dd></div>';
+  const when=tl('Day {n}',{n:day.dayNumber})+(day.date?' · '+new Date(day.date+'T00:00').toLocaleDateString():'')+(association.plannedArrival?' · '+tl('arrive {time}',{time:association.plannedArrival}):'');
+  const origin={manual:'Added by hand',generated:'Suggested by AI ideas',imported:'Imported'}[stop.origin]||'Added by hand';
+  return '<p class="muted">'+esc(iconFor[stop.category]||'•')+' '+esc(tl(categories[stop.category]||stop.category))+' · '+esc(tl('{minutes} min visit',{minutes:stop.durationMinutes}))+'</p><dl class="stop-details">'
+    +row('When',esc(when))
+    +row('Address',esc(d.address||stop.location.label))
+    +row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>'):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>')
+    +(d.website?row('Website','<a href="'+esc(d.website)+'" target="_blank" rel="noopener noreferrer">'+esc(d.website.replace(/^https?:\/\//,''))+'</a>'):'')
+    +(stop.description?row('About',esc(stop.description)):'')
+    +(stop.notes?row('Notes',esc(stop.notes)):'')
+    +row('Visited',esc(association.visitedAt?tl('Yes, on {date}',{date:new Date(association.visitedAt).toLocaleDateString()}):tl('Not yet')))
+    +row('Where this came from',esc(tl(origin))+(src?'<br><span class="muted">'+esc(checked?tl('Place details from {provider}, checked {date}.',{provider:providerNames[src.provider]||src.provider,date:checked}):tl('Place details from {provider}.',{provider:providerNames[src.provider]||src.provider}))+'</span>':''))
+    +'</dl><details class="pick-manual"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><p class="muted">'+esc(stop.location.latitude.toFixed(5)+', '+stop.location.longitude.toFixed(5))+'</p></details>';
+}
+function openStopDetails(id){
+  const found=findStop(id);if(!found)return;const {day,entry}=found,s=entry.stop,visited=Boolean(entry.association.visitedAt);
+  showDrawer(s.name,stopDetailsHtml(s,entry.association,day)+'<div class="stop-actions"><button class="mini-button" id="details-edit">'+esc(tl('Edit'))+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Maps'))+'</a><button class="mini-button" id="details-visited" aria-pressed="'+visited+'">'+esc(tl(visited?'Undo visit':'Mark visited'))+'</button><button class="mini-button danger" id="details-remove">'+esc(tl('Remove'))+'</button></div>');
+  $('details-edit').addEventListener('click',()=>editStop(id));
+  $('details-visited').addEventListener('click',()=>toggleStopVisited(day.id,id).then(()=>openStopDetails(id)).catch(err=>toast(err.message)));
+  $('details-remove').addEventListener('click',()=>removeStop(day.id,id).then(()=>{if(!findStop(id))$('drawer').classList.add('hidden');}).catch(err=>toast(err.message)));
+}
 function openStopEditor(existing,dayId,coords){
   const day=state.days.find(d=>d.id===dayId)||dayForNewStop();
   if(!day){toast('Add a trip day first');return;}
   const s=existing?.stop;
   // selectedPlace: a provider place (keeps its place record); providerPlaceId: from a place or an address. Moving the pin drops both.
-  let selectedPlace=null,clearPlaceReference=false,providerPlaceId=s?.location.providerPlaceId;
+  let selectedPlace=null,clearPlaceReference=false,providerPlaceId=s?.location.providerPlaceId,details=s?.details||null;
   const where=s?'📍 '+s.location.label:coords?'📍 '+tl('The point you clicked on the map'):'';
   const html='<div class="place-search"><label for="place-search-query">'+esc(tl('Find a place or an address'))+'</label><div class="place-search-row"><input id="place-search-query" type="search" placeholder="'+esc(tl('Shop, café, lookout, street or town'))+'" autocomplete="off"><button id="place-search-button" type="button" class="secondary-button">'+esc(tl('Search'))+'</button></div><div id="place-search-results" class="place-search-results"></div><p id="stop-where" class="pick-chosen">'+esc(where)+'</p></div>'
     +fields([
@@ -501,14 +530,15 @@ function openStopEditor(existing,dayId,coords){
       durationMinutes:Number(v.durationMinutes),
       location:{label:v.label.trim()||v.name,latitude:Number(v.latitude),longitude:Number(v.longitude),...(providerPlaceId?{providerPlaceId}:{})},
       ...(selectedPlace?.description?{description:selectedPlace.description}:!clearPlaceReference&&s?.description?{description:s.description}:{}),
-      notes:v.notes||''
+      notes:v.notes||'',
+      ...(details?{details}:s?.details?{details:null}:{})
     };
     if(s){await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops/'+encodeURIComponent(s.id),json('PATCH',body));}
     else{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops',json('POST',body));}
     await refreshLegs(day.id);await selectTrip(state.trip.id);toast(s?'Stop updated':'Stop added');
   },html);
   const results=$('place-search-results');
-  const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
+  const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;details=null;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
   for(const id of ['f-latitude','f-longitude'])$(id).addEventListener('input',moved);
   const choose=(location,label)=>{$('f-latitude').value=location.latitude;$('f-longitude').value=location.longitude;$('f-label').value=label;providerPlaceId=location.providerPlaceId;$('stop-where').textContent='📍 '+label;results.innerHTML='';};
   // Places (Overpass) near the map's centre and addresses (Nominatim) together; either service may be off.
@@ -525,8 +555,8 @@ function openStopEditor(existing,dayId,coords){
     results.innerHTML=placeList.map((p,i)=>'<button type="button" class="place-result" data-place="'+i+'"><strong>'+esc(p.name)+'</strong><span>'+esc(tl(categories[p.category]||p.category))+'</span><small>'+esc(p.address||p.location.label)+'</small></button>').join('')
       +addressList.map((a,i)=>'<button type="button" class="place-result" data-address="'+i+'"><strong>'+esc(a.label)+'</strong><span>'+esc(tl('Address'))+'</span></button>').join('')
       ||'<p class="muted">'+esc(tl('Nothing found. Try another name, or click the map.'))+'</p>';
-    results.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>{const p=placeList[Number(b.dataset.place)];selectedPlace=p;clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=p.category;choose(p.location,p.address||p.location.label);}));
-    results.querySelectorAll('[data-address]').forEach(b=>b.addEventListener('click',()=>{const a=addressList[Number(b.dataset.address)];selectedPlace=null;clearPlaceReference=true;if(!$('f-name').value.trim())$('f-name').value=a.label.split(',')[0];choose(a,a.label);}));
+    results.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>{const p=placeList[Number(b.dataset.place)];selectedPlace=p;details=placeDetails(p,places.value.metadata);clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=p.category;choose(p.location,p.address||p.location.label);}));
+    results.querySelectorAll('[data-address]').forEach(b=>b.addEventListener('click',()=>{const a=addressList[Number(b.dataset.address)];selectedPlace=null;details={address:a.label,source:{provider:addresses.value.metadata?.provider||'nominatim',...(a.providerPlaceId?{providerPlaceId:a.providerPlaceId}:{}),...(addresses.value.metadata?.retrievedAt?{verifiedAt:addresses.value.metadata.retrievedAt}:{})}};clearPlaceReference=true;if(!$('f-name').value.trim())$('f-name').value=a.label.split(',')[0];choose(a,a.label);}));
   };
   $('place-search-button').addEventListener('click',search);
   $('place-search-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search();}});

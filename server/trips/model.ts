@@ -33,9 +33,11 @@ export interface Place {
   description?: string; address?: string; website?: string; openingHours?: string[];
   source: { provider: string; providerPlaceId?: string; verifiedAt?: string };
 }
+/** What a provider said about a stop's place when it was chosen, kept so the stop shows where each detail came from. */
+export type StopDetails = Pick<Place, 'address' | 'website' | 'openingHours' | 'source'>;
 export interface Stop {
   id: string; placeId?: string; name: string; category: StopCategory; location: Location;
-  description?: string; durationMinutes: number; notes?: string;
+  description?: string; durationMinutes: number; notes?: string; details?: StopDetails;
   origin: 'manual' | 'generated' | 'imported';
 }
 export interface TripDayStop {

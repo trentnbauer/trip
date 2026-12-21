@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -23,7 +23,7 @@ type TripDayRow = {
 };
 type StopRow = {
   id: string; place_id: string | null; name: string; category: string; location: string;
-  description: string | null; duration_minutes: number; notes: string | null; origin: string;
+  description: string | null; duration_minutes: number; notes: string | null; origin: string; details: string | null;
 };
 type TripDayStopRow = {
   id: string; trip_day_id: string; stop_id: string; visit_order: number;
@@ -298,6 +298,14 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 9) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE stops ADD COLUMN details TEXT;
+      PRAGMA user_version = 9;
+      COMMIT;
+    `);
+  }
 }
 
 function fromChecklistItemRow(row: ChecklistItemRow): TripChecklistItem {
@@ -341,6 +349,7 @@ function fromStopRow(row: StopRow): Stop {
     ...(row.description ? { description: row.description } : {}),
     durationMinutes: row.duration_minutes,
     ...(row.notes ? { notes: row.notes } : {}),
+    ...(row.details ? { details: JSON.parse(row.details) } : {}),
     origin: row.origin as Stop['origin'],
   };
 }
@@ -408,9 +417,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
   const deleteDaysForTrip = db.prepare('DELETE FROM trip_days WHERE trip_id = ?');
 
-  const insertStop = db.prepare('INSERT INTO stops (id, place_id, name, category, location, description, duration_minutes, notes, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insertStop = db.prepare('INSERT INTO stops (id, place_id, name, category, location, description, duration_minutes, notes, origin, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const selectStop = db.prepare('SELECT * FROM stops WHERE id = ?');
-  const updateStop = db.prepare('UPDATE stops SET place_id = ?, name = ?, category = ?, location = ?, description = ?, duration_minutes = ?, notes = ?, origin = ? WHERE id = ?');
+  const updateStop = db.prepare('UPDATE stops SET place_id = ?, name = ?, category = ?, location = ?, description = ?, duration_minutes = ?, notes = ?, origin = ?, details = ? WHERE id = ?');
   const deleteStop = db.prepare('DELETE FROM stops WHERE id = ?');
 
   const insertAssociation = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, locked) VALUES (?, ?, ?, ?, 0)');
@@ -534,6 +543,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
                 stopId, entry.stop.placeId ?? null, entry.stop.name, entry.stop.category,
                 JSON.stringify(entry.stop.location), entry.stop.description ?? null,
                 entry.stop.durationMinutes, entry.stop.notes ?? null, entry.stop.origin,
+                entry.stop.details ? JSON.stringify(entry.stop.details) : null,
               );
             }
             insertAssociationSnapshot.run(
@@ -633,10 +643,11 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         ...(input.description ? { description: input.description } : {}),
         durationMinutes: input.durationMinutes,
         ...(input.notes ? { notes: input.notes } : {}),
+        ...(input.details ? { details: structuredClone(input.details) } : {}),
         origin: input.origin,
       };
       insertStop.run(stop.id, stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
-        stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin);
+        stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null);
       return stop;
     },
     getStop(id) {
@@ -647,7 +658,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       const tripIds = (selectTripIdsForStop.all(stop.id) as Array<{ trip_id: string }>).map(row => row.trip_id);
       for (const tripId of tripIds) createRevisionSnapshot(tripId, 'Before stop update');
       const result = updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
-        stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.id);
+        stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.id);
       return Number(result.changes) > 0;
     },
     deleteStop(id) {
@@ -939,6 +950,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
               insertStop.run(
                 stopId, item.placeId, item.place.name, item.place.category, JSON.stringify(item.place.location),
                 item.place.description ?? null, item.durationMinutes, null, 'generated',
+                JSON.stringify({ address: item.place.address, website: item.place.website, openingHours: item.place.openingHours, source: item.place.source }),
               );
               insertAssociationSnapshot.run(
                 randomUUID(), dayId, stopId, index + 1, item.plannedArrival ?? null, item.plannedDeparture ?? null, null, 0,
@@ -1027,10 +1039,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           const existing = selectStop.get(stop.id) as StopRow | undefined;
           if (existing) {
             updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
-              stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.id);
+              stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.id);
           } else {
             insertStop.run(stop.id, stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
-              stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin);
+              stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null);
           }
         }
 

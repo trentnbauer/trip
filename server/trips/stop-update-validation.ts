@@ -2,7 +2,7 @@ import type { Stop } from './model.ts';
 import { parseStopCreate, type ValidationIssue, type ValidationResult } from './stop-validation.ts';
 
 export type StopUpdateInput = Omit<Stop, 'id' | 'origin'>;
-const ALLOWED_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes']);
+const ALLOWED_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes', 'details']);
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -27,6 +27,7 @@ export function parseStopUpdate(input: unknown, existing: Stop): ValidationResul
     description: has('description') ? (input.description === null ? undefined : input.description) : existing.description,
     durationMinutes: has('durationMinutes') ? input.durationMinutes : existing.durationMinutes,
     notes: has('notes') ? (input.notes === null ? undefined : input.notes) : existing.notes,
+    details: has('details') ? (input.details === null ? undefined : input.details) : existing.details,
   });
   if (!parsed.ok) issues.push(...parsed.issues);
   if (issues.length || !parsed.ok) return { ok: false, issues };
@@ -34,5 +35,6 @@ export function parseStopUpdate(input: unknown, existing: Stop): ValidationResul
   if (has('placeId') && input.placeId === null) value.placeId = undefined;
   if (has('description') && input.description === null) value.description = undefined;
   if (has('notes') && input.notes === null) value.notes = undefined;
+  if (has('details') && input.details === null) value.details = undefined;
   return { ok: true, value };
 }
