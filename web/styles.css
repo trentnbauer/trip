@@ -102,3 +102,6 @@ dialog{border-radius:20px}.dialog-heading h2{font:600 24px var(--serif)}
 .stop-details dd{margin:0;font-size:12px;overflow-wrap:anywhere}
 .drawer-content .stop-actions{flex-wrap:wrap}
 @media (max-width:520px){.stop-details .detail-row{grid-template-columns:1fr;gap:2px}}
+.lifecycle{margin:10px 16px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-solid);font-size:12px;display:grid;gap:8px}
+.lifecycle p{line-height:1.45}
+.lifecycle-actions{display:flex;gap:6px;flex-wrap:wrap}

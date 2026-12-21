@@ -119,7 +119,7 @@ From Garage and Frames (TEMPLATE.md §5). Each one is finished only when a test 
 A trip should be worth keeping after the drive. These turn a plan into a record you can look back on.
 
 - [x] **Mark a trip done — backend.** Persist start, complete and reopen transitions; retain completion history and a plan revision; record visited/skipped stops and distance from a GPX track, odometer readings or planned route (PRs #136, #142, #150, #151).
-- [ ] **Mark a trip done — UI.** Offer completion after the end date and add early-complete/reopen controls to the planner.
+- [x] **Mark a trip done — UI.** Offer completion after the end date and add early-complete/reopen controls to the planner.
 - [x] **Photos — backend upload and storage.** Extract bounded JPEG EXIF metadata, validate JPEG/PNG/WebP uploads, store originals and metadata in SQLite, and include them in normal backups (PRs #135, #138, #143).
 - [x] **Photos — GPS placement foundation.** Match geotagged photos conservatively to nearby visited stops; allow explicit day/stop association (PRs #139, #143).
 - [ ] **Photos — remaining work.** Wire timezone-aware timestamp placement to road stretches, generate thumbnails, add map/photo UI and manual map pinning. EXIF local times remain timezone-unspecified until a trip timezone is known.

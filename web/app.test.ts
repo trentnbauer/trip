@@ -154,3 +154,10 @@ test('stop cards open a details drawer, and Edit works again', () => {
   assert.match(source, /details=placeDetails\(p,places\.value\.metadata\)/, 'a picked place keeps its details');
   assert.match(source, /details=null;/, 'moving the pin by hand drops place details');
 });
+
+test('planner can start, finish and reopen a trip', () => {
+  assert.match(html, /id="trip-lifecycle"/);
+  for (const route of ["lifecycleUrl('start')", "lifecycleUrl('complete')", "lifecycleUrl('reopen')", "'/lifecycle'"]) assert.ok(source.includes(route), route);
+  assert.ok(source.includes('The dates for this trip have passed. Mark it done to keep a record of the drive.'));
+  assert.ok(source.includes('Enter both odometer readings, or neither.'));
+});
