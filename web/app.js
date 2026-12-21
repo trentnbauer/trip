@@ -30,7 +30,7 @@ function activeDays(){ return state.filter==='all' ? state.days : state.days.fil
 function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===day.id))%colours.length]; }
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];render();fitRoute();loadTracks().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
@@ -223,6 +223,7 @@ function renderSidebar(){
   $('duplicate-trip').disabled=!trip;
   $('trip-heading').textContent=trip?.name||'Your trips';
   $('trip-subtitle').textContent=trip?(trip.startLocation?.label||'Trip itinerary')+' · '+state.days.length+' days':'Create a trip to start planning';
+  document.body.classList.toggle('view-only',viewOnly());if(viewOnly())$('trip-subtitle').textContent+=' · '+tl('View only');
   $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(tl('{distance} estimated',{distance:fmtDist(stats.metres,0)}))+'</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+allEntries.length+' stops</span>'+(allEntries.length?'<span class="stat">'+visitedCount+'/'+allEntries.length+' visited</span>':''):'';
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'</div>';return;}
   const query=$('stop-search').value.trim().toLowerCase();
@@ -258,6 +259,25 @@ function renderSidebar(){
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
   $('stop-list').querySelectorAll('[data-up],[data-down]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();moveStop(b.dataset.dayId,b.dataset.up||b.dataset.down,b.hasAttribute('data-up')?-1:1)}));
+}
+// Sharing: a trip is seen by its owner, the people they pick (view or edit) and admins. Trips from before sharing are open to everyone.
+const viewOnly=()=>state.access?.[state.trip?.id]==='view';
+async function openShare(){
+  if(!state.trip)return;
+  const url='/api/trips/'+encodeURIComponent(state.trip.id)+'/sharing',s=await api(url),title=tl('Who can see this trip');
+  const levels=[['',tl('Can’t see it')],['view',tl('Can view')],['edit',tl('Can edit')]];
+  const shared=new Map(s.shares.map(x=>[x.userId,x.access]));
+  showDrawer(title,'<p class="muted">'+esc(s.ownerId?tl('Owner: {name}. Admins can see every trip.',{name:s.ownerName}):tl('This trip was made before sharing, so everyone signed in can see and change it. Saving this list makes it private to you and the people you choose.'))+'</p>'
+    +(s.canManage
+      ?(s.people.length?s.people.map(p=>'<label class="share-row"><span>'+esc(p.name)+'</span><select data-person="'+esc(p.id)+'">'+levels.map(([v,l])=>'<option value="'+v+'"'+((shared.get(p.id)||'')===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>').join('')
+        +'<button class="primary-button" id="share-save">'+esc(tl('Save'))+'</button>':'<div class="empty-state">'+esc(tl('There is nobody else to share with yet. An admin can add people in Admin settings.'))+'</div>')
+      :(s.shares.map(x=>'<div class="share-row"><span>'+esc(x.name)+'</span><span class="muted">'+esc(x.access==='edit'?tl('Can edit'):tl('Can view'))+'</span></div>').join('')+'<p class="muted">'+esc(tl('Only the owner or an admin can change this.'))+'</p>')));
+  $('share-save')?.addEventListener('click',async e=>{
+    e.target.disabled=true;
+    const shares=[...$('drawer-content').querySelectorAll('[data-person]')].filter(x=>x.value).map(x=>({userId:x.dataset.person,access:x.value}));
+    try{await api(url,json('PUT',{shares}));$('drawer').classList.add('hidden');toast(tl('Sharing saved.'));await loadTrips();}
+    catch(err){e.target.disabled=false;toast(err.message);}
+  });
 }
 // Overnight: real places to stay near where a day ends, from the places server. Picking one makes it the day's last stop,
 // so the next day's route starts there (refreshLegs recalculates both days).
@@ -469,7 +489,7 @@ async function submitAuth(e){
   try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
-function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
+function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');$('share-button').classList.toggle('hidden',me.authDisabled);}
 async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
 // Trips dashboard: the home screen. Trips are grouped by where they sit in time; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
@@ -505,7 +525,7 @@ function renderTrips(){
   $('trip-menu').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
 }
 // Totals change with every edit, so the list is fetched fresh each time the menu opens.
-async function openTrips(){renderTrips();$('trip-menu').classList.remove('hidden');$('trip-switch').setAttribute('aria-expanded','true');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};renderTrips();}catch(err){toast(err.message);}}
+async function openTrips(){renderTrips();$('trip-menu').classList.remove('hidden');$('trip-switch').setAttribute('aria-expanded','true');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};state.access=d.access||{};renderTrips();}catch(err){toast(err.message);}}
 function closeTrips(){$('trip-menu').classList.add('hidden');$('trip-switch').setAttribute('aria-expanded','false');}
 // Journal: finished trips, newest first, with the photos taken on them.
 async function openJournal(){
@@ -1351,6 +1371,7 @@ async function loadUnsealed(pos,to){
 async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(t.day.id)+'/stops/'+encodeURIComponent(t.entry.stop.id)+'/visited',json('PATCH',{visited:true}));t.entry.association.visitedAt=new Date().toISOString();toast(tl('{name} visited',{name:t.entry.stop.name}));renderDrive();render();}catch(err){toast(err.message);}}
 $('drive-button').addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
 $('today-button').addEventListener('click',openToday);
+$('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
 $('drive-exit').addEventListener('click',closeDrive);$('drive-exit-nav').addEventListener('click',closeDrive);
 $('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});

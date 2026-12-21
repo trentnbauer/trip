@@ -122,7 +122,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - [x] **Overnight planning**: each day but the last offers "Where to stay tonight": real places to stay within 20 km of where the day ends, nearest first. Picking one makes it the day's last stop, so the next day starts there; "Change" swaps it.
 - [x] **Import places** *(suggested)*: add stops from a GPX, KML or CSV file, or a saved list exported from Google Maps. Google's export only carries coordinates in some links; places without one are listed as left out.
 - [x] **Packing list templates** *(suggested)*: start a checklist from a saved list (camping, photography, a weekend away).
-- [ ] **Trip visibility per person** *(suggested)*: today every signed-in person sees every trip. Add an owner, and share a trip with named people, read-only or editing.
+- [x] **Trip visibility per person**: a new trip belongs to whoever made it, who shares it with named people (view or edit) from 👥 Share. Admins see every trip; trips made before this stay open to everyone until someone saves their sharing. One server-side check guards every /api/trips/:id route: a trip you can't see answers 404, a view-only one refuses changes.
 - [ ] **Shareable read-only trip link** *(suggested; §4 "Next phase")*: send the plan, not just the journal, to someone without an account.
 - [ ] **Electric vehicles** *(suggested)*: charging stops and range instead of fuel, when the car is electric.
 
