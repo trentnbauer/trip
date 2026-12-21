@@ -47,6 +47,7 @@ test('serves browser assets with their content types', async () => {
   assert.equal(worker.status, 200);
   assert.match(worker.headers.get('content-type') || '', /javascript/);
   assert.equal(worker.headers.get('cache-control'), 'no-cache', 'a new worker is picked up at once');
+  assert.equal(adminPanels.headers.get('cache-control'), 'no-cache', 'an updated server never runs with last version\'s scripts');
 });
 
 test('keeps the health endpoint independent of the web app', async () => {
