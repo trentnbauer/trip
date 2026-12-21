@@ -25,6 +25,10 @@
       '</h3></div><p class="form-error">' + escapeHtml(message) + '</p><button type="button" class="pill-button" id="' +
       escapeHtml(retryId) + '">' + escapeHtml(tl('Try again')) + '</button></section>';
   };
+  const setDot = (section, on) => {
+    const dot = nav.querySelector('[data-extra-section="' + section + '"] i');
+    if (dot) { dot.className = on ? 'dot-on' : 'dot-off'; dot.setAttribute('aria-label', tl(on ? 'On' : 'Off')); }
+  };
   const updateTabs = () => {
     nav.querySelectorAll('button[role="tab"]').forEach(button => {
       const selected = button.dataset.extraSection === activeSection ||
@@ -72,6 +76,7 @@
       if (sequence !== renderSequence || activeSection !== 'backups') return;
       const latest = status.latestBackup;
       const remote = status.remoteCopy || { state: 'unknown' };
+      setDot('backups', !!latest);
       const remoteLabel = remote.state === 'success' ? tl('Successful') :
         remote.state === 'failed' ? tl('Failed') : tl('No report yet');
       const remoteClass = remote.state === 'success' ? 'on' : 'off';
@@ -141,6 +146,7 @@
       const result = await api('/api/admin/activity?limit=100');
       if (sequence !== renderSequence || activeSection !== 'activity') return;
       const events = Array.isArray(result.events) ? result.events : [];
+      setDot('activity', events.length > 0);
       const labels = {
         sign_in: 'Sign-in', account_created: 'Account created', account_claimed: 'Account claimed',
         settings_changed: 'Settings changed', ban_added: 'IP ban added', ban_removed: 'IP ban removed',
