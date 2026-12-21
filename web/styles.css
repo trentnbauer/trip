@@ -92,3 +92,5 @@ dialog{border-radius:20px}.dialog-heading h2{font:600 24px var(--serif)}
 .trip-card-stats{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.trip-card-stats span{font:11px var(--mono);background:var(--accent-soft);border-radius:999px;padding:4px 9px}
 .trips-empty{max-width:460px}.trips-empty .primary-button{margin-top:14px}
 .top-actions .subtle-button{white-space:nowrap}
+
+.turnstile-widget{display:flex;justify-content:flex-start;min-height:0}.turnstile-widget:not(.hidden){min-height:65px;margin:4px 0 12px}
