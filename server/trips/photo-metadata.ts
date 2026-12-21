@@ -18,11 +18,11 @@ function tiffMetadata(data: Buffer): JpegExifMetadata {
   const little = order === 'II';
   const u16 = (at: number) => {
     if (!Number.isInteger(at) || at < 0 || at + 2 > data.length) throw new RangeError();
-    return data.readUInt16(at, little);
+    return little ? data.readUInt16LE(at) : data.readUInt16BE(at);
   };
   const u32 = (at: number) => {
     if (!Number.isInteger(at) || at < 0 || at + 4 > data.length) throw new RangeError();
-    return data.readUInt32(at, little);
+    return little ? data.readUInt32LE(at) : data.readUInt32BE(at);
   };
   if (u16(2) !== 42) return {};
   const readIfd = (offset: number): Map<number, Entry> => {
