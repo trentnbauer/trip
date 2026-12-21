@@ -95,7 +95,7 @@ test('migrates a version 1 database to the current schema without losing trips',
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 10);
   check.close();
 });
 
@@ -246,7 +246,7 @@ test('migrates a version 2 database to the current schema', (t) => {
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 10);
   check.close();
   assert.deepEqual(store.listRouteLegs('no-day'), []);
 });
@@ -272,13 +272,17 @@ test('persists ordered route legs and replaces the current route atomically', (t
 
   const route = [
     { order: 1, toStopId: first.id, fromLocation: trip.startLocation, toLocation: first.location, distanceMetres: 2500, durationSeconds: 300, provider: 'test-router', calculatedAt: '2027-01-01T00:00:00.000Z' },
-    { order: 2, fromStopId: first.id, toStopId: second.id, fromLocation: first.location, toLocation: second.location, distanceMetres: 5000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2027-01-01T00:00:00.000Z', geometry: 'encoded-route' },
+    { order: 2, fromStopId: first.id, toStopId: second.id, fromLocation: first.location, toLocation: second.location, distanceMetres: 5000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2027-01-01T00:00:00.000Z', geometry: 'encoded-route', tollMetres: 1800 },
     { order: 3, fromStopId: second.id, fromLocation: second.location, toLocation: endLocation, distanceMetres: 3200, durationSeconds: 420, provider: 'test-router', calculatedAt: '2027-01-01T00:00:00.000Z' },
   ];
   const saved = store.replaceRouteLegs(day.id, route);
   assert.deepEqual(saved.map(item => item.order), [1, 2, 3]);
   assert.deepEqual(store.listRouteLegs(day.id), saved);
   assert.equal(saved[1].geometry, 'encoded-route');
+  assert.equal(saved[1].tollMetres, 1800);
+  assert.equal('tollMetres' in saved[0], false, 'unknown stays unknown');
+  assert.equal(store.replaceRouteLegs(day.id, [{ ...route[0], tollMetres: Number.NaN }])[0].tollMetres, undefined, 'a nonsense value is not stored');
+  store.replaceRouteLegs(day.id, route);
 
   const replacement = store.replaceRouteLegs(day.id, [{ ...route[1], order: 1 }]);
   assert.equal(replacement.length, 1);
@@ -755,7 +759,7 @@ test('persists visited timestamps in trip snapshots and restores them', t => {
   assert.equal(store.listDayStops(day.id)[0].association.visitedAt, marked?.visitedAt);
 
   const schema = new DatabaseSync(databasePath);
-  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
+  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 10);
   assert.ok((schema.prepare('PRAGMA table_info(trip_day_stops)').all() as Array<{ name: string }>).some(column => column.name === 'visited_at'));
   schema.close();
 });

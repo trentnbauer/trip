@@ -44,7 +44,7 @@ export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayI
   for (let i = 1; i < points.length; i++) {
     const from = points[i - 1], to = points[i];
     if (same(from.location, to.location)) continue;
-    let route: { distanceMetres: number; durationSeconds: number; provider: string; calculatedAt: string; geometry?: string } | undefined;
+    let route: { distanceMetres: number; durationSeconds: number; provider: string; calculatedAt: string; geometry?: string; tollMetres?: number } | undefined;
     if (routing) {
       try {
         // A road route that breaks a preference beats a straight line, so drop the rules the server can't promise,
@@ -72,6 +72,7 @@ export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayI
       distanceMetres: route.distanceMetres, durationSeconds: route.durationSeconds,
       provider: route.provider, calculatedAt: route.calculatedAt,
       ...(route.geometry ? { geometry: route.geometry } : {}),
+      ...(route.tollMetres !== undefined ? { tollMetres: route.tollMetres } : {}),
     });
   }
   return { routeLegs: store.replaceRouteLegs(dayId, legs, { snapshot: false }), fallback };

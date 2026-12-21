@@ -607,6 +607,8 @@
  "Use a password of at least 10 characters.": "Use a password of at least 10 characters.",
  "Use this route": "Use this route",
  "Used for new trips and when AI ideas schedule a day.": "Used for new trips and when AI ideas schedule a day.",
+ "Uses {distance} of toll road.": "Uses {distance} of toll road.",
+ "Uses {distance} of toll road: the routing server found no way around it.": "Uses {distance} of toll road: the routing server found no way around it.",
  "Validation failed": "Validation failed",
  "Validation failed: {field}": "Validation failed: {field}",
  "Vehicle": "Vehicle",

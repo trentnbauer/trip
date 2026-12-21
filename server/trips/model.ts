@@ -49,7 +49,7 @@ export interface TripDayStop {
 }
 export interface RouteLeg {
   id: string; fromStopId: string; toStopId: string; distanceMetres: number;
-  durationSeconds: number; provider: string; calculatedAt: string; geometry?: string;
+  durationSeconds: number; provider: string; calculatedAt: string; geometry?: string; tollMetres?: number;
 }
 /** A route estimate attached to a day. Locations are snapshotted so deleting a stop does not erase the route record. */
 export interface TripDayRouteLeg {
@@ -65,6 +65,8 @@ export interface TripDayRouteLeg {
   provider: string;
   calculatedAt: string;
   geometry?: string;
+  /** Metres of the leg on toll roads, when the router reports it. */
+  tollMetres?: number;
 }
 export interface TripSnapshotDay {
   day: TripDay;

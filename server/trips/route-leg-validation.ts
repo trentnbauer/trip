@@ -54,7 +54,7 @@ export function parseRouteLegsReplace(input: unknown): ValidationResult<RouteLeg
       issues.push({ path, message: 'Must be a route leg object.' });
       return;
     }
-    const allowed = new Set(['order', 'fromStopId', 'toStopId', 'fromLocation', 'toLocation', 'distanceMetres', 'durationSeconds', 'provider', 'calculatedAt', 'geometry']);
+    const allowed = new Set(['order', 'fromStopId', 'toStopId', 'fromLocation', 'toLocation', 'distanceMetres', 'durationSeconds', 'provider', 'calculatedAt', 'geometry', 'tollMetres']);
     for (const key of Object.keys(value)) {
       if (!allowed.has(key)) issues.push({ path: `${path}.${key}`, message: 'This field is not part of a route leg.' });
     }
@@ -82,6 +82,8 @@ export function parseRouteLegsReplace(input: unknown): ValidationResult<RouteLeg
       issues.push({ path: `${path}.calculatedAt`, message: 'Must be a valid date-time string.' });
     if (value.geometry !== undefined && (typeof value.geometry !== 'string' || value.geometry.length > 200000))
       issues.push({ path: `${path}.geometry`, message: 'Must be a string of at most 200000 characters.' });
+    const tollOk = value.tollMetres === undefined || typeof value.tollMetres === 'number' && Number.isFinite(value.tollMetres) && value.tollMetres >= 0;
+    if (!tollOk) issues.push({ path: `${path}.tollMetres`, message: 'Must be a finite non-negative number.' });
 
     if (fromLocation && toLocation && Number.isInteger(value.order) && value.order === index + 1
       && typeof value.distanceMetres === 'number' && Number.isFinite(value.distanceMetres) && value.distanceMetres >= 0
@@ -90,7 +92,7 @@ export function parseRouteLegsReplace(input: unknown): ValidationResult<RouteLeg
       && (fromStopId === undefined || typeof fromStopId === 'string' && fromStopId.trim().length > 0 && fromStopId.length <= 500)
       && (toStopId === undefined || typeof toStopId === 'string' && toStopId.trim().length > 0 && toStopId.length <= 500)
       && (fromStopId !== undefined || toStopId !== undefined)
-      && (value.geometry === undefined || typeof value.geometry === 'string' && value.geometry.length <= 200000)) {
+      && (value.geometry === undefined || typeof value.geometry === 'string' && value.geometry.length <= 200000) && tollOk) {
       legs.push({
         order: index + 1,
         ...(typeof fromStopId === 'string' ? { fromStopId: fromStopId.trim() } : {}),
@@ -102,6 +104,7 @@ export function parseRouteLegsReplace(input: unknown): ValidationResult<RouteLeg
         provider,
         calculatedAt: value.calculatedAt,
         ...(typeof value.geometry === 'string' ? { geometry: value.geometry } : {}),
+        ...(typeof value.tollMetres === 'number' ? { tollMetres: value.tollMetres } : {}),
       });
     }
   });
