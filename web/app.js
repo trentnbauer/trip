@@ -80,6 +80,12 @@ function openCompleteTrip(){
 }
 async function reopenTrip(){if(!(await askConfirm('Reopen this trip?',tl('It goes back to planned so you can change it. The record of the finished drive is kept in its history.'),'Reopen',false)))return;await api(lifecycleUrl('reopen'),json('POST',{}));await loadTrips();toast('Trip reopened.');}
 function renderFilters(){const html=['<button class="day-filter '+(state.filter==='all'?'active':'')+'" data-day="all">All days</button>'];state.days.forEach((d,i)=>html.push('<button class="day-filter '+(state.filter===d.id?'active':'')+'" data-day="'+esc(d.id)+'">Day '+(i+1)+'</button>'));$('day-filters').innerHTML=html.join('');$('day-filters').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.day;state.selected=null;render();fitRoute();}));}
+// The vehicle picked for this trip in the fuel estimate, else the first one.
+function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}return prefs.vehicles.find(v=>v.id===id)||prefs.vehicles[0];}
+function rangeWarning(leg){
+  const v=tripVehicle(),km=Number(v?.rangeKm);
+  return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc(tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}))+'</span>':'';
+}
 function legSummary(leg){const text=fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds);return leg.provider==='straight-line'?tl('≈ {estimate} · straight line',{estimate:text}):text;}
 // Recalculates driving legs for a day and the next one, which starts where this one ends. Never blocks the edit that caused it.
 async function refreshLegs(dayId){const i=state.days.findIndex(d=>d.id===dayId);for(const day of state.days.slice(Math.max(0,i),i+2)){try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/route-legs/refresh',{method:'POST'});}catch{}}}
@@ -151,14 +157,14 @@ function renderSidebar(){
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
       const incoming=legs.find(leg=>leg.toStopId===s.id);
-      if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span></div>');
-      else if(i>0)html.push('<div class="leg-row"><span>↳ Route estimate unavailable</span></div>');
+      if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+rangeWarning(incoming)+'</div>');
+      else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
       html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
-    if(returnLeg)html.push('<div class="leg-row"><span>↳ Return · '+legSummary(returnLeg)+'</span></div>');
+    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(tl('Return'))+' · '+legSummary(returnLeg)+'</span>'+rangeWarning(returnLeg)+'</div>');
   }
   $('stop-list').innerHTML=html.join('')||'<div class="empty-state">No stops match your search, or this day has no stops yet.</div>';
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
@@ -331,8 +337,8 @@ function renderSettings(){
   const meal=(label,a,b)=>row(label,'','<div class="time-pair"><input class="set-field mono" data-pref="'+a+'" type="time" required value="'+esc(prefs[a])+'" aria-label="'+esc(tl('{meal} starts',{meal:tl(label)}))+'"><span>–</span><input class="set-field mono" data-pref="'+b+'" type="time" required value="'+esc(prefs[b])+'" aria-label="'+esc(tl('{meal} ends',{meal:tl(label)}))+'"></div>');
   $('settings-body').innerHTML='<div class="set-col">'+accountCard()
     +'<section class="set-card"><h3>'+esc(tl('Units'))+'</h3>'+row('Distance','Routes, legs and daily totals',seg('distance',[['mi','mi'],['km','km']],prefs.distance,true))+row('Currency','Fuel cost estimates',seg('currency',[['$','$'],['€','€'],['£','£']],prefs.currency))+'</section>'
-    +'<section class="set-card"><h3>'+esc(tl('Your vehicles'))+'</h3><p class="hint">'+esc(tl('Each vehicle has its own fuel economy. Pick one in a trip\'s fuel estimate; the first is used by default.'))+'</p>'
-      +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><input class="set-field" data-vfield="name" aria-label="'+esc(tl('Vehicle name'))+'" value="'+esc(v.name)+'" maxlength="80" required><input class="set-field mono" data-vfield="economy" type="number" min="0.1" step="any" aria-label="'+esc(tl('Fuel economy'))+'" placeholder="—" value="'+esc(v.economy??'')+'"><select class="set-field" data-vfield="unit" aria-label="'+esc(tl('Economy unit'))+'">'+ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(v.unit===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('')+'</select><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'+(v.garageId?'<span class="vehicle-source">'+esc(v.economy?tl('From Garage'):tl('From Garage, no fill-ups recorded yet'))+'</span>':'')+'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
+    +'<section class="set-card"><h3>'+esc(tl('Your vehicles'))+'</h3><p class="hint">'+esc(tl('Each vehicle has its own fuel economy and, if you add it, its range on a full tank in {unit}, so the planner can warn about legs that are too long. Pick one in a trip\'s fuel estimate; the first is used by default.',{unit:prefs.distance==='mi'?'mi':'km'}))+'</p>'
+      +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><input class="set-field" data-vfield="name" aria-label="'+esc(tl('Vehicle name'))+'" value="'+esc(v.name)+'" maxlength="80" required><input class="set-field mono" data-vfield="economy" type="number" min="0.1" step="any" aria-label="'+esc(tl('Fuel economy'))+'" placeholder="—" value="'+esc(v.economy??'')+'"><select class="set-field" data-vfield="unit" aria-label="'+esc(tl('Economy unit'))+'">'+ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(v.unit===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('')+'</select><input class="set-field mono" data-vfield="rangeKm" type="number" min="1" step="any" aria-label="'+esc(tl('Range on a full tank ({unit})',{unit:prefs.distance==='mi'?'mi':'km'}))+'" title="'+esc(tl('Range on a full tank ({unit})',{unit:prefs.distance==='mi'?'mi':'km'}))+'" placeholder="'+esc(tl('Range'))+'" value="'+esc(v.rangeKm?Math.round(prefs.distance==='mi'?v.rangeKm/1.609344:v.rangeKm):'')+'"><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'+(v.garageId?'<span class="vehicle-source">'+esc(v.economy?tl('From Garage'):tl('From Garage, no fill-ups recorded yet'))+'</span>':'')+'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
       +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button><button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button></div>'
       +'<div class="set-grid">'+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+'</div></section>'
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))+'</section>'
@@ -352,7 +358,7 @@ function renderSettings(){
     if(!input.checkValidity()){input.reportValidity();return;}
     const v=prefs.vehicles[Number(input.closest('[data-vehicle]').dataset.vehicle)],f=input.dataset.vfield;
     if(f==='unit'&&Number(v.economy)>0)v.economy=fromLitres(toLitres(Number(v.economy),v.unit),input.value); // same car, other unit
-    v[f]=f==='economy'?(input.value===''?'':Number(input.value)):input.value.trim()||v[f];
+    v[f]=f==='economy'?(input.value===''?'':Number(input.value)):f==='rangeKm'?(input.value===''?'':Number(input.value)*(prefs.distance==='mi'?1.609344:1)):input.value.trim()||v[f];
     savePref('vehicles',prefs.vehicles);renderSettings();
   }));
   body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',()=>{prefs.vehicles.splice(Number(b.dataset.vremove),1);savePref('vehicles',prefs.vehicles);renderSettings();}));

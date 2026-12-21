@@ -247,3 +247,10 @@ test('a recorded GPX track can be uploaded, drawn on the map and removed', () =>
   assert.match(source, /className:'track-line'/);
   assert.match(source, /data-remove-track/);
 });
+
+test('each vehicle can have a range, and legs longer than it are flagged in the planner', () => {
+  assert.match(source, /data-vfield="rangeKm"/);
+  assert.match(source, /km>0&&leg\.distanceMetres>km\*1000/);
+  assert.match(source, /rangeWarning\(incoming\)/);
+  assert.match(source, /rangeWarning\(returnLeg\)/);
+});
