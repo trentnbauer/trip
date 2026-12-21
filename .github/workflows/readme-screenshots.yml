@@ -7,10 +7,7 @@ on:
     paths:
       - 'scripts/capture-readme-screenshots.mjs'
       - '.github/workflows/readme-screenshots.yml'
-  workflow_run:
-    workflows: ['Publish demo']
-    types: [completed]
-    branches: [main]
+  deployment_status:
 
 permissions:
   contents: write
@@ -23,7 +20,7 @@ concurrency:
 
 jobs:
   capture:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment_status.environment == 'github-pages')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,37 +33,28 @@ jobs:
         run: node scripts/capture-readme-screenshots.mjs
         env:
           TRIP_DEMO_URL: https://trentnbauer.github.io/trip/
-      - name: Open a PR with the captured screenshots
-        id: screenshot-pr
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: automation/readme-screenshots
-          delete-branch: true
-          title: Add current Trip demo screenshots to the README
-          commit-message: Add screenshots from the published Trip demo
-          body: |
-            Updates the README with screenshots captured from the published GitHub Pages demo.
-
-            Includes the trip overview, planner, stop details and completed-trip journal. Additional theme, mobile, export and checklist captures are included for review.
-
-            Release label: `release: none`
-          labels: 'release: none'
-          add-paths: |
-            README.md
-            docs/screenshots/*.webp
-      - name: Run CI for the screenshot PR
-        if: steps.screenshot-pr.outputs.pull-request-number != ''
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            await github.rest.actions.createWorkflowDispatch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: 'ci.yml',
-              ref: 'automation/readme-screenshots'
-            });
+      - name: Create or update the README screenshot PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="automation/readme-screenshots"
+          git switch -C "$branch" "$GITHUB_SHA"
+          git add README.md docs/screenshots/*.webp
+          if git diff --cached --quiet; then
+            echo "README screenshots are already up to date."
+            exit 0
+          fi
+          git commit -m "Add screenshots from the published Trip demo"
+          git push --force origin "$branch"
+          pr_number="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')"
+          if [ -n "$pr_number" ]; then
+            gh pr edit "$pr_number" --title "Add current Trip demo screenshots to the README" --add-label "release: none"
+          else
+            gh pr create --base main --head "$branch" --title "Add current Trip demo screenshots to the README" --label "release: none" --body "Updates the README with screenshots captured from the published GitHub Pages demo. Includes trip overview, planner, stop details and completed-trip journal, plus dark-theme, mobile, export and checklist captures. Release label: release: none."
+          fi
+          gh workflow run ci.yml --ref "$branch"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
