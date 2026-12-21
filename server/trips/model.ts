@@ -87,6 +87,16 @@ export interface TripRevision extends TripRevisionSummary {
   snapshot: TripSnapshot;
 }
 
+export interface TripChecklistItem {
+  id: string;
+  tripId: string;
+  text: string;
+  order: number;
+  completedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TripExport {
   id: string; tripId: string; format: 'google_my_maps_csv' | 'kml';
   createdAt: string; selectedDayNumbers?: number[];
