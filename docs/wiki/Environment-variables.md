@@ -30,6 +30,8 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `CROWDSEC_MACHINE_ID` / `CROWDSEC_MACHINE_PASSWORD` | empty | Optional existing CrowdSec machine login. |
 | `FAIL2BAN_DISABLE` | `false` | Turns off Fail2Ban enforcement and event logging in the app. |
 | `FAIL2BAN_DIR` | empty | Shared volume path used for Fail2Ban auth.log and ban markers. CrowdSec takes precedence if both are configured. |
+| `TURNSTILE_SITE_KEY` | empty | Cloudflare Turnstile public site key. Required with the secret to enable challenge fail-over. |
+| `TURNSTILE_SECRET_KEY` | empty | Cloudflare Turnstile secret key. Keep it in `.env`; never commit or expose it to the browser. |
 
 
 ## External providers
@@ -44,4 +46,4 @@ Nominatim and Overpass both require `PROVIDER_USER_AGENT`. Use a descriptive val
 To enable AI suggestions, set both `AI_BASE_URL` and `AI_MODEL`. Set `AI_API_KEY` only when the service requires bearer authentication. Local OpenAI-compatible servers can omit the key.
 
 
-CrowdSec and Fail2Ban are alternatives. Use the matching Compose overlay, not both. The base `compose.yaml` does not enable either integration.
+CrowdSec and Fail2Ban are alternatives. Use the matching Compose overlay, not both. The base `compose.yaml` does not enable either integration. If the selected engine is unreachable, or neither engine is configured, Trip can fall back to Turnstile when both Turnstile keys are set. Fail2Ban's sidecar updates a shared health marker so Trip can detect when the sidecar stops responding.

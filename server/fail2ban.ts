@@ -16,6 +16,11 @@ const clientAddress = (value: string) => {
 export function fail2ban(directory: string) {
   const log = directory ? join(directory, 'log', 'auth.log') : '';
   return {
+    healthy(): boolean {
+      if (!directory) return false;
+      try { const marker = statSync(join(directory, 'healthcheck')); return Date.now() - marker.mtimeMs < 30_000; }
+      catch { return false; }
+    },
     async list() {
       if (!directory) return [];
       let names: string[];

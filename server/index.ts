@@ -31,6 +31,8 @@ const security = {
   blocked: async (ip: string) => crowdsecEnabled ? cs.decision(ip) : fail2banEnabled ? f2b.blocked(ip) : false,
   failure: (ip: string) => { if (crowdsecEnabled) cs.event(ip, 'trip_auth_failed'); else if (fail2banEnabled) f2b.failure(ip); },
 };
+const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || '';
+const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim() || '';
 const securityAdmin = {
   async status(): Promise<Record<string, unknown>> {
     if (crowdsecEnabled) {
@@ -43,18 +45,18 @@ const securityAdmin = {
       let lastBan: { at: string; ip: string } | null = null;
       if (!machineError) try { lastBan = await cs.lastAlert(); } catch { /* machine status is already reported separately */ }
       const decisions = !engineError ? await cs.list().catch(() => []) : [];
-      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions, trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass' };
+      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions, trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass', turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
     }
     if (fail2banEnabled) {
       const [bans, activity, lastEvent] = await Promise.all([f2b.list(), f2b.activity(), f2b.lastEvent()]);
-      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity, lastEvent };
+      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity, lastEvent, turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
     }
-    return { provider: 'off', enabled: false };
+    return { provider: 'off', enabled: false, turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
   },
   async test(): Promise<Record<string, unknown>> {
-    if (crowdsecEnabled) return { provider: 'crowdsec', engineError: await cs.check(), machineError: await cs.machineCheck() };
-    if (fail2banEnabled) return { provider: 'fail2ban', logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans: await f2b.list() };
-    return { provider: 'off', error: 'Neither CrowdSec nor Fail2Ban is enabled.' };
+    if (crowdsecEnabled) return { provider: 'crowdsec', engineError: await cs.check(), machineError: await cs.machineCheck(), turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
+    if (fail2banEnabled) return { provider: 'fail2ban', logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans: await f2b.list(), turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
+    return { provider: 'off', error: 'Neither CrowdSec nor Fail2Ban is enabled.', turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
   },
   decisions: async () => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); return cs.list(); },
   add: async (ip: string, duration: string, reason: string) => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); await cs.add(ip, duration, reason); },
@@ -62,8 +64,21 @@ const securityAdmin = {
   fail2banBans: async () => fail2banEnabled ? f2b.list() : [],
   fail2banActivity: async () => fail2banEnabled ? f2b.activity() : [],
 };
+let failoverCheckedAt = 0, failoverRequired = false;
+async function turnstileRequired(): Promise<boolean> {
+  if (!turnstileSiteKey || !turnstileSecret) return false;
+  if (Date.now() - failoverCheckedAt < 5000) return failoverRequired;
+  let required: boolean;
+  if (crowdsecEnabled) required = !!(await cs.check());
+  else if (fail2banEnabled) required = !f2b.healthy();
+  else required = true;
+  failoverRequired = required;
+  failoverCheckedAt = Date.now();
+  return failoverRequired;
+}
 const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
-  clientAddress: security.ipOf, onFailure: security.failure });
+  clientAddress: security.ipOf, onFailure: security.failure,
+  turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired } : undefined });
 const server = createServer(createHandler({ tripStore, providers: settings.providers, settings, auth, security, securityAdmin })).listen(port, host, () => console.log(`Listening on ${host}:${port} (version ${version})`));
 // docker stop sends SIGTERM: finish open requests, then close the database.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => {
