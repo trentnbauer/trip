@@ -139,6 +139,14 @@ const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DIS
     catch (error) { console.warn('Could not write sign-in activity event:', error); }
   },
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired, blockWhenUnavailable: process.env.TURNSTILE_FAILURE_ACTION === 'block' } : undefined });
+const logKey = (req: import('node:http').IncomingMessage, type: 'api_key_created' | 'api_key_removed' | 'api_key_used', key: { id: string; name: string }) => {
+  const user = auth.userFor(req);
+  try { activityLog.record({ type, actorId: user?.id, actorName: user?.name, ip: auth.clientAddress(req), metadata: { keyId: key.id },
+    summary: type === 'api_key_created' ? 'Made API key ' + key.name : type === 'api_key_removed' ? 'Removed API key ' + key.name : 'API key ' + key.name + ': ' + req.method + ' ' + (req.url ?? '').split('?')[0] }); }
+  catch (error) { console.warn('Could not write API key activity event:', error); }
+};
+auth.onApiKeyChange = logKey;
+auth.onApiKeyWrite = (req, key) => logKey(req, 'api_key_used', key);
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
 const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, rateLimit: rateLimiter(Number.parseInt(process.env.RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, activityLog, tunnelAdmin: {
   status: () => tunnel.status(),

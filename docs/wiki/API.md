@@ -2,9 +2,20 @@
 
 The HTTP API supports trip, day, stop, route-leg, revision and export operations. Provider search and route-estimation endpoints are available when provider adapters are injected into the server. AI itinerary generation is not exposed through an HTTP endpoint yet.
 
-**Authentication is not implemented yet.** Keep the service bound to localhost or an otherwise trusted network. Do not expose this API to the public internet.
+## Using it from another app (API keys)
 
-All endpoints are under `/api`. Requests with a body must use `Content-Type: application/json`; request bodies are limited to 1 MiB. Responses are JSON unless the status is `204 No Content`. API responses are sent with `Cache-Control: no-store`.
+Scripts and other apps use `/api/v1/...` with an API key. It is the same API as `/api/...` below, limited to trips (`/api/v1/trips...`), and acts as the person who made the key: it sees and changes only what they can.
+
+1. In **Settings › API keys**, choose **Make a key**, name it and choose whether it can only read or can also make changes. The key (`trip_` and 64 characters) is shown once; Trip keeps only a hash of it.
+2. Send it as `Authorization: Bearer <key>`, for example `GET /api/v1/trips` or `GET /api/v1/trips/<id>/days`.
+
+- A read-only key gets `403` for anything but `GET`. A missing or wrong key gets `401`, and counts as a failed sign-in for CrowdSec or Fail2Ban.
+- Each key can make 120 requests a minute (`429` past that). Each person can have 20 keys.
+- Changes made with a key are in Admin › Activity log, and each key shows when it was last used. Removing a key stops it at once.
+- A session cookie does not work on `/api/v1`, and a key does not work anywhere else.
+- Behind Cloudflare Access, an app also needs an Access service token to reach Trip at all.
+
+The browser app uses `/api` with its sign-in cookie. All endpoints below are under `/api`. Requests with a body must use `Content-Type: application/json`; request bodies are limited to 1 MiB. Responses are JSON unless the status is `204 No Content`. API responses are sent with `Cache-Control: no-store`.
 
 ## Trips
 

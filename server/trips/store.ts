@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -134,10 +134,20 @@ export interface TripStore {
   getSessionUser(tokenHash: string, now: string): AppUser | undefined;
   deleteSession(tokenHash: string): void;
   deleteUserSessions(userId: string, exceptTokenHash?: string): void;
+  /** API keys: only a hash of the key is stored, so a key is shown once. */
+  createApiKey(input: { userId: string; name: string; scope: ApiKeyScope; keyHash: string }): ApiKey;
+  listApiKeys(userId: string): ApiKey[];
+  getApiKeyUser(keyHash: string): { key: ApiKey; user: AppUser } | undefined;
+  touchApiKey(id: string, at: string): void;
+  deleteApiKey(userId: string, id: string): boolean;
   close(): void;
 }
 
 export type UserRole = 'admin' | 'member';
+export type ApiKeyScope = 'read' | 'write';
+export interface ApiKey { id: string; name: string; scope: ApiKeyScope; createdAt: string; lastUsedAt?: string }
+interface ApiKeyRow { id: string; name: string; scope: ApiKeyScope; created_at: string; last_used_at: string | null }
+const fromApiKeyRow = (row: ApiKeyRow): ApiKey => ({ id: row.id, name: row.name, scope: row.scope, createdAt: row.created_at, ...(row.last_used_at ? { lastUsedAt: row.last_used_at } : {}) });
 export interface AppUser { id: string; name: string; role: UserRole; hasPassword: boolean; setupPending: boolean; createdAt: string; /** When this session signed in; only on a session's user. */ signedInAt?: string }
 interface UserRow { id: string; name: string; role: UserRole; password_hash: string | null; setup_hash: string | null; setup_expires_at: string | null; created_at: string }
 const fromUserRow = (row: UserRow): AppUser => ({ id: row.id, name: row.name, role: row.role, hasPassword: !!row.password_hash, setupPending: !!row.setup_hash, createdAt: row.created_at });
@@ -356,6 +366,23 @@ function migrate(db: DatabaseSync): void {
       BEGIN IMMEDIATE;
       ALTER TABLE trips ADD COLUMN share_link_expires_at TEXT;
       PRAGMA user_version = 13;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 14) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE api_keys (
+        id TEXT PRIMARY KEY NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+        scope TEXT NOT NULL CHECK (scope IN ('read', 'write')),
+        key_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT
+      );
+      CREATE INDEX api_keys_user_idx ON api_keys(user_id);
+      PRAGMA user_version = 14;
       COMMIT;
     `);
   }
@@ -1247,6 +1274,24 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     deleteUserSessions(userId, exceptTokenHash) {
       db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(userId, exceptTokenHash ?? '');
+    },
+    createApiKey({ userId, name, scope, keyHash }) {
+      const row = { id: randomUUID(), name, scope, created_at: new Date().toISOString(), last_used_at: null };
+      db.prepare('INSERT INTO api_keys (id, user_id, name, scope, key_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(row.id, userId, name, scope, keyHash, row.created_at);
+      return fromApiKeyRow(row);
+    },
+    listApiKeys(userId) {
+      return (db.prepare('SELECT id, name, scope, created_at, last_used_at FROM api_keys WHERE user_id = ? ORDER BY created_at').all(userId) as unknown as ApiKeyRow[]).map(fromApiKeyRow);
+    },
+    getApiKeyUser(keyHash) {
+      const row = db.prepare('SELECT users.*, api_keys.id AS key_id, api_keys.name AS key_name, api_keys.scope AS key_scope, api_keys.created_at AS key_created_at, api_keys.last_used_at AS key_last_used_at FROM api_keys JOIN users ON users.id = api_keys.user_id WHERE key_hash = ?').get(keyHash) as (UserRow & { key_id: string; key_name: string; key_scope: ApiKeyScope; key_created_at: string; key_last_used_at: string | null }) | undefined;
+      return row ? { user: fromUserRow(row), key: fromApiKeyRow({ id: row.key_id, name: row.key_name, scope: row.key_scope, created_at: row.key_created_at, last_used_at: row.key_last_used_at }) } : undefined;
+    },
+    touchApiKey(id, at) {
+      db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(at, id);
+    },
+    deleteApiKey(userId, id) {
+      return Number(db.prepare('DELETE FROM api_keys WHERE id = ? AND user_id = ?').run(id, userId).changes) > 0;
     },
     close() {
       db.close();
