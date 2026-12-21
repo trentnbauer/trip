@@ -23,7 +23,7 @@ test('exposes provider status and Fail2Ban activity through the Admin API', asyn
     activity: async () => [{ type: 'trip_auth_failed', ip: '203.0.113.9', at: '2027-01-01T00:00:00.000Z' }],
     health: async () => ({ provider: 'fail2ban', enabled: true, healthy: true, activeBans: 1 }),
   };
-  const server = serverFor(service, (_req, event) => events.push(event)); server.listen(0, '127.0.0.1');
+  const server = serverFor(service); server.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
@@ -48,7 +48,7 @@ test('validates manual CrowdSec bans and supports removal by decision ID', async
     activity: async () => [],
     health: async () => ({ provider: 'crowdsec', enabled: true, healthy: true }),
   };
-  const server = serverFor(service); server.listen(0, '127.0.0.1');
+  const server = serverFor(service, (_req, event) => events.push(event)); server.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
