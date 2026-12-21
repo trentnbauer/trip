@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createHandler, version } from './app.ts';
+import { createReleases } from './releases.ts';
 import { openTripStore } from './trips/store.ts';
 import { openJournalStore } from './trips/journal-store.ts';
 import { openTripCostStore } from './trips/costs.ts';
@@ -149,7 +150,7 @@ const logKey = (req: import('node:http').IncomingMessage, type: 'api_key_created
 auth.onApiKeyChange = logKey;
 auth.onApiKeyWrite = (req, key) => logKey(req, 'api_key_used', key);
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, rateLimit: rateLimiter(Number.parseInt(process.env.RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, activityLog, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, rateLimit: rateLimiter(Number.parseInt(process.env.RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, releases: createReleases(version), activityLog, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),

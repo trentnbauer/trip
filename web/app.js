@@ -582,7 +582,7 @@ async function submitAuth(e){
   e.preventDefault();const form=$('auth-form');
   if(!form.checkValidity()){form.reportValidity();return;}
   const body=Object.fromEntries(new FormData(form));if(turnstileToken)body.turnstileToken=turnstileToken;const button=$('auth-submit');button.disabled=true;
-  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();}
+  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();loadAppInfo();await loadTrips();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
@@ -742,7 +742,29 @@ async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
   if(!r.user){showAuth(r.needsSetup?'setup':'login');return;}
+  loadAppInfo();
   await loadTrips();
+}
+// TEMPLATE.md §5: the version and What's new, and one reload when the server is updated under an open page.
+let appInfo=null,appInfoAt=0;
+async function loadAppInfo(){
+  appInfoAt=Date.now();
+  try{
+    const info=await api('/api/releases');
+    if(appInfo&&info.current!==appInfo.current&&sessionStorage.getItem('trip-reloaded-for')!==info.current){sessionStorage.setItem('trip-reloaded-for',info.current);location.reload();return;}
+    appInfo=info;
+  }catch{}
+}
+document.addEventListener('visibilitychange',()=>{if(appInfo&&document.visibilityState==='visible'&&Date.now()-appInfoAt>600000)loadAppInfo();});
+function showReleases(){
+  const info=appInfo||{current:'',releases:[],all:[]},newer=new Set(info.releases.map(r=>r.url)),now=String(info.current).replace(/^v/,'');
+  $('releases-title').textContent=tl('What\'s new');
+  $('releases-close').setAttribute('aria-label',tl('Close'));
+  $('releases-list').innerHTML=info.all.length?info.all.map(r=>'<article class="release"><div class="card-top"><h3><a href="'+esc(r.url)+'" target="_blank" rel="noopener">'+esc(r.name)+'</a></h3>'
+      +(r.name.replace(/^v/,'')===now?'<span class="status-pill">'+esc(tl('This version'))+'</span>':newer.has(r.url)?'<span class="status-pill on">'+esc(tl('Newer'))+'</span>':'')+'</div>'
+      +'<p class="hint">'+esc(r.date)+'</p><ul>'+r.items.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul></article>').join('')
+    :'<p class="hint">'+esc(tl('Trip couldn\'t reach GitHub to list its releases. Try again later.'))+'</p>';
+  $('releases-dialog').showModal();
 }
 function accountCard(){
   if(me.authDisabled)return '<section class="set-card"><h3>'+esc(tl('Account'))+'</h3><p class="hint">'+esc(tl('Sign-in is turned off on this server (AUTH_DISABLE), so everyone who can reach it is an admin.'))+'</p></section>';
@@ -775,6 +797,7 @@ function renderSettings(){
     +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
     +(me.user&&!me.authDisabled?'<section class="set-card" id="api-keys-card"><h3>'+esc(tl('API keys'))+'</h3><p class="hint">'+esc(tl('For scripts and other apps, such as Home Assistant or a phone shortcut. A key acts as you on your trips through /api/v1; one that can only read can\'t change anything. Each key is shown once.'))+'</p><div id="api-keys-list"></div><div class="person-actions"><button type="button" class="pill-button" id="api-key-add">'+esc(tl('＋ Make a key'))+'</button></div></section>':'')
     +'<section class="set-card"><h3>'+esc(tl('Accent colour'))+'</h3><p class="hint">'+esc(tl('Buttons, highlights and the selected day'))+'</p><div class="dots" role="radiogroup" aria-label="'+esc(tl('Accent colour'))+'">'+ACCENTS.map(([hex,name])=>'<button type="button" class="dot'+(hex?'':' dot-default')+'" role="radio" aria-checked="'+(prefs.accent===hex)+'" aria-label="'+esc(tl(name))+'" title="'+esc(tl(name))+'" data-accent="'+hex+'"'+(hex?' style="background:'+hex+'"':'')+'></button>').join('')+'</div></section>'
+    +'<section class="set-card"><div class="card-top"><h3>'+esc(tl('Trip {version}',{version:appInfo?.current||'…'}))+'</h3>'+(appInfo?.releases.length?'<span class="status-pill on">'+esc(tl('Update available'))+'</span>':'')+'</div><p class="hint">'+esc(tl('The version this server runs, and what changed in each release.'))+'</p><div class="person-actions"><button type="button" class="pill-button" id="whats-new">'+esc(tl('What\'s new'))+'</button></div></section>'
     +'</div>';
   const body=$('settings-body');
   bindAccountCard();
@@ -793,6 +816,7 @@ function renderSettings(){
   body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',()=>{prefs.vehicles.splice(Number(b.dataset.vremove),1);savePref('vehicles',prefs.vehicles);renderSettings();}));
   $('vehicle-add').addEventListener('click',()=>{prefs.vehicles.push({id:crypto.randomUUID(),name:tl('Vehicle {n}',{n:prefs.vehicles.length+1}),economy:'',unit:prefs.distance==='mi'?'mpg_us':'l100'});savePref('vehicles',prefs.vehicles);renderSettings();body.querySelector('[data-vehicle]:last-child [data-vfield="economy"]')?.focus();});
   $('vehicle-garage').addEventListener('click',importGarageVehicles);
+  $('whats-new').addEventListener('click',showReleases);
   if($('api-keys-card')){loadApiKeys();$('api-key-add').addEventListener('click',makeApiKey);}
 }
 async function loadApiKeys(shown){
