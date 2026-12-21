@@ -1,0 +1,83 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { tl } from '../../lib/i18n.ts';
+import { readJpegExif } from './photo-metadata.ts';
+import { matchPhotoPlacement } from './photo-placement.ts';
+import { validatePhotoUpload } from './photo-upload.ts';
+import type { TripPhotoStore, PhotoPlacementMethod } from './photo-store.ts';
+import type { TripStore } from './store.ts';
+
+const MAX_BYTES = 20 * 1024 * 1024;
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+}
+async function readPhoto(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = []; let size = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > MAX_BYTES) throw new RangeError('Photo upload is too large.');
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks);
+}
+function header(req: IncomingMessage, name: string): string | undefined {
+  const value = req.headers[name];
+  return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
+}
+
+/** Photo routes run after normal sign-in middleware. Uploads are raw image bodies, not multipart forms. */
+export async function handleTripPhotoApi(req: IncomingMessage, res: ServerResponse, photos?: TripPhotoStore, trips?: TripStore): Promise<boolean> {
+  const match = /^\/api\/trips\/([^/]+)\/photos(?:\/([^/]+)(\/original)?)?$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
+  if (!match) return false;
+  if (!photos || !trips) { send(res, 503, { error: tl('Trip photos are unavailable.') }); return true; }
+  let tripId: string, photoId: string | undefined;
+  try { tripId = decodeURIComponent(match[1]); photoId = match[2] ? decodeURIComponent(match[2]) : undefined; }
+  catch { send(res, 400, { error: tl('Invalid photo address.') }); return true; }
+  if (!trips.get(tripId)) { send(res, 404, { error: tl('Trip not found.') }); return true; }
+  try {
+    if (!photoId && req.method === 'GET') { send(res, 200, photos.list(tripId)); return true; }
+    if (!photoId && req.method === 'POST') {
+      const data = await readPhoto(req);
+      const upload = validatePhotoUpload(data, header(req, 'content-type'), MAX_BYTES);
+      const metadata = upload.mimeType === 'image/jpeg' ? readJpegExif(data) ?? {} : {};
+      let dayId = header(req, 'x-trip-day-id'), stopId = header(req, 'x-trip-stop-id');
+      if (dayId && !trips.getDay(tripId, dayId)) { send(res, 400, { error: tl('Photo day must belong to this trip.') }); return true; }
+      if (stopId && (!dayId || !trips.listDayStops(dayId).some(item => item.stop.id === stopId))) {
+        send(res, 400, { error: tl('Photo stop must belong to the selected day.') }); return true;
+      }
+      let placementMethod: PhotoPlacementMethod = dayId || stopId ? 'manual' : 'unassigned';
+      if (!dayId && !stopId && metadata.latitude !== undefined && metadata.longitude !== undefined) {
+        const candidates = trips.listDays(tripId).flatMap(day => trips.listDayStops(day.id)
+          .filter(item => !!item.association.visitedAt)
+          .map(item => ({ tripDayId: day.id, stopId: item.stop.id, latitude: item.stop.location.latitude,
+            longitude: item.stop.location.longitude, visitedAt: item.association.visitedAt })));
+        const placement = matchPhotoPlacement({ latitude: metadata.latitude, longitude: metadata.longitude }, candidates);
+        if (placement.kind === 'stop') { dayId = placement.tripDayId; stopId = placement.stopId; placementMethod = 'gps'; }
+      }
+      const photo = photos.create({ tripId, dayId, stopId, upload, metadata, data, placementMethod });
+      send(res, 201, photo); return true;
+    }
+    if (photoId && match[3] === '/original' && req.method === 'GET') {
+      const photo = photos.get(tripId, photoId);
+      if (!photo) { send(res, 404, { error: tl('Photo not found.') }); return true; }
+      res.writeHead(200, { 'content-type': photo.mimeType, 'content-length': photo.byteLength,
+        'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+        'content-disposition': `inline; filename="${photo.id}.${photo.mimeType === 'image/jpeg' ? 'jpg' : photo.mimeType === 'image/png' ? 'png' : 'webp'}"` });
+      res.end(Buffer.from(photo.data)); return true;
+    }
+    if (photoId && !match[3] && req.method === 'GET') {
+      const photo = photos.get(tripId, photoId);
+      if (!photo) { send(res, 404, { error: tl('Photo not found.') }); return true; }
+      const { data: _data, ...metadata } = photo; send(res, 200, metadata); return true;
+    }
+    if (photoId && !match[3] && req.method === 'DELETE') {
+      if (!photos.delete(tripId, photoId)) { send(res, 404, { error: tl('Photo not found.') }); return true; }
+      send(res, 200, { deleted: true }); return true;
+    }
+    send(res, 405, { error: tl('Method not allowed.') });
+  } catch (error) {
+    const status = error instanceof RangeError ? 413 : error instanceof TypeError ? 400 : 500;
+    send(res, status, { error: error instanceof Error ? error.message : tl('Photo upload failed.') });
+  }
+  return true;
+}
