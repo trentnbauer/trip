@@ -9,12 +9,12 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; docker logs "$name" 2>&1 | tail -40 >&2 || true; exit 1; }
 cs() { docker exec "$name" "$@"; }
 
-mkdir -p "$dir/config"
+mkdir -p "$dir/config" "$dir/crowdsec-data" "$dir/crowdsec-config"
 cp "$repo"/docker/crowdsec/*.yaml "$repo"/docker/crowdsec/start.sh "$dir/config/"
 : > "$dir/auth.log"
 chmod -R a+rwX "$dir"
 docker run -d --name "$name" -p 127.0.0.1::8080 -e DISABLE_LOCAL_API=false -e CUSTOM_HOSTNAME=Trip \
-  -v "$dir:/var/log/trip" --entrypoint /bin/bash "$image" /var/log/trip/config/start.sh >/dev/null
+  -v "$dir:/var/log/trip" -v "$dir/crowdsec-data:/var/lib/crowdsec/data" -v "$dir/crowdsec-config:/etc/crowdsec" --entrypoint /bin/bash "$image" /var/log/trip/config/start.sh >/dev/null
 for _ in $(seq 60); do cs cscli lapi status >/dev/null 2>&1 && break; sleep 2; done
 cs cscli lapi status >/dev/null 2>&1 || fail "CrowdSec LAPI did not start"
 for _ in $(seq 30); do cs cscli machines list 2>/dev/null | grep -q "trip " && break; sleep 2; done
