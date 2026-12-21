@@ -30,6 +30,7 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: node --check scripts/capture-readme-screenshots.mjs
+      - run: node --check web/admin-panels.js
       - run: node --check scripts/capture-readme-screenshots.mjs
       - run: npm test
       - run: docker compose config --quiet
