@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createHandler } from './app.ts';
+import { openActivityLogStore } from './activity-log.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
 import { openTripStore } from './trips/store.ts';
 import { backupTripDatabase } from './trips/backup.ts';
@@ -104,8 +105,9 @@ test('backups leave secrets and sessions out', () => {
 });
 
 test('admin API reads and writes settings and validates bodies', async () => {
-  const { service, store, done } = setup();
-  const server = createServer(createHandler({ tripStore: store, providers: service.providers, settings: service })).listen(0);
+  const { service, store, dir, done } = setup();
+  const activityLog = openActivityLogStore(join(dir, 'trips.sqlite'));
+  const server = createServer(createHandler({ tripStore: store, providers: service.providers, settings: service, activityLog })).listen(0);
   try {
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/admin/settings`;
     const patch = (body: unknown) => fetch(base, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -118,8 +120,11 @@ test('admin API reads and writes settings and validates bodies', async () => {
     const body = await ok.json();
     assert.equal(ok.status, 200);
     assert.equal(body.providers.routing, true);
+    assert.equal(activityLog.list()[0].type, 'settings_changed');
+    assert.deepEqual(activityLog.list()[0].metadata?.keys, ['OSRM_BASE_URL']);
+    assert.equal(JSON.stringify(activityLog.list()).includes('router.example.org'), false);
     assert.equal((await fetch(base.replace('settings', 'settings/AI_MODEL/test'), { method: 'POST' })).status, 400);
-  } finally { server.close(); done(); }
+  } finally { server.close(); activityLog.close(); done(); }
 });
 
 test('Cloudflare tunnel secrets are encrypted and environment settings take precedence', () => {
