@@ -3,7 +3,6 @@ import { dirname } from 'node:path';
 import { isIP } from 'node:net';
 
 const normal = (ip: string) => ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4 ? ip.slice(7) : ip;
-const LOOPBACK = /^127\.|^::1$/;
 const UA = 'trip/' + (/^v?(\d+\.\d+\.\d+)/.exec(process.env.APP_VERSION || '')?.[1] || '0.0.0');
 export const proxyList = (value = ''): string[] => value.split(/[\s,]+/).map(x => normal(x.trim())).filter(x => isIP(x));
 
