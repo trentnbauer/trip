@@ -3,7 +3,7 @@ import { createHandler, version } from './app.ts';
 import { openTripStore } from './trips/store.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
 import { Auth } from './auth.ts';
-import { envBool } from './env.ts';
+import { envBool } from './env.ts';\nimport { existsSync, readFileSync } from 'node:fs';\nimport { crowdsec } from './crowdsec.ts';\nimport { fail2ban } from './fail2ban.ts';
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
