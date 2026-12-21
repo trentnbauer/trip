@@ -324,6 +324,7 @@ function renderAdmin(){
        html+=activity.length?activity.slice(0,20).map(a=>'<div class="set-row"><div><strong class="mono">'+esc(a.ip)+'</strong><div class="hint">'+esc(a.action)+' · '+esc(when(a.at))+'</div></div></div>').join(''):'<p class="hint">'+esc(tl('No activity recorded yet.'))+'</p>';
        html+='</section>';
      }
+     html+='<div class="set-row"><div><strong>Cloudflare Turnstile fallback</strong><div class="hint">'+(sec.turnstileConfigured?(sec.turnstileFallbackActive?'Active — sign-in challenges are being required.':'Configured — used when CrowdSec or Fail2Ban is unavailable.'):'Not configured. Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY in .env.')+'</div></div>'+status(!!sec.turnstileConfigured)+'</div>';
      html+='</section>';
    }else{
      const keyView=s.AI_API_KEY;
