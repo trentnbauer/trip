@@ -42,7 +42,8 @@ const securityAdmin = {
       } catch { /* no auth event has been written yet */ }
       let lastBan: { at: string; ip: string } | null = null;
       if (!machineError) try { lastBan = await cs.lastAlert(); } catch { /* machine status is already reported separately */ }
-      return { provider: 'crowdsec', enabled: true, engineError, machineError, lastEvent, lastBan };
+      const decisions = !engineError ? await cs.list().catch(() => []) : [];
+      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions };
     }
     if (fail2banEnabled) {
       const [bans, activity] = await Promise.all([f2b.list(), f2b.activity()]);
