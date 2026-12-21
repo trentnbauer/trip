@@ -52,3 +52,13 @@ test('writes CrowdSec-compatible JSON auth events to the shared log', (t) => {
   assert.deepEqual([event.type, event.source_ip], ['trip_auth_failed', '203.0.113.9']);
   assert.ok(Number.isFinite(Date.parse(event.timestamp)));
 });
+
+test('uses CF-Connecting-IP only when the request comes from Trip cloudflared on loopback', () => {
+  const request = (peer: string, visitor: string) => ({ socket: { remoteAddress: peer }, headers: { 'cf-connecting-ip': visitor } });
+  const localTunnel = crowdsec(() => config({ tunnel: true }));
+  assert.equal(localTunnel.ipOf(request('127.0.0.1', '203.0.113.7')), '203.0.113.7');
+  assert.equal(localTunnel.ipOf(request('::ffff:127.0.0.1', '2001:db8::7')), '2001:db8::7');
+  assert.equal(localTunnel.ipOf(request('10.0.0.8', '203.0.113.7')), '10.0.0.8');
+  const noTunnel = crowdsec(() => config({ tunnel: false }));
+  assert.equal(noTunnel.ipOf(request('127.0.0.1', '203.0.113.7')), '127.0.0.1');
+});
