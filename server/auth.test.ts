@@ -84,6 +84,7 @@ test('an admin adds a person who claims the account with a one-time code', async
     assert.equal((await call('/api/trips', { cookie: bob.cookie })).status, 200);
     assert.equal((await call('/api/admin/users', { cookie: bob.cookie })).status, 403);
     assert.equal((await call('/api/admin/settings', { cookie: bob.cookie })).status, 403);
+    assert.equal((await call('/api/admin/security/status', { cookie: bob.cookie })).status, 403);
 
     const list = (await call('/api/admin/users', { cookie: admin })).body.users;
     assert.deepEqual(list.map((u: { name: string }) => u.name), ['Ada', 'Bob']);
