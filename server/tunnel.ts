@@ -239,7 +239,8 @@ export class TunnelManager {
   async test(): Promise<{ ok: boolean; error?: string }> {
     const c = this.read(), token = c.CLOUDFLARE_API_TOKEN?.trim() || '', account = c.CLOUDFLARE_ACCOUNT_ID?.trim() || '';
     if (!token || !account) return { ok: false, error: 'Cloudflare API mode needs an API token and account ID.' };
-    try { await cf(token)('GET', `/accounts/${encodeURIComponent(account)}`); return { ok: true }; }
+    // Lists tunnels: Cloudflare Tunnel Edit is enough, so the token needs nothing beyond what setup uses.
+    try { await cf(token)('GET', `/accounts/${encodeURIComponent(account)}/cfd_tunnel?per_page=1`); return { ok: true }; }
     catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) }; }
   }
   status() {

@@ -21,7 +21,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `TUNNEL_ENABLED` | `false` | Enables the built-in Cloudflare Tunnel connector. |
 | `TUNNEL_NAME` | `Trip` | Name of the managed Cloudflare tunnel in API mode. |
 | `CLOUDFLARE_ACCOUNT_ID` | empty | Cloudflare account ID for API-managed tunnel provisioning. |
-| `CLOUDFLARE_API_TOKEN` | empty | Secret API token with Account Cloudflare Tunnel Edit, Account Access Apps and Policies Edit, and Zone DNS Edit permissions. Stored encrypted if saved in Admin settings. |
+| `CLOUDFLARE_API_TOKEN` | empty | Secret API token (Custom token) with Account › Cloudflare Tunnel › Edit, Account › Access: Apps and Policies › Edit and Zone › DNS › Edit, for your account and the hostname’s domain. Stored encrypted if saved in Admin settings. |
 | `APP_HOSTNAME` | empty | Public hostname to route to Trip, e.g. `trip.example.com`; its zone must be on the same Cloudflare account. |
 | `ACCESS_EMAILS` | empty | Optional newline/comma-separated email addresses or `@domains` allowed by Cloudflare Access. Blank means Access bypass/public; Trip's own sign-in remains required. |
 | `TUNNEL_TOKEN` | empty | Secret token for token-only mode. Create the tunnel, route and DNS record yourself in Cloudflare. API mode takes precedence when its API token and account ID are configured. |
