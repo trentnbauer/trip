@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import sharp from 'sharp';
 import { createPhotoThumbnail, PHOTO_THUMBNAIL_MAX_BYTES, PHOTO_THUMBNAIL_MAX_EDGE, PHOTO_THUMBNAIL_MIME_TYPE } from './photo-thumbnail.ts';
 
-test('creates a bounded WebP thumbnail with orientation-normalised dimensions', async () => {
+test('creates a bounded WebP thumbnail within the configured dimensions', async () => {
   const original = await sharp({
     create: { width: 1600, height: 800, channels: 3, background: { r: 30, g: 90, b: 150 } },
   }).png().toBuffer();
