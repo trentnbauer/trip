@@ -13,7 +13,7 @@ services:
       - crowdsec-logs:/crowdsec-logs
     depends_on:
       crowdsec:
-        condition: service_started
+        condition: service_healthy
   crowdsec:
     image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.2}
     restart: unless-stopped
