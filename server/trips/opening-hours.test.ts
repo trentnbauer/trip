@@ -47,6 +47,49 @@ test('checks basic weekly opening-hours rules against the whole planned visit', 
   assert.equal(result.warnings.length, 3);
 });
 
+test('recognises opening hours that continue past midnight from the previous day', () => {
+  const saturdayTrip: Trip = { ...trip, startDate: '2027-03-12' };
+  const result = assessSuggestionOpeningHours(
+    saturdayTrip,
+    [],
+    { days: [{ dayNumber: 2, placeIds: ['overnight'] }], warnings: [] },
+    [makePlace('overnight', ['Fr 22:00-02:00'])],
+    [{
+      dayNumber: 2,
+      schedule: {
+        startTime: '00:30', finishTime: '01:30', totalDrivingMinutes: 0, totalStopMinutes: 30, warnings: [],
+        stops: [{
+          stopId: 'overnight', name: 'overnight', order: 1, drivingMinutesFromPrevious: 0,
+          arrivalTime: '01:00', departureTime: '01:30', visitDurationMinutes: 30,
+        }],
+      },
+    }],
+  );
+  assert.equal(result.checks[0].date, '2027-03-13');
+  assert.equal(result.checks[0].status, 'open');
+  assert.equal(result.checks[0].reason, 'within_hours');
+});
+
+test('supports overnight opening ranges that apply every day', () => {
+  const result = assessSuggestionOpeningHours(
+    trip,
+    [],
+    { days: [{ dayNumber: 1, placeIds: ['overnight'] }], warnings: [] },
+    [makePlace('overnight', ['Mo-Su 22:00-02:00'])],
+    [{
+      dayNumber: 1,
+      schedule: {
+        startTime: '00:30', finishTime: '01:30', totalDrivingMinutes: 0, totalStopMinutes: 30, warnings: [],
+        stops: [{
+          stopId: 'overnight', name: 'overnight', order: 1, drivingMinutesFromPrevious: 0,
+          arrivalTime: '01:00', departureTime: '01:30', visitDurationMinutes: 30,
+        }],
+      },
+    }],
+  );
+  assert.equal(result.checks[0].status, 'open');
+});
+
 test('uses a saved day date in preference to the trip start date', () => {
   const result = assessSuggestionOpeningHours(trip, [{
     id: 'day-1', tripId: trip.id, dayNumber: 1, date: '2027-03-13', notes: '',

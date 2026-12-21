@@ -61,8 +61,8 @@ function parseIntervals(value: string): Array<[number, number]> | undefined {
     if (range.length !== 2) return undefined;
     const start = parseClock(range[0]);
     const end = parseClock(range[1], true);
-    if (start === undefined || end === undefined || start >= end) return undefined;
-    intervals.push([start, end]);
+    if (start === undefined || end === undefined || start === end) return undefined;
+    intervals.push([start, end < start ? end + 1440 : end]);
   }
   return intervals.length ? intervals : undefined;
 }
@@ -111,12 +111,15 @@ function assess(hours: string, weekday: number, arrival: string, departure: stri
   const arrivalMinutes = minutes(arrival);
   const departureMinutes = minutes(departure);
   if (!rules || arrivalMinutes === undefined || departureMinutes === undefined || departureMinutes < arrivalMinutes) return 'unknown';
-  const matching = rules.filter(rule => rule.days.has(weekday));
-  if (!matching.length) return 'closed';
-  const effective = matching[matching.length - 1];
-  if (!effective.intervals.length) return 'closed';
-  return effective.intervals.some(([start, end]) => arrivalMinutes >= start && arrivalMinutes < end && departureMinutes <= end)
-    ? 'open' : 'closed';
+  const previousWeekday = (weekday + 6) % 7;
+  const currentDayRules = rules.filter(rule => rule.days.has(weekday));
+  const previousDayOvernightRules = rules.filter(rule => rule.days.has(previousWeekday))
+    .map(rule => ({ ...rule, intervals: rule.intervals.filter(([, end]) => end > 1440) }));
+  const currentDayOpen = currentDayRules.some(rule => rule.intervals.some(([start, end]) =>
+    arrivalMinutes >= start && arrivalMinutes < end && departureMinutes <= end));
+  const previousDayOpen = previousDayOvernightRules.some(rule => rule.intervals.some(([start, end]) =>
+    arrivalMinutes + 1440 >= start && arrivalMinutes + 1440 < end && departureMinutes + 1440 <= end));
+  return currentDayOpen || previousDayOpen ? 'open' : 'closed';
 }
 
 /** Checks scheduled visits against the supported subset of OSM opening_hours syntax. Unsupported syntax stays unknown. */

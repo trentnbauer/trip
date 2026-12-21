@@ -69,3 +69,8 @@ Applying an AI draft requires explicit confirmation when its calculated day sche
 ## Multi-day accommodation candidates
 
 For a trip spanning multiple dates, the suggestion endpoint requests accommodation places in addition to the usual interest and meal categories. The AI prompt asks for a provider-backed accommodation candidate at the end of a day when suitable, so the next day can begin from that location. No accommodation is invented. If the places provider returns no accommodation candidate, the draft includes a warning so the user can add an overnight stop manually or widen the search area.
+
+
+## Overnight opening hours
+
+The opening-hours checker recognises basic ranges that continue past midnight, such as `Fr 22:00-02:00`. For an early-morning visit, it checks the previous weekday's overnight range as well as the current weekday's hours. Unsupported opening-hours syntax remains `unknown`; this is a deliberately limited parser, not a full implementation of the OSM opening-hours specification.
