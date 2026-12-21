@@ -27,3 +27,17 @@ test('honours an unexpired ban marker and ignores expired markers', async (t) =>
   assert.equal(await f2b.blocked('203.0.113.10'), false);
   assert.equal(await f2b.blocked('127.0.0.1'), false);
 });
+
+test('lists active Fail2Ban markers and validates activity entries', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-fail2ban-admin-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'bans'));
+  writeFileSync(join(dir, 'bans', '203.0.113.9'), `${Date.now() / 1000 + 60} auth`);
+  writeFileSync(join(dir, 'bans', 'activity.jsonl'), JSON.stringify({
+    id: '0123456789abcdef0123456789abcdef',
+    at: new Date().toISOString(), action: 'ban', ip: '203.0.113.9', reason: 'auth',
+  }) + String.fromCharCode(10) + '{broken json}' + String.fromCharCode(10) + 'null');
+  const f2b = fail2ban(dir);
+  assert.equal((await f2b.list()).length, 1);
+  assert.deepEqual((await f2b.activity()).map(item => [item.action, item.ip]), [['ban', '203.0.113.9']]);
+});
