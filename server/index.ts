@@ -130,6 +130,11 @@ async function turnstileRequired(): Promise<boolean> {
 }
 const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
   clientAddress: security.ipOf, onFailure: security.failure,
+  onAuthenticated: (user, ip, event) => {
+    try { activityLog.record({ type: event, actorId: user.id, actorName: user.name, ip,
+      summary: event === 'sign_in' ? user.name + ' signed in' : event === 'account_created' ? user.name + ' created the admin account' : user.name + ' claimed their account' }); }
+    catch (error) { console.warn('Could not write sign-in activity event:', error); }
+  },
   turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired, blockWhenUnavailable: process.env.TURNSTILE_FAILURE_ACTION === 'block' } : undefined });
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
 const server = createServer(createHandler({ tripStore, journalStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, garageAdmin, backupAdmin, activityLog, tunnelAdmin: {
