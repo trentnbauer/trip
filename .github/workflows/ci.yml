@@ -102,6 +102,9 @@ jobs:
           if [ -n "$RELEASE_VERSION" ]; then image="$IMAGE@$DIGEST"; docker pull "$image"; fi
           test "$(docker image inspect "$image" --format '{{.Architecture}}')" = "$EXPECTED_ARCH"
           APP_IMAGE="$image" scripts/smoke.sh
+      - name: The CrowdSec stack starts from its compose file and the app hands CrowdSec its files
+        if: matrix.arch == 'amd64' && inputs.release-version == ''
+        run: APP_IMAGE=app:ci scripts/crowdsec-stack-test.sh
       - name: Scan the image for fixable high and critical vulnerabilities
         if: matrix.arch == 'amd64' && inputs.release-version == ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0, pinned by commit: older tags were hijacked (GHSA-69fq-xp46-6x23)
