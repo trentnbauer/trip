@@ -115,7 +115,9 @@ jobs:
           exit-code: '1'
           format: table
       - name: The bundled routing service prepares a small region and answers by road
-        if: matrix.arch == 'amd64'
+        # Pull requests only: it tests the OSRM image and compose file, not Trip's image, and downloads from
+        # Geofabrik, so a slow Geofabrik held up releases for 10 minutes.
+        if: matrix.arch == 'amd64' && inputs.release-version == ''
         run: scripts/osrm-test.sh
       - name: Record tested digest
         if: inputs.release-version != ''
