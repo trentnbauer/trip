@@ -17,7 +17,7 @@ const crowdsecEnabled = !envBool(process.env.CROWDSEC_DISABLE) && !!process.env.
 const fail2banEnabled = !envBool(process.env.FAIL2BAN_DISABLE) && !!process.env.FAIL2BAN_DIR?.trim();
 if (crowdsecEnabled && fail2banEnabled) console.warn('Trip: CrowdSec and Fail2Ban are both configured; CrowdSec takes precedence.');
 const crowdsecLogFile = process.env.CROWDSEC_LOG_FILE || '';
-if (crowdsecEnabled && crowdsecLogFile) shareConfig(resolve('docker/crowdsec'), join(dirname(crowdsecLogFile), 'config'));
+if (crowdsecLogFile) shareConfig(resolve('docker/crowdsec'), join(dirname(crowdsecLogFile), 'config'));
 const cs = crowdsec(() => {
   let machineId = process.env.CROWDSEC_MACHINE_ID || '', machinePass = process.env.CROWDSEC_MACHINE_PASSWORD || '';
   const file = process.env.CROWDSEC_MACHINE_FILE;
