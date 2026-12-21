@@ -93,9 +93,10 @@ try {
     ['Stop details', 'stop-details'], ['Finished trip', 'finished-trip'],
   ].map(([label, file]) => `![${label}](docs/screenshots/${file}.webp)`).join('\n\n');
   const readme = readFileSync('README.md', 'utf8');
-  const updated = readme.replace(/## Screenshots[\s\S]*?(?=\n## |\s*$)/, `## Screenshots\n\n${screenshots}`);
-  if (updated === readme) throw new Error('Could not find the README Screenshots section.');
-  writeFileSync('README.md', updated);
+  const section = /## Screenshots[\s\S]*?(?=\n## |\s*$)/;
+  if (!section.test(readme)) throw new Error('Could not find the README Screenshots section.');
+  const updated = readme.replace(section, `## Screenshots\n\n${screenshots}`);
+  if (updated !== readme) writeFileSync('README.md', updated);
 } finally {
   await browser.close();
 }
