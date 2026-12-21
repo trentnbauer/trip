@@ -120,7 +120,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - [ ] **Avoid tolls** (§4): pass the setting to the router and show toll roads on the route.
 - [ ] **Overnight planning**: pick where to stay each night from real candidates, with the next day starting there. Candidates exist (PR #96); choosing and using them does not.
 - [ ] **Import places** *(suggested)*: add stops from a GPX, KML or CSV file, or a saved list exported from Google Maps.
-- [ ] **Packing list templates** *(suggested)*: start a checklist from a saved list (camping, photography, a weekend away).
+- [x] **Packing list templates** *(suggested)*: start a checklist from a saved list (camping, photography, a weekend away).
 - [ ] **Trip visibility per person** *(suggested)*: today every signed-in person sees every trip. Add an owner, and share a trip with named people, read-only or editing.
 - [ ] **Shareable read-only trip link** *(suggested; §4 "Next phase")*: send the plan, not just the journal, to someone without an account.
 - [ ] **Electric vehicles** *(suggested)*: charging stops and range instead of fuel, when the car is electric.
