@@ -12,7 +12,7 @@ This file is the one to-do list for Trip: GitHub issues are folded in here (§ *
 
 ## Phases
 
-Work goes roughly in this order. Each phase is useful on its own; a later phase never blocks an earlier one.
+Work goes roughly in this order. Each phase is useful on its own; a later phase never blocks an earlier one. Phases 1, 3, 4 and 5 end with a security review of what they added; a phase isn't finished until its review is done and its findings are fixed or recorded.
 
 ### Phase 1 — Finish the platform
 
@@ -28,13 +28,24 @@ What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-don
 - [ ] **Text that skips `tl()`** *(suggested)*: a pass over `web/app.js` for strings shown without `tl()` (for example the Turnstile load error), so translation is complete.
 - [ ] **Wiki catch-up** once the basics settle (skipped for now at the owner's request): sign-in, trip lifecycle, stop details, Turnstile, Tunnel.
 
+- [ ] **Security review: the whole app as it stands.** Before Trip is offered to anyone else. Findings get fixed or written down here with a reason.
+  - Run `/security-review` and the repo audit over the whole codebase; `npm audit` and the image's OS packages (Trivy or Grype) with no high or critical findings left.
+  - Sign-in: rate limits per address and per name, session lifetime and logout everywhere, cookie flags (`HttpOnly`, `SameSite`, `Secure` behind HTTPS), password and setup-code storage, timing-safe comparisons, no user enumeration in error messages.
+  - Every `/api` route checked for sign-in and for admin-only where it should be, by a test that walks the route list; the public route list is exactly what TEMPLATE.md allows.
+  - Input from the network: every body a plain JSON object with size limits; no route can be made to throw a 500 with crafted input; SQL only through prepared statements.
+  - Outbound requests (Nominatim, Overpass, OSRM, AI, Garage, Cloudflare): admin-set URLs can't be pointed at the app itself or the cloud metadata address; timeouts on every call.
+  - Secrets: encrypted with `APP_SECRET_KEY`, never returned, logged, exported or put in backups; a test that scans API responses, logs and a backup for a planted value.
+  - Browser: Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy`, frame-ancestors; no `innerHTML` with unescaped user text (stop names, notes, journal).
+  - Container: runs as a non-root user, read-only root filesystem, dropped capabilities, `/healthz` reveals nothing.
+  - Every security feature's way back in (`AUTH_DISABLE`, `CROWDSEC_DISABLE`, `FAIL2BAN_DISABLE`, `TURNSTILE_DISABLE`) tested, and an admin can't ban their own address.
+
 ### Phase 2 — On the road
 
 Make a saved trip useful in the car, on a phone.
 
 - [ ] **Recorded track — upload and map.** Upload a GPX file on a trip and draw the driven line next to the planned one. Backend done (PRs #150, #151).
 - [ ] **Today view on phones** *(suggested)*: the current day only, the next stop, "leave by" time, one tap to navigate, Mark visited. If you are running late, later stops show their new times.
-- [ ] **Offline trip** *(suggested)*: the current trip's itinerary and the map tiles along its route kept on the phone, for places with no signal.
+- [ ] **Offline trip** *(suggested)*: the current trip's itinerary and the map tiles along its route kept on the phone, for places with no signal. Only for the signed-in person, and cleared on sign-out.
 - [ ] **Weather per day** *(suggested)*: forecast at each day's stops from a free provider (Open-Meteo, no key), with a warning for rain at outdoor or photography stops. Off when no provider is set.
 - [ ] **Sunrise, sunset and golden hour** *(suggested)*: worked out locally from a stop's position and date, shown on photography stops and used by AI ideas when it times them. No provider needed.
 - [ ] **Fuel range check** *(suggested)*: warn about legs longer than the car's range, or long stretches with no fuel stop nearby. Range is entered by hand, or comes from Garage in Phase 4.
@@ -54,6 +65,13 @@ Make a saved trip useful in the car, on a phone.
 - [ ] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals.
 - [ ] **Sharing a journal.** A read-only link or a downloaded copy (HTML or PDF), with an option to hide exact photo locations and home addresses first.
 - [ ] **Trip costs** *(suggested; §4 "Later")*: fuel, food, accommodation and entry fees per day, totalled on the finished trip.
+
+- [ ] **Security review: uploads, location data and sharing.** Before photos and journal sharing ship.
+  - Uploads: size and count limits per trip and in total, file type checked by its contents, images re-encoded or stripped so no hidden payload is served back, opaque file names, no path traversal, downloads sent with `Content-Disposition` and `nosniff`.
+  - Image parsing (EXIF, thumbnails) fuzzed with broken and hostile files; a bad file is rejected, never crashes the server or hangs it.
+  - Location privacy: GPS stays private by default; a shared journal can hide exact photo positions and anything near the home address, and a test proves the shared copy has none.
+  - Share links: long random tokens, can be revoked, optionally expire, read-only, and expose only that trip (no other IDs that lead elsewhere); public routes added to the fixed list with tests.
+  - Backups and restore include the files, keep them private, and a restored copy serves nothing that was deleted.
 
 ### Phase 4 — Garage integration
 
@@ -79,6 +97,14 @@ Trip works on its own, and Garage stays optional (§10). When an admin connects 
   - an API key that can only read, plus write odometer readings and fill-ups.
 - [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
 
+- [ ] **Security review: the link to Garage.** Before the Garage connection is on by default anywhere.
+  - Garage API key: encrypted, write-only, never in responses, logs, backups or the env export; Trip asks Garage for the narrowest key that works (read plus odometer and fill-ups).
+  - The Garage address: admin-only, can't be pointed at internal addresses, TLS certificate checked, timeouts and size limits on every response.
+  - Everything Garage returns is treated as untrusted input: validated, escaped in the page, and never used to build a URL or a query without checking.
+  - Writes back to Garage (odometer, fill-ups) only after the person confirms, only for the linked car, and never repeated by a retry.
+  - Webhooks or "changed since" from Garage, if built: signed, checked, and limited so they can't be used to flood Trip.
+  - Garage being down or returning nonsense leaves Trip fully usable.
+
 ### Phase 5 — Better plans
 
 Planning quality and the acceptance scenarios (§13) that are not met yet.
@@ -93,6 +119,13 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - [ ] **Trip visibility per person** *(suggested)*: today every signed-in person sees every trip. Add an owner, and share a trip with named people, read-only or editing.
 - [ ] **Shareable read-only trip link** *(suggested; §4 "Next phase")*: send the plan, not just the journal, to someone without an account.
 - [ ] **Electric vehicles** *(suggested)*: charging stops and range instead of fuel, when the car is electric.
+
+- [ ] **Security review: people, sharing and imports.** Once trips have owners and can be shared.
+  - Access control tested for every trip route: someone who isn't the owner or a named person gets 404, not the trip, for every trip ID they try (no IDOR); read-only sharing can't write.
+  - Admin powers over other people's trips are explicit and logged.
+  - Imported files (GPX, KML, CSV): size limits, XML parsed with external entities off, CSV cells that start with `=`, `+`, `-` or `@` made safe in exports so they don't run as spreadsheet formulas.
+  - Read-only trip links: same rules as journal links in Phase 3.
+  - A final pass of the Phase 1 checklist over everything added since, and the results kept in this file.
 
 ## Where the open issues went
 
@@ -585,20 +618,21 @@ Use these scenarios to validate the product:
 
 ## 14. Open decisions
 
-Resolve these before or during Phase 0:
+Decided so far:
 
--   Product name, domain and visual identity.
--   Self-hosted, hosted, or both.
--   Single-user first, or accounts and multi-user support from the
-    beginning.
--   Preferred mapping and routing providers.
--   Preferred places data provider and its coverage in the intended launch regions.
--   AI provider and expected operating cost.
--   Whether trip dates are mandatory or optional.
--   Whether the first release needs accommodation planning or can treat
-    overnight stops as manually selected places.
--   Whether exports should include only pins initially or also route
-    geometry where supported.
+-   **Name:** Trip.
+-   **Hosting:** self-hosted, one Docker container with optional sidecars.
+-   **People:** several accounts with admin and member roles from the start (sign-in, PR #114). Every signed-in person currently sees every trip; per-person visibility is in Phase 5.
+-   **Map and places providers:** OpenStreetMap through Nominatim (search), Overpass (places) and OSRM (routing), each replaceable in Admin settings.
+-   **AI:** any OpenAI-compatible service, optional; the planner works without it.
+-   **Trip dates:** optional; undated trips have their own group on the dashboard.
+-   **Overnight stops:** chosen by hand for now; AI ideas suggests real candidates (PR #96).
+-   **Exports:** pins and route geometry (GPX tracks, PR #103).
+
+Still open:
+
+-   Which weather provider, if any (Phase 2).
+-   Whether thumbnails and offline map tiles need a size limit per trip, and what it is (Phases 2 and 3).
 
 ## 15. Definition of success
 
