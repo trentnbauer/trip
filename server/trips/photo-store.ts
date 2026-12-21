@@ -1,0 +1,89 @@
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import type { JpegExifMetadata } from './photo-metadata.ts';
+import type { ValidatedPhotoUpload } from './photo-upload.ts';
+
+export type PhotoPlacementMethod = 'manual' | 'gps' | 'unassigned';
+export interface TripPhotoMetadata {
+  id: string; tripId: string; dayId?: string; stopId?: string;
+  mimeType: string; byteLength: number; sha256: string; takenAt?: string;
+  latitude?: number; longitude?: number; orientation?: number;
+  placementMethod: PhotoPlacementMethod; uploadedAt: string;
+}
+export interface StoredTripPhoto extends TripPhotoMetadata { data: Uint8Array }
+export interface CreateTripPhotoInput {
+  tripId: string; dayId?: string; stopId?: string;
+  upload: ValidatedPhotoUpload; metadata: JpegExifMetadata;
+  data: Uint8Array; placementMethod: PhotoPlacementMethod;
+}
+export interface TripPhotoStore {
+  create(input: CreateTripPhotoInput): TripPhotoMetadata;
+  list(tripId: string): TripPhotoMetadata[];
+  get(tripId: string, photoId: string): StoredTripPhoto | undefined;
+  delete(tripId: string, photoId: string): boolean;
+  close(): void;
+}
+type PhotoRow = {
+  id: string; trip_id: string; day_id: string | null; stop_id: string | null;
+  mime_type: string; byte_length: number; sha256: string; taken_at: string | null;
+  latitude: number | null; longitude: number | null; orientation: number | null;
+  placement_method: PhotoPlacementMethod; uploaded_at: string; data: Uint8Array;
+};
+const metadataFromRow = (row: PhotoRow): TripPhotoMetadata => ({
+  id: row.id, tripId: row.trip_id, ...(row.day_id ? { dayId: row.day_id } : {}),
+  ...(row.stop_id ? { stopId: row.stop_id } : {}), mimeType: row.mime_type,
+  byteLength: row.byte_length, sha256: row.sha256, ...(row.taken_at ? { takenAt: row.taken_at } : {}),
+  ...(row.latitude !== null ? { latitude: row.latitude } : {}),
+  ...(row.longitude !== null ? { longitude: row.longitude } : {}),
+  ...(row.orientation !== null ? { orientation: row.orientation } : {}),
+  placementMethod: row.placement_method, uploadedAt: row.uploaded_at,
+});
+
+/** Stores photo bytes in Trip's SQLite database so normal backups include the originals. */
+export function openTripPhotoStore(databasePath: string): TripPhotoStore {
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;
+      CREATE TABLE IF NOT EXISTS trip_photos (
+        id TEXT PRIMARY KEY NOT NULL,
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        day_id TEXT REFERENCES trip_days(id) ON DELETE SET NULL,
+        stop_id TEXT REFERENCES stops(id) ON DELETE SET NULL,
+        mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+        byte_length INTEGER NOT NULL CHECK (byte_length > 0),
+        sha256 TEXT NOT NULL,
+        taken_at TEXT,
+        latitude REAL,
+        longitude REAL,
+        orientation INTEGER,
+        placement_method TEXT NOT NULL CHECK (placement_method IN ('manual', 'gps', 'unassigned')),
+        uploaded_at TEXT NOT NULL,
+        data BLOB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS trip_photos_trip_time_idx ON trip_photos(trip_id, uploaded_at DESC);`);
+  } catch (error) { db.close(); throw error; }
+  const insert = db.prepare(`INSERT INTO trip_photos
+    (id, trip_id, day_id, stop_id, mime_type, byte_length, sha256, taken_at, latitude, longitude, orientation, placement_method, uploaded_at, data)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const select = db.prepare('SELECT * FROM trip_photos WHERE trip_id = ? AND id = ?');
+  const list = db.prepare(`SELECT id, trip_id, day_id, stop_id, mime_type, byte_length, sha256, taken_at, latitude, longitude, orientation, placement_method, uploaded_at
+    FROM trip_photos WHERE trip_id = ? ORDER BY uploaded_at DESC, id ASC`);
+  const remove = db.prepare('DELETE FROM trip_photos WHERE trip_id = ? AND id = ?');
+  return {
+    create(input) {
+      const id = randomUUID(), uploadedAt = new Date().toISOString();
+      insert.run(id, input.tripId, input.dayId ?? null, input.stopId ?? null, input.upload.mimeType,
+        input.upload.byteLength, input.upload.sha256, input.metadata.takenAt ?? null,
+        input.metadata.latitude ?? null, input.metadata.longitude ?? null, input.metadata.orientation ?? null,
+        input.placementMethod, uploadedAt, input.data);
+      return metadataFromRow(select.get(input.tripId, id) as PhotoRow);
+    },
+    list(tripId) { return (list.all(tripId) as Omit<PhotoRow, 'data'>[]).map(row => metadataFromRow({ ...row, data: new Uint8Array() })); },
+    get(tripId, photoId) {
+      const row = select.get(tripId, photoId) as PhotoRow | undefined;
+      return row ? { ...metadataFromRow(row), data: row.data } : undefined;
+    },
+    delete(tripId, photoId) { return remove.run(tripId, photoId).changes > 0; },
+    close() { db.close(); },
+  };
+}
