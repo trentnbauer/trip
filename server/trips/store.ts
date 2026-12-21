@@ -126,7 +126,7 @@ export interface TripStore {
 }
 
 export type UserRole = 'admin' | 'member';
-export interface AppUser { id: string; name: string; role: UserRole; hasPassword: boolean; setupPending: boolean; createdAt: string }
+export interface AppUser { id: string; name: string; role: UserRole; hasPassword: boolean; setupPending: boolean; createdAt: string; /** When this session signed in; only on a session's user. */ signedInAt?: string }
 interface UserRow { id: string; name: string; role: UserRole; password_hash: string | null; setup_hash: string | null; setup_expires_at: string | null; created_at: string }
 const fromUserRow = (row: UserRow): AppUser => ({ id: row.id, name: row.name, role: row.role, hasPassword: !!row.password_hash, setupPending: !!row.setup_hash, createdAt: row.created_at });
 
@@ -1140,8 +1140,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(tokenHash, userId, now, expiresAt);
     },
     getSessionUser(tokenHash, now) {
-      const row = db.prepare('SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, now) as UserRow | undefined;
-      return row ? fromUserRow(row) : undefined;
+      const row = db.prepare('SELECT users.*, sessions.created_at AS signed_in_at FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, now) as (UserRow & { signed_in_at: string }) | undefined;
+      return row ? { ...fromUserRow(row), signedInAt: row.signed_in_at } : undefined;
     },
     deleteSession(tokenHash) {
       db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);

@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { createHandler } from './app.ts';
+import { Auth } from './auth.ts';
+import { envLine } from './env-export.ts';
+import { createSecretBox, SettingsService } from './settings.ts';
+import { openTripStore } from './trips/store.ts';
+
+// Built at run time so nothing credential-shaped sits in the source (GitGuardian).
+const planted = () => ['planted', 'value', String(Date.now())].join('-');
+const pw = (tag: string) => [tag, 'words', 'for', 'testing'].join('-');
+
+async function setup(env: Record<string, string> = {}, authOptions: { disabled?: boolean } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-env-export-'));
+  const file = join(dir, 'trips.sqlite');
+  const store = openTripStore(file);
+  const settings = new SettingsService(store, env, createSecretBox({ APP_SECRET_KEY: 'k'.repeat(40) }, dir));
+  const log = console.log; console.log = () => {};
+  const auth = new Auth({ store, ...authOptions });
+  console.log = log;
+  const server = createServer(createHandler({ tripStore: store, auth, settings })).listen(0);
+  await new Promise(r => server.once('listening', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const call = async (path: string, init: { method?: string; body?: unknown; cookie?: string } = {}) => {
+    const res = await fetch(base + path, {
+      method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
+      headers: { 'content-type': 'application/json', ...(init.cookie ? { cookie: init.cookie } : {}) },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+    const text = await res.text();
+    return { status: res.status, headers: res.headers, cookie: res.headers.get('set-cookie')?.split(';')[0], body: res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text };
+  };
+  const quiet = async <T>(fn: () => Promise<T>) => { const l = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = l; } };
+  const admin = async () => (await quiet(() => call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } }))).cookie!;
+  // Moves every session's sign-in time back, as if the admin signed in a while ago.
+  const age = (minutes: number) => {
+    const db = new DatabaseSync(file);
+    db.prepare('UPDATE sessions SET created_at = ?').run(new Date(Date.now() - minutes * 60_000).toISOString());
+    db.close();
+  };
+  return { settings, call, quiet, admin, age, done: () => { server.close(); store.close(); rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('values that could be misread are quoted', () => {
+  assert.equal(envLine('A', 'plain-value'), 'A=plain-value');
+  assert.equal(envLine('A', 'two words'), 'A="two words"');
+  assert.equal(envLine('A', 'has#hash'), 'A="has#hash"');
+  assert.equal(envLine('A', 'say "hi" $HOME'), 'A="say \\"hi\\" \\$HOME"');
+});
+
+test('the list shows each variable and its status, and never a secret value', async () => {
+  const secret = planted();
+  const { settings, call, admin, done } = await setup({ OSRM_BASE_URL: 'https://router.example.org', NOMINATIM_BASE_URL: 'https://geo.example.org', AUTH_DISABLE: 'false', TURNSTILE_SECRET_KEY: secret, CLOUDFLARE_API_TOKEN: planted(), APP_SECRET_KEY: planted() });
+  try {
+    settings.save({ AI_API_KEY: secret, AI_BASE_URL: 'https://ai.example.org', PROVIDER_USER_AGENT: 'trip-test' });
+    const res = await call('/api/admin/env', { cookie: await admin() });
+    assert.equal(res.status, 200);
+    const byKey = Object.fromEntries(res.body.variables.map((v: { key: string }) => [v.key, v]));
+    assert.equal(byKey.OSRM_BASE_URL.status, 'env-only');
+    assert.equal(byKey.OSRM_BASE_URL.value, 'https://router.example.org');
+    assert.equal(byKey.AI_BASE_URL.status, 'app-only');
+    assert.equal(byKey.AUTH_DISABLE.status, 'env-only');
+    assert.deepEqual([byKey.AI_API_KEY.secret, byKey.AI_API_KEY.value], [true, undefined]);
+    assert.deepEqual([byKey.TURNSTILE_SECRET_KEY.secret, byKey.TURNSTILE_SECRET_KEY.value], [true, undefined]);
+    assert.equal(byKey.CLOUDFLARE_API_TOKEN, undefined, 'Cloudflare API-setup variables are left out');
+    assert.equal(byKey.APP_SECRET_KEY, undefined);
+    assert.ok(!JSON.stringify(res.body).includes(secret), 'no secret value in the response');
+    assert.equal(res.body.enabled, false, 'off until an admin turns it on');
+  } finally { done(); }
+});
+
+test('only admins see it: members and signed-out visitors are refused', async () => {
+  const { call, quiet, admin, done } = await setup();
+  try {
+    const adminCookie = await admin();
+    const added = await quiet(() => call('/api/admin/users', { body: { name: 'Bob', role: 'member' }, cookie: adminCookie }));
+    const claimed = await quiet(() => call('/api/auth/claim', { body: { name: 'Bob', setupCode: added.body.setupCode, newPassword: pw('b') } }));
+    for (const path of ['/api/admin/env', '/api/admin/env/download']) {
+      assert.equal((await call(path, { cookie: claimed.cookie })).status, 403, `member: ${path}`);
+      assert.equal((await call(path)).status, 401, `signed out: ${path}`);
+    }
+    assert.equal((await call('/api/admin/env/export', { method: 'PUT', body: { enabled: true }, cookie: claimed.cookie })).status, 403);
+  } finally { done(); }
+});
+
+test('turning it on needs a sign-in in the last 5 minutes; the file has the secrets and locks itself off', async () => {
+  const secret = planted();
+  const { settings, call, admin, age, done } = await setup({ OSRM_BASE_URL: 'https://router.example.org' });
+  try {
+    settings.save({ AI_BASE_URL: 'https://ai.example.org', AI_MODEL: 'model with space' });
+    settings.save({ AI_API_KEY: secret });
+    const cookie = await admin();
+    assert.equal((await call('/api/admin/env/download', { cookie })).status, 403, 'off by default');
+    age(6);
+    const stale = await call('/api/admin/env/export', { method: 'PUT', body: { enabled: true }, cookie });
+    assert.equal(stale.status, 400);
+    assert.match(stale.body.error, /sign in again/);
+    age(1);
+    assert.equal((await call('/api/admin/env/export', { method: 'PUT', body: { enabled: true }, cookie })).status, 200);
+    const file = await call('/api/admin/env/download', { cookie });
+    assert.equal(file.status, 200);
+    assert.match(file.headers.get('content-disposition') ?? '', /attachment; filename="trip.env"/);
+    assert.equal(file.headers.get('cache-control'), 'no-store');
+    const lines = (file.body as string).split('\n');
+    assert.ok(lines.includes('ALLOW_ENV_EXPORT=false'));
+    assert.ok(lines.includes(`AI_API_KEY=${secret}`), 'secrets are in the download');
+    assert.ok(lines.includes('AI_MODEL="model with space"'));
+    assert.ok(lines.includes('OSRM_BASE_URL=https://router.example.org'));
+    assert.ok(!lines.some(l => l.startsWith('APP_SECRET_KEY')));
+    assert.equal((await call('/api/admin/env/export', { method: 'PUT', body: { enabled: false }, cookie })).status, 200);
+    assert.equal((await call('/api/admin/env/download', { cookie })).status, 403);
+  } finally { done(); }
+});
+
+test('ALLOW_ENV_EXPORT=false locks it off, and so does sign-in being turned off', async () => {
+  const locked = await setup({ ALLOW_ENV_EXPORT: 'false' });
+  try {
+    const cookie = await locked.admin();
+    locked.settings.setEnvExport(true);
+    assert.equal((await locked.call('/api/admin/env', { cookie })).body.lockedOff, true);
+    assert.equal((await locked.call('/api/admin/env/export', { method: 'PUT', body: { enabled: true }, cookie })).status, 400);
+    assert.equal((await locked.call('/api/admin/env/download', { cookie })).status, 403);
+  } finally { locked.done(); }
+  const open = await setup({}, { disabled: true });
+  try {
+    open.settings.setEnvExport(true);
+    assert.equal((await open.call('/api/admin/env/download')).status, 403, 'no download while anyone is an admin');
+    assert.equal((await open.call('/api/admin/env/export', { method: 'PUT', body: { enabled: true } })).status, 400);
+  } finally { open.done(); }
+});

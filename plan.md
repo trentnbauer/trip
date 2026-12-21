@@ -18,7 +18,7 @@ Work goes roughly in this order. Each phase is useful on its own; a later phase 
 
 What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-done. Small, and it unblocks releasing to other people.
 
-- [ ] **Env file export** (TEMPLATE.md §3, AGENTS.md *Settings*): Admin › Export .env with every server setting, secrets left out. Not built yet; every new variable since sign-in should be in it.
+- [x] **Env file export** (TEMPLATE.md §3): Admin › Env file, admins only, lists every variable the running config produces with its status (secret values never shown) and downloads `trip.env` with the secrets. Off until an admin turns it on within 5 minutes of signing in; refused while `AUTH_DISABLE` is on; `ALLOW_ENV_EXPORT=false` locks it off and the file contains that line.
 - [ ] **Pages demo** (`vite.demo.config.ts` and a demo API) so people can try Trip without installing it. Not built yet; AGENTS.md checks it on every user-visible change.
 - [ ] **README screenshots** in `docs/screenshots/`, taken from the demo: dashboard, planner, stop details, a finished trip.
 - [ ] **Cloudflare Tunnel real-service test** in CI. The code is merged (PR #126); AGENTS.md counts a security integration as done only once the real loop is tested.

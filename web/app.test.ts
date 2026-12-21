@@ -161,3 +161,10 @@ test('planner can start, finish and reopen a trip', () => {
   assert.ok(source.includes('The dates for this trip have passed. Mark it done to keep a record of the drive.'));
   assert.ok(source.includes('Enter both odometer readings, or neither.'));
 });
+
+test('Admin has an Env file section that exports through the admin-only API', () => {
+  assert.match(source, /\['env','Env file'\]/);
+  assert.match(source, /api\/admin\/env\/export/);
+  assert.match(source, /href="\/api\/admin\/env\/download"/);
+  assert.ok(source.includes("tl('Set · hidden')"), 'secret values are never shown');
+});

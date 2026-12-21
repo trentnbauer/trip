@@ -105,3 +105,6 @@ dialog{border-radius:20px}.dialog-heading h2{font:600 24px var(--serif)}
 .lifecycle{margin:10px 16px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-solid);font-size:12px;display:grid;gap:8px}
 .lifecycle p{line-height:1.45}
 .lifecycle-actions{display:flex;gap:6px;flex-wrap:wrap}
+.env-row{align-items:flex-start}
+.env-value{max-width:55%;overflow-wrap:anywhere;text-align:right;font-size:12px}
+a.primary-button{text-decoration:none;display:inline-flex;align-items:center}

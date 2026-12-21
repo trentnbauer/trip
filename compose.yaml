@@ -22,6 +22,8 @@ services:
       # true turns sign-in off (everyone is an admin). Only to get back in if you are locked out.
       AUTH_DISABLE: ${AUTH_DISABLE:-false}
       TRUST_PROXY: ${TRUST_PROXY:-false}
+      # false locks the env file export off (Admin settings › Env file).
+      ALLOW_ENV_EXPORT: ${ALLOW_ENV_EXPORT:-true}
       # Cloudflare Turnstile (keys go in .env). pass lets sign-in through when Cloudflare can't be reached; true turns it off.
       TURNSTILE_FAILURE_ACTION: ${TURNSTILE_FAILURE_ACTION:-pass}
       TURNSTILE_DISABLE: ${TURNSTILE_DISABLE:-false}

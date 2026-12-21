@@ -27,6 +27,8 @@ export const SETTINGS = [
   { key: 'GARAGE_BASE_URL', section: 'garage', url: true, secret: false },
   { key: 'GARAGE_API_KEY', section: 'garage', url: false, secret: true },
 ] as const;
+/** Stored next to the settings but never set from the environment or the settings form. */
+const ENV_EXPORT_SWITCH = 'ENV_EXPORT_SWITCHED_ON';
 export type SettingKey = typeof SETTINGS[number]['key'];
 export const SECRET_SETTING_KEYS: string[] = SETTINGS.filter(s => s.secret).map(s => s.key);
 const byKey = new Map<string, typeof SETTINGS[number]>(SETTINGS.map(s => [s.key, s]));
@@ -102,6 +104,24 @@ export class SettingsService {
   constructor(store: SettingsStore, env: ProviderEnvironment, box: SecretBox) { this.store = store; this.env = env; this.box = box; this.reload(); }
 
   views() { return resolveSettings(this.env, this.store.listAppSettings(), this.box).views; }
+
+  /** The environment this service reads, for the env file export. */
+  environment(): ProviderEnvironment { return this.env; }
+
+  /** Saved values only (secrets decrypted), for comparing with the environment. Stays server-side. */
+  saved(): Record<string, string> {
+    const saved = this.store.listAppSettings(), out: Record<string, string> = {};
+    for (const s of SETTINGS) {
+      const stored = saved[s.key];
+      const value = stored !== undefined && s.secret ? this.box.open(stored) : stored;
+      if (value) out[s.key] = value;
+    }
+    return out;
+  }
+
+  /** The admin's switch for downloading the env file; off until turned on. */
+  envExportOn(): boolean { return this.store.listAppSettings()[ENV_EXPORT_SWITCH] === 'true'; }
+  setEnvExport(on: boolean): void { this.store.saveAppSettings({ [ENV_EXPORT_SWITCH]: on ? 'true' : null }); }
 
   /** Effective values, including decrypted secrets, stay server-side. */
   effective(): Record<string, string> { return resolveSettings(this.env, this.store.listAppSettings(), this.box).effective; }
