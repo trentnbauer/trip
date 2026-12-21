@@ -45,7 +45,7 @@ Make a saved trip useful in the car, on a phone.
 
 - [x] **Driving mode.** Follows the phone's GPS to the next stop. Navigation: a tilted, heading-up map with the next turn and time left. Compass: points along the road route, so it says west when the stop is north across water. Unsealed roads nearby are marked. Untested on a real phone's GPS and compass.
 - [x] **Send to Google Maps.** Each day opens in Google Maps, split into parts when it has more stops than Google allows.
-- [ ] **Recorded track — upload and map.** Upload a GPX file on a trip and draw the driven line next to the planned one. Backend done (PRs #150, #151).
+- [x] **Recorded track — upload and map.** Upload a GPX file on a trip (⤳ Track) and draw the driven line next to the planned one; download or remove it. Backend PRs #150, #151.
 - [ ] **Today view on phones** *(suggested)*: the current day only, the next stop, "leave by" time, one tap to navigate, Mark visited. If you are running late, later stops show their new times.
 - [ ] **Offline trip** *(suggested)*: the current trip's itinerary and the map tiles along its route kept on the phone, for places with no signal. Only for the signed-in person, and cleared on sign-out.
 - [ ] **Weather per day** *(suggested)*: forecast at each day's stops from a free provider (Open-Meteo, no key), with a warning for rain at outdoor or photography stops. Off when no provider is set.

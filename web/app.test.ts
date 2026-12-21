@@ -220,3 +220,11 @@ test('driving mode: the compass follows the road, and navigation shows the next 
   assert.match(source, /'\/api\/providers\/unsealed-roads'/);
   assert.match(source, /https:\/\/www\.google\.com\/maps\/dir\//);
 });
+
+test('a recorded GPX track can be uploaded, drawn on the map and removed', () => {
+  assert.match(html, /id="track-button"/);
+  assert.match(source, /method:'POST',body:file,headers:\{'content-type':'application\/gpx\+xml'\}/);
+  assert.match(source, /getElementsByTagName\('trkpt'\)/);
+  assert.match(source, /className:'track-line'/);
+  assert.match(source, /data-remove-track/);
+});
