@@ -29,6 +29,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - run: node --check scripts/capture-readme-screenshots.mjs
       - run: npm test
       - run: docker compose config --quiet
       - run: docker compose -f compose-crowdsec.yaml config --quiet
