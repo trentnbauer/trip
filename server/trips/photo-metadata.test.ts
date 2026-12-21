@@ -23,8 +23,11 @@ function jpegWithDate(date = '2026:12:21 08:30:00'): Buffer {
   tiff.writeUInt16LE(3, 114); tiff.writeUInt16LE(2, 116); tiff.writeUInt32LE(2, 118); tiff.write('W\0', 122, 'ascii');
   tiff.writeUInt16LE(4, 126); tiff.writeUInt16LE(5, 128); tiff.writeUInt32LE(3, 130); tiff.writeUInt32LE(166, 134);
   tiff.writeUInt32LE(0, 138);
-  [[37,1],[48,1],[30,1],[144,1],[57,1],[0,1]].forEach(([n,d], i) => {
-    tiff.writeUInt32LE(n, 142 + i * 4); tiff.writeUInt32LE(d, 146 + i * 4);
+  [[37,1],[48,1],[30,1]].forEach(([n,d], i) => {
+    tiff.writeUInt32LE(n, 142 + i * 8); tiff.writeUInt32LE(d, 146 + i * 8);
+  });
+  [[144,1],[57,1],[0,1]].forEach(([n,d], i) => {
+    tiff.writeUInt32LE(n, 166 + i * 8); tiff.writeUInt32LE(d, 170 + i * 8);
   });
   const exif = Buffer.concat([Buffer.from('Exif\0\0', 'ascii'), tiff]);
   const segment = Buffer.alloc(4);
