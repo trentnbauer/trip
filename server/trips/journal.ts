@@ -23,7 +23,7 @@ export function validateJournalEntryInput(value: unknown, now = new Date()): Jou
   if (typeof title !== 'string' || title.trim().length > 120) throw new RangeError('Journal title must be 120 characters or fewer.');
   if (typeof value.body !== 'string' || !value.body.trim()) throw new RangeError('Journal entry text is required.');
   if (value.body.length > 20000) throw new RangeError('Journal entry text must be 20,000 characters or fewer.');
-  if (value.dayId !== undefined && (typeof value.dayId !== 'string' || !value.dayId.trim() || value.dayId.length > 100)) {
+  if (value.dayId !== undefined && value.dayId !== null && (typeof value.dayId !== 'string' || !value.dayId.trim() || value.dayId.length > 100)) {
     throw new RangeError('Journal day ID is invalid.');
   }
   const occurredAt = value.occurredAt === undefined ? now.toISOString() : value.occurredAt;
