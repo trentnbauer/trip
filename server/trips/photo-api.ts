@@ -61,7 +61,7 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
     }
     if (photoId && match[3] === '/thumbnail' && req.method === 'GET') {
       const thumbnail = photos.getThumbnail(tripId, photoId);
-      if (!thumbnail) { send(res, 404, { error: tl('Photo thumbnail not found.') }); return true; }
+      if (!thumbnail) { send(res, 404, { error: tl('Photo not found.') }); return true; }
       res.writeHead(200, { 'content-type': PHOTO_THUMBNAIL_MIME_TYPE, 'content-length': thumbnail.byteLength,
         'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
       res.end(Buffer.from(thumbnail)); return true;
