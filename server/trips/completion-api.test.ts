@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createHandler } from '../app.ts';
+import { openTripStore } from './store.ts';
+import { openTripCompletionStore } from './completion-store.ts';
+import { parseTripCreate } from './validation.ts';
+
+const tripInput = () => {
+  const result = parseTripCreate({ name: 'Completion API', startDate: '2027-03-12', endDate: '2027-03-13',
+    startLocation: { label: 'Start', latitude: -37.8, longitude: 144.9 }, preferences: {} });
+  if (!result.ok) throw new Error('Test trip input is invalid.');
+  return result.value;
+};
+
+test('starts, completes and reopens a trip over HTTP while preserving the planned itinerary', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-completion-api-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), completions = openTripCompletionStore(path), trip = trips.create(tripInput());
+  const day = trips.createDay(trip.id, { dayNumber: 1, date: '2027-03-12', startLocation: null, endLocation: null, notes: '' });
+  const stop = trips.createStop({ name: 'Lookout', category: 'scenic_lookout', location: { label: 'Lookout', latitude: -37.9, longitude: 145 }, durationMinutes: 20, origin: 'manual' });
+  trips.addStopToDay(day.id, stop.id, 1);
+
+  const original = trips.listDayStops(day.id);
+  const server = createServer(createHandler({ tripStore: trips, completionStore: completions })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const endpoint = `http://127.0.0.1:${address.port}/api/trips/${trip.id}`;
+  const started = await fetch(endpoint + '/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ actualStartedAt: '2027-03-12T08:00:00Z' }) });
+  assert.equal((await started.json() as { phase: string }).phase, 'underway');
+  const completed = await fetch(endpoint + '/complete', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ endOdometer: 1010, startOdometer: 1000, odometerUnit: 'km', completedAt: '2027-03-13T18:00:00Z' }) });
+  assert.equal(completed.status, 200);
+  const result = await completed.json() as { phase: string; outcome: { distanceMetres: number; distanceSource: string; stops: Array<{ outcome: string }> } };
+  assert.equal(result.phase, 'completed');
+  assert.equal(result.outcome.distanceMetres, 10000);
+  assert.equal(result.outcome.distanceSource, 'odometer');
+  assert.deepEqual(result.outcome.stops.map(s => s.outcome), ['skipped']);
+  assert.equal(trips.get(trip.id)?.status, 'completed');
+  assert.deepEqual(trips.listDayStops(day.id), original);
+  const reopened = await fetch(endpoint + '/reopen', { method: 'POST' });
+  assert.equal((await reopened.json() as { phase: string }).phase, 'planned');
+  assert.equal(trips.get(trip.id)?.status, 'planned');
+  const lifecycle = await (await fetch(endpoint + '/lifecycle')).json() as { history: unknown[] };
+  assert.equal(lifecycle.history.length, 1);
+});
+
+test('rejects invalid completion distance and repeated completion', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-completion-api-validation-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), completions = openTripCompletionStore(path), trip = trips.create(tripInput());
+  const server = createServer(createHandler({ tripStore: trips, completionStore: completions })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
+  const endpoint = `http://127.0.0.1:${address.port}/api/trips/${trip.id}/complete`;
+  assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trackDistanceMetres: -1 }) })).status, 400);
+  assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 200);
+  assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 409);
+});
