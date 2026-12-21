@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tlog, tx } from '../lib/i18n.ts';
 import type { AppUser, TripStore, UserRole } from './trips/store.ts';
+import { verifyTurnstile } from './turnstile.ts';
 
 type UserStore = Pick<TripStore, 'listUsers' | 'getUser' | 'getUserSecrets' | 'createUser' | 'updateUser' | 'deleteUser' | 'createSession' | 'getSessionUser' | 'deleteSession' | 'deleteUserSessions'>;
 
@@ -32,19 +33,20 @@ export function newSetupCode(): string {
 }
 const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void }
+export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile } }
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
   readonly store: UserStore; readonly disabled: boolean; readonly trustProxy: boolean;
   private resolveAddress?: (req: IncomingMessage) => string;
   private onFailure?: (ip: string) => void;
+  private turnstile?: AuthOptions['turnstile'];
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   firstRunCode?: string;
   private failures = new Map<string, number[]>();
   constructor(options: AuthOptions) {
     this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
-    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure;
+    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.turnstile = options.turnstile;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
       this.firstRunCode = newSetupCode();
@@ -115,7 +117,7 @@ export class Auth {
 
   private async authRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (path === '/api/auth/me' && req.method === 'GET') {
-      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: !!this.firstRunCode, authDisabled: this.disabled });
+      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: !!this.firstRunCode, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '' });
       return;
     }
     if (req.method !== 'POST') throw new HttpError(405, tx('Method not allowed'));
@@ -129,6 +131,13 @@ export class Auth {
     if (this.disabled) throw new HttpError(400, tx('Sign-in is turned off on this server (AUTH_DISABLE).'));
     const body = await readBody(req);
     const name = field(body, 'name', 60), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
+    if (this.turnstile?.siteKey && this.turnstile.secret && await this.turnstile.required()) {
+      const error = await (this.turnstile.verify || verifyTurnstile)(fetch, this.turnstile.secret, address, body.turnstileToken);
+      if (error) {
+        send(res, error.includes('reach Cloudflare') ? 503 : 403, { error, challenge: this.turnstile.siteKey });
+        return;
+      }
+    }
     if (this.limited(keys)) throw new HttpError(429, tx('Too many tries. Wait 15 minutes and try again.'));
 
     if (path === '/api/auth/setup') {
