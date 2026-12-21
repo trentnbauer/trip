@@ -1,0 +1,70 @@
+import { isIP } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { tl, tx } from '../lib/i18n.ts';
+
+export interface SecurityAdminService {
+  status(): Promise<Record<string, unknown>>;
+  test(): Promise<Record<string, unknown>>;
+  decisions(): Promise<unknown[]>;
+  add(ip: string, duration: string, reason: string): Promise<void>;
+  remove(id: string): Promise<void>;
+  fail2banBans(): Promise<unknown[]>;
+  fail2banActivity(): Promise<unknown[]>;
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+}
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw new RangeError(tl('Content-Type must be application/json'));
+  let size = 0; const chunks: Buffer[] = [];
+  for await (const chunk of req) { size += chunk.length; if (size > 16 * 1024) throw new RangeError(tl('Request body is too large')); chunks.push(Buffer.from(chunk)); }
+  let parsed: unknown;
+  try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new RangeError(tl('Invalid JSON request body')); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new RangeError(tl('Validation failed'));
+  return parsed as Record<string, unknown>;
+}
+
+/** Admin-only status and local CrowdSec blocklist APIs. Auth.handle guards /api/admin before this handler runs. */
+export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerResponse, service?: SecurityAdminService): Promise<boolean> {
+  const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\\/+$/, '');
+  if (!path.startsWith('/api/admin/security')) return false;
+  if (!service) { send(res, 503, { error: tl('Security status is unavailable') }); return true; }
+  try {
+    if (path === '/api/admin/security/status' && req.method === 'GET') {
+      send(res, 200, await service.status()); return true;
+    }
+    if (path === '/api/admin/security/test' && req.method === 'POST') {
+      send(res, 200, await service.test()); return true;
+    }
+    if (path === '/api/admin/security/decisions' && req.method === 'GET') {
+      send(res, 200, await service.decisions()); return true;
+    }
+    if (path === '/api/admin/security/decisions' && req.method === 'POST') {
+      const input = await body(req);
+      const ip = typeof input.ip === 'string' ? input.ip.trim() : '';
+      const duration = typeof input.duration === 'string' ? input.duration : '24h';
+      const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 100) : '';
+      if (!isIP(ip) || !['4h', '24h', '168h', '720h', '8760h'].includes(duration)) throw new RangeError(tl('Enter a valid IP address and ban duration.'));
+      await service.add(ip, duration, reason || 'Blocked in Trip');
+      send(res, 201, { ok: true }); return true;
+    }
+    const remove = /^\\/api\\/admin\\/security\\/decisions\\/([^/]+)$/.exec(path);
+    if (remove && req.method === 'DELETE') {
+      await service.remove(decodeURIComponent(remove[1]));
+      send(res, 200, { ok: true }); return true;
+    }
+    if (path === '/api/admin/security/fail2ban/bans' && req.method === 'GET') {
+      send(res, 200, await service.fail2banBans()); return true;
+    }
+    if (path === '/api/admin/security/fail2ban/activity' && req.method === 'GET') {
+      send(res, 200, await service.fail2banActivity()); return true;
+    }
+    if (path.startsWith('/api/admin/security/')) { res.writeHead(405, { allow: 'GET, POST, DELETE' }).end(); return true; }
+    send(res, 404, { error: tl('Not found') }); return true;
+  } catch (error) {
+    if (error instanceof RangeError) send(res, 400, { error: tx(error.message) });
+    else send(res, 502, { error: error instanceof Error ? error.message : tl('Security service error') });
+    return true;
+  }
+}
