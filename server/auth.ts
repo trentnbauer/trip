@@ -33,20 +33,21 @@ export function newSetupCode(): string {
 }
 const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
+export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed') => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
   readonly store: UserStore; readonly disabled: boolean; readonly trustProxy: boolean;
   private resolveAddress?: (req: IncomingMessage) => string;
   private onFailure?: (ip: string) => void;
+  private onAuthenticated?: AuthOptions['onAuthenticated'];
   private turnstile?: AuthOptions['turnstile'];
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   firstRunCode?: string;
   private failures = new Map<string, number[]>();
   constructor(options: AuthOptions) {
     this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
-    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.turnstile = options.turnstile;
+    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.turnstile = options.turnstile;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
       this.firstRunCode = newSetupCode();
@@ -148,6 +149,7 @@ export class Auth {
       this.firstRunCode = undefined;
       console.log(`${user.name} created the admin account.`);
       this.startSession(req, res, user);
+      this.onAuthenticated?.(user, address, 'account_created');
       send(res, 201, { user });
       return;
     }
@@ -156,6 +158,7 @@ export class Auth {
       const found = this.store.getUserSecrets(name);
       if (!found || !verifySecret(secret, found.passwordHash)) { this.fail(keys); this.onFailure?.(address); throw new HttpError(401, tx('That name and password don’t match.')); }
       this.startSession(req, res, found);
+      this.onAuthenticated?.(found, address, 'sign_in');
       send(res, 200, { user: this.store.getUser(found.id) });
       return;
     }
@@ -166,6 +169,7 @@ export class Auth {
       const user = this.store.updateUser(found.id, { passwordHash: hashSecret(password(body)), setupHash: null, setupExpiresAt: null })!;
       this.store.deleteUserSessions(user.id);
       this.startSession(req, res, user);
+      this.onAuthenticated?.(user, address, 'account_claimed');
       send(res, 200, { user });
       return;
     }

@@ -20,7 +20,7 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
 }
 
 /** Admin-only Cloudflare Tunnel management API. Auth.handle guards /api/admin routes. */
-export async function handleTunnelAdminApi(req: IncomingMessage, res: ServerResponse, service?: TunnelAdminService): Promise<boolean> {
+export async function handleTunnelAdminApi(req: IncomingMessage, res: ServerResponse, service?: TunnelAdminService, onUpdate?: (req: IncomingMessage, keys: string[]) => void): Promise<boolean> {
   const path = new URL(req.url || '/', 'http://localhost').pathname.replace(/\/+$/, '');
   if (path !== '/api/admin/tunnel' && path !== '/api/admin/tunnel/test') return false;
   if (!service) { send(res, 503, { error: tl('Cloudflare Tunnel management is unavailable') }); return true; }
@@ -29,6 +29,7 @@ export async function handleTunnelAdminApi(req: IncomingMessage, res: ServerResp
     if (path === '/api/admin/tunnel' && req.method === 'PUT') {
       const values = await readBody(req);
       const result = await service.update(values);
+      onUpdate?.(req, Object.keys(values));
       send(res, 200, result); return true;
     }
     if (path === '/api/admin/tunnel/test' && req.method === 'POST') {

@@ -7,6 +7,8 @@
   "{key} takes up to {max} servers.": "{key} takes up to {max} servers.",
   "A person with this name already exists.": "A person with this name already exists.",
   "A trip day with this day number already exists": "A trip day with this day number already exists",
+  "Activity log is unavailable.": "Activity log is unavailable.",
+  "Activity log limit must be between 1 and 100.": "Activity log limit must be between 1 and 100.",
   "Actual start time must be a valid ISO 8601 timestamp.": "Actual start time must be a valid ISO 8601 timestamp.",
   "Administrator access is required.": "Administrator access is required.",
   "AI itinerary providers are not configured on this server.": "AI itinerary providers are not configured on this server.",

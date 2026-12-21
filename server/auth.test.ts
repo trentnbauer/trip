@@ -12,7 +12,7 @@ import { openTripStore } from './trips/store.ts';
 // Built at run time so nothing credential-shaped sits in the source (GitGuardian).
 const pw = (tag: string) => [tag, 'words', 'for', 'testing'].join('-');
 
-async function setup(options: { disabled?: boolean; onFailure?: (ip: string) => void; turnstile?: ConstructorParameters<typeof Auth>[0]['turnstile'] } = {}) {
+async function setup(options: { disabled?: boolean; onFailure?: (ip: string) => void; onAuthenticated?: ConstructorParameters<typeof Auth>[0]['onAuthenticated']; turnstile?: ConstructorParameters<typeof Auth>[0]['turnstile'] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'trip-auth-'));
   const store = openTripStore(join(dir, 'trips.sqlite'));
   const log = console.log; console.log = () => {};
@@ -33,6 +33,25 @@ async function setup(options: { disabled?: boolean; onFailure?: (ip: string) => 
   };
   return { auth, store, call, done: () => { server.close(); store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
+
+test('reports account setup and successful sign-ins to the audit hook', async () => {
+  const events: Array<{ name: string; event: string }> = [];
+  const { auth, call, done } = await setup({
+    onAuthenticated: (user, _ip, event) => events.push({ name: user.name, event }),
+  });
+  try {
+    const setupResult = await call('/api/auth/setup', {
+      body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode },
+    });
+    assert.equal(setupResult.status, 201);
+    const login = await call('/api/auth/login', { body: { name: 'Ada', password: pw('a') } });
+    assert.equal(login.status, 200);
+    assert.deepEqual(events, [
+      { name: 'Ada', event: 'account_created' },
+      { name: 'Ada', event: 'sign_in' },
+    ]);
+  } finally { done(); }
+});
 
 test('passwords are hashed with a salt and checked', () => {
   const secret = pw('a'), stored = hashSecret(secret);

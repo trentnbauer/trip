@@ -82,19 +82,22 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 }
 
 /** Admin-only status and manual backup routes. */
-export function handleBackupAdminApi(req: IncomingMessage, res: ServerResponse, service?: BackupAdminService, auth?: Auth): boolean {
+export function handleBackupAdminApi(req: IncomingMessage, res: ServerResponse, service?: BackupAdminService, auth?: Auth, onBackup?: (req: IncomingMessage, backupName: string) => void): boolean {
   const path = new URL(req.url ?? '/', 'http://localhost').pathname;
   if (path !== '/api/admin/backups' && path !== '/api/admin/backups/run') return false;
   const user = auth?.userFor(req);
-  if (!auth || auth.disabled || !user || user.id === 'auth-disabled' || user.role !== 'admin') {
+  if (!auth || !user || user.role !== 'admin') {
     send(res, 403, { error: tl('Administrator access is required.') });
     return true;
   }
   if (!service) { send(res, 503, { error: tl('Backup management is unavailable.') }); return true; }
   if (path === '/api/admin/backups' && req.method === 'GET') { send(res, 200, service.status()); return true; }
   if (path === '/api/admin/backups/run' && req.method === 'POST') {
-    try { send(res, 201, service.runNow()); }
-    catch (error) { send(res, 500, { error: error instanceof Error ? error.message : tl('Backup could not be created.') }); }
+    try {
+      const result = service.runNow();
+      try { onBackup?.(req, result.createdBackup); } catch (error) { console.warn('Could not write backup activity event:', error); }
+      send(res, 201, result);
+    } catch (error) { send(res, 500, { error: error instanceof Error ? error.message : tl('Backup could not be created.') }); }
     return true;
   }
   send(res, 405, { error: tl('Method not allowed.') });

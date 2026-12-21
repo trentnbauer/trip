@@ -28,6 +28,8 @@ import { handleItinerarySuggestionApi } from './trips/suggestions-api.ts';
 import { handleAdminApi, type SettingsService } from './settings.ts';
 import { handleEnvExportApi } from './env-export.ts';
 import { handleBackupAdminApi, type BackupAdminService } from './backup-admin.ts';
+import { handleActivityLogApi } from './activity-log-api.ts';
+import type { ActivityEventInput, ActivityLogStore } from './activity-log.ts';
 import type { Auth } from './auth.ts';
 import { handleSecurityAdminApi, type SecurityAdminService } from './security-api.ts';
 import { handleTunnelAdminApi, type TunnelAdminService } from './tunnel-api.ts';
@@ -67,6 +69,7 @@ export interface AppOptions {
   tunnelAdmin?: TunnelAdminService;
   garageAdmin?: GarageAdminService;
   backupAdmin?: BackupAdminService;
+  activityLog?: ActivityLogStore;
 }
 
 export function createHandler(options: AppOptions = {}) {
@@ -91,6 +94,17 @@ export const handle = createHandler();
 
 async function route(req: IncomingMessage, res: ServerResponse, options: AppOptions): Promise<void> {
   const tripStore = options.tripStore;
+  const logActivity = (request: IncomingMessage, event: Pick<ActivityEventInput, 'type' | 'summary' | 'metadata'>): void => {
+    if (!options.activityLog) return;
+    const user = options.auth?.userFor(request);
+    try {
+      options.activityLog.record({
+        ...event,
+        ...(user ? { actorId: user.id, actorName: user.name } : {}),
+        ...(options.auth ? { ip: options.auth.clientAddress(request) } : {}),
+      });
+    } catch (error) { console.warn('Could not write activity event:', error); }
+  };
   const path = (req.url ?? '/').split('?')[0];
   if (path !== '/healthz' && options.security) {
     const ip = options.security.ipOf(req);
@@ -127,13 +141,23 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   }
 
   if (options.auth && await options.auth.handle(req, res)) return;
-  if (await handleSecurityAdminApi(req, res, options.securityAdmin)) return;
-  if (await handleTunnelAdminApi(req, res, options.tunnelAdmin)) return;
+  if (await handleSecurityAdminApi(req, res, options.securityAdmin, (request, event) => logActivity(request, {
+    type: event.type, summary: event.type === 'ban_added' ? 'Added IP ban for ' + (event.targetIp ?? 'unknown address') : 'Removed IP ban ' + (event.decisionId ?? ''),
+    metadata: { targetIp: event.targetIp, duration: event.duration, decisionId: event.decisionId },
+  }))) return;
+  if (await handleTunnelAdminApi(req, res, options.tunnelAdmin, (request, keys) => logActivity(request, {
+    type: 'settings_changed', summary: 'Updated tunnel settings: ' + keys.join(', '), metadata: { keys },
+  }))) return;
   if (await handleGarageAdminApi(req, res, options.garageAdmin)) return;
   if (await handleGarageVehiclesApi(req, res, options.garageAdmin)) return;
   if (await handleEnvExportApi(req, res, options.settings, options.auth)) return;
-  if (handleBackupAdminApi(req, res, options.backupAdmin, options.auth)) return;
-  if (await handleAdminApi(req, res, options.settings)) return;
+  if (handleBackupAdminApi(req, res, options.backupAdmin, options.auth, (request, backupName) => logActivity(request, {
+    type: 'backup_created', summary: 'Created backup ' + backupName, metadata: { name: backupName, source: 'manual' },
+  }))) return;
+  if (handleActivityLogApi(req, res, options.activityLog, options.auth)) return;
+  if (await handleAdminApi(req, res, options.settings, (request, keys) => logActivity(request, {
+    type: 'settings_changed', summary: 'Updated settings: ' + keys.join(', '), metadata: { keys },
+  }))) return;
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore)) return;

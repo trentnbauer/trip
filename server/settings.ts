@@ -146,7 +146,7 @@ export class SettingsService {
   }
 
   /** Validates and saves a change; throws RangeError with a reader-facing message. */
-  save(input: Record<string, unknown>): void {
+  save(input: Record<string, unknown>): string[] {
     const views = new Map(this.views().map(v => [v.key, v]));
     const changes: Record<string, string | null> = {};
     for (const [key, raw] of Object.entries(input)) {
@@ -187,6 +187,7 @@ export class SettingsService {
       && (changes.GARAGE_BASE_URL ?? '') !== (garageUrl?.value ?? '')) changes.GARAGE_API_KEY = null;
     this.store.saveAppSettings(changes);
     this.reload();
+    return Object.keys(changes);
   }
 
   /** Asks each configured address for any HTTP answer, to show whether it is reachable. Answers for the first, with every server listed. */
@@ -226,7 +227,7 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
 
 /** GET/PATCH /api/admin/settings and POST /api/admin/settings/{KEY}/test. */
-export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, service?: SettingsService): Promise<boolean> {
+export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, service?: SettingsService, onChange?: (req: IncomingMessage, keys: string[]) => void): Promise<boolean> {
   const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '');
   if (!path.startsWith('/api/admin/')) return false;
   if (!service) { send(res, 503, { error: tl('Settings storage is unavailable') }); return true; }
@@ -235,7 +236,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       if (req.method === 'PATCH') {
         const body = await readBody(req);
         if (!isPlainObject(body) || !isPlainObject(body.values) || Object.keys(body).length !== 1) throw new RangeError(tl('Validation failed'));
-        service.save(body.values);
+        const changedKeys = service.save(body.values);
+        onChange?.(req, changedKeys);
       } else if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET, PATCH' }).end(); return true; }
       send(res, 200, { settings: service.views(), providers: Object.fromEntries(['geocoding', 'places', 'routing', 'itinerary'].map(k => [k, k in service.providers])), problems: service.problems });
       return true;
