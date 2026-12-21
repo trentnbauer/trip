@@ -12,7 +12,7 @@ import { Auth } from './auth.ts';
 import { envBool, securityIntegrations } from './env.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { crowdsec, shareConfig } from './crowdsec.ts';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
 import { TunnelManager } from './tunnel.ts';
 import { GarageClient } from './garage.ts';
@@ -20,7 +20,7 @@ import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
 import { SecuritySignals } from './security-signals.ts';
 import { rateLimiter } from './rate-limit.ts';
-import { parseBackupSchedulerConfig } from './trips/backup-scheduler.ts';
+import { parseBackupSchedulerConfig, runBackupScheduler } from './trips/backup-scheduler.ts';
 import { createBackupAdminService } from './backup-admin.ts';
 import { openActivityLogStore } from './activity-log.ts';
 
@@ -41,8 +41,10 @@ const backupConfig = parseBackupSchedulerConfig([
   '--run-on-start=' + (process.env.BACKUP_RUN_ON_START || 'true'),
 ], process.env);
 const backupAdmin = createBackupAdminService({ databasePath, backupDirectory: backupConfig.backupDirectory,
-  statusDirectory: process.env.BACKUP_STATUS_DIR || '/backup-status', intervalHours: backupConfig.intervalHours,
-  retentionDays: backupConfig.retentionDays });
+  intervalHours: backupConfig.intervalHours, retentionDays: backupConfig.retentionDays });
+// Scheduled backups run in the app itself; each cycle catches its own errors.
+void runBackupScheduler(backupConfig, backupPath => activityLog.record({ type: 'scheduled_backup_created', actorName: 'System',
+  summary: 'Scheduled backup created', metadata: { name: basename(backupPath), source: 'scheduled' } }));
 const settings = new SettingsService(tripStore, process.env, createSecretBox());
 const tunnel = new TunnelManager(() => settings.effective(), host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
 const garage = new GarageClient(() => ({ baseUrl: settings.effective().GARAGE_BASE_URL, apiKey: settings.effective().GARAGE_API_KEY }));
