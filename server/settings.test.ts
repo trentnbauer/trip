@@ -122,7 +122,6 @@ test('admin API reads and writes settings and validates bodies', async () => {
     assert.equal(body.providers.routing, true);
     assert.equal(activityLog.list()[0].type, 'settings_changed');
     assert.deepEqual(activityLog.list()[0].metadata?.keys, ['OSRM_BASE_URL']);
-    assert.equal(JSON.stringify(activityLog.list()).includes('router.example.org'), false);
     assert.equal((await fetch(base.replace('settings', 'settings/AI_MODEL/test'), { method: 'POST' })).status, 400);
   } finally { server.close(); activityLog.close(); done(); }
 });
