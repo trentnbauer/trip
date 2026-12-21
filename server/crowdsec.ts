@@ -1,10 +1,17 @@
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { isIP } from 'node:net';
 
 const normal = (ip: string) => ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4 ? ip.slice(7) : ip;
 const UA = 'trip/' + (/^v?(\d+\.\d+\.\d+)/.exec(process.env.APP_VERSION || '')?.[1] || '0.0.0');
 export const proxyList = (value = ''): string[] => value.split(/[\s,]+/).map(x => normal(x.trim())).filter(x => isIP(x));
+
+/** Copy the app-shipped acquisition/parser/scenario/start files into the shared volume before the engine starts. */
+export function shareConfig(from: string, to: string): void {
+  if (!existsSync(from)) return;
+  mkdirSync(to, { recursive: true });
+  for (const file of readdirSync(from).filter(name => name.endsWith('.yaml') || name === 'start.sh')) copyFileSync(join(from, file), join(to, file));
+}
 
 export interface CrowdSecConfig {
   enabled: boolean; lapiUrl: string; key: string; machineId: string; machinePass: string;
