@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../lib/i18n.ts';
@@ -54,7 +54,7 @@ export function createBackupAdminService(config: BackupAdminConfig): BackupAdmin
       for (const name of readdirSync(config.backupDirectory)) {
         if (!BACKUP_FILE.test(name)) continue;
         try {
-          const file = statSync(join(config.backupDirectory, name));
+          const file = lstatSync(join(config.backupDirectory, name));
           if (file.isFile()) backups.push({ name, sizeBytes: file.size, createdAt: file.mtime.toISOString() });
         } catch { /* A backup may be pruned while the list is being read. */ }
       }
