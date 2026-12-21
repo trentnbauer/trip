@@ -57,8 +57,8 @@ try {
   for (const d of (await call(`/api/trips/${lakes.id}/days`)).days)
     for (const { stop } of (await call(`/api/trips/${lakes.id}/days/${d.id}/stops`)).stops.slice(0, 2))
       await call(`/api/trips/${lakes.id}/days/${d.id}/stops/${stop.id}/visited`, 'PATCH', { visited: true });
-  await call(`/api/trips/${lakes.id}/start`, 'POST', { actualStartedAt: `${day(-21)}T08:00:00.000Z` });
-  await call(`/api/trips/${lakes.id}/complete`, 'POST', { completedAt: `${day(-21)}T18:00:00.000Z`, startOdometer: 41200, endOdometer: 41452, odometerUnit: 'km' });
+  await call(`/api/trips/${lakes.id}/start`, 'POST', { actualStartedAt: `${day(-21)}T08:00:00.000Z`, startOdometer: 41200, odometerUnit: 'km' });
+  await call(`/api/trips/${lakes.id}/complete`, 'POST', { completedAt: `${day(-21)}T18:00:00.000Z`, endOdometer: 41452 });
 
   const coast = await trip('Coast and hills weekend', day(14), [
     [
@@ -88,7 +88,7 @@ try {
     const tp = `/api/trips/${encodeURIComponent(t.id)}`;
     const { days } = await keep(`${tp}/days`);
     for (const d of days) { await keep(`${tp}/days/${encodeURIComponent(d.id)}/stops`); await keep(`${tp}/days/${encodeURIComponent(d.id)}/route-legs`); }
-    for (const sub of ['lifecycle', 'checklist', 'revisions']) await keep(`${tp}/${sub}`);
+    for (const sub of ['lifecycle', 'checklist', 'revisions', 'photos']) await keep(`${tp}/${sub}`);
   }
   for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env']) await keep(path);
 

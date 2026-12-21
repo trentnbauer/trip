@@ -67,6 +67,8 @@
  "No {meal} stop was included for day {dayNumber}; the day overlaps the {windowStart}–{windowEnd} meal window.": "No {meal} stop was included for day {dayNumber}; the day overlaps the {windowStart}–{windowEnd} meal window.",
  "Not found": "Not found",
  "Not found.": "Not found.",
+ "Odometer reading must be a number of zero or more.": "Odometer reading must be a number of zero or more.",
+ "Odometer unit must be km or mi.": "Odometer unit must be km or mi.",
  "Only admins can do this.": "Only admins can do this.",
  "Opening hours for {placeName} could not be checked ({reason}).": "Opening hours for {placeName} could not be checked ({reason}).",
  "Photo day must belong to this trip.": "Photo day must belong to this trip.",

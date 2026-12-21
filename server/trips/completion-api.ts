@@ -60,7 +60,10 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
       const body = await readBody(req);
       const startedAt = body.actualStartedAt ?? new Date().toISOString();
       if (!validTimestamp(startedAt)) { send(res, 400, { error: tl('Actual start time must be a valid ISO 8601 timestamp.') }); return true; }
-      const state = completions.start(tripId, startedAt);
+      const reading = body.startOdometer, unit = body.odometerUnit ?? 'km';
+      if (reading !== undefined && (typeof reading !== 'number' || !Number.isFinite(reading) || reading < 0 || reading > 10_000_000)) { send(res, 400, { error: tl('Odometer reading must be a number of zero or more.') }); return true; }
+      if (unit !== 'km' && unit !== 'mi') { send(res, 400, { error: tl('Odometer unit must be km or mi.') }); return true; }
+      const state = completions.start(tripId, startedAt, reading === undefined ? undefined : { reading, unit });
       send(res, 200, { phase: phase(state), ...state });
       return true;
     }
@@ -73,8 +76,11 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
       const body = await readBody(req) as TripCompletionInput;
       const completedAt = body.completedAt ?? new Date().toISOString();
       const latestTrack = tracks?.latest(tripId);
+      // The start reading was taken when the trip started; finishing only asks for the one at the end.
+      const fromStart = body.endOdometer !== undefined && body.startOdometer === undefined && state.startOdometer !== undefined
+        ? { startOdometer: state.startOdometer, odometerUnit: state.odometerUnit } : {};
       const input: TripCompletionInput = {
-        ...body, completedAt,
+        ...fromStart, ...body, completedAt,
         ...(body.trackDistanceMetres === undefined && latestTrack ? { trackDistanceMetres: latestTrack.distanceMetres } : {}),
         ...(body.actualStartedAt || state.startedAt || latestTrack?.startedAt ? { actualStartedAt: body.actualStartedAt ?? state.startedAt ?? latestTrack?.startedAt } : {}),
         actualEndedAt: body.actualEndedAt ?? latestTrack?.endedAt ?? completedAt,
