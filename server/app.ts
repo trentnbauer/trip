@@ -64,6 +64,13 @@ export const handle = createHandler();
 async function route(req: IncomingMessage, res: ServerResponse, options: AppOptions): Promise<void> {
   const tripStore = options.tripStore;
   const path = (req.url ?? '/').split('?')[0];
+  if (path !== '/healthz' && options.security {
+    const ip = options.security.ipOf(req);
+    if (ip && await options.security.blocked(ip)) {
+      res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address is temporarily blocked.') }));
+      return;
+    }
+  }
   if (req.method === 'GET' || req.method === 'HEAD') {
     const assets: Record<string, { file: string; type: string }> = {
       '/': { file: '../web/index.html', type: 'text/html; charset=utf-8' },
@@ -83,13 +90,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
-  if (options.security) {
-    const ip = options.security.ipOf(req);
-    if (ip && await options.security.blocked(ip)) {
-      res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address is temporarily blocked.') }));
-      return;
-    }
-  }
+
   if (options.auth && await options.auth.handle(req, res)) return;
   if (await handleAdminApi(req, res, options.settings)) return;
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
