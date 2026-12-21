@@ -45,3 +45,15 @@ test('lists active Fail2Ban markers and validates activity entries', async (t) =
   writeFileSync(eventLog, `${Math.floor(Date.now() / 1000)} trip_auth_failed 203.0.113.10`);
   assert.equal((await f2b.lastEvent())?.ip, '203.0.113.10');
 });
+
+test('Fail2Ban health is based on a recent sidecar heartbeat', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-fail2ban-health-'));
+  try {
+    const f2b = fail2ban(dir);
+    assert.equal(f2b.healthy(), false);
+    writeFileSync(join(dir, 'healthcheck'), 'ok');
+    assert.equal(f2b.healthy(), true);
+    utimesSync(join(dir, 'healthcheck'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    assert.equal(f2b.healthy(), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
