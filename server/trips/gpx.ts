@@ -49,7 +49,8 @@ function parseSegment(xml: string): GpxTrackPoint[] {
 }
 
 /** Parses bounded GPX trackpoints without resolving external entities or loading external resources. */
-export function parseGpxTrack(input: Uint8Array | string): ParsedGpxTrack {
+/** The track's points, segment by segment, after the same checks as parseGpxTrack. */
+export function gpxSegments(input: Uint8Array | string): GpxTrackPoint[][] {
   const byteLength = typeof input === 'string' ? Buffer.byteLength(input, 'utf8') : input.byteLength;
   if (!byteLength) throw new RangeError('GPX file is empty.');
   if (byteLength > MAX_BYTES) throw new RangeError('GPX file exceeds the 10 MiB limit.');
@@ -70,6 +71,12 @@ export function parseGpxTrack(input: Uint8Array | string): ParsedGpxTrack {
   const pointCount = segments.reduce((sum, points) => sum + points.length, 0);
   if (pointCount > MAX_POINTS) throw new RangeError('GPX track contains too many points.');
   if (pointCount < 2 || !segments.some(points => points.length >= 2)) throw new RangeError('GPX track must contain at least two points in one segment.');
+  return segments;
+}
+
+export function parseGpxTrack(input: Uint8Array | string): ParsedGpxTrack {
+  const segments = gpxSegments(input);
+  const pointCount = segments.reduce((sum, points) => sum + points.length, 0);
   let totalDistance = 0;
   for (const points of segments) for (let i = 1; i < points.length; i++) totalDistance += distance(points[i - 1], points[i]);
   const firstTimed = segments.flat().find(point => point.time)?.time;

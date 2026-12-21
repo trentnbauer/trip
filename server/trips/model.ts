@@ -17,6 +17,8 @@ export interface TripPreferences {
   requiredStops: string[];
   lunchWindow: { start: string; end: string };
   dinnerWindow: { start: string; end: string };
+  /** IANA time zone the trip happens in, used to read camera clocks; absent until someone sets it. */
+  timeZone?: string;
 }
 export interface Trip {
   id: string; name: string; status: TripStatus; startDate?: string; endDate?: string;

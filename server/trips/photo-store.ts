@@ -3,7 +3,8 @@ import { DatabaseSync } from 'node:sqlite';
 import type { JpegExifMetadata } from './photo-metadata.ts';
 import type { ValidatedPhotoUpload } from './photo-upload.ts';
 
-export type PhotoPlacementMethod = 'manual' | 'gps' | 'unassigned';
+/** manual: pinned by hand; gps: the camera's position; track: the recorded track at the time it was taken. */
+export type PhotoPlacementMethod = 'manual' | 'gps' | 'track' | 'unassigned';
 export interface TripPhotoMetadata {
   id: string; tripId: string; dayId?: string; stopId?: string;
   mimeType: string; byteLength: number; sha256: string; thumbnailByteLength?: number; takenAt?: string;
@@ -22,8 +23,8 @@ export interface TripPhotoStore {
   get(tripId: string, photoId: string): StoredTripPhoto | undefined;
   getThumbnail(tripId: string, photoId: string): Uint8Array | undefined;
   delete(tripId: string, photoId: string): boolean;
-  /** Pins a photo where someone says it was taken, replacing any camera position. */
-  place(tripId: string, photoId: string, at: { latitude: number; longitude: number }): TripPhotoMetadata | undefined;
+  /** Pins a photo where someone says it was taken, replacing any camera position. A track position only fills a photo nobody has placed. */
+  place(tripId: string, photoId: string, at: { latitude: number; longitude: number; dayId?: string; stopId?: string }, method?: 'manual' | 'track'): TripPhotoMetadata | undefined;
   close(): void;
 }
 type PhotoRow = {
@@ -62,7 +63,7 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
         latitude REAL,
         longitude REAL,
         orientation INTEGER,
-        placement_method TEXT NOT NULL CHECK (placement_method IN ('manual', 'gps', 'unassigned')),
+        placement_method TEXT NOT NULL CHECK (placement_method IN ('manual', 'gps', 'track', 'unassigned')),
         uploaded_at TEXT NOT NULL,
         data BLOB NOT NULL,
         thumbnail_data BLOB,
@@ -72,6 +73,14 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
     const columns = new Set((db.prepare('PRAGMA table_info(trip_photos)').all() as { name: string }[]).map(column => column.name));
     if (!columns.has('thumbnail_data')) db.exec('ALTER TABLE trip_photos ADD COLUMN thumbnail_data BLOB;');
     if (!columns.has('thumbnail_byte_length')) db.exec('ALTER TABLE trip_photos ADD COLUMN thumbnail_byte_length INTEGER;');
+    const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'trip_photos'").get() as { sql: string };
+    if (!table.sql.includes("'track'")) {
+      // SQLite can't change a CHECK, so the table is rebuilt with the 'track' placement allowed.
+      db.exec(`BEGIN; ALTER TABLE trip_photos RENAME TO trip_photos_old;
+        ${table.sql.replace("'gps', 'unassigned'", "'gps', 'track', 'unassigned'")};
+        INSERT INTO trip_photos SELECT * FROM trip_photos_old; DROP TABLE trip_photos_old;
+        CREATE INDEX IF NOT EXISTS trip_photos_trip_time_idx ON trip_photos(trip_id, uploaded_at DESC); COMMIT;`);
+    }
   } catch (error) { db.close(); throw error; }
   const insert = db.prepare(`INSERT INTO trip_photos
     (id, trip_id, day_id, stop_id, mime_type, byte_length, sha256, taken_at, latitude, longitude, orientation, placement_method, uploaded_at, data, thumbnail_data, thumbnail_byte_length)
@@ -100,8 +109,10 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
       return row?.thumbnail_data ?? undefined;
     },
     delete(tripId, photoId) { return remove.run(tripId, photoId).changes > 0; },
-    place(tripId, photoId, at) {
-      if (db.prepare("UPDATE trip_photos SET latitude = ?, longitude = ?, placement_method = 'manual' WHERE trip_id = ? AND id = ?").run(at.latitude, at.longitude, tripId, photoId).changes === 0) return undefined;
+    place(tripId, photoId, at, method = 'manual') {
+      if (db.prepare(`UPDATE trip_photos SET latitude = ?, longitude = ?, placement_method = ?, day_id = COALESCE(?, day_id), stop_id = COALESCE(?, stop_id)
+        WHERE trip_id = ? AND id = ?${method === 'track' ? " AND placement_method = 'unassigned'" : ''}`)
+        .run(at.latitude, at.longitude, method, at.dayId ?? null, at.stopId ?? null, tripId, photoId).changes === 0) return undefined;
       return metadataFromRow(select.get(tripId, photoId) as PhotoRow);
     },
     close() { db.close(); },

@@ -278,8 +278,9 @@ function dayPhotos(day){
 async function openPhotos(){
   if(!state.trip){showDrawer(tl('Photos'),'<div class="empty-state">'+esc(tl('Create a trip before adding photos.'))+'</div>');return;}
   await loadPhotos();
-  const status=p=>Number.isFinite(p.latitude)?(p.placementMethod==='manual'?tl('Pinned by hand'):tl('On the map, from the camera')):tl('Not on the map yet');
-  showDrawer(tl('Photos'),(viewOnly()?'':'<label class="primary-button photo-upload">'+esc(tl('＋ Add photos'))+'<input id="photo-files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden></label><p class="muted">'+esc(tl('JPEG, PNG or WebP, up to 20 MB each. Photos with GPS go on the map by themselves; pin the others by hand.'))+'</p>')
+  const status=p=>Number.isFinite(p.latitude)?(p.placementMethod==='manual'?tl('Pinned by hand'):p.placementMethod==='track'?tl('On the map, from your recorded track'):tl('On the map, from the camera')):tl('Not on the map yet');
+  const needsZone=!state.trip.preferences?.timeZone&&state.photos.some(p=>!Number.isFinite(p.latitude)&&p.takenAt&&!/[+-]\d\d:\d\d$/.test(p.takenAt));
+  showDrawer(tl('Photos'),(viewOnly()?'':'<label class="primary-button photo-upload">'+esc(tl('＋ Add photos'))+'<input id="photo-files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden></label><p class="muted">'+esc(tl('JPEG, PNG or WebP, up to 20 MB each. Photos with GPS go on the map by themselves; pin the others by hand.'))+'</p>'+(needsZone?'<p class="muted">'+esc(tl('Set the trip\'s time zone in Trip settings, and photos without GPS go where your recorded track was when they were taken.'))+'</p>':''))
     +(state.photos.length?'<div class="photo-grid">'+state.photos.map(p=>'<figure><a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy"></a><figcaption>'+esc(status(p))+(viewOnly()?'':'<span><button class="mini-button" data-pin-photo="'+esc(p.id)+'">'+esc(Number.isFinite(p.latitude)?tl('Move pin'):tl('Pin on map'))+'</button><button class="mini-button danger" data-remove-photo="'+esc(p.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</figcaption></figure>').join('')+'</div>'
       :'<div class="empty-state">'+esc(tl('No photos on this trip yet.'))+'</div>'));
   $('photo-files')?.addEventListener('change',async e=>{
@@ -863,6 +864,7 @@ function openTripSettings(){
     {name:'dailyDrivingTargetMinutes',label:'Daily driving target (minutes)',type:'number',required:true,value:p.dailyDrivingTargetMinutes},
     {name:'dailyDrivingMaxMinutes',label:'Daily driving maximum (minutes)',type:'number',required:true,value:p.dailyDrivingMaxMinutes},
     {name:'roadSurface',label:'Road surface preference',type:'select',value:p.roadSurface,options:[{value:'any',label:'Any road surface'},{value:'sealed_preferred',label:'Prefer sealed roads'},{value:'sealed_only',label:'Sealed roads only'},{value:'unsealed_preferred',label:'Prefer unsealed roads'}]},
+    {name:'timeZone',label:'Time zone the trip is in (reads camera clocks)',type:'select',value:p.timeZone||'',options:[{value:'',label:'Not set'},...Intl.supportedValuesOf('timeZone').map(zone=>({value:zone,label:zone}))]},
     {name:'interests',label:'Interests (comma-separated)',value:p.interests.join(', '),full:true,placeholder:'scenic, photography, coastal'},
     {name:'exclusions',label:'Exclude (one per line)',type:'textarea',value:p.exclusions.join('\n'),full:true},
     {name:'requiredStops',label:'Required stops (one per line)',type:'textarea',value:p.requiredStops.join('\n'),full:true},
@@ -890,6 +892,7 @@ function openTripSettings(){
         dailyDrivingTargetMinutes:Number(v.dailyDrivingTargetMinutes),
         dailyDrivingMaxMinutes:Number(v.dailyDrivingMaxMinutes),
         roadSurface:v.roadSurface,
+        timeZone:v.timeZone||null,
         interests,
         exclusions:splitLines(v.exclusions),
         requiredStops:splitLines(v.requiredStops),

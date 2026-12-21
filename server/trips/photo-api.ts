@@ -6,6 +6,9 @@ import { matchPhotoPlacement } from './photo-placement.ts';
 import { validatePhotoUpload } from './photo-upload.ts';
 import type { TripPhotoStore, PhotoPlacementMethod } from './photo-store.ts';
 import type { TripStore } from './store.ts';
+import type { TripTrackStore } from './track-store.ts';
+import { gpxSegments } from './gpx.ts';
+import { photoInstant, trackPositionAt } from './photo-track.ts';
 
 const MAX_BYTES = 20 * 1024 * 1024;
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -40,8 +43,36 @@ async function readPlacement(req: IncomingMessage): Promise<{ latitude: number; 
   return { latitude, longitude };
 }
 
+function visitedStops(trips: TripStore, tripId: string) {
+  return trips.listDays(tripId).flatMap(day => trips.listDayStops(day.id)
+    .filter(item => !!item.association.visitedAt)
+    .map(item => ({ tripDayId: day.id, stopId: item.stop.id, latitude: item.stop.location.latitude,
+      longitude: item.stop.location.longitude, visitedAt: item.association.visitedAt })));
+}
+
+/**
+ * Places photos that have a time but no position where the latest recorded track was at that time, and at a
+ * visited stop when that spot is next to one. Run on every list, so a later track or time zone reaches older photos.
+ * shortcut: re-reads the track on each list while timed photos stay unplaced; keep a placement pass per track if that gets slow.
+ */
+function placeFromTrack(photos: TripPhotoStore, trips: TripStore, tracks: TripTrackStore | undefined, tripId: string): void {
+  const waiting = photos.list(tripId).filter(photo => photo.placementMethod === 'unassigned' && photo.latitude === undefined && photo.takenAt);
+  const latest = waiting.length ? tracks?.latest(tripId) : undefined;
+  if (!latest?.startedAt) return;
+  const track = tracks!.get(tripId, latest.id);
+  if (!track) return;
+  const segments = gpxSegments(track.data), timeZone = trips.get(tripId)?.preferences.timeZone, stops = visitedStops(trips, tripId);
+  for (const photo of waiting) {
+    const time = photoInstant(photo.takenAt, timeZone);
+    const at = time === undefined ? undefined : trackPositionAt(segments, time);
+    if (!at) continue;
+    const near = matchPhotoPlacement(at, stops);
+    photos.place(tripId, photo.id, near.kind === 'stop' ? { ...at, dayId: near.tripDayId, stopId: near.stopId } : at, 'track');
+  }
+}
+
 /** Photo routes run after normal sign-in middleware. Uploads are raw image bodies, not multipart forms. */
-export async function handleTripPhotoApi(req: IncomingMessage, res: ServerResponse, photos?: TripPhotoStore, trips?: TripStore): Promise<boolean> {
+export async function handleTripPhotoApi(req: IncomingMessage, res: ServerResponse, photos?: TripPhotoStore, trips?: TripStore, tracks?: TripTrackStore): Promise<boolean> {
   const match = /^\/api\/trips\/([^/]+)\/photos(?:\/([^/]+)(\/(?:original|thumbnail))?)?$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
   if (!match) return false;
   if (!photos || !trips) { send(res, 503, { error: tl('Trip photos are unavailable.') }); return true; }
@@ -50,7 +81,10 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
   catch { send(res, 400, { error: tl('Invalid photo address.') }); return true; }
   if (!trips.get(tripId)) { send(res, 404, { error: tl('Trip not found.') }); return true; }
   try {
-    if (!photoId && req.method === 'GET') { send(res, 200, photos.list(tripId)); return true; }
+    if (!photoId && req.method === 'GET') {
+      try { placeFromTrack(photos, trips, tracks, tripId); } catch { /* a track that no longer parses leaves photos where they are */ }
+      send(res, 200, photos.list(tripId)); return true;
+    }
     if (!photoId && req.method === 'POST') {
       const data = await readPhoto(req);
       const upload = validatePhotoUpload(data, header(req, 'content-type'), MAX_BYTES);
@@ -62,11 +96,7 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
       }
       let placementMethod: PhotoPlacementMethod = dayId || stopId ? 'manual' : 'unassigned';
       if (!dayId && !stopId && metadata.latitude !== undefined && metadata.longitude !== undefined) {
-        const candidates = trips.listDays(tripId).flatMap(day => trips.listDayStops(day.id)
-          .filter(item => !!item.association.visitedAt)
-          .map(item => ({ tripDayId: day.id, stopId: item.stop.id, latitude: item.stop.location.latitude,
-            longitude: item.stop.location.longitude, visitedAt: item.association.visitedAt })));
-        const placement = matchPhotoPlacement({ latitude: metadata.latitude, longitude: metadata.longitude }, candidates);
+        const placement = matchPhotoPlacement({ latitude: metadata.latitude, longitude: metadata.longitude }, visitedStops(trips, tripId));
         if (placement.kind === 'stop') { dayId = placement.tripDayId; stopId = placement.stopId; placementMethod = 'gps'; }
       }
       const thumbnail = await createPhotoThumbnail(data);
