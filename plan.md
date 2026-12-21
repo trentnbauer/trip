@@ -75,7 +75,13 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 - [x] Add fuel estimate controls to the map-first interface, remembering user-entered consumption and price per trip (PR #85).
 - [x] Add Google Maps links for individual stops and day routes, splitting longer routes within mobile waypoint limits (PR #87).
 - [x] Allow a configurable longer visit duration for photography stops during itinerary scheduling (PR #99).
-- [ ] Warn when a multi-day AI suggestion omits an overnight accommodation stop, even when accommodation candidates were found.
+- [x] Warn when a multi-day AI suggestion omits an overnight accommodation stop, even when accommodation candidates were found (PR #101).
+- [x] Recognise opening-hours ranges that continue past midnight when checking early-morning visits (PR #102).
+- [x] Include stored provider route geometry as GPX track segments (PR #103).
+- [x] Export scheduled stops to iCalendar, using timed or all-day events as appropriate (PR #104).
+- [x] Expose trip-wide and per-day visit progress through a read-only API (PR #106).
+- [x] Include the final return journey in persisted day schedule finish times (PR #107).
+- [x] Add a versioned portable JSON itinerary export with route and visit metadata (PR #108).
 - [x] Expand photography-interest discovery with photo-relevant OpenStreetMap place categories (PR #97).
 - [x] Add GPX export for ordered trip-day route points (PR #95).
 - [x] Add provider-backed route alternatives and a comparison API for route choices (PR #93).
@@ -86,6 +92,7 @@ This checklist tracks backend and product-plan work. An item is checked only aft
 
 - [x] Add per-day stop visit tracking with timestamps and revision history (PR #89).
 - [x] Add visited/unvisited controls and trip progress summary to the map-first interface (PR #90).
+- [ ] Add a persistent trip preparation checklist API with completion state and item ordering (PR #105).
 
 ## 1. Product direction
 
@@ -453,7 +460,7 @@ or multi-day trip without relying on manual database changes.
 -   Improve scheduling and opening-hours checks (implemented in PRs #52, #72, #75 and #80).
 -   Add overnight accommodation planning (initial provider-backed candidate support implemented in PR #96; richer overnight planning remains a follow-up).
 -   Improve photography-specific discovery and time allocation.
--   Add additional export formats (GPX export implemented in PR #95; other formats remain future work).
+-   Add additional export formats (GPX export in PR #95, GPX track geometry in PR #103, iCalendar in PR #104 and portable JSON in PR #108; other formats remain future work).
 
 **Exit criteria:** generated itineraries handle realistic daily
 constraints and provide useful alternatives when constraints cannot all
