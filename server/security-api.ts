@@ -11,6 +11,7 @@ export interface SecurityAdminService {
   fail2banBans(): Promise<unknown[]>;
   fail2banActivity(): Promise<unknown[]>;
   activity(): Promise<unknown[]>;
+  health(): Promise<Record<string, unknown>>;
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -33,6 +34,9 @@ export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerRe
   if (!path.startsWith('/api/admin/security')) return false;
   if (!service) { send(res, 503, { error: tl('Security status is unavailable') }); return true; }
   try {
+    if (path === '/api/admin/security/health' && req.method === 'GET') {
+      send(res, 200, await service.health()); return true;
+    }
     if (path === '/api/admin/security/activity' && req.method === 'GET') {
       send(res, 200, await service.activity()); return true;
     }

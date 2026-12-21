@@ -9,6 +9,7 @@ import { crowdsec, shareConfig } from './crowdsec.ts';
 import { dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
 import { TunnelManager } from './tunnel.ts';
+import { securityHealth } from './security-health.ts';
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
@@ -66,6 +67,7 @@ const securityAdmin = {
   fail2banBans: async () => fail2banEnabled ? f2b.list() : [],
   fail2banActivity: async () => fail2banEnabled ? f2b.activity() : [],
   activity: async () => crowdsecEnabled ? cs.activity() : fail2banEnabled ? f2b.activity() : [],
+  health: async () => securityHealth({ ...(await securityAdmin.status()), engineHealthy: fail2banEnabled && f2b.healthy() }),
 };
 let failoverCheckedAt = 0, failoverRequired = false;
 async function turnstileRequired(): Promise<boolean> {
