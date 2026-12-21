@@ -191,8 +191,11 @@ export async function handleTripApi(
       const drivingLegs = routeLegs.flatMap(leg => leg.toStopId
         ? [{ toStopId: leg.toStopId, durationSeconds: leg.durationSeconds }]
         : []);
+      const finalDrivingSeconds = routeLegs
+        .filter(leg => !leg.toStopId && Boolean(leg.fromStopId))
+        .reduce((total, leg) => total + leg.durationSeconds, 0);
       try {
-        const schedule = buildDaySchedule(startTime, dayStops, drivingLegs, trip.preferences);
+        const schedule = buildDaySchedule(startTime, dayStops, drivingLegs, trip.preferences, finalDrivingSeconds);
         sendJson(res, 200, { schedule, routeLegs });
       } catch {
         sendJson(res, 422, { error: tl('Validation failed') });

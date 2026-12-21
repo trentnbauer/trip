@@ -11,6 +11,7 @@
 - [AI suggestions](AI-Suggestions)
 - [Route legs API](Route-Legs-API)
 - [Checklist API](Checklist-API)
+- [Progress API](Progress-API)
 - [Environment variables](Environment-variables)
 - [Versions and releases](Versions-and-releases)
 - [Translating](Translating)
