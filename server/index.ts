@@ -46,8 +46,8 @@ const securityAdmin = {
       return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions, trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass' };
     }
     if (fail2banEnabled) {
-      const [bans, activity] = await Promise.all([f2b.list(), f2b.activity()]);
-      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity };
+      const [bans, activity, lastEvent] = await Promise.all([f2b.list(), f2b.activity(), f2b.lastEvent()]);
+      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity, lastEvent };
     }
     return { provider: 'off', enabled: false };
   },
