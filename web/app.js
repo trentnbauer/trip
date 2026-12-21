@@ -621,7 +621,9 @@ async function journalTimeline(){
       +state.journal.filter(n=>n.dayId===day.id).map(note).join('')+add(day.id)+'</section>';
   }).join('');
   const loose=state.journal.filter(n=>!n.dayId||!state.days.some(d=>d.id===n.dayId));
-  return '<p class="eyebrow">'+esc(tl('This trip'))+'</p>'+(days||'<p class="muted">'+esc(tl('No days planned yet.'))+'</p>')
+  // Plain links: the server sends the page as a download, and the demo stops /api/ links itself.
+  const copy='<p class="muted jt-download">'+esc(tl('Keep or send this journal as one page; print it to save a PDF.'))+'<br><a class="export-link" href="'+esc(base)+'/export.html?home=hide">'+esc(tl('Download a copy'))+'</a> '+esc(tl('(leaves out where the trip starts and ends)'))+' · <a class="export-link" href="'+esc(base)+'/export.html">'+esc(tl('Download with them'))+'</a></p>';
+  return '<p class="eyebrow">'+esc(tl('This trip'))+'</p>'+copy+(days||'<p class="muted">'+esc(tl('No days planned yet.'))+'</p>')
     +'<section class="jt-day"><h3>'+esc(tl('Other notes'))+'</h3>'+loose.map(note).join('')+add('')+'</section>';
 }
 function noteEditor(existing,dayId){

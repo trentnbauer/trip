@@ -68,7 +68,7 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Photos — placement on the road.** Place photos without GPS by their time against the recorded track, once the trip has a time zone. EXIF local times stay unplaced until then.
 - [x] **Trip journal — timeline and screens.** A day-by-day story of visited stops and times, photos, notes, weather, distance and driving time. Notes can be written during the trip or afterwards. Text backend done (PRs #137, #141).
 - [x] **Looking back.** Past trips on the dashboard with a cover photo, totals (distance, days, stops, fuel) and a map of everywhere you've been. An "on this day" reminder. Search across journals. Fuel is left out of the totals until trips record what was spent (see Trip costs).
-- [ ] **Sharing a journal.** A read-only link or a downloaded copy (HTML or PDF), with an option to hide exact photo locations and home addresses first.
+- [x] **Sharing a journal.** A read-only link or a downloaded copy (HTML or PDF), with an option to hide exact photo locations and home addresses first. Done as a downloaded page (print it for a PDF); photo positions are never in it, and home is left out unless asked. The read-only link still leaves the journal out.
 - [ ] **Trip costs** *(suggested; §4 "Later")*: fuel, food, accommodation and entry fees per day, totalled on the finished trip.
 
 - [ ] **Security review: uploads, location data and sharing.** Before photos and journal sharing ship.
