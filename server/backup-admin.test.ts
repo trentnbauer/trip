@@ -71,4 +71,6 @@ test('backup admin routes require a signed-in administrator', async t => {
   assert.equal(run.status, 201);
   const result = await run.json() as { createdBackup: string };
   assert.match(result.createdBackup, /^trip-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite$/);
+  assert.equal(activityLog.list()[0].type, 'backup_created');
+  assert.equal(activityLog.list()[0].actorName, 'Test user');
 });
