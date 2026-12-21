@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import { readJpegExif } from './photo-metadata.ts';
+import { createPhotoThumbnail, PHOTO_THUMBNAIL_MIME_TYPE } from './photo-thumbnail.ts';
 import { matchPhotoPlacement } from './photo-placement.ts';
 import { validatePhotoUpload } from './photo-upload.ts';
 import type { TripPhotoStore, PhotoPlacementMethod } from './photo-store.ts';
@@ -54,8 +55,16 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
         const placement = matchPhotoPlacement({ latitude: metadata.latitude, longitude: metadata.longitude }, candidates);
         if (placement.kind === 'stop') { dayId = placement.tripDayId; stopId = placement.stopId; placementMethod = 'gps'; }
       }
-      const photo = photos.create({ tripId, dayId, stopId, upload, metadata, data, placementMethod });
+      const thumbnail = await createPhotoThumbnail(data);
+      const photo = photos.create({ tripId, dayId, stopId, upload, metadata, data, thumbnail, placementMethod });
       send(res, 201, photo); return true;
+    }
+    if (photoId && match[3] === '/thumbnail' && req.method === 'GET') {
+      const thumbnail = photos.getThumbnail(tripId, photoId);
+      if (!thumbnail) { send(res, 404, { error: tl('Photo thumbnail not found.') }); return true; }
+      res.writeHead(200, { 'content-type': PHOTO_THUMBNAIL_MIME_TYPE, 'content-length': thumbnail.byteLength,
+        'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
+      res.end(Buffer.from(thumbnail)); return true;
     }
     if (photoId && match[3] === '/original' && req.method === 'GET') {
       const photo = photos.get(tripId, photoId);
