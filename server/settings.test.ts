@@ -179,3 +179,14 @@ test('map settings take several servers, each checked, saved in order and each t
     } finally { up.close(); }
   } finally { done(); }
 });
+
+test('a saved address cannot point at a cloud metadata service or at Trip itself', () => {
+  const { service, done } = setup();
+  try {
+    for (const url of ['http://169.254.169.254/latest', 'http://[fd00:ec2::254]/', 'http://metadata.google.internal/', 'http://100.100.100.200/'])
+      assert.throws(() => service.save({ OSRM_BASE_URL: url }), /metadata/, url);
+    assert.throws(() => service.save({ AI_BASE_URL: 'http://127.0.0.1:' + (process.env.PORT || 3000) + '/v1' }), /Trip itself/);
+    assert.throws(() => service.save({ GARAGE_BASE_URL: 'http://localhost:' + (process.env.PORT || 3000) }), /Trip itself/);
+    service.save({ OSRM_BASE_URL: 'http://osrm:5000', AI_BASE_URL: 'http://127.0.0.1:11434/v1' });
+  } finally { done(); }
+});

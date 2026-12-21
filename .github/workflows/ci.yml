@@ -102,6 +102,15 @@ jobs:
           if [ -n "$RELEASE_VERSION" ]; then image="$IMAGE@$DIGEST"; docker pull "$image"; fi
           test "$(docker image inspect "$image" --format '{{.Architecture}}')" = "$EXPECTED_ARCH"
           APP_IMAGE="$image" scripts/smoke.sh
+      - name: Scan the image for fixable high and critical vulnerabilities
+        if: matrix.arch == 'amd64' && inputs.release-version == ''
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          image-ref: app:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
       - name: The bundled routing service prepares a small region and answers by road
         if: matrix.arch == 'amd64'
         run: scripts/osrm-test.sh

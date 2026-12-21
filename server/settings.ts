@@ -177,6 +177,16 @@ export class SettingsService {
         if (key === 'GARAGE_BASE_URL' && (url.username || url.password || url.search || url.hash)) {
           throw new RangeError('GARAGE_BASE_URL must not contain credentials, a query or a fragment.');
         }
+        // A saved address is fetched by the server, so it must not reach the cloud metadata service or Trip itself.
+        // shortcut: checks the address as written, not what its name resolves to; DNS rebinding needs an egress firewall.
+        const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+        if (/^169\.254\./.test(host) || ['fd00:ec2::254', '100.100.100.200', 'metadata', 'metadata.google.internal'].includes(host)) {
+          throw new RangeError(tx('{key} cannot point at a cloud metadata address.', { key }));
+        }
+        const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+        if ((host === 'localhost' || host.startsWith('127.') || host === '::1' || host === '0.0.0.0') && port === String(process.env.PORT || 3000)) {
+          throw new RangeError(tx('{key} cannot point at Trip itself.', { key }));
+        }
       }
       changes[key] = value ? (def.secret ? this.box.seal(value) : value) : null;
     }

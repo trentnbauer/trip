@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { inLang, lang, langContext, localeFor, resolveLang, tl } from '../lib/i18n.ts';
 import { handleTripApi } from './trips/api.ts';
 import { guardTripRequest } from './trips/sharing.ts';
@@ -79,8 +80,34 @@ export interface AppOptions {
   activityLog?: ActivityLogStore;
 }
 
+/** The inline theme script in index.html, allowed by its hash so no other inline script can run. */
+const inlineScriptHashes = (() => {
+  try {
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
+  } catch { return ''; }
+})();
+/** Sent with every answer; a handler's own headers (a stricter CSP on shared pages and photos) replace these. */
+export const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': [
+    "default-src 'self'",
+    `script-src 'self' https://unpkg.com https://challenges.cloudflare.com ${inlineScriptHashes}`.trim(),
+    "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https:",
+    "connect-src 'self' https://unpkg.com",
+    'frame-src https://challenges.cloudflare.com',
+    "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join('; '),
+  'x-content-type-options': 'nosniff',
+  // Map tiles from tile.openstreetmap.org need the site's origin as Referer (their usage policy), so not no-referrer.
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'x-frame-options': 'DENY',
+};
+
 export function createHandler(options: AppOptions = {}) {
   return (req: IncomingMessage, res: ServerResponse): void => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     // shortcut: the browser's languages only; once there are accounts, use the person's saved choice first (langOf in lib/i18n.ts).
     const langs = acceptLangs(req.headers['accept-language']), l = resolveLang(undefined, langs);
     inLang(l, localeFor(l, langs), () => {

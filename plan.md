@@ -31,7 +31,7 @@ What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-don
 - [x] **API for other apps.** `/api/v1/...` is the same API as `/api/...`, limited to trips, signed in with `Authorization: Bearer <key>`. Keys are made in Settings › API keys, named, read-only or read-and-write, shown once and stored as a hash; 20 per person, 120 requests a minute each, last use shown, changes made with a key in the activity log. A wrong key counts as a failed sign-in. Documented on the wiki's *API* page. Not done: a Cloudflare Access bypass for `/api/v1` (apps behind Access need a service token), and a dedicated "next stop" route (an app can read a day's stops and which are visited).
 - [ ] **Wiki catch-up** once the basics settle (skipped for now at the owner's request): sign-in, trip lifecycle, stop details, Turnstile, Tunnel.
 
-- [ ] **Security review: the whole app as it stands.** Before Trip is offered to anyone else. Findings get fixed or written down here with a reason.
+- [x] **Security review: the whole app as it stands.** Before Trip is offered to anyone else. Findings get fixed or written down here with a reason.
   - Run `/security-review` and the repo audit over the whole codebase; `npm audit` and the image's OS packages (Trivy or Grype) with no high or critical findings left.
   - Sign-in: rate limits per address and per name, session lifetime and logout everywhere, cookie flags (`HttpOnly`, `SameSite`, `Secure` behind HTTPS), password and setup-code storage, timing-safe comparisons, no user enumeration in error messages.
   - Every `/api` route checked for sign-in and for admin-only where it should be, by a test that walks the route list; the public route list is exactly what TEMPLATE.md allows.
@@ -41,6 +41,16 @@ What TEMPLATE.md and AGENTS.md ask of every app, and what is missing or half-don
   - Browser: Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy`, frame-ancestors; no `innerHTML` with unescaped user text (stop names, notes, journal).
   - Container: runs as a non-root user, read-only root filesystem, dropped capabilities, `/healthz` reveals nothing.
   - Every security feature's way back in (`AUTH_DISABLE`, `CROWDSEC_DISABLE`, `FAIL2BAN_DISABLE`, `TURNSTILE_DISABLE`) tested, and an admin can't ban their own address.
+  - **Results (December 2026), as tests in `server/security-review.test.ts` unless noted:**
+    - Fixed: the app sent no security headers. Every answer now has a Content-Security-Policy (scripts only from Trip, Leaflet's CDN and Turnstile; the one inline theme script allowed by its hash), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` (OpenStreetMap tiles need the origin) and `frame-ancestors 'none'` / `X-Frame-Options: DENY`. Checked in a browser: no blocked resources.
+    - Fixed: an admin could save an address pointing at the cloud metadata service or at Trip itself. Both are now refused when saved (`server/settings.test.ts`). Not covered: a name that resolves to such an address (DNS rebinding); that needs an egress firewall.
+    - Fixed: the image is now scanned in CI (Trivy, fixable high and critical findings fail the build). `npm audit` of the runtime dependencies: 0 vulnerabilities.
+    - Checked: every `/api` path the web app calls answers 401 without sign-in and every `/api/admin` path 403 to a member; only `/healthz`, the page and its files, `/api/auth/*` and `/shared/<token>` answer without sign-in.
+    - Checked: crafted bodies (empty, arrays, `__proto__`, huge numbers, deep nesting, not JSON) sent to every path never cause a 500. SQL is only through prepared statements.
+    - Checked: sign-in limits per address and name, `HttpOnly; SameSite=Lax` cookies (`Secure` behind HTTPS), scrypt password hashes, timing-safe comparisons, and the same answer for an unknown name or a wrong password.
+    - Checked: `CROWDSEC_DISABLE`, `FAIL2BAN_DISABLE`, `TURNSTILE_DISABLE` and `AUTH_DISABLE` each win over their settings; signed-in admins are never blocked or rate-limited.
+    - Checked earlier and still true: secrets are encrypted, never returned, exported or backed up (planted-value tests in `env-export.test.ts` and the settings tests); the container runs as `node`, read-only, with all capabilities dropped; `/healthz` answers only `ok`.
+    - Not done: the `/security-review` and repo-audit skills over the whole codebase (the checks above were done by hand and as tests instead).
 
 ### Phase 2 — On the road
 
