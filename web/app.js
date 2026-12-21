@@ -5,9 +5,9 @@ const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' };
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
 const esc = (s='') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const api = async (path, options={}) => { const response = await fetch(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText; try { message = (await response.json()).error || message; } catch {} throw new Error(message); } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
+const api = async (path, options={}) => { const response = await fetch(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText, signIn = false; try { const body = await response.json(); message = body.error || message; signIn = body.signIn; } catch {} if (signIn) showAuth('login'); throw new Error(message); } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
-// Personal settings live in this browser only (no accounts yet); see renderSettings.
+// Personal settings live in this browser only, not with the account; see renderSettings.
 const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', accent:'' };
 function loadPrefs(){ try{ const v=JSON.parse(localStorage.getItem('trip-prefs')||'{}'); return v&&typeof v==='object'&&!Array.isArray(v)?{...PREF_DEFAULTS,...v}:{...PREF_DEFAULTS}; }catch{ return {...PREF_DEFAULTS}; } }
 const prefs = loadPrefs();
@@ -166,6 +166,46 @@ function applyAccent(){const style=document.documentElement.style;if(/^#[0-9a-f]
 function themeChoice(){const v=localStorage.getItem('trip-theme');return v==='light'||v==='dark'?v:'system';}
 function setTheme(choice){try{localStorage.setItem('trip-theme',choice);}catch{}document.documentElement.dataset.theme=choice==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):choice;state.theme=document.documentElement.dataset.theme;}
 function savePref(key,value){prefs[key]=value;try{localStorage.setItem('trip-prefs',JSON.stringify(prefs));}catch{}applyAccent();if(state.trip)renderSidebar();}
+// Sign-in (server/auth.ts). setup: the first admin, with the code from the log; claim: a new person, with the code an admin gave them.
+const me={user:null,authDisabled:false};
+const AUTH_MODES={
+  setup:{title:'Create the admin account',hint:'Nobody has an account on this server yet. The setup code is printed in trip\'s log when it starts.',submit:'Create account',fields:[['name','Your name','text','username'],['setupCode','Setup code','text','one-time-code'],['newPassword','Password (at least 10 characters)','password','new-password']]},
+  login:{title:'Sign in',hint:'',submit:'Sign in',fields:[['name','Name','text','username'],['password','Password','password','current-password']],other:['claim','I have a setup code']},
+  claim:{title:'Set up your account',hint:'Use the name and the setup code an admin gave you, then choose your password.',submit:'Set password and sign in',fields:[['name','Name','text','username'],['setupCode','Setup code','text','one-time-code'],['newPassword','New password (at least 10 characters)','password','new-password']],other:['login','I already have a password']},
+};
+let authMode='login';
+function showAuth(mode){
+  authMode=mode;const m=AUTH_MODES[mode];
+  $('auth-title').textContent=tl(m.title);$('auth-hint').textContent=m.hint?tl(m.hint):'';$('auth-submit').textContent=tl(m.submit);$('auth-error').textContent='';
+  $('auth-fields').innerHTML=m.fields.map(([k,l,t,ac])=>'<label><span class="label">'+esc(tl(l))+'</span><input class="set-field'+(k==='setupCode'?' mono':'')+'" name="'+k+'" type="'+t+'" autocomplete="'+ac+'" required'+(t==='password'&&k==='newPassword'?' minlength="10"':'')+' spellcheck="false"></label>').join('');
+  $('auth-switch').classList.toggle('hidden',!m.other);if(m.other)$('auth-switch').textContent=tl(m.other[1]);
+  $('auth-view').classList.remove('hidden');$('auth-fields').querySelector('input').focus();
+}
+async function submitAuth(e){
+  e.preventDefault();const form=$('auth-form');
+  if(!form.checkValidity()){form.reportValidity();return;}
+  const body=Object.fromEntries(new FormData(form));const button=$('auth-submit');button.disabled=true;
+  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();await loadTrips();}
+  catch(err){$('auth-error').textContent=err.message;}finally{button.disabled=false;}
+}
+function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
+async function signOut(){await api('/api/auth/logout',{method:'POST'});me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
+async function boot(){
+  const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;applyMe();
+  if(!r.user){showAuth(r.needsSetup?'setup':'login');return;}
+  await loadTrips();
+}
+function accountCard(){
+  if(me.authDisabled)return '<section class="set-card"><h3>'+esc(tl('Account'))+'</h3><p class="hint">'+esc(tl('Sign-in is turned off on this server (AUTH_DISABLE), so everyone who can reach it is an admin.'))+'</p></section>';
+  if(!me.user)return '';
+  return '<section class="set-card"><div class="card-top"><h3>'+esc(tl('Account'))+'</h3><span class="status-pill on">'+esc(me.user.role==='admin'?tl('Admin'):tl('Member'))+'</span></div>'
+    +'<div class="set-row"><div>'+esc(tl('Signed in as {name}',{name:me.user.name}))+'</div><button type="button" id="sign-out" class="pill-button">'+esc(tl('Sign out'))+'</button></div>'
+    +'<form id="password-form" class="password-form"><h3>'+esc(tl('Change password'))+'</h3><p class="hint">'+esc(tl('Signs you out on every other device.'))+'</p><div class="set-grid"><label><span class="label">'+esc(tl('Current password'))+'</span><input class="set-field" name="currentPassword" type="password" autocomplete="current-password" required></label><label><span class="label">'+esc(tl('New password'))+'</span><input class="set-field" name="newPassword" type="password" autocomplete="new-password" minlength="10" required></label></div><button class="primary-button">'+esc(tl('Change password'))+'</button><p class="form-error" id="password-error"></p></form></section>';
+}
+function bindAccountCard(){
+  $('sign-out')?.addEventListener('click',()=>signOut().catch(err=>toast(err.message)));
+  $('password-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;if(!f.checkValidity()){f.reportValidity();return;}try{await api('/api/auth/password',json('POST',{name:me.user.name,...Object.fromEntries(new FormData(f))}));f.reset();$('password-error').textContent='';toast('Password changed');}catch(err){$('password-error').textContent=err.message;}});
+}
 function openSettings(){renderSettings();$('settings-view').classList.remove('hidden');$('settings-back').focus();}
 function closeSettings(){$('settings-view').classList.add('hidden');$('settings-button').focus();}
 function renderSettings(){
@@ -174,7 +214,7 @@ function renderSettings(){
   const field=(key,label,type,attrs='')=>'<label><span class="label">'+esc(tl(label))+'</span><input class="set-field mono" data-pref="'+key+'" type="'+type+'" value="'+esc(prefs[key])+'" '+attrs+'></label>';
   const toggle=(key,label,hint)=>row(label,hint,'<button type="button" class="switch" role="switch" aria-checked="'+(!!prefs[key])+'" aria-label="'+esc(tl(label))+'" data-toggle="'+key+'"></button>');
   const meal=(label,a,b)=>row(label,'','<div class="time-pair"><input class="set-field mono" data-pref="'+a+'" type="time" required value="'+esc(prefs[a])+'" aria-label="'+esc(tl('{meal} starts',{meal:tl(label)}))+'"><span>–</span><input class="set-field mono" data-pref="'+b+'" type="time" required value="'+esc(prefs[b])+'" aria-label="'+esc(tl('{meal} ends',{meal:tl(label)}))+'"></div>');
-  $('settings-body').innerHTML='<div class="set-col">'
+  $('settings-body').innerHTML='<div class="set-col">'+accountCard()
     +'<section class="set-card"><h3>'+esc(tl('Units'))+'</h3>'+row('Distance','Routes, legs and daily totals',seg('distance',[['mi','mi'],['km','km']],prefs.distance,true))+row('Currency','Fuel cost estimates',seg('currency',[['$','$'],['€','€'],['£','£']],prefs.currency))+'</section>'
     +'<section class="set-card"><h3>'+esc(tl('Your vehicle'))+'</h3><p class="hint">'+esc(tl('Starting values for a trip\'s fuel estimate. Values you enter on a trip are remembered for that trip.'))+'</p><div class="set-grid">'+field('consumption','Consumption (L/100 km)','number','min="0.1" step="any"')+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+'</div></section>'
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))+'</section>'
@@ -184,6 +224,7 @@ function renderSettings(){
     +'<section class="set-card"><h3>'+esc(tl('Accent colour'))+'</h3><p class="hint">'+esc(tl('Buttons, highlights and the selected day'))+'</p><div class="dots" role="radiogroup" aria-label="'+esc(tl('Accent colour'))+'">'+ACCENTS.map(([hex,name])=>'<button type="button" class="dot'+(hex?'':' dot-default')+'" role="radio" aria-checked="'+(prefs.accent===hex)+'" aria-label="'+esc(tl(name))+'" title="'+esc(tl(name))+'" data-accent="'+hex+'"'+(hex?' style="background:'+hex+'"':'')+'></button>').join('')+'</div></section>'
     +'</div>';
   const body=$('settings-body');
+  bindAccountCard();
   body.querySelectorAll('[data-seg]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.seg==='theme')setTheme(b.dataset.value);else savePref(b.dataset.seg,b.dataset.value);renderSettings();}));
   body.querySelectorAll('[data-toggle]').forEach(b=>b.addEventListener('click',()=>{savePref(b.dataset.toggle,!prefs[b.dataset.toggle]);renderSettings();}));
   body.querySelectorAll('[data-accent]').forEach(b=>b.addEventListener('click',()=>{savePref('accent',b.dataset.accent);renderSettings();}));
@@ -191,12 +232,12 @@ function renderSettings(){
   body.querySelectorAll('[data-pref]').forEach(input=>input.addEventListener('change',()=>{if(!input.checkValidity()){input.reportValidity();return;}savePref(input.dataset.pref,input.type==='number'&&input.value!==''?Number(input.value):input.value);}));
 }
 // Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
-const ADMIN_SECTIONS=[['maps','Maps & places'],['ai','AI ideas']];
+const ADMIN_SECTIONS=[['people','People & roles'],['maps','Maps & places'],['ai','AI ideas']];
 const ADMIN_CARDS={maps:[['NOMINATIM_BASE_URL','Location search','Finds start points, destinations and stops by name. Nominatim-compatible.','geocoding'],['OVERPASS_ENDPOINT','Places','Lookouts, beaches, cafés and stays near the route, from OpenStreetMap via Overpass.','places'],['OSRM_BASE_URL','Routing','Driving times, distances and route lines between stops. OSRM-compatible. Off: legs show as straight-line estimates.','routing']]};
-const adminState={section:'maps',data:null,tests:{}};
+const adminState={section:'people',data:null,users:[],newCode:null,tests:{}};
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
-async function loadAdmin(){try{adminState.data=await api('/api/admin/settings');}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
+async function loadAdmin(){try{[adminState.data,{users:adminState.users}]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users')]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
 async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();toast('Saved');}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);}}
 function renderAdmin(){
   const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
@@ -208,7 +249,12 @@ function renderAdmin(){
   const card=(title,hint,on,body)=>'<section class="set-card"><div class="card-top"><h3>'+esc(tl(title))+'</h3>'+status(on)+'</div><p class="hint">'+esc(tl(hint))+'</p>'+body+'</section>';
   let html='';
   const problems=(d.problems||[]).filter(p=>adminState.section==='ai'?/^AI_/.test(p):!/^AI_/.test(p));if(problems.length)html+='<div class="set-card warn-card">'+problems.map(p=>esc(tl('Off until this is fixed: {problem}',{problem:p}))).join('<br>')+'</div>';
-  if(adminState.section==='maps'){
+  if(adminState.section==='people'){
+    const c=adminState.newCode;
+    if(c)html+='<section class="set-card code-card" role="status"><h3>'+esc(tl('Setup code for {name}',{name:c.name}))+'</h3><p class="setup-code mono">'+esc(c.code)+'</p><p class="hint">'+esc(tl('Give this to {name}. On the sign-in page they choose "I have a setup code", enter their name and this code, and pick a password. It works once, for 7 days, and won\'t be shown again.',{name:c.name}))+'</p></section>';
+    html+='<section class="set-card"><h3>'+esc(tl('Add a person'))+'</h3><p class="hint">'+esc(tl('Members plan trips. Admins also change these settings and manage people.'))+'</p><form id="person-add" class="person-add"><input class="set-field" name="name" maxlength="60" required placeholder="'+esc(tl('Name'))+'" aria-label="'+esc(tl('Name'))+'"><select class="set-field" name="role" aria-label="'+esc(tl('Role'))+'"><option value="member">'+esc(tl('Member'))+'</option><option value="admin">'+esc(tl('Admin'))+'</option></select><button class="primary-button">'+esc(tl('Add'))+'</button></form><p class="form-error" id="person-error"></p></section>';
+    html+='<section class="set-card"><h3>'+esc(tl('People'))+'</h3>'+adminState.users.map(u=>{const self=u.id===me.user?.id;return '<div class="set-row person-row"><div>'+esc(u.name)+(self?' <span class="hint">'+esc(tl('(you)'))+'</span>':'')+(u.setupPending?'<div class="hint">'+esc(tl('Waiting to set a password'))+'</div>':'')+'</div><div class="person-actions"><select class="set-field" data-role="'+esc(u.id)+'" aria-label="'+esc(tl('Role for {name}',{name:u.name}))+'"'+(self?' disabled':'')+'><option value="member"'+(u.role==='member'?' selected':'')+'>'+esc(tl('Member'))+'</option><option value="admin"'+(u.role==='admin'?' selected':'')+'>'+esc(tl('Admin'))+'</option></select>'+(self?'':'<button type="button" class="pill-button" data-code="'+esc(u.id)+'">'+esc(tl('New setup code'))+'</button><button type="button" class="mini-button danger" data-remove="'+esc(u.id)+'"><span aria-label="'+esc(tl('Warning'))+'">⚠</span> '+esc(tl('Remove'))+'</button>')+'</div></div>';}).join('')+'</section>';
+  }else if(adminState.section==='maps'){
     html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,d.providers[provider],input(s[key],'Server address','https://')+testButton(s[key])+testLine(key))).join('');
     html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
   }else{
@@ -220,11 +266,17 @@ function renderAdmin(){
       +'<div class="secret-row"><input id="ai-key-input" class="set-field mono" type="password" autocomplete="new-password" placeholder="'+esc(keyView.set?tl('Saved. Type a new one to change it'):tl('Paste the key'))+'"'+(keyView.locked?' disabled':'')+' aria-label="'+esc(tl('API key'))+'"><button type="button" id="ai-key-save" class="primary-button"'+(keyView.locked?' disabled':'')+'>'+esc(tl('Save'))+'</button></div>'+keyNote
       +(keyView.set&&!keyView.locked?'<button type="button" id="ai-key-remove" class="mini-button danger"><span aria-label="'+esc(tl('Warning'))+'">⚠</span> '+esc(tl('Remove key'))+'</button>':'')+'<p class="form-error" data-error="AI_API_KEY"></p></section>';
   }
-  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:d.providers.itinerary;return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(on?'dot-on':'dot-off')+'" aria-label="'+esc(on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
+  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:d.providers.itinerary);return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(on?'dot-on':'dot-off')+'" aria-label="'+esc(on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
   $('admin-body').innerHTML=html;
-  $('admin-nav').querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>{adminState.section=b.dataset.section;renderAdmin();}));
+  $('admin-nav').querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>{adminState.section=b.dataset.section;adminState.newCode=null;renderAdmin();}));
   $('admin-body').querySelectorAll('[data-admin]').forEach(i=>i.addEventListener('change',()=>saveAdmin({[i.dataset.admin]:i.value.trim()||null},$('admin-body').querySelector('[data-error="'+i.dataset.admin+'"]'))));
   $('admin-body').querySelectorAll('[data-test]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.test;adminState.tests[key]={pending:true};renderAdmin();try{adminState.tests[key]=await api('/api/admin/settings/'+key+'/test',{method:'POST'});}catch(err){adminState.tests[key]={error:err.message};}renderAdmin();}));
+  const users=async()=>{({users:adminState.users}=await api('/api/admin/users'));renderAdmin();};
+  const personName=id=>adminState.users.find(u=>u.id===id)?.name||'';
+  $('person-add')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;if(!f.checkValidity()){f.reportValidity();return;}try{const r=await api('/api/admin/users',json('POST',Object.fromEntries(new FormData(f))));adminState.newCode={name:r.user.name,code:r.setupCode};await users();}catch(err){$('person-error').textContent=err.message;}});
+  $('admin-body').querySelectorAll('[data-role]').forEach(sel=>sel.addEventListener('change',async()=>{try{await api('/api/admin/users/'+encodeURIComponent(sel.dataset.role),json('PATCH',{role:sel.value}));toast('Saved');}catch(err){toast(err.message);}await users();}));
+  $('admin-body').querySelectorAll('[data-code]').forEach(b=>b.addEventListener('click',async()=>{const name=personName(b.dataset.code);if(!await askConfirm('Make a new setup code?',tl('{name} is signed out everywhere and their password stops working until they use the new code.',{name}),'Make code'))return;try{const r=await api('/api/admin/users/'+encodeURIComponent(b.dataset.code),json('PATCH',{newSetupCode:true}));adminState.newCode={name,code:r.setupCode};await users();}catch(err){toast(err.message);}}));
+  $('admin-body').querySelectorAll('[data-remove]').forEach(b=>b.addEventListener('click',async()=>{const name=personName(b.dataset.remove);if(!await askConfirm('Remove this person?',tl('{name} can no longer sign in. Trips stay. This can\'t be undone.',{name})))return;try{await api('/api/admin/users/'+encodeURIComponent(b.dataset.remove),{method:'DELETE'});adminState.newCode=null;await users();}catch(err){toast(err.message);}}));
   $('ai-key-save')?.addEventListener('click',()=>{const v=$('ai-key-input').value.trim();if(v)saveAdmin({AI_API_KEY:v},$('admin-body').querySelector('[data-error="AI_API_KEY"]'));});
   $('ai-key-remove')?.addEventListener('click',async()=>{if(await askConfirm('Remove API key?',tl('AI ideas stop working with services that need a key until you add one again. This can\'t be undone.')))saveAdmin({AI_API_KEY:null});});
 }
@@ -527,4 +579,6 @@ $('zoom-in').addEventListener('click',()=>state.map?.zoomIn());$('zoom-out').add
 $('editor').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeEditor));
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor();});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();}}});
-document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await loadTrips();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});
+$('auth-form').addEventListener('submit',submitAuth);
+$('auth-switch').addEventListener('click',()=>showAuth(AUTH_MODES[authMode].other[0]));
+document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">Could not load trips: '+esc(error.message)+'</div>';}});

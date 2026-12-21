@@ -59,6 +59,16 @@
         <div class="admin-layout"><nav id="admin-nav" class="admin-nav" role="tablist" aria-label="Admin sections"></nav><div id="admin-body" class="set-col"></div></div>
       </div></div>
     </section>
+    <section id="auth-view" class="auth-view hidden" aria-labelledby="auth-title">
+      <form id="auth-form" class="auth-card" novalidate>
+        <div class="auth-brand"><span class="brand-mark">↗</span> trip</div>
+        <h1 id="auth-title">Sign in</h1><p id="auth-hint" class="hint"></p>
+        <div id="auth-fields" class="auth-fields"></div>
+        <p id="auth-error" class="form-error" role="alert"></p>
+        <button id="auth-submit" class="primary-button auth-submit">Sign in</button>
+        <button id="auth-switch" type="button" class="text-button auth-switch"></button>
+      </form>
+    </section>
     <div id="toast" role="status" aria-live="polite" class="toast hidden"></div>
   </main>
   <dialog id="editor"><form id="editor-form" method="dialog"><div class="dialog-heading"><h2 id="editor-title">Add stop</h2><button type="button" class="icon-button" data-close>×</button></div><div id="editor-fields" class="form-fields"></div><p id="editor-error" class="form-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary-button" data-close>Cancel</button><button id="editor-submit" class="primary-button" value="save">Save</button></div></form></dialog>

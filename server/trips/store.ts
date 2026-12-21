@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -106,8 +106,24 @@ export interface TripStore {
   listAppSettings(): Record<string, string>;
   /** Saves (string) or clears (null) settings in one transaction. */
   saveAppSettings(values: Readonly<Record<string, string | null>>): void;
+  listUsers(): AppUser[];
+  getUser(id: string): AppUser | undefined;
+  /** Name lookup ignores case. Includes the stored hashes, for sign-in only. */
+  getUserSecrets(name: string): (AppUser & { passwordHash?: string; setupHash?: string; setupExpiresAt?: string }) | undefined;
+  createUser(input: { name: string; role: UserRole; passwordHash?: string; setupHash?: string; setupExpiresAt?: string }): AppUser;
+  updateUser(id: string, patch: { role?: UserRole; passwordHash?: string; setupHash?: string | null; setupExpiresAt?: string | null }): AppUser | undefined;
+  deleteUser(id: string): boolean;
+  createSession(tokenHash: string, userId: string, expiresAt: string): void;
+  getSessionUser(tokenHash: string, now: string): AppUser | undefined;
+  deleteSession(tokenHash: string): void;
+  deleteUserSessions(userId: string, exceptTokenHash?: string): void;
   close(): void;
 }
+
+export type UserRole = 'admin' | 'member';
+export interface AppUser { id: string; name: string; role: UserRole; hasPassword: boolean; setupPending: boolean; createdAt: string }
+interface UserRow { id: string; name: string; role: UserRole; password_hash: string | null; setup_hash: string | null; setup_expires_at: string | null; created_at: string }
+const fromUserRow = (row: UserRow): AppUser => ({ id: row.id, name: row.name, role: row.role, hasPassword: !!row.password_hash, setupPending: !!row.setup_hash, createdAt: row.created_at });
 
 function migrate(db: DatabaseSync): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
@@ -251,6 +267,29 @@ function migrate(db: DatabaseSync): void {
         updated_at TEXT NOT NULL
       );
       PRAGMA user_version = 7;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 8) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (length(name) BETWEEN 1 AND 60),
+        role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+        password_hash TEXT,
+        setup_hash TEXT,
+        setup_expires_at TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE sessions (
+        token_hash TEXT PRIMARY KEY NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      );
+      CREATE INDEX sessions_user_idx ON sessions(user_id);
+      PRAGMA user_version = 8;
       COMMIT;
     `);
   }
@@ -1033,6 +1072,55 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         db.exec('ROLLBACK');
         throw error;
       }
+    },
+    listUsers() {
+      return (db.prepare('SELECT * FROM users ORDER BY name COLLATE NOCASE').all() as unknown as UserRow[]).map(fromUserRow);
+    },
+    getUser(id) {
+      const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined;
+      return row ? fromUserRow(row) : undefined;
+    },
+    getUserSecrets(name) {
+      const row = db.prepare('SELECT * FROM users WHERE name = ? COLLATE NOCASE').get(name) as UserRow | undefined;
+      return row ? { ...fromUserRow(row), ...(row.password_hash ? { passwordHash: row.password_hash } : {}), ...(row.setup_hash ? { setupHash: row.setup_hash } : {}), ...(row.setup_expires_at ? { setupExpiresAt: row.setup_expires_at } : {}) } : undefined;
+    },
+    createUser(input) {
+      const id = randomUUID(), now = new Date().toISOString();
+      try {
+        db.prepare('INSERT INTO users (id, name, role, password_hash, setup_hash, setup_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(id, input.name, input.role, input.passwordHash ?? null, input.setupHash ?? null, input.setupExpiresAt ?? null, now);
+      } catch (error) {
+        if (error instanceof Error && /UNIQUE/.test(error.message)) throw new RangeError('A person with this name already exists.');
+        throw error;
+      }
+      return this.getUser(id)!;
+    },
+    updateUser(id, patch) {
+      const sets: string[] = [], values: Array<string | null> = [];
+      if (patch.role) { sets.push('role = ?'); values.push(patch.role); }
+      if (patch.passwordHash) { sets.push('password_hash = ?'); values.push(patch.passwordHash); }
+      if (patch.setupHash !== undefined) { sets.push('setup_hash = ?'); values.push(patch.setupHash); }
+      if (patch.setupExpiresAt !== undefined) { sets.push('setup_expires_at = ?'); values.push(patch.setupExpiresAt); }
+      if (sets.length) db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+      return this.getUser(id);
+    },
+    deleteUser(id) {
+      return Number(db.prepare('DELETE FROM users WHERE id = ?').run(id).changes) > 0;
+    },
+    createSession(tokenHash, userId, expiresAt) {
+      const now = new Date().toISOString();
+      db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
+      db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(tokenHash, userId, now, expiresAt);
+    },
+    getSessionUser(tokenHash, now) {
+      const row = db.prepare('SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, now) as UserRow | undefined;
+      return row ? fromUserRow(row) : undefined;
+    },
+    deleteSession(tokenHash) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+    },
+    deleteUserSessions(userId, exceptTokenHash) {
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(userId, exceptTokenHash ?? '');
     },
     close() {
       db.close();

@@ -12,13 +12,15 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     ports:
-      # This machine only by default. Turn sign-in on before using 0.0.0.0 (every interface).
+      # This machine only by default. Keep sign-in on (AUTH_DISABLE=false) before using 0.0.0.0 (every interface).
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
     environment:
       TZ: ${TZ:-Etc/UTC}
       # Encrypts every API key, secret and token the app stores. Keep it outside the data volume.
       # Empty: a random key is made on first start and kept in the data volume (less safe).
       APP_SECRET_KEY: ${APP_SECRET_KEY:-}
+      # true turns sign-in off (everyone is an admin). Only to get back in if you are locked out.
+      AUTH_DISABLE: ${AUTH_DISABLE:-false}
       TRUST_PROXY: ${TRUST_PROXY:-false}
     env_file:
       - path: .env

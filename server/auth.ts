@@ -1,0 +1,248 @@
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { tl, tlog, tx } from '../lib/i18n.ts';
+import type { AppUser, TripStore, UserRole } from './trips/store.ts';
+
+type UserStore = Pick<TripStore, 'listUsers' | 'getUser' | 'getUserSecrets' | 'createUser' | 'updateUser' | 'deleteUser' | 'createSession' | 'getSessionUser' | 'deleteSession' | 'deleteUserSessions'>;
+
+const COOKIE = 'trip_session';
+const SESSION_DAYS = 30;
+const SETUP_DAYS = 7;
+const MAX_FAILURES = 5;
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const ROLES = new Set<UserRole>(['admin', 'member']);
+
+/** scrypt with a random salt; stored as scrypt$salt$hash. */
+export function hashSecret(secret: string): string {
+  const salt = randomBytes(16);
+  return `scrypt$${salt.toString('base64')}$${scryptSync(secret, salt, 32).toString('base64')}`;
+}
+export function verifySecret(secret: string, stored: string | undefined): boolean {
+  const [scheme, salt, hash] = (stored ?? '').split('$');
+  if (scheme !== 'scrypt' || !salt || !hash) { scryptSync(secret, 'x', 32); return false; } // same work either way
+  const expected = Buffer.from(hash, 'base64');
+  return timingSafeEqual(scryptSync(secret, Buffer.from(salt, 'base64'), expected.length), expected);
+}
+const sha = (token: string) => createHash('sha256').update(token).digest('hex');
+/** 8 letters and digits without look-alikes (0/O, 1/I), shown as XXXX-XXXX. */
+export function newSetupCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const code = Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
+const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean }
+
+/** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
+export class Auth {
+  readonly store: UserStore; readonly disabled: boolean; readonly trustProxy: boolean;
+  /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
+  firstRunCode?: string;
+  private failures = new Map<string, number[]>();
+  constructor(options: AuthOptions) {
+    this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
+    if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
+    else if (this.store.listUsers().length === 0) {
+      this.firstRunCode = newSetupCode();
+      console.log(`No account yet. Open trip and create the admin account with this setup code: ${this.firstRunCode} (it changes on every restart until an account exists).`);
+    }
+  }
+
+  clientAddress(req: IncomingMessage): string {
+    const forwarded = this.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
+    return forwarded || req.socket.remoteAddress || 'unknown';
+  }
+
+  /** The signed-in person, or undefined. With sign-in off, everyone is a built-in admin. */
+  userFor(req: IncomingMessage): AppUser | undefined {
+    if (this.disabled) return { id: 'auth-disabled', name: 'Everyone', role: 'admin', hasPassword: false, setupPending: false, createdAt: '' };
+    const token = this.token(req);
+    return token ? this.store.getSessionUser(sha(token), new Date().toISOString()) : undefined;
+  }
+
+  private token(req: IncomingMessage): string | undefined {
+    for (const part of String(req.headers.cookie ?? '').split(';')) {
+      const [name, ...value] = part.trim().split('=');
+      if (name === COOKIE) return value.join('=') || undefined;
+    }
+    return undefined;
+  }
+
+  private secure(req: IncomingMessage): boolean {
+    return 'encrypted' in req.socket || (this.trustProxy && req.headers['x-forwarded-proto'] === 'https');
+  }
+
+  private startSession(req: IncomingMessage, res: ServerResponse, user: AppUser): void {
+    const token = randomBytes(32).toString('base64url');
+    this.store.createSession(sha(token), user.id, new Date(Date.now() + SESSION_DAYS * 864e5).toISOString());
+    res.setHeader('set-cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${this.secure(req) ? '; Secure' : ''}`);
+  }
+
+  /** Too many failures from this address or for this name in 15 minutes. Code run later never throws. */
+  private limited(keys: string[]): boolean {
+    const now = Date.now();
+    return keys.some(key => (this.failures.get(key) ?? []).filter(t => now - t < FAILURE_WINDOW_MS).length >= MAX_FAILURES);
+  }
+  private fail(keys: string[]): void {
+    const now = Date.now();
+    for (const key of keys) this.failures.set(key, [...(this.failures.get(key) ?? []).filter(t => now - t < FAILURE_WINDOW_MS), now]);
+    if (this.failures.size > 10_000) this.failures.clear(); // shortcut: a flood resets the counters; a real limiter (CrowdSec) is TEMPLATE.md §5.
+  }
+
+  private adminCount(): number { return this.store.listUsers().filter(u => u.role === 'admin').length; }
+
+  /** Handles /api/auth/* and /api/admin/users*, and refuses other /api requests without a session. Returns true when it answered. */
+  async handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '');
+    if (!path.startsWith('/api/')) return false;
+    try {
+      if (path.startsWith('/api/auth/')) { await this.authRoute(req, res, path); return true; }
+      const user = this.userFor(req);
+      if (!user) { send(res, 401, { error: tl('Sign in first.'), signIn: true }); return true; }
+      if (path.startsWith('/api/admin/') && user.role !== 'admin') { send(res, 403, { error: tl('Only admins can do this.') }); return true; }
+      if (path === '/api/admin/users' || path.startsWith('/api/admin/users/')) { await this.usersRoute(req, res, path, user); return true; }
+      return false;
+    } catch (error) {
+      if (error instanceof HttpError) { send(res, error.status, { error: tlog(error.message) }); return true; }
+      throw error;
+    }
+  }
+
+  private async authRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    if (path === '/api/auth/me' && req.method === 'GET') {
+      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: !!this.firstRunCode, authDisabled: this.disabled });
+      return;
+    }
+    if (req.method !== 'POST') throw new HttpError(405, tx('Method not allowed'));
+    if (path === '/api/auth/logout') {
+      const token = this.token(req);
+      if (token) this.store.deleteSession(sha(token));
+      res.setHeader('set-cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+      send(res, 200, { ok: true });
+      return;
+    }
+    if (this.disabled) throw new HttpError(400, tx('Sign-in is turned off on this server (AUTH_DISABLE).'));
+    const body = await readBody(req);
+    const name = field(body, 'name', 60), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
+    if (this.limited(keys)) throw new HttpError(429, tx('Too many tries. Wait 15 minutes and try again.'));
+
+    if (path === '/api/auth/setup') {
+      if (!this.firstRunCode) throw new HttpError(409, tx('This server already has an admin. Sign in instead.'));
+      if (normaliseCode(field(body, 'setupCode', 20)) !== normaliseCode(this.firstRunCode)) { this.fail(keys); throw new HttpError(401, tx('That setup code doesn’t match. Use the one in trip’s log.')); }
+      const user = this.store.createUser({ name, role: 'admin', passwordHash: hashSecret(password(body)) });
+      this.firstRunCode = undefined;
+      console.log(`${user.name} created the admin account.`);
+      this.startSession(req, res, user);
+      send(res, 201, { user });
+      return;
+    }
+    if (path === '/api/auth/login') {
+      const secret = field(body, 'password', 200);
+      const found = this.store.getUserSecrets(name);
+      if (!found || !verifySecret(secret, found.passwordHash)) { this.fail(keys); throw new HttpError(401, tx('That name and password don’t match.')); }
+      this.startSession(req, res, found);
+      send(res, 200, { user: this.store.getUser(found.id) });
+      return;
+    }
+    if (path === '/api/auth/claim') {
+      const found = this.store.getUserSecrets(name);
+      const fresh = found?.setupExpiresAt && found.setupExpiresAt > new Date().toISOString();
+      if (!found || !fresh || !verifySecret(normaliseCode(field(body, 'setupCode', 20)), found.setupHash)) { this.fail(keys); throw new HttpError(401, tx('That setup code doesn’t match or has expired. Ask an admin for a new one.')); }
+      const user = this.store.updateUser(found.id, { passwordHash: hashSecret(password(body)), setupHash: null, setupExpiresAt: null })!;
+      this.store.deleteUserSessions(user.id);
+      this.startSession(req, res, user);
+      send(res, 200, { user });
+      return;
+    }
+    if (path === '/api/auth/password') {
+      const me = this.userFor(req);
+      if (!me) throw new HttpError(401, tx('Sign in first.'));
+      const found = this.store.getUserSecrets(me.name);
+      if (!found || !verifySecret(field(body, 'currentPassword', 200), found.passwordHash)) { this.fail(keys); throw new HttpError(401, tx('Your current password doesn’t match.')); }
+      this.store.updateUser(me.id, { passwordHash: hashSecret(password(body)) });
+      const token = this.token(req);
+      this.store.deleteUserSessions(me.id, token ? sha(token) : undefined); // signs out every other device
+      send(res, 200, { ok: true });
+      return;
+    }
+    throw new HttpError(404, tx('Not found'));
+  }
+
+  private async usersRoute(req: IncomingMessage, res: ServerResponse, path: string, me: AppUser): Promise<void> {
+    const setup = () => { const code = newSetupCode(); return { code, setupHash: hashSecret(normaliseCode(code)), setupExpiresAt: new Date(Date.now() + SETUP_DAYS * 864e5).toISOString() }; };
+    if (path === '/api/admin/users') {
+      if (req.method === 'GET') { send(res, 200, { users: this.store.listUsers(), me: me.id }); return; }
+      if (req.method !== 'POST') throw new HttpError(405, tx('Method not allowed'));
+      const body = await readBody(req);
+      const role = body.role === undefined ? 'member' : body.role;
+      if (!ROLES.has(role as UserRole)) throw new HttpError(400, tx('Choose admin or member.'));
+      const { code, ...hashes } = setup();
+      let user: AppUser;
+      try { user = this.store.createUser({ name: field(body, 'name', 60), role: role as UserRole, ...hashes }); }
+      catch (error) { if (error instanceof RangeError) throw new HttpError(409, tx('A person with this name already exists.')); throw error; }
+      send(res, 201, { user, setupCode: code });
+      return;
+    }
+    const id = decodeURIComponent(path.slice('/api/admin/users/'.length));
+    const user = this.store.getUser(id);
+    if (!user) throw new HttpError(404, tx('Not found'));
+    if (req.method === 'DELETE') {
+      // An admin can never lock themselves out.
+      if (user.id === me.id) throw new HttpError(400, tx('You can’t remove yourself.'));
+      if (user.role === 'admin' && this.adminCount() <= 1) throw new HttpError(400, tx('Keep at least one admin.'));
+      this.store.deleteUser(user.id);
+      res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      return;
+    }
+    if (req.method !== 'PATCH') throw new HttpError(405, tx('Method not allowed'));
+    const body = await readBody(req);
+    if (Object.keys(body).length === 0 || Object.keys(body).some(k => k !== 'role' && k !== 'newSetupCode')) throw new HttpError(400, tx('Validation failed'));
+    if (body.role !== undefined) {
+      if (!ROLES.has(body.role as UserRole)) throw new HttpError(400, tx('Choose admin or member.'));
+      if (body.role !== 'admin' && user.id === me.id) throw new HttpError(400, tx('You can’t take away your own admin role.'));
+      if (body.role !== 'admin' && user.role === 'admin' && this.adminCount() <= 1) throw new HttpError(400, tx('Keep at least one admin.'));
+    }
+    let code: string | undefined;
+    if (body.newSetupCode === true) {
+      if (user.id === me.id) throw new HttpError(400, tx('Change your own password in Settings.'));
+      const { code: fresh, ...hashes } = setup();
+      code = fresh;
+      this.store.updateUser(user.id, hashes);
+      this.store.deleteUserSessions(user.id);
+    } else if (body.newSetupCode !== undefined) throw new HttpError(400, tx('Validation failed'));
+    const updated = this.store.updateUser(user.id, body.role ? { role: body.role as UserRole } : {});
+    send(res, 200, { user: updated, ...(code ? { setupCode: code } : {}) });
+  }
+}
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+}
+
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') throw new HttpError(415, tx('Content-Type must be application/json'));
+  let size = 0; const chunks: Buffer[] = [];
+  for await (const chunk of req) { size += chunk.length; if (size > 16 * 1024) throw new HttpError(413, tx('Request body is too large')); chunks.push(Buffer.from(chunk)); }
+  let body: unknown;
+  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, tx('Invalid JSON request body')); }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || ![Object.prototype, null].includes(Object.getPrototypeOf(body))) throw new HttpError(400, tx('Validation failed'));
+  return body as Record<string, unknown>;
+}
+
+function field(body: Record<string, unknown>, key: string, max: number): string {
+  const value = body[key];
+  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new HttpError(400, tx('Fill in {field}.', { field: key }));
+  return value.trim();
+}
+
+function password(body: Record<string, unknown>): string {
+  const value = body.newPassword;
+  if (typeof value !== 'string' || value.length < 10 || value.length > 200) throw new HttpError(400, tx('Use a password of at least 10 characters.'));
+  return value;
+}
