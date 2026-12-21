@@ -33,3 +33,8 @@ List results are chronological (oldest first), suitable for a journal timeline. 
 The journal store creates its table and index in the existing Trip database, so the database backup contains journal entries. Tests cover validation, persistence, API behaviour, day association and search ordering.
 
 There is no journal UI in this backend-only scope.
+
+
+## Day-by-day timeline API
+
+`GET /api/trips/:id/journal/timeline` returns a read-only day-by-day projection combining journal entries, visited/planned stops, photo metadata and route distance/driving-time totals. Entries and photos without a day association are returned separately. EXIF capture times remain in their original timezone-unspecified form; this endpoint does not invent an ordering between local camera times and timezone-aware events. Weather aggregation and the user interface remain follow-up work.
