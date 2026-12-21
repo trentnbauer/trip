@@ -71,6 +71,8 @@ export interface AppOptions {
   security?: SecurityProtection;
   securitySignals?: SecuritySignalObserver;
   securityAdmin?: SecurityAdminService;
+  /** Requests per address per minute before HTTP 429; 0 or unset turns it off. */
+  rateLimit?: { over(ip: string): boolean };
   tunnelAdmin?: TunnelAdminService;
   garageAdmin?: GarageAdminService;
   backupAdmin?: BackupAdminService;
@@ -116,6 +118,10 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     const admin = !!options.auth && !options.auth.disabled && options.auth.userFor(req)?.role === 'admin';
     if (!admin && ip && await options.security.blocked(ip)) {
       res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address is temporarily blocked.') }));
+      return;
+    }
+    if (!admin && ip && options.rateLimit?.over(ip)) {
+      res.writeHead(429, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '60' }).end(JSON.stringify({ error: tl('Too many requests. Try again shortly.') }));
       return;
     }
     if (!admin && ip && options.securitySignals && options.security.signal) {

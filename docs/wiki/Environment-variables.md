@@ -35,6 +35,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `CROWDSEC_LOG_FILE` | empty | Shared JSONL auth-event file for the CrowdSec acquisition container. |
 | `CROWDSEC_MACHINE_FILE` | empty | Stack-generated machine credentials file, readable by Trip only. |
 | `CROWDSEC_MACHINE_ID` / `CROWDSEC_MACHINE_PASSWORD` | empty | Optional existing CrowdSec machine login. |
+| `RATE_LIMIT_PER_MINUTE` | `600` | Requests one address may make a minute before it gets HTTP 429 "Too many requests". Signed-in admins, the server itself and `/healthz` are never limited. `0` turns it off. Works with or without CrowdSec or Fail2Ban. |
 | `FAIL2BAN_DISABLE` | `false` | Turns off Fail2Ban enforcement and event logging in the app. |
 | `FAIL2BAN_DIR` | empty | Shared volume path used for Fail2Ban auth.log and ban markers. CrowdSec takes precedence if both are configured. |
 | `TURNSTILE_SITE_KEY` | empty | Cloudflare Turnstile public site key. Required with the secret to enable challenge fail-over. |
