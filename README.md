@@ -16,4 +16,10 @@ Then open http://localhost:3000.
 
 ## Screenshots
 
-<!-- 3 to 5 screenshots of the home page and the most-used screens, from docs/screenshots/ (see AGENTS.md). -->
+![Trip overview](docs/screenshots/dashboard.webp)
+
+![Planner](docs/screenshots/planner.webp)
+
+![Stop details](docs/screenshots/stop-details.webp)
+
+![Finished trip](docs/screenshots/finished-trip.webp)
