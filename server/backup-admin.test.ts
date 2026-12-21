@@ -50,6 +50,7 @@ test('backup admin routes require a signed-in administrator', async t => {
   const auth = {
     disabled: false,
     handle: async () => false,
+    clientAddress: () => '127.0.0.1',
     userFor: () => ({ id: 'test-user', name: 'Test user', role }),
   } as unknown as Auth;
   const server = createServer(createHandler({ auth, backupAdmin: service, activityLog }));
