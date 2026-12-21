@@ -81,7 +81,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore)) return;
-  if (await handleTripRouteLegApi(req, res, tripStore)) return;
+  if (await handleTripRouteLegApi(req, res, tripStore, options.providers)) return;
   if (await handleTripFuelApi(req, res, tripStore)) return;
   if (await handleTripProgressApi(req, res, tripStore)) return;
   if (await handleTripChecklistApi(req, res, tripStore)) return;
