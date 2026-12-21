@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { AppUser, TripShare, TripSharing, TripStore } from './store.ts';
+import { newShareToken, SHARE_LINK_PREFIX } from './share-link.ts';
 
 /** What a signed-in person may do with a trip. Undefined: they can't see it. */
 export type TripAccess = 'owner' | 'edit' | 'view';
@@ -47,13 +48,32 @@ function parseShares(body: unknown, users: Map<string, AppUser>, ownerId: string
 export async function guardTripRequest(req: IncomingMessage, res: ServerResponse, store: TripStore | undefined, user: AppUser | undefined): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '');
   const match = /^\/api\/trips\/([^/]+)(\/.*)?$/.exec(pathname);
-  if (!match || !store || !user) return false;
+  if (!match || !store || (!user && match[2] !== '/share-link' && match[2] !== '/sharing')) return false;
   let tripId: string;
   try { tripId = decodeURIComponent(match[1]); } catch { return false; }
   const sharing = store.listTripSharing().get(tripId);
   if (!sharing) return false;
-  const access = accessTo(sharing, user);
+  // No user: sign-in is off, so everyone can do everything, including making a link.
+  const access = user ? accessTo(sharing, user) : 'edit';
   if (!access) { send(res, 404, { error: tl('Not found') }); return true; }
+  if (match[2] === '/share-link') {
+    if (user && !canManage(sharing, user)) { send(res, 403, { error: tl('Only the trip’s owner or an admin can change who sees it.') }); return true; }
+    if (req.method === 'POST') {
+      // A new link replaces the old one, which stops working. The token is shown this once.
+      const { token, hash } = newShareToken();
+      store.setShareLinkHash(tripId, hash);
+      send(res, 201, { path: SHARE_LINK_PREFIX + token });
+      return true;
+    }
+    if (req.method === 'DELETE') { store.setShareLinkHash(tripId, null); res.writeHead(204).end(); return true; }
+    res.writeHead(405, { allow: 'POST, DELETE' }).end();
+    return true;
+  }
+  if (!user) {
+    if (req.method !== 'GET') { send(res, 409, { error: tl('Sign-in is off on this server, so everyone who can reach it sees every trip.') }); return true; }
+    send(res, 200, { signInOff: true, ownerId: null, access: 'edit', canManage: false, link: sharing.link, shares: [] });
+    return true;
+  }
   if (match[2] === '/sharing') {
     const manage = canManage(sharing, user);
     if (req.method === 'PUT') {
@@ -84,7 +104,7 @@ function sendSharing(res: ServerResponse, store: TripStore, tripId: string, user
   const manage = canManage(sharing, user);
   send(res, 200, {
     ownerId: sharing.ownerId, ...(sharing.ownerId ? { ownerName: name(sharing.ownerId) } : {}),
-    access: accessTo(sharing, user), canManage: manage,
+    access: accessTo(sharing, user), canManage: manage, link: sharing.link,
     shares: sharing.shares.map(s => ({ ...s, name: name(s.userId) })),
     // Only someone who can share the trip gets the list of people to pick from.
     ...(manage ? { people: users.filter(u => u.id !== (sharing.ownerId ?? user.id)).map(u => ({ id: u.id, name: u.name })) } : {}),

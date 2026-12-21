@@ -276,3 +276,50 @@ test('a trip is seen only by its owner, the people it is shared with, and admins
     assert.deepEqual(await names(cat.cookie), ['Before sharing', 'Bob trip']);
   } finally { done(); }
 });
+
+test('a read-only link opens the plan without an account, until it is replaced or turned off', async () => {
+  const { auth, call, store, done } = await setup();
+  try {
+    const ada = (await call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a'), setupCode: auth.firstRunCode } })).cookie;
+    const added = await call('/api/admin/users', { body: { name: 'Bob' }, cookie: ada });
+    const bob = (await call('/api/auth/claim', { body: { name: 'Bob', setupCode: added.body.setupCode, newPassword: pw('b') } })).cookie;
+    const prefs = { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, roadSurface: 'any', interests: [], exclusions: [], requiredStops: [], lunchWindow: { start: '11:00', end: '14:00' }, dinnerWindow: { start: '17:00', end: '20:00' } };
+    const id = (await call('/api/trips', { cookie: ada, body: { name: 'Coast <trip>', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 }, preferences: prefs } })).body.trip.id;
+    const day = (await call(`/api/trips/${id}/days`, { cookie: ada, body: { dayNumber: 1, notes: 'day secret' } })).body.day;
+    await call(`/api/trips/${id}/days/${day.id}/stops`, { cookie: ada, body: { name: 'Lorne', category: 'beach', durationMinutes: 30, location: { label: 'Lorne VIC', latitude: -38.54, longitude: 143.97 }, notes: 'stop secret' } });
+
+    assert.equal((await call(`/api/trips/${id}/share-link`, { method: 'POST', cookie: bob })).status, 404, 'someone who can’t see the trip');
+    const made = await call(`/api/trips/${id}/share-link`, { method: 'POST', cookie: ada });
+    assert.equal(made.status, 201);
+    assert.match(made.body.path, /^\/shared\/[A-Za-z0-9_-]{43}$/);
+    assert.equal((await call(`/api/trips/${id}/sharing`, { cookie: ada })).body.link, true);
+    assert.equal(JSON.stringify(store.listTripSharing()).includes(made.body.path.slice(8)), false, 'only a hash is kept');
+
+    const open = await call(made.body.path);
+    assert.equal(open.status, 200, 'no sign-in needed');
+    assert.match(open.body, /Coast &lt;trip&gt;/);
+    assert.match(open.body, /Lorne/);
+    assert.match(open.body, /google\.com\/maps\/dir/);
+    assert.doesNotMatch(open.body, /secret/, 'notes stay private');
+    assert.equal((await call('/shared/' + 'x'.repeat(43))).status, 404);
+    assert.equal((await call('/shared/short')).status, 404);
+    assert.equal((await call(`/api/trips/${id}`)).status, 401, 'the link opens only its page, not the API');
+
+    const again = await call(`/api/trips/${id}/share-link`, { method: 'POST', cookie: ada });
+    assert.equal((await call(made.body.path)).status, 404, 'a new link replaces the old one');
+    assert.equal((await call(again.body.path)).status, 200);
+    assert.equal((await call(`/api/trips/${id}/share-link`, { method: 'DELETE', cookie: ada })).status, 204);
+    assert.equal((await call(again.body.path)).status, 404, 'turned off');
+  } finally { done(); }
+});
+
+test('with sign-in off, anyone can make a read-only link', async () => {
+  const { call, store, done } = await setup({ disabled: true });
+  try {
+    const trip = store.create({ name: 'Open', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 }, preferences: { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, roadSurface: 'any', interests: [], exclusions: [], requiredStops: [], lunchWindow: { start: '11:00', end: '14:00' }, dinnerWindow: { start: '17:00', end: '20:00' } } });
+    const made = await call(`/api/trips/${trip.id}/share-link`, { method: 'POST' });
+    assert.equal(made.status, 201);
+    assert.equal((await call(made.body.path)).status, 200);
+    assert.deepEqual([(await call(`/api/trips/${trip.id}/sharing`)).body.signInOff, (await call(`/api/trips/${trip.id}/sharing`)).body.link], [true, true]);
+  } finally { done(); }
+});

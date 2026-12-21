@@ -181,3 +181,5 @@ path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff
 #share-save{margin-top:12px}
 /* Shared with you to look at: the server refuses changes, so the planner hides the controls that make them. */
 .view-only #add-stop,.view-only #add-day,.view-only #import-places,.view-only #trip-settings,.view-only #ai-button,.view-only #duplicate-trip,.view-only .stop-actions,.view-only [data-stay],.view-only [data-alt-leg],.view-only #trip-lifecycle button{display:none}
+.share-heading{margin:20px 0 4px;font-size:13px}.share-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.danger-text{color:var(--danger)}
+.share-url{flex:1;min-width:0;background:var(--surface-solid);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 8px;font:11px ui-monospace,monospace}

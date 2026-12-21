@@ -22,9 +22,9 @@ function fakeCloudflare({ records = [], tunnels = [] }: { records?: any[]; tunne
     if (path.startsWith('/zones/zone-1/dns_records/') && method === 'PUT') return ok({});
     if (path.startsWith('/zones/zone-1/dns_records/') && method === 'DELETE') { account.records.splice(0, account.records.length, ...account.records.filter(x => !path.endsWith('/' + x.id))); return ok({}); }
     if (path.endsWith('/access/policies') && method === 'GET') return ok(account.policies);
-    if (path.endsWith('/access/policies') && method === 'POST') { const p = { id: 'policy-1', ...body }; account.policies.push(p); return ok(p); }
+    if (path.endsWith('/access/policies') && method === 'POST') { const p = { id: 'policy-' + (account.policies.length + 1), ...body }; account.policies.push(p); return ok(p); }
     if (path.endsWith('/access/apps') && method === 'GET') return ok(account.apps);
-    if (path.endsWith('/access/apps') && method === 'POST') { const a = { id: 'app-1', aud: 'aud-1', ...body }; account.apps.push(a); return ok(a); }
+    if (path.endsWith('/access/apps') && method === 'POST') { const a = { id: 'app-' + (account.apps.length + 1), aud: 'aud-1', ...body }; account.apps.push(a); return ok(a); }
     if (path.endsWith('/token')) return ok('run-token');
     if (path === '/accounts/account-1') return ok({ id: 'account-1' });
     throw new Error(`Unexpected Cloudflare request: ${method} ${path}`);
@@ -59,6 +59,7 @@ test('creates a managed tunnel, Access policy, proxied DNS and ingress route', a
   ]);
   assert.equal(cf.account.apps[0].domain, 'trip.example.com');
   assert.equal(cf.account.apps[0].policies[0].id, 'policy-1');
+  assert.deepEqual([cf.account.apps[1].domain, cf.account.policies[1].decision, cf.account.apps[1].policies[0].id], ['trip.example.com/shared', 'bypass', 'policy-2'], 'read-only trip links get through Access');
   assert.ok(cf.calls.indexOf('POST /accounts/account-1/access/apps') < cf.calls.indexOf('POST /zones/zone-1/dns_records'), 'Access must exist before the DNS record is made live');
   assert.ok(result.log.some(x => x.includes('DNS: proxied CNAME')));
 });

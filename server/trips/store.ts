@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -71,7 +71,7 @@ export interface ApplyItineraryDayInput {
 }
 
 export interface TripShare { userId: string; access: 'view' | 'edit' }
-export interface TripSharing { ownerId: string | null; shares: TripShare[] }
+export interface TripSharing { ownerId: string | null; shares: TripShare[]; /** A read-only link is on. */ link: boolean }
 export interface TripSummary { days: number; stops: number; visited: number; distanceMetres: number; durationSeconds: number }
 
 export interface TripStore {
@@ -122,6 +122,9 @@ export interface TripStore {
   setTripOwner(tripId: string, userId: string | null): boolean;
   /** Replaces the trip's share list. */
   setTripShares(tripId: string, shares: readonly TripShare[]): void;
+  /** Sets (a hash) or clears (null) the trip's read-only link. */
+  setShareLinkHash(tripId: string, hash: string | null): boolean;
+  tripIdForShareLink(hash: string): string | undefined;
   /** Name lookup ignores case. Includes the stored hashes, for sign-in only. */
   getUserSecrets(name: string): (AppUser & { passwordHash?: string; setupHash?: string; setupExpiresAt?: string }) | undefined;
   createUser(input: { name: string; role: UserRole; passwordHash?: string; setupHash?: string; setupExpiresAt?: string }): AppUser;
@@ -335,6 +338,16 @@ function migrate(db: DatabaseSync): void {
         PRIMARY KEY (trip_id, user_id)
       );
       PRAGMA user_version = 11;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 12) {
+    // Only a hash of a trip's read-only link is kept, so the database and its backups can't be used to open it.
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE trips ADD COLUMN share_link_hash TEXT;
+      CREATE UNIQUE INDEX trips_share_link_idx ON trips(share_link_hash) WHERE share_link_hash IS NOT NULL;
+      PRAGMA user_version = 12;
       COMMIT;
     `);
   }
@@ -1151,12 +1164,18 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     listTripSharing() {
       const out = new Map<string, TripSharing>();
-      for (const row of db.prepare('SELECT id, owner_id FROM trips').all() as Array<{ id: string; owner_id: string | null }>) out.set(row.id, { ownerId: row.owner_id, shares: [] });
+      for (const row of db.prepare('SELECT id, owner_id, share_link_hash FROM trips').all() as Array<{ id: string; owner_id: string | null; share_link_hash: string | null }>) out.set(row.id, { ownerId: row.owner_id, shares: [], link: !!row.share_link_hash });
       for (const row of db.prepare('SELECT trip_id, user_id, access FROM trip_shares').all() as Array<{ trip_id: string; user_id: string; access: TripShare['access'] }>) out.get(row.trip_id)?.shares.push({ userId: row.user_id, access: row.access });
       return out;
     },
     setTripOwner(tripId, userId) {
       return db.prepare('UPDATE trips SET owner_id = ? WHERE id = ?').run(userId, tripId).changes > 0;
+    },
+    setShareLinkHash(tripId, hash) {
+      return db.prepare('UPDATE trips SET share_link_hash = ? WHERE id = ?').run(hash, tripId).changes > 0;
+    },
+    tripIdForShareLink(hash) {
+      return (db.prepare('SELECT id FROM trips WHERE share_link_hash = ?').get(hash) as { id: string } | undefined)?.id;
     },
     setTripShares(tripId, shares) {
       db.exec('BEGIN IMMEDIATE');
