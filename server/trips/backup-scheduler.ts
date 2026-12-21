@@ -91,11 +91,12 @@ export function runBackupCycle(config: Pick<BackupSchedulerConfig, 'databasePath
 const delay = (milliseconds: number) => new Promise<void>(resolve => setTimeout(resolve, milliseconds));
 
 /** Runs an initial backup (by default), then repeats at the configured interval. */
-export async function runBackupScheduler(config = parseBackupSchedulerConfig()): Promise<never> {
+export async function runBackupScheduler(config = parseBackupSchedulerConfig(), onBackup?: (backupPath: string) => void): Promise<never> {
   const run = () => {
     try {
       const result = runBackupCycle(config);
       console.log('Backup created: ' + result.backupPath);
+      try { onBackup?.(result.backupPath); } catch (error) { console.warn('Could not write scheduled backup activity event:', error); }
       if (result.removedBackups.length) console.log('Expired backups removed: ' + result.removedBackups.length);
     } catch (error) {
       console.error('Scheduled backup failed: ' + (error instanceof Error ? error.message : 'Unknown error'));
