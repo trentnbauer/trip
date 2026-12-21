@@ -88,10 +88,19 @@ try {
   await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Journal');
   await capture('finished-trip');
 
-  const screenshots = [
+  const primaryScreenshots = [
     ['Trip overview', 'dashboard'], ['Planner', 'planner'],
     ['Stop details', 'stop-details'], ['Finished trip', 'finished-trip'],
-  ].map(([label, file]) => `![${label}](docs/screenshots/${file}.webp)`).join('\n\n');
+  ].map(([label, file]) => `![${label}](docs/screenshots/${file}.webp)`).join('\\n\\n');
+  const reviewScreenshots = [
+    ['Planner — dark theme', 'planner-dark'],
+    ['Planner — mobile', 'planner-mobile'],
+    ['Export drawer — light theme', 'export-drawer'],
+    ['Export drawer — dark theme', 'export-drawer-dark'],
+    ['Checklist drawer — light theme', 'checklist-drawer'],
+    ['Checklist drawer — dark theme', 'checklist-drawer-dark'],
+  ].map(([label, file]) => `![${label}](docs/screenshots/${file}.webp)`).join('\\n\\n');
+  const screenshots = `${primaryScreenshots}\\n\\n<details>\\n<summary>More screenshots: themes, phone layout and drawers</summary>\\n\\n${reviewScreenshots}\\n\\n</details>`;
   const readme = readFileSync('README.md', 'utf8');
   const section = /## Screenshots[\s\S]*?(?=\n## |\s*$)/;
   if (!section.test(readme)) throw new Error('Could not find the README Screenshots section.');
