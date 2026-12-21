@@ -9,8 +9,10 @@ export const proxyList = (value = ''): string[] => value.split(/[\s,]+/).map(x =
 /** Copy the app-shipped acquisition/parser/scenario/start files into the shared volume before the engine starts. */
 export function shareConfig(from: string, to: string): void {
   if (!existsSync(from)) return;
-  mkdirSync(to, { recursive: true });
-  for (const file of readdirSync(from).filter(name => name.endsWith('.yaml') || name === 'start.sh')) copyFileSync(join(from, file), join(to, file));
+  try {
+    mkdirSync(to, { recursive: true });
+    for (const file of readdirSync(from).filter(name => name.endsWith('.yaml') || name === 'start.sh')) copyFileSync(join(from, file), join(to, file));
+  } catch (error) { console.warn('Trip CrowdSec config:', (error as Error).message); }
 }
 
 export interface CrowdSecConfig {
