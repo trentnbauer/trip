@@ -167,3 +167,4 @@ path.drive-route{stroke:var(--accent)}
 .drive-exit{min-width:72px;min-height:54px;border-radius:999px;border:0;background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger);font-size:16px;font-weight:600;font-family:inherit;cursor:pointer}
 .drive-view[data-mode=nav] .drive-actions{position:absolute;z-index:3;left:16px;right:16px;bottom:max(14px,env(safe-area-inset-bottom))}
 .drive-view[data-mode=nav] .drive-actions>*{min-height:54px}
+path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff8a4c}

@@ -34,7 +34,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
   '/route-legs': 'answered', '/route-legs/refresh': 'answered', '/visited': 'answered', '/lifecycle': 'answered', '/checklist': 'answered',
   '/revisions': 'answered', '/fuel-estimate': 'answered', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered',
   '/api/admin/settings': 'answered', '/api/admin/users': 'answered', '/api/admin/security/status': 'answered', '/api/admin/tunnel': 'answered', '/api/admin/env': 'answered',
-  '/photos': 'answered', '/photos/': 'answered', '/original': 'answered',
+  '/photos': 'answered', '/photos/': 'answered', '/original': 'answered', '/track': 'switched off',
   '/exports/': 'switched off', '/duplicate': 'switched off', '/apply-suggestion': 'switched off', '/test': 'switched off',
   '/api/auth/': 'switched off', '/api/auth/password': 'switched off', '/api/auth/logout': 'switched off',
   '/api/admin/settings/': 'switched off', '/api/admin/users/': 'switched off', '/api/admin/tunnel/test': 'switched off', '/api/admin/env/export': 'switched off',
@@ -44,7 +44,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
 
 test('every API path the app calls is known to the demo', () => {
   const app = readFileSync(join(root, 'web/app.js'), 'utf8');
-  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|fuel-estimate|exports|duplicate|apply-suggestion|test|photos|original)[a-zA-Z/-]*)'/g)].map(m => m[1]));
+  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|fuel-estimate|exports|duplicate|apply-suggestion|test|photos|original|track)[a-zA-Z/-]*)'/g)].map(m => m[1]));
   const unknown = [...used].filter(path => !(path in ROUTES));
   assert.deepEqual(unknown, [], 'Add these to ROUTES in web/demo/api.test.ts and answer them in web/demo/api.js if the demo should.');
 });
