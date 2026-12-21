@@ -1,0 +1,42 @@
+name: Publish demo
+
+# The GitHub Pages demo: the real web app with its API answered in the browser from sample data
+# (scripts/build-demo.ts, web/demo/). Rebuilt when the app changes and once a day, so the sample trips'
+# dates stay current. Pages must be set to deploy from GitHub Actions (Settings › Pages).
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'server/**', 'lib/**', 'scripts/build-demo.ts', '.github/workflows/demo-pages.yml']
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: demo-pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the banner shows the last release tag
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/build-demo.ts
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist-demo
+      - id: deploy
+        uses: actions/deploy-pages@v4

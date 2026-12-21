@@ -1,18 +1,18 @@
-# __APP__
+# trip
 
-One sentence on what __APP__ does.
+A self-hosted road trip planner: plan the days and stops on a map, then keep a record of the drive.
 
-**[Live demo](https://__owner__.github.io/__APP__/)** · **[Documentation](../../wiki)**
+**[Live demo](https://trentnbauer.github.io/trip/)** · **[Documentation](../../wiki)**
 
 ## Quick start
 
 ```bash
-curl -O https://raw.githubusercontent.com/__owner__/__APP__/main/compose.yaml
-curl -o .env https://raw.githubusercontent.com/__owner__/__APP__/main/.env.example
+curl -O https://raw.githubusercontent.com/trentnbauer/trip/main/compose.yaml
+curl -o .env https://raw.githubusercontent.com/trentnbauer/trip/main/.env.example
 docker compose up -d
 ```
 
-Then open http://localhost:__PORT__.
+Then open http://localhost:3000.
 
 ## Screenshots
 

@@ -1,0 +1,150 @@
+// The Pages demo's API: answers the app's requests in the browser from the sample data in demo/data.js.
+// Stops, visits, routes, the checklist and starting or finishing a trip change in memory; a reload resets them.
+// Anything else (sign-in, new trips, settings, exports, AI) answers with a message saying the demo can't do it.
+(() => {
+  const data = window.TRIP_DEMO_DATA || { fixtures: {}, version: 'dev', repo: '' };
+  const fx = data.fixtures;
+  const say = (text, values) => (typeof tl === 'function' ? tl(text, values) : text.replace(/\{(\w+)\}/g, (_, k) => values?.[k] ?? ''));
+  const reply = (status, body) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: body === undefined ? {} : { 'content-type': 'application/json' } });
+  const refuse = () => reply(403, { error: say('This is the demo, so this part is switched off. Install trip to use it.') });
+  const now = () => new Date().toISOString();
+  const id = () => crypto.randomUUID();
+  const tripPath = t => '/api/trips/' + encodeURIComponent(t);
+  const dayPath = (t, d) => tripPath(t) + '/days/' + encodeURIComponent(d);
+  const trip = t => fx['/api/trips'].trips.find(x => x.id === t);
+  const stopsOf = (t, d) => fx[dayPath(t, d) + '/stops']?.stops;
+
+  function distance(a, b) {
+    const rad = x => x * Math.PI / 180, dLat = rad(b.latitude - a.latitude), dLng = rad(b.longitude - a.longitude);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLng / 2) ** 2;
+    return Math.round(2 * 6371000 * Math.asin(Math.sqrt(h)));
+  }
+  // Straight lines at 60 km/h, as the real app does with no routing provider.
+  function refreshLegs(t, d) {
+    const days = fx[tripPath(t) + '/days'].days, index = days.findIndex(x => x.id === d);
+    const before = days.slice(0, index).reverse().map(x => stopsOf(t, x.id)).find(s => s?.length);
+    let from = before ? before.at(-1).stop.location : trip(t).startLocation;
+    const legs = (stopsOf(t, d) || []).map(({ stop }, i) => {
+      const metres = distance(from, stop.location);
+      const leg = { id: id(), tripDayId: d, order: i + 1, toStopId: stop.id, fromLocation: from, toLocation: stop.location, distanceMetres: metres, durationSeconds: Math.round(metres / (60000 / 3600)), provider: 'straight-line', calculatedAt: now() };
+      from = stop.location;
+      return leg;
+    });
+    fx[dayPath(t, d) + '/route-legs'] = { routeLegs: legs };
+    return legs;
+  }
+  const allLegs = t => fx[tripPath(t) + '/days'].days.flatMap(d => fx[dayPath(t, d.id) + '/route-legs']?.routeLegs || []);
+  const setStatus = (t, status) => Object.assign(trip(t), { status, updatedAt: now() });
+
+  function lifecycle(t, action, body) {
+    const key = tripPath(t) + '/lifecycle', life = fx[key];
+    if (action === 'start') fx[key] = { ...life, phase: 'underway', startedAt: now() };
+    else if (action === 'reopen') { fx[key] = { phase: 'planned', tripId: t, history: [] }; setStatus(t, 'planned'); }
+    else {
+      const days = fx[tripPath(t) + '/days'].days;
+      const stops = days.flatMap(d => (stopsOf(t, d.id) || []).map(({ association, stop }) => ({ tripDayId: d.id, stopId: stop.id, outcome: association.visitedAt ? 'visited' : 'skipped' })));
+      const odometer = Number.isFinite(body.startOdometer) && Number.isFinite(body.endOdometer);
+      const metres = odometer ? Math.round((body.endOdometer - body.startOdometer) * (body.odometerUnit === 'mi' ? 1609.344 : 1000)) : allLegs(t).reduce((n, l) => n + l.distanceMetres, 0);
+      const completedAt = now();
+      fx[key] = { ...life, phase: 'completed', completedAt, outcome: { tripId: t, completedAt, distanceMetres: metres, distanceSource: odometer ? 'odometer' : 'planned_route', stops } };
+      setStatus(t, 'completed');
+    }
+    return reply(200, fx[key]);
+  }
+
+  // Sample places for search: every stop in the sample trips.
+  function places(query) {
+    const q = String(query || '').toLowerCase(), seen = new Set();
+    return Object.keys(fx).filter(k => k.endsWith('/stops')).flatMap(k => fx[k].stops).map(({ stop }) => stop)
+      .filter(s => (s.name + ' ' + s.location.label).toLowerCase().includes(q) && !seen.has(s.name) && seen.add(s.name));
+  }
+
+  function route(method, path, body) {
+    const p = path.split('?')[0], parts = p.split('/').map(decodeURIComponent); // ['', 'api', 'trips', t, 'days', d, 'stops', s, ...]
+    if (method === 'GET') return fx[p] ? reply(200, structuredClone(fx[p])) : reply(404, { error: say('Not found.') });
+    if (p === '/api/providers/geocode') return reply(200, { data: places(body.query).slice(0, body.limit || 5).map(s => s.location) });
+    if (p === '/api/providers/places') return reply(200, { data: places(body.query).slice(0, body.limit || 10).map(s => ({ id: 'sample-' + s.id, name: s.name, category: s.category, location: s.location, ...(s.details || { source: { provider: 'sample' } }) })) });
+    if (parts[2] !== 'trips' || !parts[3] || !trip(parts[3])) return refuse();
+    const t = parts[3], rest = parts.slice(4);
+    if (rest.length === 1 && ['start', 'complete', 'reopen'].includes(rest[0]) && method === 'POST') return lifecycle(t, rest[0], body);
+    if (rest[0] === 'fuel-estimate' && method === 'POST') {
+      const km = allLegs(t).reduce((n, l) => n + l.distanceMetres, 0) / 1000, litres = km * body.consumptionLitresPer100Km / 100;
+      return reply(200, { fuelEstimate: { distanceKm: km, routeLegCount: allLegs(t).length, estimatedLitres: litres, estimatedCost: litres * body.fuelPricePerLitre } });
+    }
+    if (rest[0] === 'checklist') {
+      const list = fx[tripPath(t) + '/checklist'].items, item = list.find(i => i.id === rest[1]);
+      if (method === 'POST' && !rest[1]) {
+        const text = String(body.text || '').trim();
+        if (!text) return reply(400, { error: say('Enter the checklist item.') });
+        const added = { id: id(), tripId: t, text, order: list.length + 1, createdAt: now(), updatedAt: now() };
+        list.push(added);
+        return reply(201, { item: added });
+      }
+      if (!item) return reply(404, { error: say('Not found.') });
+      if (method === 'DELETE') { list.splice(list.indexOf(item), 1); return reply(204); }
+      if (method === 'PATCH') {
+        if (typeof body.completed === 'boolean') { if (body.completed) item.completedAt = now(); else delete item.completedAt; }
+        if (typeof body.text === 'string' && body.text.trim()) item.text = body.text.trim();
+        item.updatedAt = now();
+        return reply(200, { item });
+      }
+    }
+    if (rest[0] !== 'days' || !rest[1] || !stopsOf(t, rest[1])) return refuse();
+    const d = rest[1], stops = stopsOf(t, d), entry = stops.find(x => x.stop.id === rest[3]);
+    const renumber = () => stops.forEach((x, i) => { x.association.order = i + 1; });
+    if (rest[2] === 'route-legs' && rest[3] === 'refresh' && method === 'POST') return reply(200, { routeLegs: refreshLegs(t, d) });
+    if (rest[2] !== 'stops') return refuse();
+    if (!rest[3] && method === 'POST') {
+      const stop = { id: id(), name: body.name, category: body.category, location: body.location, durationMinutes: body.durationMinutes, ...(body.notes ? { notes: body.notes } : {}), ...(body.details ? { details: body.details } : {}), origin: 'manual' };
+      const association = { id: id(), tripDayId: d, stopId: stop.id, order: stops.length + 1, locked: false };
+      stops.push({ association, stop });
+      return reply(201, { association, stop });
+    }
+    if (!rest[3] && method === 'PATCH') {
+      const order = body.orderedStopIds || [];
+      stops.sort((a, b) => order.indexOf(a.stop.id) - order.indexOf(b.stop.id));
+      renumber();
+      return reply(200, { stops });
+    }
+    if (!entry) return reply(404, { error: say('Not found.') });
+    if (rest[4] === 'visited' && method === 'PATCH') {
+      if (body.visited) entry.association.visitedAt = now(); else delete entry.association.visitedAt;
+      return reply(200, { association: entry.association });
+    }
+    if (method === 'DELETE') { stops.splice(stops.indexOf(entry), 1); renumber(); return reply(204); }
+    if (method === 'PATCH') {
+      const { details, ...changes } = body;
+      Object.assign(entry.stop, changes);
+      if (details === null) delete entry.stop.details; else if (details) entry.stop.details = details;
+      return reply(200, entry);
+    }
+    return refuse();
+  }
+
+  window.tripDemo = {
+    async fetch(path, options = {}) {
+      let body = {};
+      try { body = options.body ? JSON.parse(options.body) : {}; } catch {}
+      return route((options.method || 'GET').toUpperCase(), String(path), body);
+    },
+  };
+
+  // Download links (exports, the env file) would leave the page for an API that isn't there.
+  document.addEventListener('click', event => {
+    const link = event.target.closest?.('a[href*="/api/"]');
+    if (!link) return;
+    event.preventDefault();
+    if (typeof toast === 'function') toast(say('This is the demo, so this part is switched off. Install trip to use it.'));
+  }, true);
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const banner = document.createElement('div');
+    banner.className = 'demo-banner';
+    banner.setAttribute('role', 'note');
+    const link = document.createElement('a');
+    link.href = data.repo; link.textContent = say('Get trip'); link.rel = 'noopener';
+    banner.append(say('Demo with sample data. Changes last until you reload. Version {version}.', { version: data.version }) + ' ', link);
+    document.body.prepend(banner);
+    document.documentElement.classList.add('demo');
+  });
+})();
