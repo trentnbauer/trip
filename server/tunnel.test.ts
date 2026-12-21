@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { accessPolicy, applyTunnel, hostOf, TunnelManager } from './tunnel.ts';
 
@@ -84,4 +87,24 @@ test('disabled manager does not start a tunnel and reports token-only mode witho
   assert.equal(manager.status().mode, 'token');
   assert.equal(manager.status().hasRunToken, true);
   assert.equal(JSON.stringify(manager.status()).includes('private-run-token'), false);
+});
+
+test('cloudflared runner tracks connections, stops cleanly and reports a missing binary', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-cloudflared-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binary = join(dir, 'cloudflared');
+  writeFileSync(binary, '#!/bin/sh\necho "2026-12-21T10:00:00Z INF Registered tunnel connection connIndex=0" >&2\nexec sleep 30\n');
+  chmodSync(binary, 0o755);
+  const client = runner(binary);
+  client.start('test-token');
+  for (let i = 0; i < 100 && client.state().status !== 'connected'; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(client.state().status, 'connected');
+  assert.match(client.state().logs[0], /Registered tunnel connection/);
+  client.stop();
+  assert.equal(client.state().status, 'stopped');
+  const missing = runner(join(dir, 'missing'));
+  missing.start('test-token');
+  for (let i = 0; i < 100 && missing.state().status !== 'error'; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(missing.state().error || '', /missing from this image/);
+  missing.stop();
 });
