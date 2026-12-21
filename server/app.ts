@@ -17,6 +17,7 @@ import { handleAdminApi, type SettingsService } from './settings.ts';
 import type { Auth } from './auth.ts';
 import { handleSecurityAdminApi, type SecurityAdminService } from './security-api.ts';
 import { handleTunnelAdminApi, type TunnelAdminService } from './tunnel-api.ts';
+import { handleGarageAdminApi, type GarageAdminService } from './garage-api.ts';
 
 // The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
 export const version = process.env.APP_VERSION || 'dev';
@@ -43,6 +44,7 @@ export interface AppOptions {
   security?: SecurityProtection;
   securityAdmin?: SecurityAdminService;
   tunnelAdmin?: TunnelAdminService;
+  garageAdmin?: GarageAdminService;
 }
 
 export function createHandler(options: AppOptions = {}) {
@@ -99,6 +101,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (options.auth && await options.auth.handle(req, res)) return;
   if (await handleSecurityAdminApi(req, res, options.securityAdmin)) return;
   if (await handleTunnelAdminApi(req, res, options.tunnelAdmin)) return;
+  if (await handleGarageAdminApi(req, res, options.garageAdmin)) return;
   if (await handleAdminApi(req, res, options.settings)) return;
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
