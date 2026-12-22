@@ -32,6 +32,16 @@ export function accessPolicy(allow: string) {
   };
 }
 
+/** The Access allow list with one person added or taken off, as Garage does it. An address an @domain entry
+ * already covers isn't added, and a domain entry stays when someone leaves. */
+export function allowListWith(list: string, add = '', drop = ''): string {
+  let entries = String(list || '').split(/[\s,]+/).filter(Boolean);
+  const a = add.toLowerCase(), d = drop.toLowerCase();
+  if (d) entries = entries.filter(x => x.toLowerCase() !== d);
+  if (a && !entries.some(x => x.toLowerCase() === a || (x.startsWith('@') && a.endsWith(x.toLowerCase())))) entries.push(a);
+  return entries.join('\n');
+}
+
 export function cf(token: string, doFetch: typeof fetch = fetch) {
   return async (method: string, path: string, body?: unknown) => {
     let response: Response, data: any;

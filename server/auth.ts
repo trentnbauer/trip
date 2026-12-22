@@ -39,7 +39,7 @@ export function newSetupCode(): string {
 }
 const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed') => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
+export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed') => void; /** An admin gave someone an email (add), changed it or removed them (drop). Never throws. */ onEmailChange?: (add: string, drop: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
@@ -47,6 +47,7 @@ export class Auth {
   private resolveAddress?: (req: IncomingMessage) => string;
   private onFailure?: (ip: string) => void;
   private onAuthenticated?: AuthOptions['onAuthenticated'];
+  private onEmailChange?: AuthOptions['onEmailChange'];
   private turnstile?: AuthOptions['turnstile'];
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   /** No account exists yet: the first person to open trip creates the admin account. */
@@ -59,7 +60,7 @@ export class Auth {
   onApiKeyWrite?: (req: IncomingMessage, key: ApiKey) => void;
   constructor(options: AuthOptions) {
     this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
-    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.turnstile = options.turnstile;
+    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.onEmailChange = options.onEmailChange; this.turnstile = options.turnstile;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
       this.needsFirstAdmin = true;
@@ -148,6 +149,14 @@ export class Auth {
       if (path.startsWith('/api/admin/') && user.role !== 'admin') { send(res, 403, { error: tl('Only admins can do this.') }); return true; }
       if (path === '/api/admin/users' || path.startsWith('/api/admin/users/')) { await this.usersRoute(req, res, path, user); return true; }
       if (path === '/api/me/api-keys' || path.startsWith('/api/me/api-keys/')) { await this.apiKeysRoute(req, res, path, user); return true; }
+      if (path === '/api/me/profile' && req.method === 'PATCH') {
+        // Everyone sets their own display name; only admins set emails, as an email can let someone through Cloudflare Access.
+        const body = await readBody(req), patch = profile(body);
+        if (Object.keys(body).length === 0 || Object.keys(body).some(k => k !== 'displayName' && k !== 'email')) throw new HttpError(400, tx('Validation failed'));
+        if (patch.email !== undefined && user.role !== 'admin') throw new HttpError(403, tx('Ask an admin to change your email.'));
+        send(res, 200, { user: this.saveProfile(user, patch) });
+        return true;
+      }
       return false;
     } catch (error) {
       if (error instanceof HttpError) { send(res, error.status, { error: tlog(error.message) }); return true; }
@@ -212,7 +221,7 @@ export class Auth {
 
     if (path === '/api/auth/setup') {
       if (!this.needsFirstAdmin) throw new HttpError(409, tx('This server already has an admin. Sign in instead.'));
-      const user = this.store.createUser({ name, role: 'admin', passwordHash: hashSecret(password(body)) });
+      const user = this.store.createUser({ name, ...profile(body), role: 'admin', passwordHash: hashSecret(password(body)) });
       this.needsFirstAdmin = false;
       console.log(`${user.name} created the admin account.`);
       this.startSession(req, res, user);
@@ -254,6 +263,8 @@ export class Auth {
     throw new HttpError(404, tx('Not found'));
   }
 
+  private saveProfile(user: AppUser, patch: { email?: string | null; displayName?: string | null }): AppUser { return saveProfileFor(this.store, this.onEmailChange, user, patch); }
+
   private async usersRoute(req: IncomingMessage, res: ServerResponse, path: string, me: AppUser): Promise<void> {
     const setup = () => { const code = newSetupCode(); return { code, setupHash: hashSecret(normaliseCode(code)), setupExpiresAt: new Date(Date.now() + SETUP_DAYS * 864e5).toISOString() }; };
     if (path === '/api/admin/users') {
@@ -264,8 +275,9 @@ export class Auth {
       if (!ROLES.has(role as UserRole)) throw new HttpError(400, tx('Choose admin or member.'));
       const { code, ...hashes } = setup();
       let user: AppUser;
-      try { user = this.store.createUser({ name: field(body, 'name', 60), role: role as UserRole, ...hashes }); }
-      catch (error) { if (error instanceof RangeError) throw new HttpError(409, tx('A person with this name already exists.')); throw error; }
+      try { user = this.store.createUser({ name: field(body, 'name', 60), ...profile(body), role: role as UserRole, ...hashes }); }
+      catch (error) { if (error instanceof RangeError) throw new HttpError(409, /email/.test(error.message) ? tx('Someone else already has this email.') : tx('A person with this name already exists.')); throw error; }
+      if (user.email) this.onEmailChange?.(user.email, '');
       send(res, 201, { user, setupCode: code });
       return;
     }
@@ -277,12 +289,14 @@ export class Auth {
       if (user.id === me.id) throw new HttpError(400, tx('You can’t remove yourself.'));
       if (user.role === 'admin' && this.adminCount() <= 1) throw new HttpError(400, tx('Keep at least one admin.'));
       this.store.deleteUser(user.id);
+      if (user.email) this.onEmailChange?.('', user.email);
       res.writeHead(204, { 'cache-control': 'no-store' }).end();
       return;
     }
     if (req.method !== 'PATCH') throw new HttpError(405, tx('Method not allowed'));
     const body = await readBody(req);
-    if (Object.keys(body).length === 0 || Object.keys(body).some(k => k !== 'role' && k !== 'newSetupCode')) throw new HttpError(400, tx('Validation failed'));
+    if (Object.keys(body).length === 0 || Object.keys(body).some(k => !['role', 'newSetupCode', 'email', 'displayName'].includes(k))) throw new HttpError(400, tx('Validation failed'));
+    const details = profile(body);
     if (body.role !== undefined) {
       if (!ROLES.has(body.role as UserRole)) throw new HttpError(400, tx('Choose admin or member.'));
       if (body.role !== 'admin' && user.id === me.id) throw new HttpError(400, tx('You can’t take away your own admin role.'));
@@ -296,9 +310,35 @@ export class Auth {
       this.store.updateUser(user.id, hashes);
       this.store.deleteUserSessions(user.id);
     } else if (body.newSetupCode !== undefined) throw new HttpError(400, tx('Validation failed'));
+    this.saveProfile(user, details);
     const updated = this.store.updateUser(user.id, body.role ? { role: body.role as UserRole } : {});
     send(res, 200, { user: updated, ...(code ? { setupCode: code } : {}) });
   }
+}
+
+/** Saves a new email or display name; an email change is passed on so Cloudflare Access can follow it. */
+function saveProfileFor(store: UserStore, onEmailChange: AuthOptions['onEmailChange'], user: AppUser, patch: { email?: string | null; displayName?: string | null }): AppUser {
+  if (patch.email === undefined && patch.displayName === undefined) return user;
+  let updated: AppUser;
+  try { updated = store.updateUser(user.id, patch)!; }
+  catch (error) { if (error instanceof RangeError) throw new HttpError(409, tx('Someone else already has this email.')); throw error; }
+  if (patch.email !== undefined && (patch.email || '') !== (user.email || '')) onEmailChange?.(patch.email || '', user.email || '');
+  return updated;
+}
+
+/** Optional email and display name: missing leaves them, blank or null clears them. */
+function profile(body: Record<string, unknown>): { email?: string | null; displayName?: string | null } {
+  const out: { email?: string | null; displayName?: string | null } = {};
+  for (const [key, max] of [['email', 254], ['displayName', 60]] as const) {
+    const value = body[key];
+    if (value === undefined) continue;
+    if (value !== null && typeof value !== 'string') throw new HttpError(400, tx('Validation failed'));
+    const text = (value ?? '').trim();
+    if (text.length > max) throw new HttpError(400, tx('Validation failed'));
+    if (key === 'email' && text && !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(text)) throw new HttpError(400, tx('Enter a valid email address.'));
+    out[key] = text ? (key === 'email' ? text.toLowerCase() : text) : null;
+  }
+  return out;
 }
 
 class HttpError extends Error {

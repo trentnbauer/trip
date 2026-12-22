@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 15;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -127,8 +127,8 @@ export interface TripStore {
   tripIdForShareLink(hash: string): string | undefined;
   /** Name lookup ignores case. Includes the stored hashes, for sign-in only. */
   getUserSecrets(name: string): (AppUser & { passwordHash?: string; setupHash?: string; setupExpiresAt?: string }) | undefined;
-  createUser(input: { name: string; role: UserRole; passwordHash?: string; setupHash?: string; setupExpiresAt?: string }): AppUser;
-  updateUser(id: string, patch: { role?: UserRole; passwordHash?: string; setupHash?: string | null; setupExpiresAt?: string | null }): AppUser | undefined;
+  createUser(input: { name: string; email?: string | null; displayName?: string | null; role: UserRole; passwordHash?: string; setupHash?: string; setupExpiresAt?: string }): AppUser;
+  updateUser(id: string, patch: { email?: string | null; displayName?: string | null; role?: UserRole; passwordHash?: string; setupHash?: string | null; setupExpiresAt?: string | null }): AppUser | undefined;
   deleteUser(id: string): boolean;
   createSession(tokenHash: string, userId: string, expiresAt: string): void;
   getSessionUser(tokenHash: string, now: string): AppUser | undefined;
@@ -148,9 +148,9 @@ export type ApiKeyScope = 'read' | 'write';
 export interface ApiKey { id: string; name: string; scope: ApiKeyScope; createdAt: string; lastUsedAt?: string }
 interface ApiKeyRow { id: string; name: string; scope: ApiKeyScope; created_at: string; last_used_at: string | null }
 const fromApiKeyRow = (row: ApiKeyRow): ApiKey => ({ id: row.id, name: row.name, scope: row.scope, createdAt: row.created_at, ...(row.last_used_at ? { lastUsedAt: row.last_used_at } : {}) });
-export interface AppUser { id: string; name: string; role: UserRole; hasPassword: boolean; setupPending: boolean; createdAt: string; /** When this session signed in; only on a session's user. */ signedInAt?: string }
-interface UserRow { id: string; name: string; role: UserRole; password_hash: string | null; setup_hash: string | null; setup_expires_at: string | null; created_at: string }
-const fromUserRow = (row: UserRow): AppUser => ({ id: row.id, name: row.name, role: row.role, hasPassword: !!row.password_hash, setupPending: !!row.setup_hash, createdAt: row.created_at });
+export interface AppUser { id: string; name: string; email?: string; displayName?: string; role: UserRole; hasPassword: boolean; setupPending: boolean; createdAt: string; /** When this session signed in; only on a session's user. */ signedInAt?: string }
+interface UserRow { id: string; name: string; email: string | null; display_name: string | null; role: UserRole; password_hash: string | null; setup_hash: string | null; setup_expires_at: string | null; created_at: string }
+const fromUserRow = (row: UserRow): AppUser => ({ id: row.id, name: row.name, ...(row.email ? { email: row.email } : {}), ...(row.display_name ? { displayName: row.display_name } : {}), role: row.role, hasPassword: !!row.password_hash, setupPending: !!row.setup_hash, createdAt: row.created_at });
 
 function migrate(db: DatabaseSync): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
@@ -383,6 +383,16 @@ function migrate(db: DatabaseSync): void {
       );
       CREATE INDEX api_keys_user_idx ON api_keys(user_id);
       PRAGMA user_version = 14;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 15) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE users ADD COLUMN email TEXT CHECK (email IS NULL OR length(email) BETWEEN 3 AND 254);
+      ALTER TABLE users ADD COLUMN display_name TEXT CHECK (display_name IS NULL OR length(display_name) BETWEEN 1 AND 60);
+      CREATE UNIQUE INDEX users_email_idx ON users(email COLLATE NOCASE) WHERE email IS NOT NULL;
+      PRAGMA user_version = 15;
       COMMIT;
     `);
   }
@@ -1240,9 +1250,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     createUser(input) {
       const id = randomUUID(), now = new Date().toISOString();
       try {
-        db.prepare('INSERT INTO users (id, name, role, password_hash, setup_hash, setup_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(id, input.name, input.role, input.passwordHash ?? null, input.setupHash ?? null, input.setupExpiresAt ?? null, now);
+        db.prepare('INSERT INTO users (id, name, email, display_name, role, password_hash, setup_hash, setup_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(id, input.name, input.email ?? null, input.displayName ?? null, input.role, input.passwordHash ?? null, input.setupHash ?? null, input.setupExpiresAt ?? null, now);
       } catch (error) {
+        if (error instanceof Error && /UNIQUE.*email/.test(error.message)) throw new RangeError('Someone else already has this email.');
         if (error instanceof Error && /UNIQUE/.test(error.message)) throw new RangeError('A person with this name already exists.');
         throw error;
       }
@@ -1250,11 +1261,14 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     updateUser(id, patch) {
       const sets: string[] = [], values: Array<string | null> = [];
+      if (patch.email !== undefined) { sets.push('email = ?'); values.push(patch.email); }
+      if (patch.displayName !== undefined) { sets.push('display_name = ?'); values.push(patch.displayName); }
       if (patch.role) { sets.push('role = ?'); values.push(patch.role); }
       if (patch.passwordHash) { sets.push('password_hash = ?'); values.push(patch.passwordHash); }
       if (patch.setupHash !== undefined) { sets.push('setup_hash = ?'); values.push(patch.setupHash); }
       if (patch.setupExpiresAt !== undefined) { sets.push('setup_expires_at = ?'); values.push(patch.setupExpiresAt); }
-      if (sets.length) db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+      try { if (sets.length) db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...values, id); }
+      catch (error) { if (error instanceof Error && /UNIQUE/.test(error.message)) throw new RangeError('Someone else already has this email.'); throw error; }
       return this.getUser(id);
     },
     deleteUser(id) {

@@ -199,3 +199,4 @@ path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff
 
 .api-key-new{margin:8px 0 12px;padding:12px;border-radius:12px;background:var(--accent-soft);display:grid;gap:8px}.api-key-new p{margin:0;font-weight:600;font-size:14px}.api-key-new code{word-break:break-all;font-size:12px}.api-key-new .pill-button{justify-self:start}
 .releases-list{display:grid;gap:16px;max-height:65vh;overflow:auto}.release h3{font-size:14px;margin:0}.release a{color:var(--text)}.release ul{margin:6px 0 0;padding-left:18px;font-size:12px;line-height:1.5}
+.person-add{flex-wrap:wrap}.person-add input{flex:1 1 150px}

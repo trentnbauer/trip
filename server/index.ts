@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { crowdsec, shareConfig } from './crowdsec.ts';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
-import { TunnelManager } from './tunnel.ts';
+import { TunnelManager, allowListWith } from './tunnel.ts';
 import { GarageClient } from './garage.ts';
 import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
@@ -133,7 +133,18 @@ async function turnstileRequired(): Promise<boolean> {
   failoverCheckedAt = Date.now();
   return failoverRequired;
 }
-const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
+// People follow the Cloudflare Access allow list: added when an admin gives them an email, taken off when removed.
+// Only while the tunnel runs with a list (a blank list keeps the hostname open, and one address would lock everyone else out),
+// and not when ACCESS_EMAILS comes from the environment, which wins on restart.
+const accessFollowsPeople = (add: string, drop: string) => {
+  const allow = settings.effective().ACCESS_EMAILS || '';
+  if (!tunnel.enabled() || !allow.trim() || process.env.ACCESS_EMAILS?.trim()) return;
+  const next = allowListWith(allow, add, drop);
+  if (next === allow.split(/[\s,]+/).filter(Boolean).join('\n')) return;
+  try { settings.save({ ACCESS_EMAILS: next }); } catch (error) { console.error('Trip Cloudflare Access list:', (error as Error).message); return; }
+  void tunnel.sync(); // a Cloudflare failure shows on the tunnel page, as for any change there
+};
+const auth = new Auth({ onEmailChange: accessFollowsPeople, store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
   clientAddress: security.ipOf, onFailure: security.failure,
   onAuthenticated: (user, ip, event) => {
     try { activityLog.record({ type: event, actorId: user.id, actorName: user.name, ip,
