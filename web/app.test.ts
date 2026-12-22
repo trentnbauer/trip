@@ -425,3 +425,23 @@ test('the app stays hidden until sign-in is confirmed, so nothing shows before t
   const boot = source.slice(source.indexOf('async function boot(){'));
   assert.ok(boot.indexOf("showAuth(") < boot.indexOf("classList.remove('signed-out')"), 'shown only after the user is known');
 });
+
+test('driving mode goes dark from sunset to sunrise at the car, or when a light sensor reads dim', () => {
+  const pick = (name: string) => source.slice(source.indexOf('function ' + name + '('), source.indexOf('\n}\n', source.indexOf('function ' + name + '(')) + 2);
+  const { sunAltitude, driveDark } = new Function(pick('sunAltitude') + pick('driveDark') + 'return { sunAltitude, driveDark };')();
+  const melbourne = [-37.81, 144.96];
+  // Melbourne, 21 Dec 2026: sunrise about 05:55, sunset about 20:42 local time (UTC+11).
+  assert.ok(sunAltitude(Date.UTC(2026, 11, 21, 2), ...melbourne) > 60, 'high at 1 pm');
+  assert.ok(sunAltitude(Date.UTC(2026, 11, 21, 12), ...melbourne) < -10, 'below the horizon at 11 pm');
+  assert.ok(Math.abs(sunAltitude(Date.UTC(2026, 11, 21, 9, 42), ...melbourne) + 0.833) < 1.5, 'at the horizon around sunset');
+  // Above the Arctic Circle in December the sun never rises, which sunrise/sunset times can't say.
+  assert.ok(sunAltitude(Date.UTC(2026, 11, 21, 11), 78.2, 15.6) < 0, 'polar night is dark at noon');
+  assert.equal(driveDark('auto', 30, null, false), false);
+  assert.equal(driveDark('auto', -5, null, false), true);
+  assert.equal(driveDark('auto', 30, 3, false), true, 'tunnel by day');
+  assert.equal(driveDark('auto', 30, 30, true), true, 'stays dark until clearly bright again');
+  assert.equal(driveDark('auto', 30, 80, true), false);
+  assert.equal(driveDark('auto', null, null, false), null, 'no fix yet: leave the theme alone');
+  assert.equal(driveDark('dark', 30, 500, false), true);
+  assert.equal(driveDark('light', -20, 0, true), false);
+});
