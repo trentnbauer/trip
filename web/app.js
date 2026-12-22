@@ -796,7 +796,8 @@ function renderSettings(){
       +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><input class="set-field" data-vfield="name" aria-label="'+esc(tl('Vehicle name'))+'" value="'+esc(v.name)+'" maxlength="80" required><input class="set-field mono" data-vfield="economy" type="number" min="0.1" step="any" aria-label="'+esc(tl('Fuel economy'))+'" placeholder="—" value="'+esc(v.economy??'')+'"><select class="set-field" data-vfield="unit" aria-label="'+esc(tl('Economy unit'))+'">'+ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(v.unit===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('')+'</select><input class="set-field mono" data-vfield="rangeKm" type="number" min="1" step="any" aria-label="'+esc(tl('Range when full ({unit})',{unit:prefs.distance==='mi'?'mi':'km'}))+'" title="'+esc(tl('Range when full ({unit})',{unit:prefs.distance==='mi'?'mi':'km'}))+'" placeholder="'+esc(tl('Range'))+'" value="'+esc(v.rangeKm?Math.round(prefs.distance==='mi'?v.rangeKm/1.609344:v.rangeKm):'')+'"><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'+(v.garageId?'<span class="vehicle-source">'+esc(v.economy?tl('From Garage'):tl('From Garage, no fill-ups recorded yet'))+'</span>':'')+'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
       +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button><button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button></div>'
       +'<div class="set-grid">'+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+'</div></section>'
-    +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))+'</section>'
+    +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))
+      +row('Driving mode','Auto turns dark from sunset to sunrise where you are, and in tunnels on phones with a light sensor.',seg('driveLight',[['auto','Auto'],['light','Light'],['dark','Dark']],prefs.driveLight||'auto'))+'</section>'
     +'</div><div class="set-col">'
     +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Routes and Google Maps links skip toll roads where the routing server can')+'</section>'
     +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
@@ -1497,7 +1498,29 @@ function openGoogleMaps(){
     +'<p class="muted">'+esc(tl('To see the whole trip on one Google map, use Export › Google My Maps CSV and import it at mymaps.google.com.'))+'</p>');
 }
 // Driving mode: a compass to the next stop from your GPS, and a rough map that marks unsealed roads.
-const drive={watch:null,pos:null,heading:null,map:null,layers:null,roads:null,roadsKey:'',skipped:new Set(),wake:null,orient:null};
+const drive={watch:null,pos:null,heading:null,map:null,layers:null,roads:null,roadsKey:'',skipped:new Set(),wake:null,orient:null,light:null,lux:null,sensor:null,themeBefore:null};
+// The sun's height above the horizon in degrees, at a time (ms) and place. Same low-precision formulas as sunCrossing.
+function sunAltitude(time,lat,lon){
+  const r=Math.PI/180,d=time/864e5-10957.5,M=(357.5291+0.98560028*d)*r,e=23.4397*r;
+  const lam=M+(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M)+282.9372)*r;
+  const dec=Math.asin(Math.sin(lam)*Math.sin(e)),ra=Math.atan2(Math.cos(e)*Math.sin(lam),Math.cos(lam));
+  const H=(280.147+360.9856235*d+lon)*r-ra;
+  return Math.asin(Math.sin(lat*r)*Math.sin(dec)+Math.cos(lat*r)*Math.cos(dec)*Math.cos(H))/r;
+}
+// Dark from sunset to sunrise at the car, or while a light sensor reads dim (tunnel, heavy cloud). Dim is under 10 lux, bright again over 50.
+function driveDark(choice,altitude,lux,wasDark){
+  if(choice==='light'||choice==='dark')return choice==='dark';
+  if(altitude!==null&&altitude<-0.833)return true;
+  if(lux!==null)return lux<(wasDark?50:10);
+  return altitude===null?null:false;
+}
+function applyDriveLight(){
+  if($('drive-view').classList.contains('hidden'))return;
+  const alt=drive.pos?sunAltitude(Date.now(),drive.pos.latitude,drive.pos.longitude):null;
+  const dark=driveDark(prefs.driveLight||'auto',alt,drive.lux,drive.light==='dark');
+  if(dark===null)return;
+  drive.light=dark?'dark':'light';document.documentElement.dataset.theme=drive.light;state.theme=drive.light;
+}
 const toRad=d=>d*Math.PI/180;
 function metresBetween(a,b){const dLat=toRad(b.latitude-a.latitude),dLng=toRad(b.longitude-a.longitude),h=Math.sin(dLat/2)**2+Math.cos(toRad(a.latitude))*Math.cos(toRad(b.latitude))*Math.sin(dLng/2)**2;return 2*6371000*Math.asin(Math.sqrt(h));}
 function bearingTo(a,b){const y=Math.sin(toRad(b.longitude-a.longitude))*Math.cos(toRad(b.latitude)),x=Math.cos(toRad(a.latitude))*Math.sin(toRad(b.latitude))-Math.sin(toRad(a.latitude))*Math.cos(toRad(b.latitude))*Math.cos(toRad(b.longitude-a.longitude));return (Math.atan2(y,x)*180/Math.PI+360)%360;}
@@ -1545,13 +1568,17 @@ async function openDrive(){
   if(!state.trip){toast('Create a trip first.');return;}
   if(!navigator.geolocation){toast(tl('This browser can\'t share your location, so driving mode can\'t work here.'));return;}
   $('drive-view').classList.remove('hidden');closeTrips();
+  drive.themeBefore=document.documentElement.dataset.theme;document.documentElement.classList.add('driving');applyDriveLight();
+  drive.lightTimer=setInterval(applyDriveLight,60000);
+  // The ambient light sensor exists in only a few browsers; elsewhere the time of day decides.
+  try{if('AmbientLightSensor' in window){drive.sensor=new AmbientLightSensor({frequency:1});drive.sensor.addEventListener('reading',()=>{drive.lux=drive.sensor.illuminance;applyDriveLight();});drive.sensor.start();}}catch{drive.sensor=null;}
   // iPhone asks before sharing the compass, and only from a tap.
   try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission();}catch{}
   drive.orient=e=>{const h=typeof e.webkitCompassHeading==='number'?e.webkitCompassHeading:e.absolute&&typeof e.alpha==='number'?(360-e.alpha)%360:null;if(h!==null){drive.heading=h;turnCompass();}};
   window.addEventListener('deviceorientationabsolute',drive.orient);window.addEventListener('deviceorientation',drive.orient);
   try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
   $('drive-gps').textContent=tl('Finding you…');
-  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);renderDrive();},
+  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.L&&!drive.map){drive.map=L.map('drive-map',{zoomControl:false,attributionControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(drive.map);drive.roads=L.layerGroup().addTo(drive.map);drive.layers=L.layerGroup().addTo(drive.map);}
   setTimeout(()=>drive.map?.invalidateSize(),50);
@@ -1562,6 +1589,8 @@ function closeDrive(){
   window.removeEventListener('deviceorientationabsolute',drive.orient);window.removeEventListener('deviceorientation',drive.orient);
   drive.wake?.release?.().catch(()=>{});drive.wake=null;
   $('drive-view').classList.add('hidden');
+  clearInterval(drive.lightTimer);try{drive.sensor?.stop();}catch{}drive.sensor=null;drive.lux=null;drive.light=null;
+  document.documentElement.classList.remove('driving');if(drive.themeBefore){document.documentElement.dataset.theme=drive.themeBefore;state.theme=drive.themeBefore;}
 }
 // Where to steer: a road route from where you are (asked again when you leave it), else the planned leg, else a straight line.
 // The compass points at a spot about 1.5 km ahead along that route, so a road that heads north before turning east says north.

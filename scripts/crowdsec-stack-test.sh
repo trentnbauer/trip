@@ -19,6 +19,8 @@ for _ in $(seq 90); do
 done
 [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ] || fail "CrowdSec not healthy within 3 minutes"
 dc exec -T crowdsec test -f /var/log/trip/config/start.sh || fail "the app did not put start.sh in the shared volume"
+# start.sh adds the login in the background once the engine answers, so it can lag the health check by a few seconds.
+for _ in $(seq 30); do dc exec -T crowdsec cscli machines list 2>/dev/null | grep -q "trip " && break; sleep 2; done
 dc exec -T crowdsec cscli machines list 2>/dev/null | grep -q "trip " || fail "the stack did not create Trip's machine login"
 dc exec -T app test -s /crowdsec-logs/machine.json || fail "the app cannot read its machine login"
 echo "CrowdSec stack: start script shared, engine healthy, machine login handed to the app"
