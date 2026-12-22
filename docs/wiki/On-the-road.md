@@ -18,6 +18,8 @@ Press **▶ Start trip**. You can enter the odometer reading, which gives you th
 
 **Today's plan** lists one day's stops with the time you should reach each one. The next stop shows when to leave, a button to navigate there in Google Maps, and **Mark visited**. If you're running late, the later stops show their new times next to the planned ones.
 
+On a phone this is the **Drive** view of the trip, shown first once it's under way. **Plan** beside it shows every day.
+
 It opens the day dated today. If no day has that date, it opens the next day with stops left. See [Dates](Planning-a-trip#dates) for why that is the usual case.
 
 ## Driving mode

@@ -1,12 +1,14 @@
 # Planning a trip
 
+**On a phone** the trip sits in a sheet over the map. Drag it by its heading, or tap the heading, to make it low, half or full height. Everything else you open is a sheet too; drag it down to close it.
+
 ## Start a trip
 
 Choose **＋ New trip** from the list of trips. It needs a name and a starting place, which is your home if you saved one in [Settings](Settings). Leave the destination empty for a trip that ends where it started. The trip begins with one empty day.
 
 **✦ Plan it with AI instead** builds the whole trip from a sentence, such as "2 day road trip from home to Geelong and back". See [AI suggestions](AI-Suggestions).
 
-**Duplicate** copies the open trip with its days, stops and routes, as a new trip of your own.
+**Duplicate** copies the open trip with its days, stops and routes, as a new trip of your own. On a phone it is at the end of the list of trips.
 
 ## Days and stops
 
