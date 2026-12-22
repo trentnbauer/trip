@@ -1809,7 +1809,8 @@ async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('
 $('drive-button').addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
 $('today-button').addEventListener('click',openToday);
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
-$('drive-exit').addEventListener('click',closeDrive);$('drive-record').addEventListener('click',toggleRec);document.addEventListener('visibilitychange',()=>{if(document.hidden)flushRec();});$('drive-exit-nav').addEventListener('click',closeDrive);
+$('drive-exit').addEventListener('click',closeDrive);$('drive-record').addEventListener('click',toggleRec);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
+document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);
 $('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
 $('drive-visited').addEventListener('click',driveVisited);

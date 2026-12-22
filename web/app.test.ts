@@ -483,3 +483,15 @@ test('recording the drive thins straight roads, keeps corners, splits at a gap, 
   assert.equal(track.startedAt, '2026-12-22T01:00:03.000Z');
   assert.match(html, /id="drive-record"/);
 });
+
+test('driving mode takes the screen lock back when the app is shown again', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const line = source.split('\n').find(l => l.startsWith("document.addEventListener('visibilitychange',async()=>"))!;
+  let handler: () => Promise<void> = async () => {}, locks = 0;
+  const doc = { hidden: false, addEventListener: (_: string, f: () => Promise<void>) => { handler = f; } };
+  const drive = { watch: 1 as number | null, wake: { released: true } as { released: boolean } | null };
+  runInNewContext(line, { document: doc, drive, flushRec: () => {}, navigator: { wakeLock: { request: async () => { locks++; return { released: false }; } } } });
+  await handler(); assert.equal(locks, 1, 'a released lock is taken back');
+  await handler(); assert.equal(locks, 1, 'a held lock is left alone');
+  drive.watch = null; drive.wake = null; await handler(); assert.equal(locks, 1, 'not after driving mode closes');
+});
