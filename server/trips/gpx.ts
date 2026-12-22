@@ -23,16 +23,26 @@ function attribute(attrs: string, name: string): string | undefined {
   const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']([^"']+)["']`, 'i').exec(attrs);
   return match?.[1];
 }
+/** Every <tag> element's attributes and content. Goes through the text once, so a file full of unclosed tags can't stall the server. */
+function* elements(xml: string, tag: string): Generator<{ attrs: string; content: string }> {
+  const open = new RegExp(`<(?:[A-Za-z0-9_-]+:)?${tag}\\b([^<>]*)>`, 'gi'), close = new RegExp(`</(?:[A-Za-z0-9_-]+:)?${tag}\\s*>`, 'gi');
+  for (let start; (start = open.exec(xml));) {
+    if (start[1].endsWith('/')) { yield { attrs: start[1].slice(0, -1), content: '' }; continue; }
+    close.lastIndex = open.lastIndex;
+    const end = close.exec(xml);
+    if (!end) return;
+    yield { attrs: start[1], content: xml.slice(open.lastIndex, end.index) };
+    open.lastIndex = close.lastIndex;
+  }
+}
 function parseSegment(xml: string): GpxTrackPoint[] {
   const points: GpxTrackPoint[] = [];
-  const pointPattern = /<(?:[A-Za-z0-9_-]+:)?trkpt\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?trkpt\s*>)/gi;
-  let match: RegExpExecArray | null;
-  while ((match = pointPattern.exec(xml))) {
-    const lat = Number(attribute(match[1], 'lat')), lon = Number(attribute(match[1], 'lon'));
+  for (const { attrs, content } of elements(xml, 'trkpt')) {
+    const lat = Number(attribute(attrs, 'lat')), lon = Number(attribute(attrs, 'lon'));
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
       throw new RangeError('GPX track contains an invalid coordinate.');
     }
-    const timeMatch = /<(?:[A-Za-z0-9_-]+:)?time\b[^>]*>\s*([^<]+)\s*<\/(?:[A-Za-z0-9_-]+:)?time\s*>/i.exec(match[2] ?? '');
+    const timeMatch = /<(?:[A-Za-z0-9_-]+:)?time\b[^<>]*>([^<]+)<\/(?:[A-Za-z0-9_-]+:)?time\s*>/i.exec(content);
     let time: string | undefined;
     if (timeMatch) {
       time = timeMatch[1].trim();
@@ -57,11 +67,9 @@ export function gpxSegments(input: Uint8Array | string): GpxTrackPoint[][] {
   const xml = typeof input === 'string' ? input : Buffer.from(input).toString('utf8');
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new TypeError('GPX document types and entities are not supported.');
   if (!/<(?:[A-Za-z0-9_-]+:)?gpx\b/i.test(xml)) throw new TypeError('File is not a GPX document.');
-  const segmentPattern = /<(?:[A-Za-z0-9_-]+:)?trkseg\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?trkseg\s*>/gi;
   const segments: GpxTrackPoint[][] = [];
-  let segment: RegExpExecArray | null;
-  while ((segment = segmentPattern.exec(xml))) {
-    const points = parseSegment(segment[1]);
+  for (const { content } of elements(xml, 'trkseg')) {
+    const points = parseSegment(content);
     if (points.length) segments.push(points);
   }
   if (!segments.length) {

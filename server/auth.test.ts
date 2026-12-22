@@ -378,3 +378,49 @@ test('API keys: made once, read or write scope, only on /api/v1, and removable',
     assert.equal((await keyCall('/api/v1/trips', read.secret)).status, 401);
   } finally { done(); }
 });
+
+test('a new setup code ends the old password and API keys', async () => {
+  const { call, base, done } = await setup();
+  try {
+    const admin = (await call('/api/auth/setup', { body: { name: 'admin@example.com', newPassword: 'one'.repeat(5) } })).cookie!;
+    const added = await call('/api/admin/users', { body: { email: 'bob@example.com' }, cookie: admin });
+    const bob = { name: 'bob@example.com', password: 'two'.repeat(5) };
+    const { cookie } = await call('/api/auth/claim', { body: { name: bob.name, setupCode: added.body.setupCode, newPassword: bob.password } });
+    const { secret } = (await call('/api/me/api-keys', { body: { name: 'Script', scope: 'write' }, cookie })).body;
+    const keyed = async () => (await fetch(base + '/api/v1/trips', { headers: { authorization: 'Bearer ' + secret } })).status;
+    assert.equal(await keyed(), 200);
+    const reset = await call(`/api/admin/users/${added.body.user.id}`, { method: 'PATCH', body: { newSetupCode: true }, cookie: admin });
+    assert.equal((await call('/api/auth/login', { body: bob })).status, 401);
+    assert.equal(await keyed(), 401);
+    assert.equal((await call('/api/auth/claim', { body: { name: bob.name, setupCode: reset.body.setupCode, newPassword: 'new'.repeat(5) } })).status, 200);
+  } finally { done(); }
+});
+
+test('signing in finds the person whose email it is now, not whose it was', async () => {
+  const { call, done } = await setup();
+  try {
+    const admin = (await call('/api/auth/setup', { body: { name: 'old@example.com', newPassword: 'one'.repeat(5) } })).cookie!;
+    assert.equal((await call('/api/me/profile', { method: 'PATCH', body: { email: 'new@example.com' }, cookie: admin })).status, 200);
+    const added = await call('/api/admin/users', { body: { email: 'temp@example.com' }, cookie: admin });
+    await call(`/api/admin/users/${added.body.user.id}`, { method: 'PATCH', body: { email: 'old@example.com' }, cookie: admin });
+    const claimed = await call('/api/auth/claim', { body: { name: 'old@example.com', setupCode: added.body.setupCode, newPassword: 'two'.repeat(5) } });
+    assert.equal(claimed.body.user?.id, added.body.user.id);
+    assert.equal((await call('/api/auth/password', { body: { name: 'x', currentPassword: 'one'.repeat(5), newPassword: 'six'.repeat(5) }, cookie: admin })).status, 200);
+  } finally { done(); }
+});
+
+test('the cookie is Secure through Trip\'s own tunnel, and not on a plain visit that only claims HTTPS', async () => {
+  const { base, done } = await setup();
+  try {
+    const body = { name: 'admin@example.com', password: 'one'.repeat(5), newPassword: 'one'.repeat(5) };
+    const post = async (path: string, headers = {}) => (await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https', ...headers }, body: JSON.stringify(body) })).headers.get('set-cookie');
+    assert.doesNotMatch((await post('/api/auth/setup'))!, /Secure/);
+    assert.match((await post('/api/auth/login', { 'cf-connecting-ip': '203.0.113.5' }))!, /Secure/);
+  } finally { done(); }
+});
+
+test('a badly encoded address is a 400, not a server error', async () => {
+  const { base, done } = await setup({ disabled: true });
+  try { for (const path of ['/api/admin/users/%', '/api/trips/%zz']) assert.equal((await fetch(base + path)).status, 400); }
+  finally { done(); }
+});

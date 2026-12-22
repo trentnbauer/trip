@@ -575,3 +575,7 @@ test('the phone layout switches at the same width in the script and the styleshe
   assert.match(html, /href="\/phone\.css"/);
   assert.match(source, /cache\.addAll\(\[[^\]]*'\/phone\.css'/);
 });
+
+test('Leaflet tooltips, which are HTML, only get escaped names', () => {
+  for (const [call] of source.matchAll(/\.bindTooltip\(.{0,12}/g)) assert.match(call, /bindTooltip\(esc\(/);
+});

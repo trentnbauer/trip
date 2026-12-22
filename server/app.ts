@@ -157,10 +157,16 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     }
     if (!admin && ip && options.securitySignals && options.security.signal) {
       res.once('finish', () => {
-        const events = options.securitySignals?.observe({ ip, method: req.method || 'GET', path, statusCode: res.statusCode }) ?? [];
+        const events = options.securitySignals?.observe({ ip, method: req.method || 'GET', path, statusCode: res.statusCode,
+          signedIn: !!options.auth && !options.auth.disabled && !!options.auth.userFor(req) }) ?? [];
         for (const event of events) options.security?.signal?.(ip, event);
       });
     }
+  }
+  try { decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname); }
+  catch {
+    res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address isn’t valid.') }));
+    return;
   }
   if (req.method === 'GET' || req.method === 'HEAD') {
     const assets: Record<string, { file: string; type: string }> = {
@@ -196,7 +202,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleSecurityAdminApi(req, res, options.securityAdmin, (request, event) => logActivity(request, {
     type: event.type, summary: event.type === 'ban_added' ? 'Added IP ban for ' + (event.targetIp ?? 'unknown address') : 'Removed IP ban ' + (event.decisionId ?? ''),
     metadata: { targetIp: event.targetIp, duration: event.duration, decisionId: event.decisionId },
-  }))) return;
+  }), options.security?.ipOf(req))) return;
   if (await handleTunnelAdminApi(req, res, options.tunnelAdmin, (request, keys) => logActivity(request, {
     type: 'settings_changed', summary: 'Updated tunnel settings: ' + keys.join(', '), metadata: { keys },
   }))) return;

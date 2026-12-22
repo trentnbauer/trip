@@ -47,3 +47,11 @@ test('activity API requires an administrator and validates the limit', async t =
   assert.equal((await response.json() as { events: unknown[] }).events.length, 1);
   assert.equal((await fetch(base + '/api/admin/activity?limit=101')).status, 400);
 });
+
+test('cuts a summary that is too long instead of losing the event', () => {
+  const store = openActivityLogStore(':memory:');
+  try {
+    store.record({ type: 'settings_changed', summary: 'Updated settings: ' + 'KEY, '.repeat(100) });
+    assert.equal(store.list()[0].summary.length, 240);
+  } finally { store.close(); }
+});

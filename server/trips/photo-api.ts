@@ -142,7 +142,7 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
     send(res, 405, { error: tl('Method not allowed.') });
   } catch (error) {
     const status = error instanceof RangeError ? 413 : error instanceof TypeError ? 400 : 500;
-    send(res, status, { error: error instanceof Error ? error.message : tl('Photo upload failed.') });
+    send(res, status, { error: status < 500 && error instanceof Error ? error.message : tl('Photo upload failed.') });
   }
   return true;
 }
