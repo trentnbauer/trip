@@ -56,12 +56,9 @@ const interestSelectors: Record<string, Selector[]> = {
   wildlife: [{ key: 'leisure', value: 'bird_hide' }, { key: 'natural' }],
 };
 
+/** Escapes text for a regex inside a quoted Overpass string, in one pass: a regex backslash is written twice there. */
 function escapeRegex(value: string): string {
-  return value
-    .replace(/[.*+?^$()|[\]\\]/g, '\\$&')
-    .replace(/[{}]/g, '\\$&')
-    .replace(/\\/g, '\\\\')
-    .replace(/"/g, '\\"');
+  return value.replace(/["\\.*+?^$()|[\]{}]/g, char => char === '"' ? '\\"' : char === '\\' ? '\\\\\\\\' : '\\\\' + char);
 }
 
 function buildQuery(input: PlacesSearch, limit: number): string {

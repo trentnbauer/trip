@@ -33,7 +33,8 @@ function keys(): string[] {
 }
 /** The fixed words in web/index.html's body: text between tags and placeholder, aria-label and title attributes. web/app.js passes the same through tl() at start. */
 function pageTexts(html: string): string[] {
-  const body = (html.split(/<body[^>]*>/)[1] ?? '').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, '');
+  const without = (s: string, open: string, close: string) => s.split(open).map((part, i) => i ? part.split(close).slice(1).join(close) : part).join('');
+  const body = [['<!--', '-->'], ['<script', '</script>'], ['<style', '</style>']].reduce((s, [open, close]) => without(s, open, close), html.split(/<body[^>]*>/)[1] ?? '');
   const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0' } as Record<string, string>)[e]);
   const out = [...body.matchAll(/>([^<]+)</g)].map((m) => decode(m[1]).trim())
     .concat([...body.matchAll(/\b(?:placeholder|aria-label|title)="([^"]*)"/g)].map((m) => decode(m[1]).trim()));
@@ -51,7 +52,7 @@ test('the catalogue lists every text in the code', () => {
 });
 
 test('the page\'s fixed words and the label tables reach the catalogue', () => {
-  const html = '<html><head><title>x</title></head><body><button aria-label="Close panel">✕</button> <p title="A hint">Plan your <b>trip</b> &amp; go</p><script>"No"</script><input placeholder="Search…"></body>';
+  const html = '<html><head><title>x</title></head><body><button aria-label="Close panel">✕</button> <p title="A hint">Plan your <b>trip</b> &amp; go</p><script>"No"</script><!-- <b>No</b> --><style>p{}</style><input placeholder="Search…"></body>';
   assert.deepEqual(pageTexts(html).sort(), ['A hint', 'Close panel', 'Plan your', 'Search…', 'trip', '& go'].sort());
   const en = JSON.parse(readFileSync(join(root, 'lib/locales/en.json'), 'utf8'));
   for (const k of ['Find a stop in this trip…', 'Zoom in', 'Scenic lookout', 'Maps & places', 'Not dated yet', 'Odometer now (optional)']) assert.ok(k in en, k);

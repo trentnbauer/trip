@@ -124,6 +124,8 @@ test('maps restaurant candidates to the requested meal category and escapes name
   });
   assert.equal(result.data[0].category, 'dinner');
   assert.equal(query.includes('Dinner");out;'), false);
+  await provider.search({ query: 'a.b\\c{2}"', near: { latitude: 1, longitude: 2 }, categories: ['dinner'] });
+  assert.ok(query.includes(String.raw`["name"~"a\\.b\\\\c\\{2\\}\"",i]`), query);
 });
 
 test('caches places results and refreshes them after the configured TTL', async () => {
