@@ -15,6 +15,7 @@ export interface CostInput { dayId?: string; category: CostCategory; amount: num
 export interface TripCostStore {
   list(tripId: string): TripCost[];
   create(tripId: string, input: CostInput): TripCost;
+  update(tripId: string, costId: string, input: CostInput): TripCost | undefined;
   delete(tripId: string, costId: string): boolean;
   markSent(tripId: string, costId: string, garageCarId: string): void;
   close(): void;
@@ -45,6 +46,7 @@ export function openTripCostStore(databasePath: string): TripCostStore {
   const get = db.prepare('SELECT * FROM trip_costs WHERE trip_id = ? AND id = ?');
   const list = db.prepare('SELECT * FROM trip_costs WHERE trip_id = ? ORDER BY created_at, id');
   const insert = db.prepare('INSERT INTO trip_costs (id, trip_id, day_id, category, amount, note, created_at, fill_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const update = db.prepare('UPDATE trip_costs SET day_id = ?, category = ?, amount = ?, note = ?, fill_json = ? WHERE trip_id = ? AND id = ?');
   const sent = db.prepare('UPDATE trip_costs SET garage_car_id = ? WHERE trip_id = ? AND id = ?');
   const remove = db.prepare('DELETE FROM trip_costs WHERE trip_id = ? AND id = ?');
   return {
@@ -53,6 +55,12 @@ export function openTripCostStore(databasePath: string): TripCostStore {
       const id = randomUUID();
       insert.run(id, tripId, input.dayId ?? null, input.category, input.amount, input.note ?? null, new Date().toISOString(), input.fillUp ? JSON.stringify(input.fillUp) : null);
       return fromRow(get.get(tripId, id) as CostRow);
+    },
+    // garage_car_id stays: a fill-up already in Garage must not be sent there twice.
+    update(tripId, costId, input) {
+      update.run(input.dayId ?? null, input.category, input.amount, input.note ?? null, input.fillUp ? JSON.stringify(input.fillUp) : null, tripId, costId);
+      const row = get.get(tripId, costId) as CostRow | undefined;
+      return row && fromRow(row);
     },
     delete(tripId, costId) { return remove.run(tripId, costId).changes > 0; },
     markSent(tripId, costId, garageCarId) { sent.run(garageCarId, tripId, costId); },
@@ -89,7 +97,7 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
 }
 
-/** GET and POST /api/trips/:id/costs, DELETE /api/trips/:id/costs/:costId. Runs after sign-in and the trip access check. */
+/** GET and POST /api/trips/:id/costs, PUT and DELETE /api/trips/:id/costs/:costId. Runs after sign-in and the trip access check. */
 export async function handleTripCostApi(req: IncomingMessage, res: ServerResponse, costs?: TripCostStore, trips?: TripStore): Promise<boolean> {
   const match = /^\/api\/trips\/([^/]+)\/costs(?:\/([^/]+))?$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
   if (!match) return false;
@@ -99,14 +107,17 @@ export async function handleTripCostApi(req: IncomingMessage, res: ServerRespons
   catch { send(res, 400, { error: tl('Invalid cost address.') }); return true; }
   if (!trips.get(tripId)) { send(res, 404, { error: tl('Trip not found.') }); return true; }
   if (!costId && req.method === 'GET') { send(res, 200, costs.list(tripId)); return true; }
-  if (!costId && req.method === 'POST') {
+  if (costId ? req.method === 'PUT' : req.method === 'POST') {
     let text = '';
     for await (const chunk of req) { text += chunk; if (text.length > 4096) { send(res, 413, { error: tl('Request is too large.') }); return true; } }
     let input: CostInput;
     try { input = parseCostInput(JSON.parse(text)); }
     catch (error) { send(res, 400, { error: error instanceof SyntaxError ? tl('Request must contain valid JSON.') : (error as Error).message }); return true; }
     if (input.dayId && !trips.getDay(tripId, input.dayId)) { send(res, 400, { error: tl('Choose a day of this trip.') }); return true; }
-    send(res, 201, costs.create(tripId, input)); return true;
+    if (!costId) { send(res, 201, costs.create(tripId, input)); return true; }
+    const changed = costs.update(tripId, costId, input);
+    if (changed) send(res, 200, changed); else send(res, 404, { error: tl('Cost not found.') });
+    return true;
   }
   if (costId && req.method === 'DELETE') {
     if (!costs.delete(tripId, costId)) { send(res, 404, { error: tl('Cost not found.') }); return true; }

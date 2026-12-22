@@ -42,6 +42,16 @@ test('adds, lists and removes a trip cost over HTTP, only on days of that trip',
   assert.equal((await post({ category: 'food', amount: 1, note: 'x'.repeat(5000) })).status, 413);
   assert.equal(((await (await fetch(url)).json()) as unknown[]).length, 1);
   assert.equal(((await (await fetch(url.replace(trip.id, other.id))).json()) as unknown[]).length, 0, 'costs stay on their own trip');
+  const put = (body: unknown, at = url) => fetch(at + '/' + cost.id, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const fillUp = { date: '2027-01-10', odometer: 1000, volume: 40, units: 'km:L', full: true };
+  assert.deepEqual(await (await put({ category: 'fuel', amount: 90, fillUp })).json(), costs.list(trip.id)[0]);
+  assert.deepEqual([costs.list(trip.id)[0].amount, costs.list(trip.id)[0].note, costs.list(trip.id)[0].dayId], [90, undefined, undefined], 'an edit replaces every field');
+  costs.markSent(trip.id, cost.id, 'car-1');
+  assert.equal((await put({ category: 'fuel', amount: 95, dayId: day.id, fillUp })).status, 200);
+  assert.equal(costs.list(trip.id)[0].garageCarId, 'car-1', 'a fill-up already in Garage is not sent twice after an edit');
+  assert.equal((await put({ category: 'fuel', amount: -1 })).status, 400);
+  assert.equal((await put({ category: 'food', amount: 1, dayId: otherDay.id })).status, 400);
+  assert.equal((await put({ category: 'food', amount: 1 }, url.replace(trip.id, other.id))).status, 404, 'not editable through another trip');
   assert.equal((await fetch(url.replace(trip.id, other.id) + '/' + cost.id, { method: 'DELETE' })).status, 404, 'not removable through another trip');
   assert.equal((await fetch(url + '/' + cost.id, { method: 'DELETE' })).status, 200);
   assert.equal((await fetch(url + '/' + cost.id, { method: 'DELETE' })).status, 404);

@@ -23,7 +23,7 @@ import { garageCarFuel } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
 import { SecuritySignals } from './security-signals.ts';
 import { rateLimiter } from './rate-limit.ts';
-import { parseBackupSchedulerConfig, runBackupScheduler } from './trips/backup-scheduler.ts';
+import { parseBackupSchedulerConfig, runBackupScheduler, type BackupSchedulerConfig } from './trips/backup-scheduler.ts';
 import { createBackupAdminService } from './backup-admin.ts';
 import { openActivityLogStore } from './activity-log.ts';
 
@@ -39,13 +39,12 @@ const photoStore = openTripPhotoStore(databasePath);
 const trackStore = openTripTrackStore(databasePath);
 const garageVehicleStore = openTripGarageVehicleStore(databasePath);
 const settings = new SettingsService(tripStore, process.env, createSecretBox());
-const backupConfig = parseBackupSchedulerConfig([
+const backupConfig: BackupSchedulerConfig = { ...parseBackupSchedulerConfig([
   '--interval-hours=' + (settings.effective().BACKUP_INTERVAL_HOURS || '24'),
   '--retention-days=' + (settings.effective().BACKUP_RETENTION_DAYS || '30'),
   '--run-on-start=' + (settings.effective().BACKUP_RUN_ON_START || 'true'),
-], process.env);
-const backupAdmin = createBackupAdminService({ databasePath, backupDirectory: backupConfig.backupDirectory,
-  intervalHours: backupConfig.intervalHours, retentionDays: backupConfig.retentionDays });
+], process.env), databasePath, enabled: () => !envBool(settings.effective().BACKUP_DISABLE) };
+const backupAdmin = createBackupAdminService(backupConfig);
 // Scheduled backups run in the app itself; each cycle catches its own errors.
 void runBackupScheduler(backupConfig, backupPath => activityLog.record({ type: 'scheduled_backup_created', actorName: 'System',
   summary: 'Scheduled backup created', metadata: { name: basename(backupPath), source: 'scheduled' } }));
