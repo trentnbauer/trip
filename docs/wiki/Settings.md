@@ -1,6 +1,6 @@
 # Settings
 
-Open **⚙ Settings**. Changes save as you make them. Your account and API keys are kept on the server; **everything else is kept in this browser only**, so another browser or device starts from the defaults.
+Open **Settings** (the sliders icon in the top bar). Changes save as you make them. Your account and API keys are kept on the server; **everything else is kept in this browser only**, so another browser or device starts from the defaults.
 
 | Setting | What it changes |
 |---|---|
@@ -14,7 +14,7 @@ Open **⚙ Settings**. Changes save as you make them. Your account and API keys 
 | Day starts, default visit, photography stop | The starting values in **Ask AI for ideas**. *Day starts* also sets the times in [Today's plan](On-the-road). |
 | Max driving per day, prefer sealed roads, meal windows | The preferences given to **new** trips. Existing trips keep theirs; change them in **Trip settings** before the trip starts. |
 | Avoid tolls | Whether routes, and links to Google Maps, skip toll roads where the routing server can. A leg that still uses one says so. |
-| Theme | Dark, Light or System (follows the device). The ◐ button switches between dark and light. |
+| Theme | Dark, Light or System (follows the device). The half-circle button switches between dark and light. |
 | Driving mode | Auto turns dark from sunset to sunrise where you are. Or always Light or Dark. |
 | Accent colour | Buttons, highlights and the selected day. |
 

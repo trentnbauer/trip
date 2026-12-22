@@ -1,6 +1,6 @@
 # Photos
 
-Open **Journal › 📷 Photos** and choose **＋ Add photos**. Trip takes JPEG, PNG and WebP, up to 20 MB each. HEIC isn't supported, so set an iPhone to share or save as JPEG. A trip can hold 2,000 photos, and the server 20 GiB in all.
+Open **Journal › Photos** and choose **＋ Add photos**. Trip takes JPEG, PNG and WebP, up to 20 MB each. HEIC isn't supported, so set an iPhone to share or save as JPEG. A trip can hold 2,000 photos, and the server 20 GiB in all.
 
 ## Where photos go on the map
 

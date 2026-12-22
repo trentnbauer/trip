@@ -579,3 +579,22 @@ test('the phone layout switches at the same width in the script and the styleshe
 test('Leaflet tooltips, which are HTML, only get escaped names', () => {
   for (const [call] of source.matchAll(/\.bindTooltip\(.{0,12}/g)) assert.match(call, /bindTooltip\(esc\(/);
 });
+
+test('screens use the size and corner tokens from DESIGN.md, not one-off numbers', () => {
+  const own = /\.drive-|\.photo-|\.map-pin|\.compass|\.alt-swatch|leaflet/; // driving mode and map pins keep their own sizes
+  for (const file of ['./styles.css', './phone.css', './src/admin-panels.css']) {
+    const css = readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const strays = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selector, body]) => !own.test(selector!) && /(?:font-size|font|border-radius):[^;]*?\b(?!0px|16px)\d+px/.test(body!.replace(/^.*--text-xs:.*$/s, '')))
+      .map(([, selector]) => selector!.trim());
+    assert.deepEqual(strays, [], file);
+    assert.doesNotMatch(css, /font:[^;}]*px inherit/, 'browsers drop a font shorthand that ends in inherit');
+  }
+});
+
+test('every icon a screen draws is in the icon set', () => {
+  const have = new Set([...html.matchAll(/<symbol id="i-([a-z]+)"/g)].map(m => m[1]));
+  const used = [...html.matchAll(/href="#i-([a-z]+)"/g), ...source.matchAll(/\bicon\('([a-z]+)'\)/g)].map(m => m[1]);
+  assert.ok(used.length > 10);
+  assert.deepEqual(used.filter(name => !have.has(name)), []);
+});
