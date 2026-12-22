@@ -28,6 +28,7 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 
 - The public Nominatim and Overpass servers are free for light use: about one request a second, with a real contact in *Identify this app*. Read their usage policies, or run your own for heavy use.
 - `compose.yaml` already sets Routing to its own OSRM container, so that card shows locked. That container downloads the roads for `OSRM_REGION` (Australia by default) on first start, which can take a while. Its **Test** can show *Answering (HTTP 400)*, which is normal: the address works, it just has no route to give for a test.
+- Saving *Identify this app* fills in the public servers above for any card that is empty and not set by the environment. To run your own instead, see [Self-hosting maps](Self-hosting-maps), which also lists the disk space each needs.
 - When everything works, export the env file (**Env file** section) so these settings can be restored. See [Environment variables](Environment-variables).
 
 ## Filling in AI ideas
