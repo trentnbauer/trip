@@ -802,3 +802,18 @@ test('places the AI knows itself are looked up on the map before they can be use
   assert.ok(draft.suggestion.days[0].placeIds.includes('geocoded:way:7'));
   assert.ok(draft.suggestion.warnings.some(warning => warning.includes('Far Away, Made Up')), 'the ones not found are named');
 });
+
+test('restaurants still come when the places service cannot count a town’s places to eat', async t => {
+  const searches: Array<boolean | undefined> = [];
+  const { origin, tripId } = await startSuggestionApi(t, {
+    requiredStops: [],
+    places: { search: async input => {
+      searches.push(input.foodTowns);
+      if (input.foodTowns) throw new Error('Query timed out');
+      return { data: [place('osm:node:1', 'Scenic View')], metadata: providerMetadata };
+    } },
+  });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(response.status, 200);
+  assert.ok(searches.includes(true) && searches.includes(undefined));
+});

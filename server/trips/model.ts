@@ -35,6 +35,8 @@ export interface TripDay {
 export interface Place {
   id: string; name: string; category: StopCategory; location: Location;
   description?: string; address?: string; website?: string; openingHours?: string[];
+  /** Set on a town offered for a meal: how many places to eat it has. */
+  eateries?: number;
   source: { provider: string; providerPlaceId?: string; verifiedAt?: string };
 }
 /** What a provider said about a stop's place when it was chosen, kept so the stop shows where each detail came from. */

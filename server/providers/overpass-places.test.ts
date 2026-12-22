@@ -214,3 +214,25 @@ test('runs at most two queries at a time, and takes a query the server gave up o
   assert.equal(most, 2);
   assert.ok(results.every(r => r.status === 'rejected' && /Query timed out/.test(String(r.reason))), 'an empty answer would warn of a stretch with no fuel');
 });
+
+test('towns with a choice of places to eat are given first, on top of the limit', async () => {
+  let query = '';
+  const node = (id: number, tags: Record<string, unknown>) => ({ type: 'node', id, lat: -37.3, lon: 144.1, tags });
+  const count = (total: string) => ({ type: 'count', id: 0, tags: { nodes: total, ways: '0', relations: '0', total } });
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      query = new URLSearchParams(String(init?.body)).get('data')!;
+      return new Response(JSON.stringify({ elements: [
+        node(1, { name: 'One Restaurant', amenity: 'restaurant' }),
+        node(2, { name: 'Trentham', place: 'village' }), count('4'), node(3, { name: 'Tiny', place: 'village', historic: 'yes' }), count('1'), node(4, { name: 'Daylesford', place: 'town' }), count('23'),
+      ] }));
+    } },
+  });
+  const search = { query: '', near: { latitude: -37.3, longitude: 144.1 }, categories: ['lunch' as const], limit: 1 };
+  const { data } = await provider.search({ ...search, foodTowns: true });
+  assert.deepEqual(data.map(place => [place.name, place.category, place.eateries]), [['Daylesford', 'lunch', 23], ['Trentham', 'lunch', 4], ['One Restaurant', 'lunch', undefined]]);
+  assert.match(query, /foreach\.towns->\.town\(/);
+  await provider.search(search);
+  assert.doesNotMatch(query, /foreach/, 'only asked for when planning meals');
+});

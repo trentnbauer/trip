@@ -123,7 +123,7 @@ function addCandidate(candidates: Map<string, AiStopCandidate>, place: Place): v
 }
 function requiredCandidate(candidates: Map<string, AiStopCandidate>, required: string): AiStopCandidate | undefined {
   const normalized = required.trim().toLocaleLowerCase();
-  return [...candidates.values()].find(candidate =>
+  return [...candidates.values()].filter(candidate => !candidate.place.eateries).find(candidate =>
     candidate.placeId.toLocaleLowerCase() === normalized || candidate.place.name.trim().toLocaleLowerCase() === normalized);
 }
 
@@ -558,7 +558,12 @@ export async function handleItinerarySuggestionApi(
     const found = await Promise.all(searchCenters.map(async ({ area, ...near }) => {
       try {
         // As many as the service gives, so that spreadKinds has more than a town's restaurants to choose from.
-        const response = await places.search({ query: '', near, radiusMetres, interests: trip.preferences.interests, categories: [...searchCategories], limit: 50 });
+        const search = { query: '', near, radiusMetres, interests: trip.preferences.interests, categories: [...searchCategories], limit: 50 };
+        // Counting each town's places to eat is slower, so a server that can't do it still gives single restaurants.
+        const response = addMeals ? await places.search({ ...search, foodTowns: true }).catch(error => {
+          logProviderFailure('AI ideas, towns to eat in', error);
+          return places.search(search);
+        }) : await places.search(search);
         if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
         return { area, response: response as ProviderResponse<Place[]> };
       } catch (error) {
@@ -575,7 +580,9 @@ export async function handleItinerarySuggestionApi(
       const eligible = item.response.data.filter(place => isValidPlace(place) && !excluded(place, exclusions) && !candidates.has(place.id))
         // Somewhere new first, so that places already visited are the ones left off a full list.
         .sort((a, b) => Number(!!earlierVisit(a)) - Number(!!earlierVisit(b)));
-      for (const place of spreadKinds(eligible, perCenterLimit)) candidates.set(place.id, { placeId: place.id, place, ...(item.area ? { area: item.area } : {}) });
+      // A few towns to eat in come on top, since they are what a meal is planned in first.
+      const towns = eligible.filter(place => place.eateries).slice(0, 4);
+      for (const place of [...towns, ...spreadKinds(eligible.filter(place => !place.eateries), perCenterLimit)]) candidates.set(place.id, { placeId: place.id, place, ...(item.area ? { area: item.area } : {}) });
     }
 
     const { places: known, notFound } = await ownPlaces;
@@ -585,7 +592,7 @@ export async function handleItinerarySuggestionApi(
       const sameName = (name: string) => name.trim().toLocaleLowerCase() === place.name.toLocaleLowerCase();
       if (savedStops.some(stop => near(stop.location) < 100 || (sameName(stop.name) && near(stop.location) < 2000))) continue;
       // The places service's own record is kept when it has the place too, since it may have opening hours.
-      const listed = candidates.get(place.id) ?? [...candidates.values()].find(item => sameName(item.place.name) && near(item.place.location) < 2000);
+      const listed = candidates.get(place.id) ?? [...candidates.values()].find(item => !item.place.eateries && sameName(item.place.name) && near(item.place.location) < 2000);
       if (listed) { candidates.set(listed.placeId, { ...listed, yourIdea: true }); continue; }
       const area = searchCenters.reduce((best, center) => near({ label: '', ...center }) < near({ label: '', ...best }) ? center : best).area;
       candidates.set(place.id, { placeId: place.id, place, ...(area ? { area } : {}), yourIdea: true });

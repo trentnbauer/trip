@@ -1,5 +1,6 @@
 import type { AiItineraryRequest, AiItinerarySuggestion, AiStopCandidate } from '../providers/contracts.ts';
 import type { Location, Place, StopCategory, Trip, TripDay } from './model.ts';
+import { tl } from '../../lib/i18n.ts';
 import { straightLineMetres } from './route-refresh.ts';
 import type { SuggestionRouteVerification } from './route-verification.ts';
 
@@ -162,10 +163,15 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
       const opens = minutesOf(window.start), closes = minutesOf(window.end);
       const visits = withNight(order).reduce((sum, place) => sum + options.visitMinutes(place), 0);
       if (start >= closes || start + drive(withNight(order)) * pace + visits <= opens) continue;
-      const place = placeMeal(mealPicks.get(dayNumber) ?? []) ?? placeMeal([...candidates.values()].map(candidate => candidate.place).filter(place => isMeal(place) && !used.has(place.id)));
+      // A town with a choice of places to eat comes before any one restaurant, even one the AI chose.
+      const chosen = mealPicks.get(dayNumber) ?? [];
+      const others = [...candidates.values()].map(candidate => candidate.place).filter(place => isMeal(place) && !used.has(place.id));
+      const town = (item: Place) => !!item.eateries, restaurant = (item: Place) => !item.eateries;
+      const place = placeMeal(chosen.filter(town)) ?? placeMeal(others.filter(town)) ?? placeMeal(chosen.filter(restaurant)) ?? placeMeal(others.filter(restaurant));
       if (!place) continue;
       mealsTaken.add(place.id);
-      const planned = { ...place, category: meal };
+      const at = { town: place.location.label };
+      const planned = { ...place, category: meal, ...(place.eateries ? { name: meal === 'lunch' ? tl('Lunch in {town}', at) : tl('Dinner in {town}', at) } : {}) };
       candidates.set(place.id, { ...candidates.get(place.id)!, place: planned });
       order = order.map(item => item.id === place.id ? planned : item);
 

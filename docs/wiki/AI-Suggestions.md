@@ -12,7 +12,9 @@ Places you marked visited on another trip are suggested less often. They can sti
 
 The AI suggests places it knows itself as well as places the map lists nearby. Each one it names is looked up on the map first, so this needs location search too. Ones that can't be found are named in the draft's notes and not used.
 
-Trip then turns the choice into a day you could do: a sensible driving order, one lunch and one dinner at mealtimes, and an end by the end of your dinner time where it can. Stops that don't fit are left out and named in the notes. Each day begins at the start time shown beside it in the trip, or at the time in your request, such as "leaving at 7".
+Trip then turns the choice into a day you could do: a sensible driving order, one lunch and one dinner at mealtimes, and an end by the end of your dinner time where it can. Stops that don't fit are left out and named in the notes. Meals are planned in a town with at least three places to eat, such as **Lunch in Daylesford**, so you can choose where to eat when you get there. A single restaurant is used only when the day passes no such town at mealtime.
+
+Each day begins at the start time shown beside it in the trip, or at the time in your request, such as "leaving at 7".
 
 You always see a **draft** first, with times, driving and any warnings. Press **Remove** on a new stop to take it out; the times and driving are worked out again. Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
 
@@ -80,7 +82,7 @@ The body is optional: `{ "prompt": "plan my lunch and dinner for each day", "nea
 Models choose good places but are poor at order, clock and distance, so `fitDays()` settles those after the model answers:
 
 - Stops go in a short driving order. The model's own order stands when it is no more than about 10% longer.
-- A day has at most one lunch and one dinner, each reached within its window and at most 25 minutes out of the way.
+- A day has at most one lunch and one dinner, each reached within its window and at most 25 minutes out of the way. Towns come before single restaurants, even one the model chose. A town is a candidate with `eateries`: how many restaurants, cafés, pubs and fast food places OpenStreetMap has within 1.5 km of its centre, three or more. If the places service can't count them, restaurants are used.
 - A different way back uses stops found along one way before the destination and along the other way after it.
 - If the model gives none of the kinds asked for, the nearest suitable candidates are added, the model's own ideas first.
 - Stops are left out until driving is within the daily maximum and the day ends by the end of the dinner window. When the saved and named stops alone are already longer, new stops may add up to an hour of driving and two hours in all.

@@ -38,6 +38,8 @@ export interface PlacesSearch {
   categories?: StopCategory[];
   interests?: TripInterest[];
   limit?: number;
+  /** Also give towns with several places to eat, as lunch places with `eateries` set, on top of the limit. */
+  foodTowns?: boolean;
 }
 
 export interface BoundingBox { south: number; west: number; north: number; east: number }
