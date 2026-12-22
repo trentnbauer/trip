@@ -169,6 +169,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
       '/app.js': { file: '../web/app.js', type: 'text/javascript; charset=utf-8' },
       '/polyline.js': { file: '../web/polyline.js', type: 'text/javascript; charset=utf-8' },
       '/styles.css': { file: '../web/styles.css', type: 'text/css; charset=utf-8' },
+      '/phone.css': { file: '../web/phone.css', type: 'text/css; charset=utf-8' },
       '/admin-panels.js': { file: '../web/src/admin-panels.js', type: 'text/javascript; charset=utf-8' },
       '/admin-panels.css': { file: '../web/src/admin-panels.css', type: 'text/css; charset=utf-8' },
       '/sw.js': { file: '../web/sw.js', type: 'text/javascript; charset=utf-8' },

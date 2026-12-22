@@ -556,3 +556,22 @@ test('the left panel plans and drives the trip, and the right toolbar keeps the 
   assert.match(source, /startRec\(\);renderRec\(\);/);
   assert.doesNotMatch(source, /drive-record'\)\.addEventListener/);
 });
+
+test('a dragged phone sheet rests at the nearest stop, and a flick carries it to the next one', () => {
+  const start = source.indexOf('function nearestSnap(');
+  const nearestSnap = new Function(source.slice(start, source.indexOf('\n}\n', start) + 2) + 'return nearestSnap;')();
+  const stops = { peek: 120, half: 420, full: 780 };
+  assert.equal(nearestSnap(400, 0, stops), 'half');
+  assert.equal(nearestSnap(700, 0, stops), 'full');
+  assert.equal(nearestSnap(60, 0, stops), 'peek');
+  assert.equal(nearestSnap(450, 2, stops), 'full', 'flicked up');
+  assert.equal(nearestSnap(390, -2, stops), 'peek', 'flicked down');
+});
+
+test('the phone layout switches at the same width in the script and the stylesheet, and is kept offline', () => {
+  const css = readFileSync(new URL('./phone.css', import.meta.url), 'utf8');
+  const width = source.match(/const phone=matchMedia\('\((max-width:\d+px)\)'\)/)?.[1];
+  assert.ok(width && css.includes('@media(' + width + '){'));
+  assert.match(html, /href="\/phone\.css"/);
+  assert.match(source, /cache\.addAll\(\[[^\]]*'\/phone\.css'/);
+});

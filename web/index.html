@@ -12,6 +12,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/admin-panels.css">
+  <link rel="stylesheet" href="/phone.css">
   <script>(()=>{const root=document.documentElement,saved=localStorage.getItem('trip-theme');root.dataset.theme=saved==='light'||saved==='dark'?saved:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');try{const accent=JSON.parse(localStorage.getItem('trip-prefs')||'{}').accent;if(/^#[0-9a-f]{6}$/i.test(accent)){const [r,g,b]=[1,3,5].map(i=>parseInt(accent.slice(i,i+2),16));root.style.setProperty('--accent',accent);root.style.setProperty('--accent-fg',0.299*r+0.587*g+0.114*b>150?'#0b0b0b':'#fff');}}catch{}})();</script>
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script defer src="/polyline.js"></script>
@@ -34,9 +35,11 @@
     </header>
     <aside id="itinerary" class="panel itinerary-panel">
       <div class="panel-heading">
+        <button type="button" class="sheet-handle phone-only" aria-label="Resize this panel" aria-expanded="false"></button>
         <div class="panel-kicker"><p class="eyebrow">YOUR JOURNEY</p><button id="collapse-panel" class="pill-button hide-pill" aria-label="Hide itinerary">‹ Hide</button></div>
         <h1 id="trip-heading">Your trips</h1>
         <div id="trip-actions" class="trip-actions"></div>
+        <div id="phone-views" class="seg phone-views phone-only hidden" role="radiogroup" aria-label="View"><button type="button" role="radio" data-view="drive">Drive</button><button type="button" role="radio" data-view="plan">Plan</button></div>
       </div>
       <div id="trip-stats" class="stats"></div>
       <section id="get-ready" class="get-ready hidden" aria-labelledby="get-ready-title">
@@ -52,6 +55,7 @@
         </div>
       </section>
       <div id="trip-lifecycle" class="lifecycle hidden"></div>
+      <section id="phone-drive" class="phone-drive phone-only" aria-label="Next stops"></section>
       <div class="search-row"><input id="stop-search" type="search" placeholder="Find a stop in this trip…" aria-label="Find a stop in this trip"></div>
       <nav id="day-filters" class="day-filters" aria-label="Filter by day"></nav>
       <div id="stop-list" class="stop-list"><div class="empty-state">Loading your trips…</div></div>
@@ -76,7 +80,7 @@
       <div class="drive-actions"><a id="drive-navigate" class="secondary-button" target="_blank" rel="noopener noreferrer">↗ Navigate</a><button id="drive-skip" class="secondary-button">Skip</button><button id="drive-visited" class="primary-button">✓ Visited</button></div>
     </section>
     <aside id="drawer" class="panel drawer hidden">
-      <div class="drawer-heading"><div><p class="eyebrow" id="drawer-eyebrow">TRIP TOOLS</p><h2 id="drawer-title">History</h2></div><button id="close-drawer" class="icon-button" aria-label="Close">×</button></div>
+      <div class="drawer-heading"><button type="button" class="sheet-handle phone-only" aria-label="Resize this panel" aria-expanded="false"></button><div><p class="eyebrow" id="drawer-eyebrow">TRIP TOOLS</p><h2 id="drawer-title">History</h2></div><button id="close-drawer" class="icon-button" aria-label="Close">×</button></div>
       <div id="drawer-content" class="drawer-content"></div>
     </aside>
     <div id="map-controls" class="map-controls"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit-route">Fit stops</button></div>
