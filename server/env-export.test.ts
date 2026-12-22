@@ -67,7 +67,7 @@ test('the list shows each variable and its status, and never a secret value', as
     assert.equal(byKey.AUTH_DISABLE.status, 'env-only');
     assert.deepEqual([byKey.AI_API_KEY.secret, byKey.AI_API_KEY.value], [true, undefined]);
     assert.deepEqual([byKey.TURNSTILE_SECRET_KEY.secret, byKey.TURNSTILE_SECRET_KEY.value], [true, undefined]);
-    assert.equal(byKey.CLOUDFLARE_API_TOKEN, undefined, 'Cloudflare API-setup variables are left out');
+    assert.deepEqual([byKey.CLOUDFLARE_API_TOKEN.secret, byKey.CLOUDFLARE_API_TOKEN.value], [true, undefined], 'the Cloudflare token is exported, but never shown');
     assert.equal(byKey.APP_SECRET_KEY, undefined);
     assert.ok(!JSON.stringify(res.body).includes(secret), 'no secret value in the response');
     assert.equal(res.body.enabled, false, 'off until an admin turns it on');
@@ -94,6 +94,8 @@ test('turning it on needs a sign-in in the last 5 minutes; the file has the secr
   try {
     settings.save({ AI_BASE_URL: 'https://ai.example.org', AI_MODEL: 'model with space' });
     settings.save({ AI_API_KEY: secret });
+    const cfToken = planted();
+    settings.save({ CLOUDFLARE_ACCOUNT_ID: 'account-123', CLOUDFLARE_API_TOKEN: cfToken });
     const cookie = await admin();
     assert.equal((await call('/api/admin/env/download', { cookie })).status, 403, 'off by default');
     age(6);
@@ -112,6 +114,7 @@ test('turning it on needs a sign-in in the last 5 minutes; the file has the secr
     assert.ok(lines.includes('AI_MODEL="model with space"'));
     assert.ok(lines.includes('OSRM_BASE_URL=https://router.example.org'));
     assert.ok(!lines.some(l => l.startsWith('APP_SECRET_KEY')));
+    assert.ok(lines.includes(`CLOUDFLARE_API_TOKEN=${cfToken}`) && lines.includes('CLOUDFLARE_ACCOUNT_ID=account-123'), 'the Cloudflare setup moves with the file');
     assert.equal((await call('/api/admin/env/export', { method: 'PUT', body: { enabled: false }, cookie })).status, 200);
     assert.equal((await call('/api/admin/env/download', { cookie })).status, 403);
   } finally { done(); }

@@ -638,7 +638,7 @@
  "Search stops": "Search stops",
  "Search stops…": "Search stops…",
  "Searching…": "Searching…",
- "Secret values are never shown here, only that they are set. APP_SECRET_KEY and the Cloudflare API setup are never exported.": "Secret values are never shown here, only that they are set. APP_SECRET_KEY and the Cloudflare API setup are never exported.",
+ "Secret values are never shown here, only that they are set. APP_SECRET_KEY is never exported.": "Secret values are never shown here, only that they are set. APP_SECRET_KEY is never exported.",
  "Security": "Security",
  "Security service error": "Security service error",
  "Security status is unavailable": "Security status is unavailable",
