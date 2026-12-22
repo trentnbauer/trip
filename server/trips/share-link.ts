@@ -17,7 +17,7 @@ export function newShareToken(): { token: string; hash: string } {
 
 export const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const radians = (degrees: number) => degrees * Math.PI / 180;
-const metresApart = (a: Location, b: Location) => Math.hypot(radians(b.latitude - a.latitude), radians(b.longitude - a.longitude) * Math.cos(radians(a.latitude))) * 6_371_000;
+export const metresApart = (a: Location, b: Location) => Math.hypot(radians(b.latitude - a.latitude), radians(b.longitude - a.longitude) * Math.cos(radians(a.latitude))) * 6_371_000;
 /** Within 300 m of where the trip starts or ends, which is often home. Left out of shared copies unless asked. */
 export const nearHome = (trip: Trip, l: Location) => [trip.startLocation, ...(trip.endLocation ? [trip.endLocation] : [])].some(h => metresApart(h, l) <= 300);
 const point = (l: Location) => l.latitude.toFixed(6) + ',' + l.longitude.toFixed(6);

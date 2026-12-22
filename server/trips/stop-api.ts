@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
-import type { TripStore } from './store.ts';
+import type { AppUser, TripStore } from './store.ts';
 import { parseStopCreate } from './stop-validation.ts';
 import { parseStopUpdate } from './stop-update-validation.ts';
+import { visitedElsewhere } from './visited.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const STOP_CREATE_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes', 'details']);
@@ -62,6 +63,8 @@ export async function handleTripStopApi(
   req: IncomingMessage,
   res: ServerResponse,
   store?: TripStore,
+  /** The signed-in person, when sign-in is on: only visits on trips they can open are shown. */
+  user?: AppUser,
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
@@ -91,7 +94,11 @@ export async function handleTripStopApi(
   try {
     if (parts.length === 4) {
       if (req.method === 'GET') {
-        sendJson(res, 200, { stops: store.listDayStops(dayId) });
+        const earlierVisit = visitedElsewhere(store, tripId, user);
+        sendJson(res, 200, { stops: store.listDayStops(dayId).map(entry => {
+          const visitedBefore = earlierVisit(entry.stop);
+          return { ...entry, ...(visitedBefore ? { visitedBefore } : {}) };
+        }) });
         return true;
       }
       if (req.method === 'POST') {
