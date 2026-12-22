@@ -203,3 +203,17 @@ test('security and backup settings saved in the app are checked before they are 
   assert.equal(settings.effective().BACKUP_INTERVAL_HOURS, '6');
   } finally { done(); }
 });
+
+test('a key saved before any address is kept when the first address is filled in', () => {
+  const { service, done } = setup();
+  try {
+    const key = () => service.views().find(v => v.key === 'AI_API_KEY')!.set;
+    service.save({ AI_API_KEY: fakeKey() });
+    assert.match(service.problems.join(), /AI_BASE_URL and AI_MODEL/);
+    service.save({ AI_BASE_URL: 'https://api.openai.com/v1', AI_MODEL: 'gpt-4o-mini' });
+    assert.equal(key(), true);
+    assert.deepEqual(service.problems, []);
+    service.save({ AI_BASE_URL: 'https://other.example.org/v1' });
+    assert.equal(key(), false, 'a new address still needs the key again');
+  } finally { done(); }
+});

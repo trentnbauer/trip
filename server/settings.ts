@@ -211,8 +211,9 @@ export class SettingsService {
       changes[key] = value ? (def.secret ? this.box.seal(value) : value) : null;
     }
     // The key is only ever sent to the address it was saved with, so a new address needs the key again.
+    // A key saved before any address goes to the first one, which the admin sees filled in beside it.
     const ai = views.get('AI_BASE_URL');
-    if ('AI_BASE_URL' in changes && !('AI_API_KEY' in changes) && !views.get('AI_API_KEY')!.locked && (changes.AI_BASE_URL ?? '') !== (ai?.value ?? '')) changes.AI_API_KEY = null;
+    if ('AI_BASE_URL' in changes && !('AI_API_KEY' in changes) && !views.get('AI_API_KEY')!.locked && ai?.value && (changes.AI_BASE_URL ?? '') !== ai.value) changes.AI_API_KEY = null;
     const garageUrl = views.get('GARAGE_BASE_URL');
     if ('GARAGE_BASE_URL' in changes && !('GARAGE_API_KEY' in changes) && !views.get('GARAGE_API_KEY')!.locked
       && (changes.GARAGE_BASE_URL ?? '') !== (garageUrl?.value ?? '')) changes.GARAGE_API_KEY = null;
