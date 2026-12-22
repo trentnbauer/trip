@@ -502,7 +502,7 @@ function renderMap(){
   if(!state.map||!state.layers)return;
   state.layers.clearLayers();state.markers.clear();
   renderPhotoPins();
-  for(const t of state.tracks)if(t.points.length>1)L.polyline(t.points,{className:'track-line',weight:4,opacity:.9}).bindTooltip(esc(tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)}))).addTo(state.layers);
+  for(const t of state.tracks)if(t.points.length)L.polyline(t.points,{className:'track-line',weight:4,opacity:.9}).bindTooltip(esc(tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)}))).addTo(state.layers);
   const drawLine=(points,day,dashed=false)=>{
     if(!points||points.length<2)return;
     const style={color:colour(day),weight:dashed?3:4,opacity:dashed?.45:.8,className:'route-line'};
@@ -586,7 +586,7 @@ async function submitAuth(e){
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
+async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX))localStorage.removeItem(k);}catch{}drive.rec=null;me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
 // Trips dashboard: the home screen. Trips are grouped by where they sit in time; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(!t.startDate)return 'undated';if(t.startDate>now)return 'upcoming';if(end>=now)return 'now';return 'past';}
@@ -1472,9 +1472,12 @@ function openImport(){
       if(added){await refreshLegs(dayId);await selectTrip(state.trip.id);}toast(tl('Stops added: {n}.',{n:added}));});
   });
 }
+// Each segment is its own line, so a gap in a recording (the phone asleep) shows as a break, not a straight line across.
 function gpxPoints(text){
-  const pts=[...new DOMParser().parseFromString(text,'application/xml').getElementsByTagName('trkpt')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b));
-  const step=Math.ceil(pts.length/2000)||1;return pts.filter((_,i)=>i%step===0||i===pts.length-1);
+  const doc=new DOMParser().parseFromString(text,'application/xml'),segs=[...doc.getElementsByTagName('trkseg')];
+  const lines=(segs.length?segs:[doc]).map(s=>[...s.getElementsByTagName('trkpt')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)));
+  const step=Math.ceil(lines.reduce((n,l)=>n+l.length,0)/2000)||1;
+  return lines.map(l=>l.filter((_,i)=>i%step===0||i===l.length-1)).filter(l=>l.length>1);
 }
 const trackBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/track';
 async function loadTracks(){
@@ -1571,6 +1574,21 @@ const toRad=d=>d*Math.PI/180;
 function metresBetween(a,b){const dLat=toRad(b.latitude-a.latitude),dLng=toRad(b.longitude-a.longitude),h=Math.sin(dLat/2)**2+Math.cos(toRad(a.latitude))*Math.cos(toRad(b.latitude))*Math.sin(dLng/2)**2;return 2*6371000*Math.asin(Math.sqrt(h));}
 function bearingTo(a,b){const y=Math.sin(toRad(b.longitude-a.longitude))*Math.cos(toRad(b.latitude)),x=Math.cos(toRad(a.latitude))*Math.sin(toRad(b.latitude))-Math.sin(toRad(a.latitude))*Math.cos(toRad(b.latitude))*Math.cos(toRad(b.longitude-a.longitude));return (Math.atan2(y,x)*180/Math.PI+360)%360;}
 const COMPASS=['N','NE','E','SE','S','SW','W','NW'];
+// Recording the drive. A fix is kept after 500 m or a minute, and where the road turns 15° the last fix before the turn
+// is kept as the corner, so straight roads stay light. Two minutes without a fix (the phone asleep, a tunnel) starts a new segment.
+const REC_GAP=120000;
+function addRecPoint(pts,p){
+  const a=pts[pts.length-1],q=pts.pending;
+  if(!a||p.t-a.t>REC_GAP){if(q&&q!==a)pts.push(q);pts.push(p);pts.pending=null;return true;}
+  if(metresBetween(a,p)<20)return false;
+  if(q&&metresBetween(a,q)>=10&&metresBetween(q,p)>=10&&Math.abs((bearingTo(q,p)-bearingTo(a,q)+540)%360-180)>=15){pts.push(q);pts.pending=p;return true;}
+  if(metresBetween(a,p)>=500||p.t-a.t>=60000){pts.push(p);pts.pending=null;return true;}
+  pts.pending=p;return false;
+}
+function recSegments(pts){const segs=[];for(const p of pts){if(!segs.length||p.t-segs[segs.length-1].at(-1).t>REC_GAP)segs.push([]);segs[segs.length-1].push(p);}return segs;}
+const recMetres=pts=>recSegments(pts).reduce((n,s)=>n+s.slice(1).reduce((m,p,i)=>m+metresBetween(s[i],p),0),0);
+const recGpx=pts=>'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Trip" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Driving mode</name>'
+  +recSegments(pts).map(s=>'<trkseg>'+s.map(p=>'<trkpt lat="'+p.latitude.toFixed(6)+'" lon="'+p.longitude.toFixed(6)+'"><time>'+new Date(p.t).toISOString()+'</time></trkpt>').join('')+'</trkseg>').join('')+'</trk></gpx>';
 function googleNavUrl(to){const nav=new URL('https://www.google.com/maps/dir/');nav.searchParams.set('api','1');nav.searchParams.set('destination',to.latitude+','+to.longitude);nav.searchParams.set('travelmode','driving');if(prefs.avoidTolls)nav.searchParams.set('avoid','tolls');return nav.toString();}
 // Today view: one day's stops with times. Times are minutes after midnight. With nowMin (the day is today), stops not yet visited
 // can't be reached before now plus the drive, so a late start moves every later stop; they never move earlier than planned.
@@ -1624,13 +1642,15 @@ async function openDrive(){
   window.addEventListener('deviceorientationabsolute',drive.orient);window.addEventListener('deviceorientation',drive.orient);
   try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
   $('drive-gps').textContent=tl('Finding you…');
-  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
+  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.L&&!drive.map){drive.map=L.map('drive-map',{zoomControl:false,attributionControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(drive.map);drive.roads=L.layerGroup().addTo(drive.map);drive.layers=L.layerGroup().addTo(drive.map);}
+  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;renderRec();
   setTimeout(()=>drive.map?.invalidateSize(),50);
   renderDrive();
 }
 function closeDrive(){
+  clearInterval(drive.recTimer);if(drive.rec?.on){pauseRec();flushRec().then(()=>loadTracks().catch(()=>{}));}
   if(drive.watch!==null)navigator.geolocation.clearWatch(drive.watch);drive.watch=null;
   window.removeEventListener('deviceorientationabsolute',drive.orient);window.removeEventListener('deviceorientation',drive.orient);
   drive.wake?.release?.().catch(()=>{});drive.wake=null;
@@ -1680,6 +1700,40 @@ function turnText(st,stopName){
 function shortDist(m){
   if(prefs.distance==='mi')return m<320?tl('{n} ft',{n:Math.max(50,Math.round(m*3.28084/50)*50)}):fmtDist(m,1);
   return m<1000?tl('{n} m',{n:Math.max(10,Math.round(m/(m<200?10:50))*(m<200?10:50))}):fmtDist(m,m<10000?1:0);
+}
+// The day's recording is kept on this phone until it has been sent, then sent again as it grows, replacing the track sent before.
+const REC_PREFIX='trip-rec:';
+const recSave=()=>{try{localStorage.setItem(drive.rec.key,JSON.stringify(drive.rec.data));}catch{}};
+function renderRec(){
+  const r=drive.rec,on=!!r?.on,km=r?fmtDist(recMetres(r.data.points)):'';
+  $('drive-record').setAttribute('aria-pressed',String(on));
+  $('drive-record').textContent=on?(r.data.points.length>r.data.sent+30?tl('● Recording · {distance} · not sent yet',{distance:km}):tl('● Recording · {distance}',{distance:km})):r?.data.points.length?tl('▶ Resume recording'):tl('● Record');
+}
+async function flushRec(){
+  const r=drive.rec;if(!r||r.busy||r.data.points.length<2||r.data.points.length===r.data.sent||window.tripDemo)return;
+  r.busy=true;const count=r.data.points.length,base='/api/trips/'+encodeURIComponent(r.tripId)+'/track';
+  try{
+    const made=await api(base,{method:'POST',body:recGpx(r.data.points),headers:{'content-type':'application/gpx+xml'}});
+    if(r.data.trackId)await api(base+'/'+encodeURIComponent(r.data.trackId),{method:'DELETE'}).catch(()=>{});
+    Object.assign(r.data,{trackId:made.id,sent:count});recSave();
+  }catch{}finally{r.busy=false;renderRec();}
+}
+// The last fix since the last kept point is kept too, so pausing doesn't cut the end of the drive.
+function pauseRec(){const pts=drive.rec.data.points;if(pts.pending){pts.push(pts.pending);pts.pending=null;recSave();}drive.rec.on=false;}
+function toggleRec(){
+  if(drive.rec?.on){pauseRec();flushRec();renderRec();return;}
+  if(window.tripDemo){toast(tl('The demo can\'t record a drive.'));return;}
+  const key=REC_PREFIX+state.trip.id+':'+localToday();let data;
+  try{data=JSON.parse(localStorage.getItem(key)||'null');}catch{}
+  // Other days' recordings are dropped from the phone once they have all been sent.
+  try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)&&k!==key){const d=JSON.parse(localStorage.getItem(k)||'null');if(!d||d.sent>=d.points.length)localStorage.removeItem(k);}}catch{}
+  drive.rec={key,tripId:state.trip.id,on:true,busy:false,data:data&&Array.isArray(data.points)?data:{points:[],sent:0,trackId:null}};
+  renderRec();
+}
+function recordFix(p){
+  const r=drive.rec;if(!r?.on||!(p.coords.accuracy<=50))return;
+  const pt={latitude:p.coords.latitude,longitude:p.coords.longitude,t:p.timestamp||Date.now()};
+  if(addRecPoint(r.data.points,pt)){recSave();renderRec();}
 }
 // Navigation mode: the map is tilted and turned so the way ahead points up, with the next turn on top.
 function renderNav(pos,points,g,stop,eta,here){
@@ -1755,7 +1809,7 @@ async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('
 $('drive-button').addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
 $('today-button').addEventListener('click',openToday);
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
-$('drive-exit').addEventListener('click',closeDrive);$('drive-exit-nav').addEventListener('click',closeDrive);
+$('drive-exit').addEventListener('click',closeDrive);$('drive-record').addEventListener('click',toggleRec);document.addEventListener('visibilitychange',()=>{if(document.hidden)flushRec();});$('drive-exit-nav').addEventListener('click',closeDrive);
 $('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
 $('drive-visited').addEventListener('click',driveVisited);
