@@ -52,7 +52,7 @@ export async function verifySuggestionRoutes(
   const placeById = new Map(places.map(place => [place.id, place]));
   const savedDays = new Map(tripDays.map(day => [day.dayNumber, day]));
   const suggestedDays = [...suggestion.days].sort((a, b) => a.dayNumber - b.dayNumber);
-  const lastDayNumber = suggestedDays.length ? suggestedDays[suggestedDays.length - 1].dayNumber : 0;
+  const lastDayNumber = Math.max(0, ...suggestedDays.map(day => day.dayNumber), ...savedDays.keys());
   const estimates: DayRouteEstimate[] = [];
   const warnings: string[] = [];
   let status: SuggestionRouteVerification['status'] = 'complete';
@@ -117,7 +117,7 @@ export async function verifySuggestionRoutes(
         currentPlaceId = place.id;
       }
       const configuredEnd = savedDay?.endLocation
-        ?? (suggestedDay.dayNumber === lastDayNumber ? trip.endLocation : undefined);
+        ?? (suggestedDay.dayNumber === lastDayNumber ? trip.endLocation ?? trip.startLocation : undefined);
       if (configuredEnd) {
         const segment = await estimateSegment(currentLocation, configuredEnd, currentPlaceId);
         if (segment) segments.push(segment);

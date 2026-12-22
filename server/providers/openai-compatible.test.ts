@@ -234,9 +234,11 @@ test('requires a cache when a cache TTL is configured', () => {
 
 test('a trip brief is checked before it is used', async () => {
   const { parseTripBrief } = await import('./openai-compatible.ts');
-  assert.deepEqual(parseTripBrief({ name: ' Coast ', destination: 'Lorne', days: 3, returnToStart: false }), { name: 'Coast', destination: 'Lorne', days: 3, returnToStart: false, start: '', roads: 'any' });
+  assert.deepEqual(parseTripBrief({ name: ' Coast ', destination: 'Lorne', days: 3, returnToStart: false }), { name: 'Coast', destination: 'Lorne', days: 3, returnToStart: false, start: '', roads: 'any', visit: ['Lorne'], kinds: [] });
   assert.deepEqual(parseTripBrief({ name: 'High Country', destination: 'Dargo VIC', days: 4, returnToStart: false, start: ' Mansfield VIC ', roads: 'unsealed' }),
-    { name: 'High Country', destination: 'Dargo VIC', days: 4, returnToStart: false, start: 'Mansfield VIC', roads: 'unsealed' });
+    { name: 'High Country', destination: 'Dargo VIC', days: 4, returnToStart: false, start: 'Mansfield VIC', roads: 'unsealed', visit: ['Dargo VIC'], kinds: [] });
+  const asked = parseTripBrief({ name: 'a', destination: 'Bendigo', days: 1, returnToStart: true, visit: ['Bendigo', 7, ' Maldon ', 'Castlemaine', 'Kyneton'], kinds: ['photography', 'castles'] });
+  assert.deepEqual([asked.visit, asked.kinds], [['Bendigo', 'Maldon', 'Castlemaine'], ['photography']]);
   assert.equal(parseTripBrief({ name: 'a', destination: '', days: 1, returnToStart: true, roads: 'mud' }).roads, 'any');
   for (const bad of [null, { name: '', destination: '', days: 1, returnToStart: true }, { name: 'a', destination: '', days: 0, returnToStart: true }, { name: 'a', destination: '', days: 31, returnToStart: true }, { name: 'a', destination: '', days: 1.5, returnToStart: true }, { name: 'a', destination: '', days: 2, returnToStart: 'yes' }])
     assert.throws(() => parseTripBrief(bad));
