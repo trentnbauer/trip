@@ -23,6 +23,8 @@ function keys(): string[] {
       for (const m of src.matchAll(/\blabel: *'((?:[^'\\\n]|\\.)*)'/g)) out.add(unquote("'", m[1]));
       for (const line of src.split('\n').filter((l) => l.includes('// i18n: labels'))) for (const m of line.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) { const text = unquote("'", m[1]); if (/^[A-Z](?=.*[a-z])[^_]*$/.test(text)) out.add(text); }
     }
+    // What a form got wrong, shown beside the field's name (problemText in web/app.js).
+    if (/server\/trips\/.*validation\.ts$/.test(f)) for (const m of src.matchAll(/\bmessage: *'((?:[^'\\\n]|\\.)*)'/g)) out.add(unquote("'", m[1]));
     if (f.includes('/server/')) for (const m of src.matchAll(/\berror: *'((?:[^'\\\n]|\\.)*)'/g)) out.add(unquote("'", m[1]));
   }
   for (const text of pageTexts(readFileSync(join(root, 'web/index.html'), 'utf8'))) out.add(text);

@@ -154,7 +154,7 @@ test('provider endpoints enforce POST and JSON request bodies', async () => {
   assert.equal(invalidJson.status, 400);
 });
 
-test('unconfigured providers return 503 and upstream failures return 502', async () => {
+test('unconfigured providers and upstream failures both return 503, and say which it is', async () => {
   const unconfigured = createServer(createHandler());
   await new Promise<void>(resolve => unconfigured.listen(0, '127.0.0.1', resolve));
   const address = unconfigured.address() as AddressInfo;
@@ -163,6 +163,7 @@ test('unconfigured providers return 503 and upstream failures return 502', async
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'Melbourne' }),
     });
     assert.equal(response.status, 503);
+    assert.equal((await response.json() as { notConfigured?: boolean }).notConfigured, true, 'the app turns the feature off');
   } finally {
     await new Promise<void>((resolve, reject) => unconfigured.close(error => error ? reject(error) : resolve()));
   }
@@ -176,8 +177,10 @@ test('unconfigured providers return 503 and upstream failures return 502', async
     const response = await fetch('http://127.0.0.1:' + failingAddress.port + '/api/providers/geocode', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'Melbourne' }),
     });
-    assert.equal(response.status, 502);
-    assert.doesNotMatch(await response.text(), /upstream detail/);
+    assert.equal(response.status, 503);
+    const text = await response.text();
+    assert.doesNotMatch(text, /upstream detail|notConfigured/);
+    assert.match(text, /address search/, 'the message names what failed');
   } finally {
     await new Promise<void>((resolve, reject) => failing.close(error => error ? reject(error) : resolve()));
   }
@@ -200,7 +203,7 @@ test('unsupported provider capabilities return 422 rather than an upstream failu
   }
 });
 
-test('invalid provider response envelopes return 502', async () => {
+test('invalid provider response envelopes return 503', async () => {
   const invalid = createServer(createHandler({ providers: {
     geocoding: { search: async () => ({ data: [], metadata: { provider: '', retrievedAt: 'not-a-date' } }) as never },
   } }));
@@ -210,7 +213,7 @@ test('invalid provider response envelopes return 502', async () => {
     const response = await fetch('http://127.0.0.1:' + address.port + '/api/providers/geocode', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'Melbourne' }),
     });
-    assert.equal(response.status, 502);
+    assert.equal(response.status, 503);
   } finally {
     await new Promise<void>((resolve, reject) => invalid.close(error => error ? reject(error) : resolve()));
   }

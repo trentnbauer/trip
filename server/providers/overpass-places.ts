@@ -23,6 +23,8 @@ interface Element {
   tags?: Record<string, unknown>;
 }
 interface ResponseData { elements?: unknown; remark?: unknown }
+// The public servers give each address a few slots and refuse what goes over them, so a trip of many days waits its turn here.
+const MAX_RUNNING = 2;
 const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 const categorySelectors: Record<StopCategory, Selector[]> = {
@@ -122,14 +124,7 @@ function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = 
   return undefined;
 }
 
-function parsePlaces(value: unknown, limit: number, requested: StopCategory[] = [], interests: string[] = []): Place[] {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Overpass returned an invalid response.');
-  const response = value as ResponseData;
-  if (typeof response.remark === 'string' && response.remark.trim()) {
-    throw new Error('Overpass could not complete the query: ' + response.remark.trim());
-  }
-  if (!Array.isArray(response.elements)) throw new Error('Overpass returned an invalid elements list.');
-
+function parsePlaces(response: ResponseData, limit: number, requested: StopCategory[] = [], interests: string[] = []): Place[] {
   const places: Place[] = [];
   for (const raw of response.elements as Element[]) {
     if (!raw || typeof raw !== 'object'
@@ -177,6 +172,8 @@ export class OverpassPlacesProvider implements PlacesProvider {
   private readonly responseCache: ProviderResponseCache<Place[]>;
   private queue: Promise<void> = Promise.resolve();
   private lastRequestStartedAt = Number.NEGATIVE_INFINITY;
+  private running = 0;
+  private readonly waiting: Array<() => void> = [];
 
   constructor(options: OverpassPlacesProviderOptions) {
     if (!options || typeof options.endpoint !== 'string' || !options.endpoint.trim()) {
@@ -190,7 +187,8 @@ export class OverpassPlacesProvider implements PlacesProvider {
       throw new TypeError('Overpass endpoints must use HTTP or HTTPS.');
     }
     this.userAgent = options.userAgent.trim();
-    this.requestOptions = { timeoutMs: 20_000, ...options.request };
+    // Longer than the longest [timeout:…] asked for below, so the server answers (or says why not) first.
+    this.requestOptions = { timeoutMs: 30_000, ...options.request };
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? this.requestOptions.sleep ?? defaultSleep;
     this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs ?? 15 * 60 * 1000, now: options.cacheNow });
@@ -210,21 +208,37 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
   }
 
+  /** Runs one query and gives its elements. A query the server gave up on is an error, never an empty answer. */
+  private async run(query: string, what: string): Promise<ResponseData> {
+    if (this.running >= MAX_RUNNING) await new Promise<void>(resolve => this.waiting.push(resolve));
+    else this.running++;
+    try {
+      await this.waitForRateLimit();
+      const response = await requestProvider(this.endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
+        body: new URLSearchParams({ data: query }).toString(),
+      }, this.requestOptions);
+      if (!response.ok) throw new Error('Overpass ' + what + ' request failed (HTTP ' + response.status + ').');
+      let payload: unknown;
+      try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Overpass returned an invalid response.');
+      const data = payload as ResponseData;
+      if (typeof data.remark === 'string' && data.remark.trim()) throw new Error('Overpass could not complete the query: ' + data.remark.trim());
+      if (!Array.isArray(data.elements)) throw new Error('Overpass returned an invalid elements list.');
+      return data;
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next(); else this.running--;
+    }
+  }
+
   /** Unsealed roads in a box, or within 1 km of a path: surfaces OpenStreetMap marks as unpaved, and tracks with no surface given. */
   async unsealedRoads(area: BoundingBox | Array<[number, number]>): Promise<ProviderResponse<UnsealedRoad[]>> {
     const b = Array.isArray(area) ? 'around:1000,' + area.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') : `${area.south},${area.west},${area.north},${area.east}`;
     const max = Array.isArray(area) ? 1500 : 400;
     const query = `[out:json][timeout:25];(way["highway"]["surface"~"^(unpaved|gravel|fine_gravel|dirt|earth|ground|compacted|sand|mud|grass|pebblestone)$"](${b});way["highway"="track"][!"surface"](${b}););out tags geom ${max};`;
-    await this.waitForRateLimit();
-    const response = await requestProvider(this.endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
-      body: new URLSearchParams({ data: query }).toString(),
-    }, this.requestOptions);
-    if (!response.ok) throw new Error('Overpass unsealed roads request failed (HTTP ' + response.status + ').');
-    let payload: unknown;
-    try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
-    const elements = payload && typeof payload === 'object' && Array.isArray((payload as ResponseData).elements) ? (payload as ResponseData).elements as unknown[] : [];
+    const elements = (await this.run(query, 'unsealed roads')).elements as unknown[];
     const roads: UnsealedRoad[] = [];
     for (const element of elements.slice(0, max)) {
       const e = element as { tags?: Record<string, unknown>; geometry?: unknown };
@@ -242,16 +256,8 @@ export class OverpassPlacesProvider implements PlacesProvider {
   /** Fuel stations (OpenStreetMap amenity=fuel) within 3 km of a path, for spotting long stretches with none. */
   async fuelStations(path: Array<[number, number]>, kind: 'fuel' | 'charging' = 'fuel'): Promise<ProviderResponse<Array<[number, number]>>> {
     const around = '(around:3000,' + path.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') + ')';
-    await this.waitForRateLimit();
-    const response = await requestProvider(this.endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
-      body: new URLSearchParams({ data: '[out:json][timeout:25];nwr["amenity"="' + (kind === 'charging' ? 'charging_station' : 'fuel') + '"]' + around + ';out center 2000;' }).toString(),
-    }, this.requestOptions);
-    if (!response.ok) throw new Error('Overpass fuel stations request failed (HTTP ' + response.status + ').');
-    let payload: unknown;
-    try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
-    const elements = payload && typeof payload === 'object' && Array.isArray((payload as ResponseData).elements) ? (payload as ResponseData).elements as Element[] : [];
+    const query = '[out:json][timeout:25];nwr["amenity"="' + (kind === 'charging' ? 'charging_station' : 'fuel') + '"]' + around + ';out center 2000;';
+    const elements = (await this.run(query, 'fuel stations')).elements as Element[];
     const stations: Array<[number, number]> = [];
     for (const e of elements.slice(0, 2000)) {
       const lat = e?.lat ?? e?.center?.lat, lon = e?.lon ?? e?.center?.lon;
@@ -269,24 +275,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
     const query = buildQuery(input, limit);
     return this.responseCache.getOrLoad('overpass:' + createProviderEndpointScope(this.endpoint), 'search', input, async () => {
-    await this.waitForRateLimit();
-    const response = await requestProvider(this.endpoint, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/x-www-form-urlencoded',
-        'user-agent': this.userAgent,
-        accept: 'application/json',
-      },
-      body: new URLSearchParams({ data: query }).toString(),
-    }, this.requestOptions);
-    if (!response.ok) throw new Error('Overpass places request failed (HTTP ' + response.status + ').');
-
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      throw new Error('Overpass returned invalid JSON.');
-    }
+    const payload = await this.run(query, 'places');
     const retrievedAt = new Date(this.now()).toISOString();
     return {
       data: parsePlaces(payload, limit, input.categories, input.interests),

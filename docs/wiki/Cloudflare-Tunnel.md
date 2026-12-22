@@ -44,6 +44,10 @@ Open **Use a tunnel token instead** and paste the connector token (`TUNNEL_TOKEN
 
 Set `TUNNEL_ENABLED=true`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `APP_HOSTNAME` and `ACCESS_ALLOW`, and Trip does all of this on every start. Values set there are locked in Admin settings. See [Environment variables](Environment-variables).
 
+## Cached pages after an update
+
+Cloudflare can tell browsers to keep Trip's scripts for hours, whatever Trip asks for ([Browser Cache TTL](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/), 4 hours by default). Trip gives each version of a script its own address, so an update still loads the right ones and nothing needs changing. To have Cloudflare follow Trip's own headers, set **Caching › Configuration › Browser Cache TTL** to **Respect Existing Headers**.
+
 ## When it isn't working
 
 The section's dot is red when the tunnel is on but not connected. The page shows the last error and the connector's log. **Test the token** checks that Cloudflare accepts the token for your account; it doesn't check the DNS or Access permissions.

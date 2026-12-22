@@ -31,7 +31,7 @@ Send the complete ordered set of route legs:
 }
 ```
 
-Orders must be contiguous starting at one. Each leg must reference at least one stop, and any referenced stop must belong to the requested day. Locations, measurements and provider metadata are validated at the API boundary.
+Orders must be contiguous starting at one. Each leg must reference at least one stop, unless the day has no stops (then it is one leg from the day's start to its end), and any referenced stop must belong to the requested day. Locations, measurements and provider metadata are validated at the API boundary.
 
 The request replaces the complete route-leg set. Send an empty `legs` array to clear it. Each replacement automatically snapshots the previous itinerary state.
 

@@ -32,7 +32,7 @@ test('rejects malformed request bodies, unknown fields and excessive leg counts'
   assert.equal(parseRouteLegsReplace({ legs: Array.from({ length: 501 }, (_, i) => validLeg(i + 1)) }).ok, false);
 });
 
-test('rejects non-contiguous order and endpoints without a stop reference', () => {
+test('rejects non-contiguous order', () => {
   const invalid = validLeg(1) as any;
   invalid.order = 2;
   delete invalid.toStopId;
@@ -40,7 +40,6 @@ test('rejects non-contiguous order and endpoints without a stop reference', () =
   assert.equal(result.ok, false);
   if (!result.ok) {
     assert.ok(result.issues.some(issue => issue.path === 'legs[0].order'));
-    assert.ok(result.issues.some(issue => issue.message.includes('At least one route endpoint')));
   }
 });
 

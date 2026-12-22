@@ -206,8 +206,10 @@ test('does not expose upstream errors or accept invalid AI suggestions', async t
     places: { search: async () => { throw new Error('private upstream detail'); } },
   });
   const upstream = await fetch(failing.origin + '/api/trips/' + failing.tripId + '/suggest-itinerary', { method: 'POST' });
-  assert.equal(upstream.status, 502);
-  assert.doesNotMatch(await upstream.text(), /private upstream detail/);
+  assert.equal(upstream.status, 503, 'a status Cloudflare passes through');
+  const told = await upstream.text();
+  assert.doesNotMatch(told, /private upstream detail|notConfigured/);
+  assert.match(told, /places service/);
 
   const invalidAi = await startSuggestionApi(t, {
     includeSavedStop: false,
@@ -218,7 +220,8 @@ test('does not expose upstream errors or accept invalid AI suggestions', async t
     }) },
   });
   const invalid = await fetch(invalidAi.origin + '/api/trips/' + invalidAi.tripId + '/suggest-itinerary', { method: 'POST' });
-  assert.equal(invalid.status, 502);
+  assert.equal(invalid.status, 503);
+  assert.match(await invalid.text(), /AI service/);
 });
 
 test('looks up named required stops when they are not in the initial candidate search', async t => {

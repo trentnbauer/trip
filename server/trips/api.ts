@@ -202,7 +202,7 @@ export async function handleTripApi(
         ? [{ toStopId: leg.toStopId, durationSeconds: leg.durationSeconds }]
         : []);
       const finalDrivingSeconds = routeLegs
-        .filter(leg => !leg.toStopId && Boolean(leg.fromStopId))
+        .filter(leg => !leg.toStopId)
         .reduce((total, leg) => total + leg.durationSeconds, 0);
       try {
         const schedule = buildDaySchedule(startTime, dayStops, drivingLegs, trip.preferences, finalDrivingSeconds);

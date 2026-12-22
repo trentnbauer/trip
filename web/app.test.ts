@@ -73,7 +73,7 @@ test('checklist can start from a packing list and save one', () => {
 
 test('each dated day shows its forecast and stops asking when weather is off', () => {
   assert.match(source, /'\/api\/providers\/weather'/);
-  assert.match(source, /err\.status===503\)state\.weatherOff=true/);
+  assert.match(source, /featureOff\(err\)\)state\.weatherOff=true/);
   assert.match(source, /Rain likely at outdoor stops: \{stops\}\./);
 });
 
@@ -117,7 +117,7 @@ test('admin settings screen reads and writes the admin settings API', () => {
 test('sign-in screen covers first setup, sign-in and setup codes, and a 401 brings it back', () => {
   assert.match(html, /id="auth-view"/);
   for (const mode of ['setup', 'login', 'claim']) assert.match(source, new RegExp(`${mode}:\\{title:`));
-  assert.match(source, /if \(signIn\) showAuth\('login'\)/);
+  assert.match(source, /if \(body\.signIn\) showAuth\('login'\)/);
   assert.match(source, /\/api\/auth\/me/);
   assert.match(source, /\/api\/admin\/users/);
 });
@@ -603,4 +603,80 @@ test('every icon a screen draws is in the icon set', () => {
   const used = [...html.matchAll(/href="#i-([a-z]+)"/g), ...source.matchAll(/\bicon\('([a-z]+)'\)/g)].map(m => m[1]);
   assert.ok(used.length > 10);
   assert.deepEqual(used.filter(name => !have.has(name)), []);
+});
+
+/** Runs part of app.js with stand-ins for the rest: `names` are what the test gets back. */
+async function run(names: string[], from: string, to: string, ctx: Record<string, unknown> = {}): Promise<any> {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf(from), end = source.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, from);
+  const tl = (t: string, v: Record<string, unknown> = {}) => t.replace(/\{(\w+)\}/g, (_, k) => String(v[k]));
+  Object.assign(ctx, { tl });
+  runInNewContext(source.slice(start, end) + names.map(n => `;this.${n}=${n}`).join(''), ctx);
+  return ctx;
+}
+
+test('Save sends a form once however often it is pressed, and works again after a failure', async () => {
+  const elements: Record<string, any> = {};
+  const $ = (id: string) => elements[id] ??= { textContent: '', innerHTML: '', open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+  const { openEditor } = await run(['openEditor'], 'function openEditor(', '\n', { $, fields: () => '', FormData: class { entries() { return []; } } });
+  const press = () => $('editor-form').onsubmit({ preventDefault() {} });
+  let saves = 0, finish!: (error?: Error) => void;
+  const onSave = () => { saves++; return new Promise<void>((resolve, reject) => { finish = error => error ? reject(error) : resolve(); }); };
+  openEditor('Add stop', [], onSave);
+  const first = press(); press();
+  assert.equal(saves, 1, 'a double-click adds one stop');
+  assert.equal($('editor-submit').disabled, true);
+  finish(new Error('No signal')); await first;
+  assert.deepEqual([$('editor').open, $('editor-error').textContent, $('editor-submit').disabled], [true, 'No signal', false]);
+  const again = press(); finish(); await again;
+  assert.deepEqual([saves, $('editor').open], [2, false]);
+  // A slow save must not close, or write its error in, a form opened since.
+  openEditor('Add stop', [], onSave); const slow = press(), finishSlow = finish;
+  openEditor('Trip settings', [], onSave); finishSlow(); await slow;
+  assert.equal($('editor').open, true);
+  assert.equal($('editor-submit').disabled, false);
+});
+
+test('a change of route is worked out through empty days, so the last one keeps the drive to the destination', async () => {
+  const asked: string[] = [];
+  const stop = [{ stop: {} }];
+  const state = { trip: { id: 't' }, days: ['a', 'b', 'c', 'd', 'e'].map(id => ({ id })), stops: new Map([['a', stop], ['d', stop]] as [string, unknown[]][]), legs: new Map() };
+  const { refreshLegs } = await run(['refreshLegs'], 'async function refreshLegs(', '\n', { state, prefs: { avoidTolls: true }, api: async (path: string) => { const id = path.split('/')[5]; asked.push(id); return { routeLegs: [id] }; } });
+  await refreshLegs('a');
+  assert.deepEqual(asked.splice(0), ['a', 'b', 'c', 'd'], 'up to the next day with stops');
+  await refreshLegs('d');
+  assert.deepEqual(asked, ['d', 'e'], 'and to the end when none follow');
+  assert.deepEqual(state.legs.get('e'), ['e']);
+});
+
+test('a failed answer always says something, and only a missing service turns a feature off', async () => {
+  const answers: Record<string, unknown> = {};
+  const ctx = await run(['api', 'featureOff'], 'const FIELD_LABELS', 'const json =', { showAuth() {}, window: { tripDemo: { fetch: async () => answers.next } } });
+  const fail = async (status: number, body: unknown) => {
+    answers.next = { ok: false, status, statusText: '', json: async () => { if (body === undefined) throw new SyntaxError('not JSON'); return body; } };
+    try { await ctx.api('/x'); } catch (error) { return error as Error & { status: number }; }
+    throw new Error('should have failed');
+  };
+  const proxyPage = await fail(502, undefined);
+  assert.match(proxyPage.message, /error 502/, 'a proxy\'s own page in place of the answer');
+  assert.equal(ctx.featureOff(proxyPage), false);
+  assert.equal(ctx.featureOff(await fail(503, { error: 'Not answering.' })), false);
+  assert.equal(ctx.featureOff(await fail(503, { error: 'Not set up.', notConfigured: true })), true);
+  assert.equal((await fail(400, { error: 'Validation failed', issues: [{ path: 'durationMinutes', message: 'Must be a whole number between 0 and 1440.' }, { path: 'preferences.interests[2]', message: 'Choose a supported interest.' }] })).message,
+    'Visit duration (minutes): Must be a whole number between 0 and 1440. Interests: Choose a supported interest.');
+});
+
+test('the journal shows every photo, and a finished trip on the days it was driven', async () => {
+  const timeline = source.slice(source.indexOf('async function journalTimeline('), source.indexOf('// Trip costs:'));
+  assert.match(timeline, /const other=state\.photos\.filter\(p=>!state\.days\.some\(d=>d\.id===photoDay\(p\)\)\)/);
+  assert.match(timeline, /tl\('Other photos'\)/);
+  const { drivenDate } = await run(['drivenDate'], 'const localDay=', 'const dateRange=');
+  const day = { date: '2027-01-10' }, life = { outcome: { actualStartedAt: '2027-03-02T12:00:00', actualEndedAt: '2027-03-04T12:00:00' } };
+  const visited = (at: string) => [{ association: { visitedAt: at } }];
+  assert.equal(drivenDate(day, 0, [], null), '2027-01-10', 'planned until it is done');
+  assert.equal(drivenDate(day, 1, [], life), '2027-03-03');
+  assert.equal(drivenDate(day, 1, visited('2027-03-04T09:00:00'), life), '2027-03-04', 'when its stops were visited');
+  assert.equal(drivenDate(day, 1, visited('2027-03-20T09:00:00'), life), '2027-03-03', 'not when they were ticked off later at home');
+  assert.equal(drivenDate(day, 5, [], life), '', 'a day the trip never reached');
 });

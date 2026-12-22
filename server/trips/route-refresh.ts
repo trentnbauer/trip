@@ -18,6 +18,7 @@ const same = (a: Location, b: Location) => Math.abs(a.latitude - b.latitude) < 1
  * Works out a day's legs from where it starts, through its stops in order, to where it ends, and saves them.
  * Start: the day's own start, else the trip start on the first day, else where the previous day finished.
  * End: the day's own end, else on the last day the trip's destination, or the trip start for a loop.
+ * A day with no stops still has a leg when it has an end to reach, so an empty last day keeps the drive to the destination.
  * Legs the routing service can't answer fall back to straight lines, so totals always show; `fallback` says how many.
  */
 export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayId: string, routing?: RoutingProvider, avoidTolls = true): Promise<{ routeLegs: TripDayRouteLeg[]; fallback: number }> {
@@ -27,7 +28,6 @@ export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayI
   if (!trip || index < 0) throw new RangeError('Trip day does not exist.');
   const day = days[index];
   const stops = store.listDayStops(dayId).sort((a, b) => a.association.order - b.association.order).map(s => s.stop);
-  if (!stops.length) return { routeLegs: store.replaceRouteLegs(dayId, [], { snapshot: false }), fallback: 0 };
 
   let start = day.startLocation;
   for (let i = index - 1; !start && i >= 0; i--) {

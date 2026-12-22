@@ -36,7 +36,22 @@ test('without a routing service, legs run start → stops, days chain on, and a 
     assert.deepEqual(second.routeLegs.map(l => [l.fromLocation.label, l.toLocation.label]), [['B', 'C'], ['C', 'Home']]);
     assert.equal(store.listRevisions(trip.id).length, revisions, 'no extra revision for a recalculation');
     store.removeStopFromDay(day2.id, c.id);
-    assert.deepEqual((await refreshDayRouteLegs(store, trip.id, day2.id)).routeLegs, []);
+    assert.deepEqual((await refreshDayRouteLegs(store, trip.id, day2.id)).routeLegs.map(l => [l.fromLocation.label, l.toLocation.label]), [['B', 'Home']], 'a loop still drives home on an empty last day');
+  } finally { done(); }
+});
+
+test('an empty last day keeps the drive to the destination', async () => {
+  const { store, trip, day1, day2, stop, done } = setup({ label: 'Apollo Bay', latitude: -38.75, longitude: 143.67 });
+  try {
+    const pier = stop('Lorne Pier', -38.54, 143.97);
+    store.addStopToDay(day1.id, pier.id, 1);
+    const routes = async () => [...(await refreshDayRouteLegs(store, trip.id, day1.id)).routeLegs, ...(await refreshDayRouteLegs(store, trip.id, day2.id)).routeLegs].map(l => [l.fromLocation.label, l.toLocation.label]);
+    assert.deepEqual(await routes(), [['Home', 'Lorne Pier'], ['Lorne Pier', 'Apollo Bay']]);
+    const day3 = store.createDay(trip.id, { dayNumber: 3, notes: '' });
+    assert.deepEqual(await routes(), [['Home', 'Lorne Pier']], 'an empty day in the middle has nowhere to go');
+    assert.deepEqual((await refreshDayRouteLegs(store, trip.id, day3.id)).routeLegs.map(l => [l.fromLocation.label, l.toLocation.label]), [['Lorne Pier', 'Apollo Bay']]);
+    const copy = store.duplicateTrip(trip.id)!;
+    assert.deepEqual(store.listDays(copy.id).map(d => store.listRouteLegs(d.id).length), [1, 0, 1], 'a copy keeps it');
   } finally { done(); }
 });
 

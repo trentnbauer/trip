@@ -98,6 +98,8 @@ test('rejects invalid route estimates and stop references outside the day', asyn
 
   const unknownStop = routeLeg(1, startLocation, first.location, { toStopId: 'not-in-this-day' });
   assert.equal((await fetch(endpoint, json({ legs: [unknownStop] }))).status, 400);
+  const noStop = routeLeg(1, startLocation, first.location, {});
+  assert.equal((await fetch(endpoint, json({ legs: [noStop] }))).status, 400, 'a day with stops needs legs that touch them');
 });
 
 test('clears route estimates with an empty replacement and handles missing resources', async t => {

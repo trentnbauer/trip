@@ -39,8 +39,7 @@
 .phone-views{align-self:end;padding:0}.phone-views button{min-width:64px;min-height:44px;font-size:var(--text-md)}
 .itinerary-panel[data-view=drive]>:is(.stats,.get-ready,.search-row,.day-filters,.stop-list,.panel-footer),.two-views[data-view=plan]>:is(.lifecycle,.phone-drive),.today-link{display:none}
 .itinerary-panel:not([data-view=drive])>.phone-drive{display:none}
-.itinerary-panel>.stop-list{flex:none;overflow:visible}
-.itinerary-panel>.panel-footer{position:sticky;bottom:0;z-index:1;margin-top:auto;background:var(--surface-solid);padding:8px 16px}.save-status{display:none}
+.itinerary-panel>.panel-footer{padding:8px 16px}.save-status{display:none}
 .phone-drive{padding:14px 16px 20px}.phone-drive h2{font:600 var(--title-sm) var(--serif);margin-bottom:6px}
 .phone-drive .today-actions>*{min-height:52px;font-size:var(--text-lg);justify-content:center}.phone-drive .today-name{font-size:var(--text-lg)}.phone-drive .today-time{font-size:var(--text-md)}
 .lifecycle{font-size:var(--text-md)}.lifecycle .drive-wide{height:56px;font-size:18px}
@@ -67,10 +66,9 @@
 #map .leaflet-bottom{bottom:min(var(--sheet-h),50%)}
 }
 
-/* A phone on its side: the panel stays beside the map and scrolls as a whole, or the stops would have no room. */
+/* A phone on its side: the panel stays beside the map. */
 @media(max-height:500px) and (min-width:600.02px){
 .topbar{top:8px;flex-wrap:nowrap}.map-note,.demo-banner{display:none}.panel{top:64px;bottom:8px}
-.itinerary-panel{overflow:auto}.itinerary-panel>.stop-list{flex:none;overflow:visible}
 }
 @media(prefers-reduced-motion:reduce){.panel,.map-controls{transition:none!important}}
 .view-only [data-today-visited]{display:none}
