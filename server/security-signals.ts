@@ -6,6 +6,8 @@ export interface SecuritySignalInput {
   method: string;
   path: string;
   statusCode: number;
+  /** Someone with an account: many requests are normal use (a page of photos), so only probes count. */
+  signedIn?: boolean;
 }
 export interface SecuritySignalObserver {
   observe(input: SecuritySignalInput, now?: number): SecuritySignalType[];
@@ -78,10 +80,10 @@ export class SecuritySignals implements SecuritySignalObserver {
       this.states.set(input.ip, state);
     }
     state.requests = state.requests.filter(at => now - at < this.windowMs);
-    if (state.requests.length < this.floodLimit) state.requests.push(now);
+    if (!input.signedIn && state.requests.length < this.floodLimit) state.requests.push(now);
     state.probes = state.probes.filter(at => now - at < this.probeWindowMs);
     const events: SecuritySignalType[] = [];
-    if (state.requests.length >= this.floodLimit && now - state.lastFloodAt >= this.cooldownMs) {
+    if (!input.signedIn && state.requests.length >= this.floodLimit && now - state.lastFloodAt >= this.cooldownMs) {
       events.push('trip_http_flood');
       state.lastFloodAt = now;
     }

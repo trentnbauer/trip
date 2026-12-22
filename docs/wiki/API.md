@@ -11,7 +11,7 @@ Scripts and other apps use `/api/v1/...` with an API key. It is the same API as 
 
 - A read-only key gets `403` for anything but `GET`. A missing or wrong key gets `401`, and counts as a failed sign-in for CrowdSec or Fail2Ban.
 - Each key can make 120 requests a minute (`429` past that). Each person can have 20 keys.
-- Changes made with a key are in Admin › Activity log, and each key shows when it was last used. Removing a key stops it at once.
+- Changes made with a key are in Admin › Activity log, and each key shows when it was last used. Removing a key stops it at once. When an admin makes a new setup code for someone, their keys are removed too.
 - A session cookie does not work on `/api/v1`, and a key does not work anywhere else.
 - Behind Cloudflare Access, an app also needs an Access service token to reach Trip at all.
 

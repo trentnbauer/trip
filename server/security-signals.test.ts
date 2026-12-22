@@ -51,3 +51,11 @@ test('bounds stored request and probe samples for a noisy client', () => {
 test('rejects invalid signal limits', () => {
   assert.throws(() => new SecuritySignals({ floodLimit: 0 }), /positive safe integers/);
 });
+
+test('someone signed in can load many photos without a flood signal, but still trips the probe signal', () => {
+  const signals = new SecuritySignals({ floodLimit: 3 });
+  for (let i = 0; i < 10; i++) assert.deepEqual(signals.observe({ ip: '203.0.113.30', method: 'GET', path: '/api/trips', statusCode: 200, signedIn: true }, i), []);
+  const probe = { ip: '203.0.113.30', method: 'GET', path: '/.env', statusCode: 404, signedIn: true };
+  signals.observe(probe, 11);
+  assert.deepEqual(signals.observe(probe, 12), ['trip_http_probe']);
+});

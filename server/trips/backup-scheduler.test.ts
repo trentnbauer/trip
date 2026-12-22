@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync, readdirSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseBackupSchedulerConfig, pruneOldTripBackups, runBackupCycle } from './backup-scheduler.ts';
+import { delay, parseBackupSchedulerConfig, pruneOldTripBackups, runBackupCycle } from './backup-scheduler.ts';
 import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
 
@@ -74,4 +74,12 @@ test('publishes only a verified final backup file after the snapshot is complete
   const backupStore = openTripStore(result.backupPath);
   assert.equal(backupStore.get(trip.id)?.name, 'Atomic backup');
   backupStore.close();
+});
+
+test('waits out an interval longer than one Node timer can hold', async t => {
+  const real = setTimeout, slept: number[] = [];
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms: number) => { slept.push(ms); return real(run, 0); }) as typeof setTimeout);
+  await delay(8760 * 3_600_000);
+  assert.ok(slept.every(ms => ms <= 2 ** 31 - 1), 'a longer timer fires at once, making backups without end');
+  assert.equal(slept.reduce((a, b) => a + b, 0), 8760 * 3_600_000);
 });

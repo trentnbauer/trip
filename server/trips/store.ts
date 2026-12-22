@@ -128,7 +128,7 @@ export interface TripStore {
   /** Name lookup ignores case. Includes the stored hashes, for sign-in only. */
   getUserSecrets(name: string): (AppUser & { passwordHash?: string; setupHash?: string; setupExpiresAt?: string }) | undefined;
   createUser(input: { name: string; email?: string | null; displayName?: string | null; role: UserRole; passwordHash?: string; setupHash?: string; setupExpiresAt?: string }): AppUser;
-  updateUser(id: string, patch: { email?: string | null; displayName?: string | null; role?: UserRole; passwordHash?: string; setupHash?: string | null; setupExpiresAt?: string | null }): AppUser | undefined;
+  updateUser(id: string, patch: { email?: string | null; displayName?: string | null; role?: UserRole; passwordHash?: string | null; setupHash?: string | null; setupExpiresAt?: string | null }): AppUser | undefined;
   deleteUser(id: string): boolean;
   createSession(tokenHash: string, userId: string, expiresAt: string): void;
   getSessionUser(tokenHash: string, now: string): AppUser | undefined;
@@ -1244,7 +1244,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return row ? fromUserRow(row) : undefined;
     },
     getUserSecrets(name) {
-      const row = db.prepare('SELECT * FROM users WHERE name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE').get(name, name.toLowerCase()) as UserRow | undefined;
+      const row = db.prepare('SELECT * FROM users WHERE name = ?1 COLLATE NOCASE OR email = ?1 COLLATE NOCASE ORDER BY email = ?1 COLLATE NOCASE DESC').get(name) as UserRow | undefined;
       return row ? { ...fromUserRow(row), ...(row.password_hash ? { passwordHash: row.password_hash } : {}), ...(row.setup_hash ? { setupHash: row.setup_hash } : {}), ...(row.setup_expires_at ? { setupExpiresAt: row.setup_expires_at } : {}) } : undefined;
     },
     createUser(input) {
@@ -1264,7 +1264,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       if (patch.email !== undefined) { sets.push('email = ?'); values.push(patch.email); }
       if (patch.displayName !== undefined) { sets.push('display_name = ?'); values.push(patch.displayName); }
       if (patch.role) { sets.push('role = ?'); values.push(patch.role); }
-      if (patch.passwordHash) { sets.push('password_hash = ?'); values.push(patch.passwordHash); }
+      if (patch.passwordHash !== undefined) { sets.push('password_hash = ?'); values.push(patch.passwordHash); }
       if (patch.setupHash !== undefined) { sets.push('setup_hash = ?'); values.push(patch.setupHash); }
       if (patch.setupExpiresAt !== undefined) { sets.push('setup_expires_at = ?'); values.push(patch.setupExpiresAt); }
       try { if (sets.length) db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...values, id); }

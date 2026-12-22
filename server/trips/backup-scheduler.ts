@@ -88,7 +88,11 @@ export function runBackupCycle(config: Pick<BackupSchedulerConfig, 'databasePath
   return { backupPath, removedBackups };
 }
 
-const delay = (milliseconds: number) => new Promise<void>(resolve => setTimeout(resolve, milliseconds));
+/** Node fires a timer longer than about 24.8 days straight away, so a long wait is slept in parts. */
+export async function delay(milliseconds: number): Promise<void> {
+  const longest = 2 ** 31 - 1;
+  for (let left = milliseconds; left > 0; left -= longest) await new Promise(resolve => setTimeout(resolve, Math.min(left, longest)));
+}
 
 /** Runs an initial backup (by default), then repeats at the configured interval. */
 export async function runBackupScheduler(config = parseBackupSchedulerConfig(), onBackup?: (backupPath: string) => void): Promise<never> {

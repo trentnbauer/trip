@@ -63,7 +63,7 @@ export async function handleTripJournalApi(req: IncomingMessage, res: ServerResp
     send(res, 405, { error: tl('Method not allowed.') });
   } catch (error) {
     const status = error instanceof RangeError ? 400 : error instanceof TypeError ? 400 : 500;
-    send(res, status, { error: error instanceof Error ? error.message : tl('Journal request failed.') });
+    send(res, status, { error: status < 500 && error instanceof Error ? error.message : tl('Journal request failed.') });
   }
   return true;
 }

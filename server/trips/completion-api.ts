@@ -105,7 +105,7 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
     send(res, 405, { error: tl('Method not allowed.') });
   } catch (error) {
     const status = error instanceof RangeError || error instanceof TypeError ? 400 : 500;
-    send(res, status, { error: error instanceof Error ? error.message : tl('Trip lifecycle request failed.') });
+    send(res, status, { error: status < 500 && error instanceof Error ? error.message : tl('Trip lifecycle request failed.') });
   }
   return true;
 }

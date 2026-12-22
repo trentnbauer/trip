@@ -6,7 +6,7 @@ Admin settings requires an administrator session. Keep sign-in enabled when expo
 
 ## Sections
 
-- **People & roles:** view accounts, create member/admin accounts with one-time setup codes, change roles, regenerate a setup code, and remove another account. The last administrator and your own account cannot be removed accidentally.
+- **People & roles:** view accounts, create member/admin accounts with one-time setup codes, change roles, regenerate a setup code (this signs the person out, ends their password and removes their API keys), and remove another account. The last administrator and your own account cannot be removed accidentally.
 - **Maps & places:** the location search (Nominatim), places (Overpass) and routing (OSRM) servers, and the User-Agent that Nominatim and Overpass require.
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
 - **Security:** CrowdSec or Fail2Ban status, blocklists and the Turnstile fail-over.

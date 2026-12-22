@@ -106,7 +106,7 @@ const securityAdmin = {
       let lastBan: { at: string; ip: string } | null = null;
       if (!machineError) try { lastBan = await cs.lastAlert(); } catch { /* machine status is already reported separately */ }
       const decisions = !engineError ? await cs.list().catch(() => []) : [];
-      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), logSet: !!crowdsecLogFile, lastEvent, lastBan, decisions, trustedProxies: settings.effective().CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass', turnstileConfigured: turnstileOn(), turnstileFallbackActive: await turnstileRequired() };
+      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), logSet: !!crowdsecLogFile, lastEvent, lastBan, decisions, trustedProxies: settings.effective().CROWDSEC_TRUSTED_PROXIES || '', failureAction: settings.effective().CROWDSEC_FAILURE_ACTION || 'pass', turnstileConfigured: turnstileOn(), turnstileFallbackActive: await turnstileRequired() };
     }
     if (fail2banEnabled) {
       const [bans, activity, lastEvent] = await Promise.all([f2b.list(), f2b.activity(), f2b.lastEvent()]);
