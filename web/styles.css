@@ -19,7 +19,7 @@
 
 .day-heading .maps-links{margin-left:auto;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.day-heading .maps-link{font-size:var(--text-xs);letter-spacing:0;text-transform:none;padding:4px 6px}
 
-.stop-card.visited{border-style:dashed}.visited-badge{display:inline-flex;align-items:center;margin-left:6px;padding:2px 5px;border-radius:var(--r-sm);background:var(--surface);color:var(--accent);font-size:var(--text-xs);font-weight:700;vertical-align:middle}.stop-card.visited .stop-number{background:var(--accent)}
+.stop-card.visited{border-style:dashed}.visited-badge{display:inline-flex;align-items:center;margin-left:6px;padding:2px 5px;border-radius:var(--r-sm);background:var(--surface);color:var(--accent);font-size:var(--text-xs);font-weight:700;vertical-align:middle}.visited-badge.before{border:1px solid currentColor;background:transparent;white-space:nowrap}.stop-card.visited .stop-number{background:var(--accent)}
 
 .checklist-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 4px;border-bottom:1px solid var(--line);font-size:var(--text-sm)}.checklist-item label{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}.checklist-item input:checked+span{color:var(--muted);text-decoration:line-through}.checklist-form{padding:0 0 12px}.packing-form{padding:0 0 12px;flex-wrap:wrap}.packing-form select{flex:1 1 100%;min-width:0;height:var(--control);padding:0 11px;background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--r-md);color:var(--text);font-size:var(--text-md)}
 #confirm-message{white-space:pre-line}
@@ -209,7 +209,7 @@ path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff
 .perm-row.zone{grid-template-columns:90px 130px minmax(0,1fr)}
 /* Driving mode fades between light and dark instead of flashing. */
 html.driving .drive-view,html.driving .drive-view *{transition:background-color 1.2s,color 1.2s,border-color 1.2s,filter 1.2s}
-.ai-examples{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 4px}.ai-examples .pill-button{font-size:var(--text-sm);padding:5px 10px}.ai-split{border:0;border-top:1px solid var(--line);margin:18px 0}#ai-prompt,#ai-trip-prompt{width:100%;resize:vertical}
+.ai-examples{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 4px}.ai-examples .pill-button{font-size:var(--text-sm);padding:5px 10px}#ai-prompt,#ai-trip-prompt{width:100%;resize:vertical}
 
 /* Left panel: plan, then drive. The right toolbar keeps the journal, sharing and settings. */
 .get-ready{margin:10px 16px 0;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-solid);overflow:hidden}
@@ -266,3 +266,4 @@ input[type=checkbox]:not(.switch){width:18px;height:18px;accent-color:var(--acce
 }
 /* The trip's start and destination: neutral, so the coloured, numbered pins stay the stops. */
 .end-pin{background:var(--text);color:var(--surface-solid);border-color:var(--surface-solid);font-size:var(--text-sm)}
+.end-pin.loop-pin{width:max-content;padding:0 8px;border-radius:var(--r-full);transform:translateX(-25%)}

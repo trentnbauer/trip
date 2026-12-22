@@ -98,6 +98,8 @@ export interface TripStore {
   moveStopToDay(tripDayId: string, stopId: string, toDayId: string): TripDayStop | undefined;
   setStopVisited(tripDayId: string, stopId: string, visited: boolean): TripDayStop | undefined;
   listDayStops(tripDayId: string): Array<{ association: TripDayStop; stop: Stop }>;
+  /** Every stop marked visited, on any trip, latest visit first. */
+  listVisitedStops(): Array<{ tripId: string; tripName: string; visitedAt: string; stop: Stop }>;
   reorderDayStops(tripDayId: string, orderedStopIds: readonly string[]): TripDayStop[];
   removeStopFromDay(tripDayId: string, stopId: string): boolean;
   /** snapshot: false when the edit that caused the recalculation already saved a revision. */
@@ -838,6 +840,12 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       createRevisionSnapshot(from.trip_id, 'Before stop moved to another day');
       moveAssociation.run(toDayId, order, tripDayId, stopId);
       return (selectAssociations.all(toDayId) as TripDayStopRow[]).map(fromAssociationRow).find(item => item.stopId === stopId);
+    },
+    listVisitedStops() {
+      const rows = db.prepare(`SELECT s.*, t.id AS trip_id, t.name AS trip_name, a.visited_at
+        FROM trip_day_stops a JOIN stops s ON s.id = a.stop_id JOIN trip_days d ON d.id = a.trip_day_id JOIN trips t ON t.id = d.trip_id
+        WHERE a.visited_at IS NOT NULL ORDER BY a.visited_at DESC`).all() as unknown as Array<StopRow & { trip_id: string; trip_name: string; visited_at: string }>;
+      return rows.map(row => ({ tripId: row.trip_id, tripName: row.trip_name, visitedAt: row.visited_at, stop: fromStopRow(row) }));
     },
     setStopVisited(tripDayId, stopId, visited) {
       if (typeof visited !== 'boolean') throw new TypeError('Visited state must be a boolean.');

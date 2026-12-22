@@ -39,13 +39,13 @@ test('estimates ordered route legs and aggregates distance and driving time', as
     },
   };
   const result = await verifySuggestionRoutes(trip, [], suggestion, places, provider);
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   assert.equal(requestedAvoidTolls, true);
   assert.equal(result.status, 'complete');
-  assert.equal(result.totalDistanceMetres, 2000);
-  assert.equal(result.totalDrivingSeconds, 1200);
+  assert.equal(result.totalDistanceMetres, 3000);
+  assert.equal(result.totalDrivingSeconds, 1800);
   assert.equal(result.withinDailyMax, true);
-  assert.deepEqual(result.days[0].segments.map(segment => [segment.from.label, segment.to.label]), [['Start', 'One'], ['One', 'Two']]);
+  assert.deepEqual(result.days[0].segments.map(segment => [segment.from.label, segment.to.label]), [['Start', 'One'], ['One', 'Two'], ['Two', 'Start']], 'a trip with no destination is a loop, so it drives home');
 });
 
 test('flags estimated daily driving above the configured maximum', async () => {

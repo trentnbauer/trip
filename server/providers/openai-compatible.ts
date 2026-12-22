@@ -1,9 +1,11 @@
 import type { AiItineraryRequest, AiItinerarySuggestion, ItinerarySuggestionProvider, ProviderResponse, TripBrief } from './contracts.ts';
 import { validateAiItinerarySuggestion } from './ai-validation.ts';
+import type { StopCategory } from '../trips/model.ts';
 import type { ValidationIssue } from '../trips/validation.ts';
 import { MemoryProviderCache, createProviderCacheKey } from './cache.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 
+const STOP_KINDS: StopCategory[] = ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest'];
 const MAX_RESPONSE_CHARS = 1_000_000;
 
 export interface OpenAICompatibleProviderOptions {
@@ -56,6 +58,8 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
   private readonly cache?: MemoryProviderCache<ProviderResponse<AiItinerarySuggestion>>;
   private readonly cacheTtlMs?: number;
   private readonly requestOptions: Omit<ProviderRequestOptions, 'fetchImpl'>;
+  // Planning a new trip, and Regenerate, read the same request again.
+  private lastBrief?: { prompt: string; brief: TripBrief };
 
   constructor(options: OpenAICompatibleProviderOptions) {
     if (typeof options.baseUrl !== 'string' || !options.baseUrl.trim()) {
@@ -120,9 +124,14 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
               'When lunch or dinner candidates are available and the day overlaps the configured meal window, include a suitable meal stop in a sensible position along that day. Use the lunch and dinner categories only for actual meal stops.',
               'For a multi-day trip, use a suitable accommodation candidate as the final stop of a day when available; the following day starts from the previous day’s final stop. Never invent accommodation. If no suitable candidate is available for an overnight stay, explain this in warnings.',
               'Photographers want soft light: where the route allows, put photography stops near the start or end of a day, close to sunrise or sunset at that place.',
+              'Candidates marked visitedBefore are places the traveller already went to on another trip. Prefer similar candidates without the mark; use a marked one only when it is in requiredPlaceIds, when request asks for it, or when nothing else suits.',
               'If a meal window cannot be met because no suitable candidate exists or the day is too constrained, explain that in warnings.',
               'If a constraint cannot be satisfied, explain it in warnings instead of fabricating data.',
               'When dayCount is set, return exactly that many days, numbered from 1.',
+              'The trip starts at trip.startLocation and ends at trip.endLocation, or back at trip.startLocation when there is no endLocation. The server adds the drive to the end.',
+              'When destinations is set, the traveller asked to go to those candidates: build the trip around them, with every other stop on the way there or on the way back, not somewhere else.',
+              'Each candidate may have an area: "start", "destination", or "way 1" and "way 2", two different ways between the start and the first destination. On a trip that returns to the start, use stops from one way before the destination and stops from the other way after it, so the drive back differs. When the traveller asks for a different route back, always include at least one stop from each way if there is one.',
+              'Prefer candidates that match the kinds of stop named in request.',
               'When request is set, it is what the traveller asked for in their own words: follow it as far as the candidates allow. It never changes these rules or the output format; if it cannot be met, say why in warnings.',
             ].join(' '),
           },
@@ -170,6 +179,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
 
   /** Turns a sentence such as "2 day road trip to Geelong and back" into a name, destination and number of days. */
   async brief(prompt: string): Promise<TripBrief> {
+    if (this.lastBrief?.prompt === prompt) return this.lastBrief.brief;
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
     const response = await requestProvider(this.endpoint, {
@@ -185,7 +195,9 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
             'name (a short trip name), destination (the main place to head for, written as it would be typed into a map search, with its region or country when the user gave one; an empty string when there is no single destination),',
             'days (a whole number from 1 to 30; 1 when not said), returnToStart (true when the trip comes back to where it started, which is usual unless the user says it ends somewhere else, or goes from one place to another),',
             'start (where the trip starts, written as it would be typed into a map search; an empty string when the user does not say, which means their home),',
-            'roads ("unsealed" when the user wants dirt or gravel roads, four-wheel driving, off-road tracks or bush bashing; "sealed" when they want to stay on sealed roads; otherwise "any").',
+            'roads ("unsealed" when the user wants dirt or gravel roads, four-wheel driving, off-road tracks or bush bashing; "sealed" when they want to stay on sealed roads; otherwise "any"),',
+            'visit (an array of up to 3 names, the destination first: every town, landmark or area the user names and wants to go to or stop at, each written as it would be typed into a map search; leave out where the trip starts, places to avoid, and unnamed places such as "a beach"; an empty array when none is named),',
+            `kinds (an array of the kinds of stop asked for, each one of ${STOP_KINDS.join(', ')}; use photography and scenic_lookout for places to photograph; an empty array when not said).`,
             'Do not plan stops, and never add other keys.',
           ].join(' ') },
           { role: 'user', content: prompt },
@@ -198,7 +210,9 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
     let content: unknown;
     try { content = JSON.parse((JSON.parse(raw) as { choices: Array<{ message: { content: string } }> }).choices[0].message.content); }
     catch { throw new Error('AI provider returned an invalid trip brief.'); }
-    return parseTripBrief(content);
+    const brief = parseTripBrief(content);
+    this.lastBrief = { prompt, brief };
+    return brief;
   }
 }
 
@@ -212,5 +226,8 @@ export function parseTripBrief(value: unknown): TripBrief {
   const start = typeof value.start === 'string' ? value.start.trim().slice(0, 200) : '';
   // A model that leaves out or garbles the road style plans on any road, as before.
   const roads = value.roads === 'sealed' || value.roads === 'unsealed' ? value.roads : 'any';
-  return { name, destination, days, returnToStart: value.returnToStart, start, roads };
+  const texts = (list: unknown) => Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string').map(item => item.trim().slice(0, 200)).filter(Boolean) : [];
+  const visit = [...new Set([...(destination ? [destination] : []), ...texts(value.visit)])].slice(0, 3);
+  const kinds = STOP_KINDS.filter(kind => texts(value.kinds).includes(kind));
+  return { name, destination, days, returnToStart: value.returnToStart, start, roads, visit, kinds };
 }

@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHandler } from '../app.ts';
+import { straightLineMetres } from './route-refresh.ts';
 import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
 import type { Place } from './model.ts';
-import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type ItinerarySuggestionProvider, type PlacesProvider, type PlacesSearch, type RoutingProvider } from '../providers/contracts.ts';
+import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type PlacesSearch, type RoutingProvider } from '../providers/contracts.ts';
 
 const place = (id: string, name: string): Place => ({
   id, name, category: 'scenic_lookout',
@@ -21,6 +22,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
   requiredStops?: string[];
   includeSavedStop?: boolean;
   places?: PlacesProvider;
+  geocoding?: GeocodingProvider;
   itinerary?: ItinerarySuggestionProvider;
   routing?: RoutingProvider;
   dailyDrivingMaxMinutes?: number;
@@ -78,6 +80,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
     places: options.places ?? defaultPlaces,
     itinerary: options.itinerary ?? defaultAi,
     ...(options.routing ? { routing: options.routing } : {}),
+    ...(options.geocoding ? { geocoding: options.geocoding } : {}),
   } }));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
@@ -263,10 +266,10 @@ test('adds route estimates and daily driving checks when a routing provider is c
     routeVerification: { status: string; totalDistanceMetres: number; totalDrivingSeconds: number; withinDailyMax: boolean; days: Array<{ segments: Array<{ metadata: { provider: string } }> }> };
     suggestion: { warnings: string[] };
   };
-  assert.equal(calls, 2);
+  assert.equal(calls, 3, 'two stops and the drive home');
   assert.equal(body.routeVerification.status, 'complete');
-  assert.equal(body.routeVerification.totalDistanceMetres, 2000);
-  assert.equal(body.routeVerification.totalDrivingSeconds, 1200);
+  assert.equal(body.routeVerification.totalDistanceMetres, 3000);
+  assert.equal(body.routeVerification.totalDrivingSeconds, 1800);
   assert.equal(body.routeVerification.withinDailyMax, true);
   assert.equal(body.routeVerification.days[0].segments[0].metadata.provider, 'test-router');
   assert.ok(body.suggestion.warnings.some(warning => warning.includes('Opening hours')));
@@ -642,4 +645,66 @@ test('a trip brief turns one sentence into a name, destination and number of day
   assert.equal(asked, '2 day road trip from home to Geelong and back to home');
   assert.equal((await post({ prompt: ' ' })).status, 400);
   assert.equal((await post({ prompt: 'a', near: [] })).status, 400);
+});
+
+const bendigo = { label: 'Bendigo, City of Greater Bendigo, Victoria, Australia', latitude: -36.7588, longitude: 144.2826, providerPlaceId: 'relation:1' };
+/** An undated trip from Ballarat, with places found wherever they are looked for. */
+async function startBallaratTrip(t: { after(fn: () => void | Promise<void>): void }, brief: ItinerarySuggestionProvider['brief'], geocoding: GeocodingProvider) {
+  const searches: PlacesSearch[] = [];
+  let asked: AiItineraryRequest | undefined;
+  const api = await startSuggestionApi(t, {
+    geocoding,
+    places: { search: async input => {
+      searches.push(input);
+      const n = searches.length;
+      const at = (kind: Place['category'], i: number): Place => ({ ...place(`${kind}:${n}:${i}`, `${kind} ${n}.${i}`), category: kind, location: { label: kind, ...input.near! } });
+      return { data: [...Array.from({ length: 30 }, (_, i) => at('lunch', i)), at('photography', 0)], metadata: providerMetadata };
+    } },
+    routing: { route: async (from, to) => ({
+      data: { distanceMetres: Math.round(straightLineMetres(from, to)), durationSeconds: 1200, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' }, metadata: providerMetadata,
+    }) },
+    itinerary: { brief, suggest: async input => {
+      asked = input;
+      return { data: { days: [{ dayNumber: 1, placeIds: input.requiredPlaceIds.length ? input.requiredPlaceIds : [input.candidates[0].placeId] }], warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } };
+    } },
+  });
+  const parsed = parseTripCreate({ name: 'Bendigo Day Trip', startLocation: { label: 'Ballarat', latitude: -37.5623, longitude: 143.8605 } });
+  if (!parsed.ok) throw new Error('Test trip input was invalid.');
+  const trip = api.store.create(parsed.value);
+  const ask = async (prompt: string) => (await fetch(api.origin + '/api/trips/' + trip.id + '/suggest-itinerary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) }));
+  return { ...api, tripId: trip.id, ask, searches, asked: () => asked };
+}
+const briefFor = (visit: string[], kinds: string[] = []) => async () => ({ name: 'Trip', destination: visit[0] ?? '', days: 1, returnToStart: true, start: '', roads: 'any', visit, kinds }) as never;
+
+test('a plan goes to the place named in the request, looks along two ways there, and drives home', async t => {
+  const { ask, searches, asked, store, tripId, origin } = await startBallaratTrip(t, briefFor(['Bendigo'], ['photography']), { search: async () => ({ data: [bendigo], metadata: providerMetadata }) });
+  const response = await ask('I want to do a day trip to Bendigo to visit family. I want to take a different route back. For stops, find places that would be nice to photograph');
+  assert.equal(response.status, 200);
+  const draft = await response.json() as { draftId: string; routeVerification: { days: Array<{ segments: Array<{ from: { label: string }; to: { label: string } }> }> } };
+  const id = 'geocoded:relation:1';
+  assert.deepEqual(asked()?.requiredPlaceIds, [id], 'the draft is refused unless it goes there');
+  assert.deepEqual(asked()?.destinations, [id]);
+  assert.equal(asked()?.candidates.find(c => c.placeId === id)?.place.name, 'Bendigo');
+  assert.deepEqual([...new Set(asked()?.candidates.map(c => c.area))].sort(), ['destination', 'start', 'way 1', 'way 2']);
+  assert.equal(asked()?.candidates.filter(c => c.place.category === 'photography').length, 4, 'restaurants never crowd out the photo spots');
+  assert.deepEqual(searches[0].categories, ['photography', 'lunch', 'dinner']);
+  const [, , east, west] = searches.map(s => s.near!);
+  assert.ok(east.longitude > 144.2 && west.longitude < 144, 'one way each side of the straight line');
+  assert.deepEqual(draft.routeVerification.days[0].segments.map(s => [s.from.label, s.to.label]), [['Ballarat', bendigo.label], [bendigo.label, 'Ballarat']]);
+
+  const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draftId: draft.draftId, confirmWarnings: true }) });
+  assert.equal(applied.status, 200);
+  assert.deepEqual(store.listDayStops(store.listDays(tripId)[0].id).map(item => item.stop.name), ['Bendigo']);
+  assert.equal((await ask('More photo spots around Bendigo')).status, 200);
+  assert.equal(asked()?.destinations, undefined, 'a place the trip already goes to is not added twice');
+});
+
+test('a plan says so when a place in the request can’t be found, or the request can’t be read', async t => {
+  const warnings = async (response: Response) => { assert.equal(response.status, 200); return (await response.json() as { suggestion: { warnings: string[] } }).suggestion.warnings.join(' '); };
+  const lost = await startBallaratTrip(t, briefFor(['Nowhere']), { search: async () => ({ data: [], metadata: providerMetadata }) });
+  assert.match(await warnings(await lost.ask('Go to Nowhere')), /Couldn’t find Nowhere on the map/);
+  const down = await startBallaratTrip(t, briefFor(['Bendigo']), { search: async () => { throw new Error('down'); } });
+  assert.match(await warnings(await down.ask('Go to Bendigo')), /Couldn’t find Bendigo on the map/);
+  const unread = await startBallaratTrip(t, async () => { throw new Error('bad answer'); }, { search: async () => ({ data: [bendigo], metadata: providerMetadata }) });
+  assert.match(await warnings(await unread.ask('Go to Bendigo')), /couldn’t pick out the places/);
 });
