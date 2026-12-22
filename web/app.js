@@ -799,6 +799,8 @@ function renderSettings(){
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))
       +row('Driving mode','Auto turns dark from sunset to sunrise where you are, and in tunnels on phones with a light sensor.',seg('driveLight',[['auto','Auto'],['light','Light'],['dark','Dark']],prefs.driveLight||'auto'))+'</section>'
     +'</div><div class="set-col">'
+    +'<section class="set-card"><h3>'+esc(tl('Home'))+'</h3><p class="hint">'+esc(tl('New trips start here. On this device only.'))+'</p>'+placePickerHtml('home','Where you live',false)
+      +'<div class="person-actions"><button type="button" class="pill-button" id="home-save">'+esc(tl('Save home'))+'</button></div><p class="form-error" id="home-error" role="alert"></p></section>'
     +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Routes and Google Maps links skip toll roads where the routing server can')+'</section>'
     +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
     +(me.user&&!me.authDisabled?'<section class="set-card" id="api-keys-card"><h3>'+esc(tl('API keys'))+'</h3><p class="hint">'+esc(tl('For scripts and other apps, such as Home Assistant or a phone shortcut. A key acts as you on your trips through /api/v1; one that can only read can\'t change anything. Each key is shown once.'))+'</p><div id="api-keys-list"></div><div class="person-actions"><button type="button" class="pill-button" id="api-key-add">'+esc(tl('＋ Make a key'))+'</button></div></section>':'')
@@ -807,6 +809,8 @@ function renderSettings(){
     +'</div>';
   const body=$('settings-body');
   bindAccountCard();
+  const getHome=bindPlacePicker('home',prefs.home||null);
+  $('home-save').addEventListener('click',()=>{const home=getHome();if(home===undefined){$('home-error').textContent=tl('Choose your home from the search results, or clear it.');return;}savePref('home',home);toast(home?tl('Home saved'):tl('Home cleared'));renderSettings();});
   body.querySelectorAll('[data-seg]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.seg==='theme')setTheme(b.dataset.value);else savePref(b.dataset.seg,b.dataset.value);renderSettings();}));
   body.querySelectorAll('[data-toggle]').forEach(b=>b.addEventListener('click',()=>{savePref(b.dataset.toggle,!prefs[b.dataset.toggle]);renderSettings();}));
   body.querySelectorAll('[data-accent]').forEach(b=>b.addEventListener('click',()=>{savePref('accent',b.dataset.accent);renderSettings();}));
@@ -1126,21 +1130,18 @@ function bindPlacePicker(key,initial=null){
     return query.value.trim()?undefined:null;
   };
 }
-const addDays=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
 function openNewTrip(){
-  const html=fields([{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend',full:true},{name:'startDate',label:'Start date',type:'date'},{name:'endDate',label:'End date',type:'date'}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
+  const html=fields([{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend',full:true}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
   openEditor('New trip',[],async v=>{
     const startLocation=getStart(),endLocation=getEnd();
     if(!startLocation)throw new Error(tl('Choose the starting place from the search results, or enter its coordinates.'));
     if(endLocation===undefined)throw new Error(tl('Choose the destination from the search results, or clear it.'));
-    if(v.startDate&&v.endDate&&v.endDate<v.startDate)throw new Error(tl('The end date is before the start date.'));
-    const dates=v.startDate&&v.endDate?Array.from({length:Math.round((Date.parse(v.endDate)-Date.parse(v.startDate))/864e5)+1},(_,i)=>addDays(v.startDate,i)):[v.startDate||undefined];
-    if(dates.length>60)throw new Error(tl('Plan up to 60 days at a time.'));
-    const {trip}=await api('/api/trips',json('POST',{name:v.name,...(v.startDate?{startDate:v.startDate}:{}),...(v.endDate?{endDate:v.endDate}:{}),startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
-    for(const [i,date] of dates.entries())await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:i+1,...(date?{date}:{}),notes:''}));
+    // No dates here: a new trip starts with one undated day; dates are added by editing the trip.
+    const {trip}=await api('/api/trips',json('POST',{name:v.name,startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
+    await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));
     state.trip=trip;await loadTrips();toast('Trip created');
   },html);
-  const getStart=bindPlacePicker('start'),getEnd=bindPlacePicker('end');
+  const getStart=bindPlacePicker('start',prefs.home||null),getEnd=bindPlacePicker('end');
   $('f-name').focus();
 }
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
@@ -1253,22 +1254,64 @@ async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)
 async function addDay(){if(!state.trip)return;const last=state.days[state.days.length-1];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:state.days.length+1,notes:''}));await selectTrip(state.trip.id);if(last){await refreshLegs(last.id);await selectTrip(state.trip.id);}toast('Day added');}
 async function openHistory(){if(!state.trip)return;const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions');showDrawer('History', (data.revisions||[]).map(r=>'<div class="history-item"><strong>Revision '+r.revisionNumber+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||'Automatic snapshot')+'</p></div>').join('')||'<div class="empty-state">'+esc(tl('No saved revisions yet.'))+'</div>','<button id="snapshot-button" class="primary-button">＋ Save snapshot</button>');$('snapshot-button').addEventListener('click',async()=>{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions',json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');});}
 function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;$('drawer').classList.remove('hidden');}
+// Example requests, offered as one-tap chips. i18n: labels
+const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
+const AI_TRIP_EXAMPLES=['2 day road trip from home to Geelong and back','A day trip to the coast with a good lunch stop','A 4 day loop through the mountains, staying 2 nights in one town']; // i18n: labels
+const chips=(list,target)=>'<div class="ai-examples">'+list.map(t=>'<button type="button" class="pill-button" data-example="'+target+'">'+esc(tl(t))+'</button>').join('')+'</div>';
 function openAi(){
-  if(!state.trip){showDrawer('AI ideas','<div class="empty-state">'+esc(tl('Create a trip before asking for itinerary suggestions.'))+'</div>');return;}
   state.aiDraft=null;
-  showDrawer('AI ideas','<div class="ai-intro"><p>Build a draft from your saved trip, real place candidates and configured providers.</p><p class="muted">Existing stops stay in their current day and order. New stops use the default visit duration below.</p></div><form id="ai-suggest-form" class="ai-controls">'+(state.days.length?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')+'<label>Day start time<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label><label>Default visit duration (minutes)<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.visitMinutes)+'" required></label><label>Photography stop duration (minutes)<input id="ai-photo-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.photoMinutes)+'" required></label><button id="ai-generate" class="primary-button" type="submit">Generate itinerary</button><p id="ai-error" class="form-error" role="alert"></p></form>');
+  const planTrip='<form id="ai-trip-form" class="ai-controls"><label>'+esc(tl('Plan a whole trip'))+'<textarea id="ai-trip-prompt" rows="3" maxlength="500" required placeholder="'+esc(tl('Where to, for how long, and anything you want on the way'))+'"></textarea></label>'
+    +chips(AI_TRIP_EXAMPLES,'ai-trip-prompt')+'<small class="muted">'+esc(prefs.home?tl('Starts from home: {place}.',{place:prefs.home.label}):tl('Set your home in Settings first: the trip starts there.'))+'</small>'
+    +'<button id="ai-trip-go" class="primary-button" type="submit"'+(prefs.home?'':' disabled')+'>'+esc(tl('Plan the trip'))+'</button><p id="ai-trip-error" class="form-error" role="alert"></p></form>';
+  if(!state.trip){showDrawer('AI ideas',planTrip);bindAiTrip();return;}
+  showDrawer('AI ideas','<div class="ai-intro"><p>'+esc(tl('Ask for something on {trip}. The AI sees the trip, its days and stops, and real places nearby.',{trip:state.trip.name}))+'</p><p class="muted">'+esc(tl('Existing stops stay in their current day and order. You see a draft before anything changes.'))+'</p></div><form id="ai-suggest-form" class="ai-controls">'
+    +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Leave empty to fill the trip with good stops'))+'"></textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
+    +(state.days.length?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')
+    +'<details><summary>'+esc(tl('Times and durations'))+'</summary><label>'+esc(tl('Day start time'))+'<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label><label>'+esc(tl('Default visit duration (minutes)'))+'<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.visitMinutes)+'" required></label><label>'+esc(tl('Photography stop duration (minutes)'))+'<input id="ai-photo-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.photoMinutes)+'" required></label></details>'
+    +'<button id="ai-generate" class="primary-button" type="submit">'+esc(tl('Make a draft'))+'</button><p id="ai-error" class="form-error" role="alert"></p></form><hr class="ai-split">'+planTrip);
+  bindAiTrip();
   $('ai-suggest-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const startTime=$('ai-start-time').value;
     const duration=Number($('ai-visit-duration').value),photoDuration=Number($('ai-photo-duration').value);
     if(!startTime||![duration,photoDuration].every(n=>Number.isInteger(n)&&n>=0&&n<=1440)){$('ai-error').textContent=tl('Enter a valid start time and visit duration.');return;}
-    const button=$('ai-generate');button.disabled=true;button.textContent=tl('Generating…');$('ai-error').textContent='';
+    const button=$('ai-generate');button.disabled=true;button.textContent=tl('Thinking…');$('ai-error').textContent='';
+    try{renderAiDraft(await aiDraft(state.trip.id,$('ai-prompt').value.trim(),[],{startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration),...($('ai-redo-day')?.value?{redoDay:$('ai-redo-day').value}:{})}));}
+    catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent=tl('Try again');}
+  });
+}
+function aiDraft(tripId,prompt,near,params={}){
+  const query=new URLSearchParams({startTime:prefs.dayStart,visitDurationMinutes:String(prefs.visitMinutes),photographyVisitDurationMinutes:String(prefs.photoMinutes),...params});
+  return api('/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+query.toString(),json('POST',{...(prompt?{prompt}:{}),...(near.length?{near}:{})}));
+}
+function bindAiTrip(){
+  document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{const t=$(b.dataset.example);t.value=b.textContent;t.focus();}));
+  $('ai-trip-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const prompt=$('ai-trip-prompt').value.trim(),button=$('ai-trip-go'),error=$('ai-trip-error'),home=prefs.home;
+    if(!prompt||!home)return;
+    button.disabled=true;error.textContent='';
+    const step=text=>{button.textContent=text;};
     try{
-      const query=new URLSearchParams({startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration)});
-      if($('ai-redo-day')?.value)query.set('redoDay',$('ai-redo-day').value);
-      const draft=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/suggest-itinerary?'+query.toString(),{method:'POST'});
-      renderAiDraft(draft);
-    }catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent=tl('Try again');}
+      step(tl('Reading your trip…'));
+      const {brief}=await api('/api/ai/trip-brief',json('POST',{prompt}));
+      let place=null;
+      if(brief.destination){
+        step(tl('Finding {place}…',{place:brief.destination}));
+        place=((await api('/api/providers/geocode',json('POST',{query:brief.destination,limit:1}))).data||[])[0];
+        if(!place)throw new Error(tl('Couldn’t find {place} on the map. Name a town or landmark near it.',{place:brief.destination}));
+        place={label:place.label,latitude:place.latitude,longitude:place.longitude};
+      }
+      step(tl('Setting up the trip…'));
+      const loop=brief.returnToStart||!place;
+      const {trip}=await api('/api/trips',json('POST',{name:brief.name,startLocation:home,...(loop?{}:{endLocation:place}),preferences:newTripPreferences()}));
+      // Out and back over several days: the middle night is spent at the destination.
+      const turn=place&&loop&&brief.days>1?Math.ceil(brief.days/2):0;
+      for(let n=1;n<=brief.days;n++)await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:n,notes:'',...(n===turn?{endLocation:place}:{}),...(turn&&n===turn+1?{startLocation:place}:{})}));
+      await loadTrips();await selectTrip(trip.id);
+      step(tl('Planning the stops…'));
+      renderAiDraft(await aiDraft(trip.id,prompt,place?[{latitude:place.latitude,longitude:place.longitude}]:[]));
+    }catch(err){error.textContent=err.message;button.disabled=false;button.textContent=tl('Try again');}
   });
 }
 function renderAiDraft(data){
@@ -1464,7 +1507,7 @@ $('import-places').addEventListener('click',()=>{if(!state.trip){openNewTrip();r
 $('add-stop').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}state.addPin=true;toast('Click the map to place the stop');});
 $('stop-search').addEventListener('input',renderSidebar);
 $('history-button').addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));
-$('ai-button').addEventListener('click',openAi);
+$('ai-button').addEventListener('click',openAi);$('panel-ai').addEventListener('click',openAi);
 $('trip-settings').addEventListener('click',openTripSettings);
 $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',openFuelEstimate);
