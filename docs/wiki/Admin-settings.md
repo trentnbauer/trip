@@ -11,9 +11,48 @@ Admin settings requires an administrator session. Keep sign-in enabled when expo
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
 - **Security:** CrowdSec or Fail2Ban status, blocklists and the Turnstile fail-over.
 - **Cloudflare Tunnel:** token-only connector or API-managed tunnel, Access allowlist, DNS and ingress configuration. Secrets are write-only and encrypted in the database.
-- **Backups:** inspect recent local backups, next scheduled run, retention and off-host copy status, or create a backup immediately. The schedule and retention policy remain environment-configured.
+- **Backups:** inspect recent local backups, next scheduled run, retention and off-host copy status, create a backup immediately, and set the schedule.
 - **Activity log:** review the latest 100 sign-ins, account changes, settings changes, IP bans and backup events. Secret values are not recorded.
 - **Env file:** enable and download a generated `trip.env` containing the current configuration. The switch requires a recent sign-in, is unavailable while `AUTH_DISABLE` is on, and can be locked off with `ALLOW_ENV_EXPORT=false`. Treat the downloaded file as a secret.
+## Filling in Maps & places
+
+Each card lists servers that are tried in order: if one doesn't answer, the next is used. Press **+ Add server**, paste an address, then **Test**. A card shows **On** once it has a working server. Set **Identify this app** first, because location search and places stay off without it.
+
+| Card | What to enter | Example |
+|---|---|---|
+| **Identify this app** | A name for this app and a way to contact you. Nominatim and Overpass refuse requests that don't say who is asking. | `trip (you@example.com)` |
+| **Location search** | A Nominatim server. It finds start points, destinations and stops by name, and is needed for Home, New trip and *Plan a whole trip*. | `https://nominatim.openstreetmap.org` |
+| **Places** | An Overpass server, for lookouts, beaches, cafés and places to stay along the route. AI ideas needs it. | `https://overpass-api.de/api/interpreter` |
+| **Routing** | An OSRM server, for driving times, distances and route lines. Without one, legs are straight-line estimates. | `http://osrm:5000`, the routing container in `compose.yaml` |
+| **Weather** | An Open-Meteo server, for a forecast on each dated day. No key is needed. | `https://api.open-meteo.com` |
+
+- The public Nominatim and Overpass servers are free for light use: about one request a second, with a real contact in *Identify this app*. Read their usage policies, or run your own for heavy use.
+- `compose.yaml` already sets Routing to its own OSRM container, so that card shows locked. That container downloads the roads for `OSRM_REGION` (Australia by default) on first start, which can take a while. Its **Test** can show *Answering (HTTP 400)*, which is normal: the address works, it just has no route to give for a test.
+- When everything works, export the env file (**Env file** section) so these settings can be restored. See [Environment variables](Environment-variables).
+
+## Filling in AI ideas
+
+1. Pick a **Provider**. *OpenAI-compatible* fills in `https://api.openai.com/v1` and model `gpt-4o-mini`; change the address for OpenRouter, Groq, LM Studio and similar. *Ollama (local)* fills in `http://localhost:11434/v1` and `llama3.1`. In Docker, use the address of the machine running Ollama instead of `localhost`.
+2. Check the **Model** is one your service offers. **Shown as** is only the name Trip shows.
+3. Paste the **API key** (not needed for Ollama). If you paste the key first, the provider's address and model are filled in for you.
+4. Press **Test**. The card shows **On** once the address and model are set. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip* needs **Location search**.
+
+## Filling in Security
+
+| Card | What to enter |
+|---|---|
+| **Cloudflare Turnstile** | In the Cloudflare dashboard, go to **Turnstile**, add a widget for Trip's hostname, and paste its **site key** here and its **secret key** in the card below. Sign-in then asks for the challenge when CrowdSec or Fail2Ban can't be reached, or always when neither is set up. *When Cloudflare can't be reached* chooses between letting sign-in through (the default) and blocking it. |
+| **Limits** | Requests one address may make a minute. Admins are never limited. `0` turns it off. |
+| **CrowdSec settings** | Shown when CrowdSec is on. *Trusted proxies* lists the exact addresses of proxies in front of Trip, such as your reverse proxy, separated by commas. *When CrowdSec can't be reached* chooses between letting visitors through (the default) and blocking them. See [CrowdSec](CrowdSec). |
+
+## Filling in Garage
+
+Optional. Enter **Garage address** (such as `https://garage.example.com`). Then, in Garage, make an API key under **Settings › Security › API keys** and paste it into **API key**. The key acts as the person who made it. Press **Test connection**: it shows how many cars Trip can see.
+
+## Filling in Backups
+
+The **Schedule** card sets **Hours between backups** (default 24), **Days to keep backups** (default 30) and **Back up when Trip starts**. A new schedule applies from the next start of Trip. See [Database backup](Database-Backup).
+
 ## The environment wins
 
 A setting also given as an environment variable (see [Environment variables](Environment-variables)) is shown locked, with the variable's name. The environment's value is used on every start, whatever was saved.
@@ -21,7 +60,7 @@ A setting also given as an environment variable (see [Environment variables](Env
 ## The API key
 
 - It is **write-only**: encrypted with `APP_SECRET_KEY` (AES-256-GCM), never returned by the API, never logged, and **left out of backups**. After restoring a backup, enter it again.
-- **Changing the AI server address removes the saved key**, so the key is only ever sent to the address it was saved for.
+- **Changing the AI server address removes the saved key** (setting it the first time doesn't), so the key is only ever sent to the address it was saved for.
 - If `APP_SECRET_KEY` changes, the saved key can't be read. Admin settings says so; enter it again. Rotating with `APP_SECRET_KEY_PREVIOUS` is not supported yet.
 
 ## API

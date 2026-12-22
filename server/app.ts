@@ -170,6 +170,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
       '/admin-panels.js': { file: '../web/src/admin-panels.js', type: 'text/javascript; charset=utf-8' },
       '/admin-panels.css': { file: '../web/src/admin-panels.css', type: 'text/css; charset=utf-8' },
       '/sw.js': { file: '../web/sw.js', type: 'text/javascript; charset=utf-8' },
+      '/favicon.svg': { file: '../web/favicon.svg', type: 'image/svg+xml' },
     };
     const asset = assets[path];
     if (asset) {
