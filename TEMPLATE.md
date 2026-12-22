@@ -83,7 +83,7 @@ Everything the template repository should contain, gathered from QueueUp, Frames
     - the admin must switch it on, and needs to have signed in within the last 5 minutes to do so;
     - `ALLOW_ENV_EXPORT=false` locks it off;
     - the exported file contains `ALLOW_ENV_EXPORT=false`, so the secrets can only be downloaded once.
-  - **Left out of the file:** runtime state (timestamps, counters, last errors), anything belonging to one person's own data, the Cloudflare API-setup variables, and `APP_SECRET_KEY` (§4).
+  - **Left out of the file:** runtime state (timestamps, counters, last errors), anything belonging to one person's own data, and `APP_SECRET_KEY` (§4). Trip exports the Cloudflare API setup too, so a moved server brings its tunnel back up (the owner's choice).
   - Unknown variables are ignored and reported in the log.
 - **Settings resolver.** One place that answers "env, else saved, else default" for every setting, together with "is this locked?". Both the UI and the export use it. Source: QueueUp `configResolver`, Frames.
 - **Write-only secrets.** API keys, client secrets and tokens:
