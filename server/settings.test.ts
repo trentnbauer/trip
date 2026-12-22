@@ -196,10 +196,11 @@ test('Test asks each map service a real question, so a working server answers 20
 test('a saved address cannot point at a cloud metadata service or at Trip itself', () => {
   const { service, done } = setup();
   try {
-    for (const url of ['http://169.254.169.254/latest', 'http://[fd00:ec2::254]/', 'http://metadata.google.internal/', 'http://100.100.100.200/'])
+    for (const url of ['http://169.254.169.254/latest', 'http://[fd00:ec2::254]/', 'http://metadata.google.internal/', 'http://100.100.100.200/', 'http://[::ffff:169.254.169.254]/', 'http://metadata.google.internal./'])
       assert.throws(() => service.save({ OSRM_BASE_URL: url }), /metadata/, url);
     assert.throws(() => service.save({ AI_BASE_URL: 'http://127.0.0.1:' + (process.env.PORT || 3000) + '/v1' }), /Trip itself/);
     assert.throws(() => service.save({ GARAGE_BASE_URL: 'http://localhost:' + (process.env.PORT || 3000) }), /Trip itself/);
+    for (const host of ['[::ffff:127.0.0.1]', 'localhost.']) assert.throws(() => service.save({ GARAGE_BASE_URL: 'http://' + host + ':' + (process.env.PORT || 3000) }), /Trip itself/, host);
     service.save({ OSRM_BASE_URL: 'http://osrm:5000', AI_BASE_URL: 'http://127.0.0.1:11434/v1' });
   } finally { done(); }
 });

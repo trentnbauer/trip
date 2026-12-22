@@ -26,6 +26,11 @@ function carDetails(result: Record<string, unknown>): Record<string, unknown> {
   const car = result.car;
   return car && typeof car === 'object' && !Array.isArray(car) ? car as Record<string, unknown> : result;
 }
+// What a trip shows of the car. Garage's record also holds its VIN, plate, policy and prices, which people the trip is shared with must not get.
+function shownCar(car: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(['id', 'year', 'make', 'model', 'nickname', 'odometer'].flatMap(key =>
+    typeof car[key] === 'string' ? [[key, (car[key] as string).slice(0, 200)]] : typeof car[key] === 'number' ? [[key, car[key]]] : []));
+}
 function carLabel(car: Record<string, unknown>, carId: string): string {
   const parts = [car.year, car.make, car.model].filter(v => typeof v === 'string' || typeof v === 'number').map(String);
   return (parts.join(' ').trim() || (typeof car.name === 'string' ? car.name : '') || carId).slice(0, 200);
@@ -50,7 +55,7 @@ export async function handleTripGarageVehicleApi(
       if (!garage) { send(res, 200, { linked: true, available: false, ...link, car: null }); return true; }
       try {
         const result = await garage.car(link.carId);
-        send(res, 200, { linked: true, available: true, ...link, car: carDetails(result) });
+        send(res, 200, { linked: true, available: true, ...link, car: shownCar(carDetails(result)) });
       } catch { send(res, 200, { linked: true, available: false, ...link, car: null }); }
       return true;
     }
@@ -70,7 +75,7 @@ export async function handleTripGarageVehicleApi(
       catch { send(res, 503, { error: tl('Garage car could not be verified.') }); return true; }
       const car = carDetails(result);
       const link = links.set(tripId, carId.trim(), carLabel(car, carId.trim()), distanceUnit, volumeUnit as GarageFuelVolumeUnit);
-      send(res, 200, { linked: true, available: true, ...link, car });
+      send(res, 200, { linked: true, available: true, ...link, car: shownCar(car) });
       return true;
     }
     if (!isFuel && req.method === 'DELETE') {

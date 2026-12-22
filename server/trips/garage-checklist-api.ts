@@ -12,6 +12,8 @@ function finiteNumber(value: unknown): number | undefined {
   if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value);
   return undefined;
 }
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const isDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
 function text(value: unknown): string { return typeof value === 'string' ? value.slice(0, 200) : ''; }
 /** Garage's address for links people open, or nothing when it isn't a web address. */
 function linkBase(address: unknown): string | undefined {
@@ -50,14 +52,14 @@ export async function handleTripGarageChecklistApi(
   try {
     const result = await garage.car(link.carId);
     const car = result.car && typeof result.car === 'object' ? result.car as Record<string, unknown> : result;
-    const tasks = Array.isArray(result.tasks) ? result.tasks as Array<Record<string, unknown>> : [];
-    const reminders = Array.isArray(result.reminders) ? result.reminders as Array<Record<string, unknown>> : [];
+    const tasks = Array.isArray(result.tasks) ? result.tasks.filter(isRecord) : [];
+    const reminders = Array.isArray(result.reminders) ? result.reminders.filter(isRecord) : [];
     const base = linkBase(garage.status().address);
     const taskLink = (task: Record<string, unknown>) => base && task.id ? { url: `${base}/task/${encodeURIComponent(String(task.id))}` } : {};
     const jobs = tasks.filter(task => task.column !== 'done').map(task => ({
       id: task.id, title: text(task.title), scheduleId: task.scheduleId, ...taskLink(task), column: task.column, priority: task.priority,
-      ...(typeof task.due === 'string' && task.due ? { dueDate: task.due } : {}),
-      ...(typeof task.drive === 'string' && task.drive !== 'N/A' ? { drivingRestriction: task.drive } : {}),
+      ...(isDate(task.due) ? { dueDate: task.due } : {}),
+      ...(typeof task.drive === 'string' && task.drive && task.drive !== 'N/A' ? { drivingRestriction: text(task.drive) } : {}),
     }));
     // Jobs finished since the car was chosen for this trip show as ticked; older ones are Garage's history, not this trip's.
     const closedTasks = tasks.filter(task => task.column === 'done' && typeof task.doneAt === 'string' && task.doneAt.slice(0, 10) >= link.linkedAt.slice(0, 10))
@@ -73,7 +75,7 @@ export async function handleTripGarageChecklistApi(
     const soonDate = plusDays(trip.endDate, 14);
     const due = reminders.filter(reminder => reminder.done !== true && reminder.manual !== true).flatMap(reminder => {
       const reasons: string[] = [];
-      const dueDate = typeof reminder.dueDate === 'string' ? reminder.dueDate : '';
+      const dueDate = isDate(reminder.dueDate) ? reminder.dueDate : '';
       if (dueDate && dueDate < departure) reasons.push('overdue_date');
       else if (dueDate && trip.endDate && dueDate <= trip.endDate) reasons.push('due_during_trip');
       else if (dueDate && soonDate && dueDate <= soonDate) reasons.push('due_soon');

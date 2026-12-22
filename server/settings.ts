@@ -207,7 +207,9 @@ export class SettingsService {
         }
         // A saved address is fetched by the server, so it must not reach the cloud metadata service or Trip itself.
         // shortcut: checks the address as written, not what its name resolves to; DNS rebinding needs an egress firewall.
-        const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+        // An IPv4 address written as IPv6 (::ffff:a9fe:a9fe) and a trailing dot reach the same place, so they are undone first.
+        const host = url.hostname.replace(/^\[|\]$|\.$/g, '').toLowerCase()
+          .replace(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/, (_, a, b) => [a, b].flatMap(x => [parseInt(x, 16) >> 8, parseInt(x, 16) & 255]).join('.'));
         if (/^169\.254\./.test(host) || ['fd00:ec2::254', '100.100.100.200', 'metadata', 'metadata.google.internal'].includes(host)) {
           throw new RangeError(tx('{key} cannot point at a cloud metadata address.', { key }));
         }
