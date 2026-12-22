@@ -63,6 +63,8 @@
   function route(method, path, body) {
     const p = path.split('?')[0], parts = p.split('/').map(decodeURIComponent); // ['', 'api', 'trips', t, 'days', d, 'stops', s, ...]
     if (p.startsWith('/api/garage/') || /^\/api\/trips\/[^/]+\/track(\/|$)/.test(p)) return refuse();
+    // The demo has one person, so there is nobody to share a trip with.
+    if (method === 'GET' && parts[2] === 'trips' && trip(parts[3]) && parts[4] === 'sharing' && parts.length === 5) return reply(200, { ownerId: 'demo', ownerName: 'Demo', access: 'owner', canManage: true, link: false, shares: [], people: [] });
     if (method === 'GET') return fx[p] ? reply(200, structuredClone(fx[p])) : reply(404, { error: say('Not found.') });
     if (p === '/api/providers/geocode') return reply(200, { data: places(body.query).slice(0, body.limit || 5).map(s => s.location) });
     if (p === '/api/providers/places') return reply(200, { data: places(body.query).slice(0, body.limit || 10).map(s => ({ id: 'sample-' + s.id, name: s.name, category: s.category, location: s.location, ...(s.details || { source: { provider: 'sample' } }) })) });
@@ -77,8 +79,6 @@
     }
     // Deleting a sample trip lasts until the page is reloaded, like every other change in the demo.
     if (!rest.length && method === 'DELETE') { const list = fx['/api/trips'].trips; list.splice(list.indexOf(trip(t)), 1); return reply(204); }
-    // The demo has one person, so there is nobody to share a trip with.
-    if (rest.length === 1 && rest[0] === 'sharing' && method === 'GET') return reply(200, { ownerId: 'demo', ownerName: 'Demo', access: 'owner', canManage: true, link: false, shares: [], people: [] });
     if (rest[0] === 'checklist') {
       const list = fx[tripPath(t) + '/checklist'].items, item = list.find(i => i.id === rest[1]);
       if (method === 'POST' && !rest[1]) {

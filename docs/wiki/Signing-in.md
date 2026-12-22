@@ -24,6 +24,10 @@ In **Settings**, under **Account**, you can change your display name and passwor
 
 Signing out also removes any trip you kept offline on that device, and any recorded drive that hasn't been sent to the server yet.
 
+## With your identity provider
+
+If an admin has set up [single sign-on](Single-sign-on), the sign-in screen has a "Continue with" button too. An admin still adds each person first.
+
 ## Forgotten passwords
 
 Ask an admin for a new setup code. It ends the old password, signs the person out everywhere and removes their API keys. Their trips stay.
@@ -45,4 +49,4 @@ Ask an admin for a new setup code. It ends the old password, signs the person ou
 
 ## Not supported yet
 
-Single sign-on, two-factor sign-in and passkeys. The [Cloudflare Tunnel](Cloudflare-Tunnel) can put Cloudflare's own login in front of Trip, but people still sign in to Trip after it.
+Two-factor sign-in and passkeys. The [Cloudflare Tunnel](Cloudflare-Tunnel) can put Cloudflare's own login in front of Trip, but people still sign in to Trip after it.

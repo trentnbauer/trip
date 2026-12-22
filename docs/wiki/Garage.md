@@ -26,6 +26,10 @@ The API key is write-only in Admin settings and is encrypted at rest using Trip'
 
 Trip works with both. Where Garage's API sends a figure it worked out itself, Trip uses it: when each reminder is due (including a repeating one with no due reading saved), the car's newest odometer reading and its fuel economy. With an older version Trip works these out from Garage's records, and leaves out a distance reminder with no due reading saved.
 
+## One sign-in for both
+
+Set up the same identity provider in both apps, and the links between them don't ask people to sign in twice. See [Single sign-on](Single-sign-on).
+
 ## Admin API
 
 These admin-only routes read from Garage:

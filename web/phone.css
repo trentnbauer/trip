@@ -11,16 +11,16 @@
 /* No blur: it would trap the menus inside their own pill. */
 .trip-picker,.top-actions{position:static;height:52px;padding:3px;backdrop-filter:none;gap:0}
 .trip-picker{flex:1;min-width:0;max-width:none}
-.trip-switch{flex:1;min-width:0;max-width:none;height:44px;padding:0 12px;font-size:15px;display:flex;align-items:center;gap:6px}#trip-switch-name{overflow:hidden;text-overflow:ellipsis}
-.top-actions{flex:none}.top-actions .subtle-button,.top-actions .icon-button{width:44px;height:44px;padding:0;font-size:18px}
+.trip-switch{flex:1;min-width:0;max-width:none;height:44px;padding:0 12px;font-size:var(--text-md);display:flex;align-items:center;gap:8px}#trip-switch-name{overflow:hidden;text-overflow:ellipsis}
+.top-actions{flex:none}.top-actions .subtle-button,.top-actions .icon-button{width:44px;height:44px;padding:0;font-size:var(--title-sm)}
 .top-actions .subtle-button>span{display:none}
 .tool-menu{position:static}.trip-menu,.tool-menu-list{left:0;right:0;width:auto}
-.trip-row,.menu-item{min-height:48px;justify-content:center;font-size:15px}.menu-item{justify-content:flex-start}.trip-row-name{font-size:15px}
-.toast{top:72px;width:max-content;max-width:calc(100% - 32px);border-radius:16px}
+.trip-row,.menu-item{min-height:48px;justify-content:center;font-size:var(--text-md)}.menu-item{justify-content:flex-start}.trip-row-name{font-size:var(--text-md)}
+.toast{top:72px;width:max-content;max-width:calc(100% - 32px);border-radius:var(--r-lg)}
 .demo-banner{top:68px;bottom:auto;left:8px;right:8px;max-width:none}
 
 /* The sheets. */
-.panel{top:auto;left:0;right:0;bottom:0;width:auto;max-width:none;border-radius:20px 20px 0 0;border-width:1px 0 0;backdrop-filter:none;background:var(--surface-solid);transition:height .22s ease-out}
+.panel{top:auto;left:0;right:0;bottom:0;width:auto;max-width:none;border-radius:var(--r-lg) var(--r-lg) 0 0;border-width:1px 0 0;backdrop-filter:none;background:var(--surface-solid);transition:height .22s ease-out}
 .itinerary-panel{height:var(--sheet-h);overflow:auto;overscroll-behavior:contain}
 .drawer{height:var(--drawer-h);max-height:none}
 .drawer-content{flex:1;overscroll-behavior:contain}
@@ -28,42 +28,42 @@
 .panel-heading,.drawer-heading{touch-action:none;cursor:grab;user-select:none}
 .panel-heading{position:sticky;top:0;z-index:2;background:var(--surface-solid);display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:0 16px 10px}
 .panel-heading>:is(.sheet-handle,#trip-heading){grid-column:1/-1}
-.panel-heading h1{font-size:24px;line-height:1.25}
+.panel-heading h1{font-size:var(--title-md);line-height:1.25}
 .trip-actions{flex-wrap:nowrap}
 .drawer-heading{flex-wrap:wrap;padding:0 8px 8px 16px}
 .sheet-handle{flex:0 0 100%;height:24px;padding:0;border:0;background:none;cursor:grab;touch-action:none}
-.sheet-handle::before{content:'';display:block;width:40px;height:5px;margin:auto;border-radius:999px;background:var(--muted);opacity:.6}
+.sheet-handle::before{content:'';display:block;width:40px;height:5px;margin:auto;border-radius:var(--r-full);background:var(--muted);opacity:.6}
 .drawer-heading .icon-button{width:44px;height:44px}
 
 /* Plan and Drive. Everything here scrolls together under the heading. */
-.phone-views{align-self:end;padding:0}.phone-views button{min-width:64px;min-height:44px;font-size:14px}
+.phone-views{align-self:end;padding:0}.phone-views button{min-width:64px;min-height:44px;font-size:var(--text-md)}
 .itinerary-panel[data-view=drive]>:is(.stats,.get-ready,.search-row,.day-filters,.stop-list,.panel-footer),.two-views[data-view=plan]>:is(.lifecycle,.phone-drive),.today-link{display:none}
 .itinerary-panel:not([data-view=drive])>.phone-drive{display:none}
 .itinerary-panel>.stop-list{flex:none;overflow:visible}
 .itinerary-panel>.panel-footer{position:sticky;bottom:0;z-index:1;margin-top:auto;background:var(--surface-solid);padding:8px 16px}.save-status{display:none}
-.phone-drive{padding:14px 16px 20px}.phone-drive h2{font:600 20px var(--serif);margin-bottom:6px}
-.phone-drive .today-actions>*{min-height:52px;font-size:16px;justify-content:center}.phone-drive .today-name{font-size:16px}.phone-drive .today-time{font-size:13px}
-.lifecycle{font-size:14px}.lifecycle .drive-wide{height:56px;font-size:18px}
+.phone-drive{padding:14px 16px 20px}.phone-drive h2{font:600 var(--title-sm) var(--serif);margin-bottom:6px}
+.phone-drive .today-actions>*{min-height:52px;font-size:var(--text-lg);justify-content:center}.phone-drive .today-name{font-size:var(--text-lg)}.phone-drive .today-time{font-size:var(--text-md)}
+.lifecycle{font-size:var(--text-md)}.lifecycle .drive-wide{height:56px;font-size:18px}
 
 /* Targets of at least 44 px. Text of 16 px in fields stops iPhones zooming the page in. */
 .itinerary-panel :is(.primary-button,.secondary-button,.text-button,.dashed-button,.day-filter,.ai-bar,.get-ready-head,.ready-note,.maps-link,.alt-button){min-height:44px}
-.itinerary-panel :is(.text-button,.maps-link){display:inline-flex;align-items:center;font-size:13px}
-.day-heading .maps-links{flex:1 0 100%;margin:0;justify-content:space-between}.itinerary-panel .maps-link{font-size:12px}
-.panel :is(input:not([type=checkbox],[type=radio]),select,textarea){font-size:16px}
-.search-row input{height:44px}.day-filter{font-size:14px}
-.ready-tile{min-height:64px}.ready-tile small,.stay-row,.day-weather,.leg-warn{font-size:12px}
-.leg-row,.stay-row{padding-top:0;padding-bottom:0;font-size:12px}.leg-row{min-height:32px;display:flex;flex-wrap:wrap;align-items:center;letter-spacing:0;font-size:11px}
+.itinerary-panel :is(.text-button,.maps-link){display:inline-flex;align-items:center;font-size:var(--text-md)}
+.day-heading .maps-links{flex:1 0 100%;margin:0;justify-content:space-between}.itinerary-panel .maps-link{font-size:var(--text-sm)}
+.panel :is(input:not([type=checkbox],[type=radio]),select,textarea){font-size:var(--text-lg)}
+.search-row input{height:44px}.day-filter{font-size:var(--text-md)}
+.ready-tile{min-height:64px}.ready-tile small,.stay-row,.day-weather,.leg-warn{font-size:var(--text-sm)}
+.leg-row,.stay-row{padding-top:0;padding-bottom:0;font-size:var(--text-sm)}.leg-row{min-height:32px;display:flex;flex-wrap:wrap;align-items:center;letter-spacing:0;font-size:var(--text-xs)}
 /* A tap on a stop opens its details, which hold Edit, Mark visited and Remove. The arrows stay: only the list has them. */
 .stop-card{align-items:center;padding:4px 4px 4px 12px}.stop-card .stop-actions{display:none}
-.stop-title{font-size:15px;align-items:center}.stop-meta,.stop-notes{margin-top:0;font-size:13px}
+.stop-title{font-size:var(--text-md);align-items:center}.stop-meta,.stop-notes{margin-top:0;font-size:var(--text-md)}
 .stop-main{position:relative;padding:8px 92px 8px 0}
-.stop-order>.muted{display:none}.stop-order{position:absolute;right:0;top:50%;transform:translateY(-50%);gap:0}.stop-order .mini-button{width:44px;height:44px;font-size:16px}
+.stop-order>.muted{display:none}.stop-order{position:absolute;right:0;top:50%;transform:translateY(-50%);gap:0}.stop-order .mini-button{width:44px;height:44px;font-size:var(--text-lg)}
 .view-only .stop-main{padding-right:8px}
 
 /* The map's own controls and credit ride on the sheet. */
-.map-controls{top:auto;right:8px;bottom:var(--above-sheet);flex-direction:column;padding:3px;border-radius:999px;backdrop-filter:none;transition:bottom .22s ease-out}
-.map-controls button{width:44px;height:44px;font-size:18px;border-radius:50%}
-.map-controls #fit-route{padding:0;font-size:0}#fit-route::before{content:'⤢';content:'⤢'/'';font-size:20px}
+.map-controls{top:auto;right:8px;bottom:var(--above-sheet);flex-direction:column;padding:3px;border-radius:var(--r-full);backdrop-filter:none;transition:bottom .22s ease-out}
+.map-controls button{width:44px;height:44px;font-size:var(--title-sm);border-radius:50%}
+.map-controls #fit-route{padding:0;font-size:0}#fit-route::before{content:'⤢';content:'⤢'/'';font-size:var(--title-sm)}
 #map .leaflet-bottom{bottom:min(var(--sheet-h),50%)}
 }
 

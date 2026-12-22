@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tlog, tx } from '../lib/i18n.ts';
 import type { ApiKey, ApiKeyScope, AppUser, TripStore, UserRole } from './trips/store.ts';
 import { rateLimiter } from './rate-limit.ts';
+import { landing, OidcError, type Oidc } from './oidc.ts';
 import { TURNSTILE_UNAVAILABLE, verifyTurnstile } from './turnstile.ts';
 
 type UserStore = Pick<TripStore, 'listUsers' | 'getUser' | 'getUserSecrets' | 'createUser' | 'updateUser' | 'deleteUser' | 'createSession' | 'getSessionUser' | 'deleteSession' | 'deleteUserSessions' | 'createApiKey' | 'listApiKeys' | 'getApiKeyUser' | 'touchApiKey' | 'deleteApiKey'>;
@@ -12,7 +13,7 @@ const API_KEY_RATE_LIMIT = 120;
 /** What an API key can reach: trips and everything under them. */
 const API_PATHS = /^\/api\/trips(?:\/|$)/;
 
-const COOKIE = 'trip_session';
+const COOKIE = 'trip_session', SSO_COOKIE = 'trip_sso';
 const SESSION_DAYS = 30;
 const SETUP_DAYS = 7;
 const MAX_FAILURES = 5;
@@ -39,7 +40,7 @@ export function newSetupCode(): string {
 }
 const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-export interface AuthOptions { store: UserStore; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed') => void; /** An admin gave someone an email (add), changed it or removed them (drop). Never throws. */ onEmailChange?: (add: string, drop: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
+export interface AuthOptions { store: UserStore; /** Sign-in through an identity provider. */ oidc?: Oidc; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed') => void; /** An admin gave someone an email (add), changed it or removed them (drop). Never throws. */ onEmailChange?: (add: string, drop: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
@@ -49,6 +50,7 @@ export class Auth {
   private onAuthenticated?: AuthOptions['onAuthenticated'];
   private onEmailChange?: AuthOptions['onEmailChange'];
   private turnstile?: AuthOptions['turnstile'];
+  private oidc?: Oidc;
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   /** No account exists yet: the first person to open trip creates the admin account. */
   needsFirstAdmin = false;
@@ -60,7 +62,7 @@ export class Auth {
   onApiKeyWrite?: (req: IncomingMessage, key: ApiKey) => void;
   constructor(options: AuthOptions) {
     this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
-    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.onEmailChange = options.onEmailChange; this.turnstile = options.turnstile;
+    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.onEmailChange = options.onEmailChange; this.turnstile = options.turnstile; this.oidc = options.oidc;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
       this.needsFirstAdmin = true;
@@ -83,10 +85,10 @@ export class Auth {
     return token ? this.store.getSessionUser(sha(token), new Date().toISOString()) : undefined;
   }
 
-  private token(req: IncomingMessage): string | undefined {
+  private token(req: IncomingMessage, cookie = COOKIE): string | undefined {
     for (const part of String(req.headers.cookie ?? '').split(';')) {
       const [name, ...value] = part.trim().split('=');
-      if (name === COOKIE) return value.join('=') || undefined;
+      if (name === cookie) return value.join('=') || undefined;
     }
     return undefined;
   }
@@ -149,6 +151,7 @@ export class Auth {
       const user = this.userFor(req);
       if (!user) { send(res, 401, { error: tl('Sign in first.'), signIn: true }); return true; }
       if (path.startsWith('/api/admin/') && user.role !== 'admin') { send(res, 403, { error: tl('Only admins can do this.') }); return true; }
+      if (path === '/api/admin/sso' && req.method === 'GET') { send(res, 200, { enabled: !!this.oidc?.name(), lastOkAt: this.oidc?.lastOkAt ?? null, lastError: this.oidc?.lastError ?? null }); return true; }
       if (path === '/api/admin/users' || path.startsWith('/api/admin/users/')) { await this.usersRoute(req, res, path, user); return true; }
       if (path === '/api/me/api-keys' || path.startsWith('/api/me/api-keys/')) { await this.apiKeysRoute(req, res, path, user); return true; }
       if (path === '/api/me/profile' && req.method === 'PATCH') {
@@ -197,9 +200,10 @@ export class Auth {
 
   private async authRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (path === '/api/auth/me' && req.method === 'GET') {
-      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: this.needsFirstAdmin, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '' });
+      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: this.needsFirstAdmin, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '', sso: this.ssoName() });
       return;
     }
+    if (path === '/api/auth/sso/callback' && req.method === 'GET') { await this.ssoCallback(req, res); return; }
     if (req.method !== 'POST') throw new HttpError(405, tx('Method not allowed'));
     if (path === '/api/auth/logout') {
       const token = this.token(req);
@@ -210,7 +214,8 @@ export class Auth {
     }
     if (this.disabled) throw new HttpError(400, tx('Sign-in is turned off on this server (AUTH_DISABLE).'));
     const body = await readBody(req);
-    // Someone signed in already passed the sign-in challenge, and the change-password form can't show another.
+    if (path === '/api/auth/sso') { await this.ssoStart(req, res, body); return; }
+    // The challenge guards signing in. Someone signed in needs none, and the change-password form can't show another.
     const me = path === '/api/auth/password' ? this.userFor(req) : undefined;
     const name = me?.name ?? field(body, 'name', 254), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
     if (!me && this.turnstile?.siteKey && this.turnstile.secret && await this.turnstile.required()) {
@@ -265,6 +270,51 @@ export class Auth {
       return;
     }
     throw new HttpError(404, tx('Not found'));
+  }
+
+  /** The provider's name for the button. Off until the first admin exists, who always has a password to get back in with. */
+  private ssoName(): string | null { return this.disabled || this.needsFirstAdmin ? null : this.oidc?.name() ?? null; }
+
+  private async ssoStart(req: IncomingMessage, res: ServerResponse, body: Record<string, unknown>): Promise<void> {
+    if (!this.ssoName()) throw new HttpError(409, tx('That way of signing in is off.'));
+    // The browser says which address it opened Trip at; behind a proxy the server can't tell. The provider only accepts addresses registered with it.
+    const origin = String(req.headers.origin ?? '');
+    if (!/^https?:\/\/[^/\s]+$/.test(origin)) throw new HttpError(400, tx('Validation failed'));
+    try {
+      const { url, state } = await this.oidc!.start(origin, body.to);
+      res.setHeader('set-cookie', `${SSO_COOKIE}=${state}; Path=/api/auth/sso; HttpOnly; SameSite=Lax; Max-Age=600${origin.startsWith('https:') ? '; Secure' : ''}`);
+      send(res, 200, { url });
+    } catch (error) {
+      if (!(error instanceof OidcError)) throw error;
+      this.oidc!.problem(error.message);
+      throw new HttpError(502, tx('The sign-in provider can’t be used right now. Sign in with your password, or ask an admin to check it.'));
+    }
+  }
+
+  /** The provider sends the browser back here. Only people an admin has added get in, matched by email. */
+  private async ssoCallback(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const go = (to: string) => {
+      res.appendHeader('set-cookie', `${SSO_COOKIE}=; Path=/api/auth/sso; HttpOnly; SameSite=Lax; Max-Age=0`);
+      res.writeHead(302, { location: to, 'cache-control': 'no-store' }).end();
+    };
+    let to = '/';
+    try {
+      if (!this.ssoName()) throw new OidcError('off', 'is off.');
+      const account = await this.oidc!.finish(new URL(req.url ?? '/', 'http://localhost').searchParams, this.token(req, SSO_COOKIE));
+      to = account.to;
+      const user = this.store.listUsers().find(u => u.email?.toLowerCase() === account.email);
+      if (!user) throw new OidcError('unknown', 'signed in someone no Trip account has the email of.', to);
+      this.startSession(req, res, user);
+      this.oidc!.lastOkAt = new Date().toISOString();
+      this.onAuthenticated?.(user, this.clientAddress(req), 'sign_in');
+      go(to);
+    } catch (error) {
+      if (!(error instanceof OidcError)) throw error;
+      this.oidc?.problem(error.message);
+      const back = new URL(landing(error.to), 'http://localhost');
+      back.searchParams.set('sso', error.code);
+      go(back.pathname + back.search);
+    }
   }
 
   private saveProfile(user: AppUser, patch: { email?: string | null; displayName?: string | null }): AppUser { return saveProfileFor(this.store, this.onEmailChange, user, patch); }

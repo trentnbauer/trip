@@ -68,9 +68,9 @@ An unfinished checklist doesn't stop you starting.
 - **Driving:** a daily target and maximum, and which roads to use. *Sealed roads only* and *Prefer sealed roads* need a Valhalla routing server. A vehicle that needs sealed roads raises this setting to match.
 - **Time zone:** needed to place photos that have no GPS. See [Photos](Photos).
 - **Interests, exclusions, required stops and meal times:** used by [AI ideas](AI-Suggestions).
-- **⇪ Import places:** adds stops from a GPX, KML or CSV file, such as a list exported from Google Maps. Up to 10 MB and 200 places at a time. Places with no location in the file are left out.
-- **⤓ Keep offline:** see [On the road](On-the-road).
-- **🗑 Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.
+- **Import places:** adds stops from a GPX, KML or CSV file, such as a list exported from Google Maps. Up to 10 MB and 200 places at a time. Places with no location in the file are left out.
+- **Keep offline:** see [On the road](On-the-road).
+- **Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.
 
 Once a trip has started, **Get ready** is gone and **Trip settings** is a link next to **Mark trip done**. It stays there after the trip is done.
 
@@ -82,4 +82,4 @@ A day given a different date through the [API](API) keeps it when the trip moves
 
 ## Old versions
 
-Trip saves a snapshot before each change to a trip, its days or its stops. **Journal › ◷ History** lists them, and **Save snapshot** adds one. They can't be restored from the app yet.
+Trip saves a snapshot before each change to a trip, its days or its stops. **Journal › History** lists them, and **Save snapshot** adds one. They can't be restored from the app yet.

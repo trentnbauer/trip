@@ -9,7 +9,7 @@ Each day shows its driving, its stops and when you visited them, your photos, no
 - **＋ Write a note** adds a note to a day, or to the trip as a whole under *Other notes*. A note can be up to 20,000 characters.
 - **＋ Add a cost** records fuel, food, accommodation, entry fees or anything else. Trip totals them by type. Amounts show your currency symbol from [Settings](Settings); nothing is converted.
 - With a [Garage](Garage) car on the trip, a fuel cost can also log a fill-up to send to Garage later.
-- **📷 Photos**, **⤳ Tracks** and **◷ History** open the trip's [photos](Photos), [recorded tracks](GPX) and old versions.
+- **Photos**, **Tracks** and **History** open the trip's [photos](Photos), [recorded tracks](GPX) and old versions.
 
 People who can only view a trip can read its journal but not add to it.
 

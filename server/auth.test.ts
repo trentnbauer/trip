@@ -66,7 +66,7 @@ test('passwords are hashed with a salt and checked', () => {
 test('the first person creates the admin account without a code, then everything needs a session', async () => {
   const { auth, call, done } = await setup();
   try {
-    assert.deepEqual((await call('/api/auth/me')).body, { user: null, needsSetup: true, authDisabled: false, turnstileSiteKey: '' });
+    assert.deepEqual((await call('/api/auth/me')).body, { user: null, needsSetup: true, authDisabled: false, turnstileSiteKey: '', sso: null });
     assert.equal((await call('/api/trips')).status, 401);
     assert.equal((await call('/healthz')).status, 200);
     assert.equal((await call('/api/auth/setup', { body: { name: 'ada@example.com', newPassword: 'short' } })).status, 400);

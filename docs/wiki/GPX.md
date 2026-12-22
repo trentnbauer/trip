@@ -16,7 +16,7 @@ This has been tested with a simulated GPS, not yet on a real phone.
 
 ## Uploading a file
 
-Open **Journal › ⤳ Tracks** and choose a GPX file from your car, watch or phone. You can also download or remove a track there. A file can be up to 10 MiB with 100,000 points, and a trip can hold 50 tracks.
+Open **Journal › Tracks** and choose a GPX file from your car, watch or phone. You can also download or remove a track there. A file can be up to 10 MiB with 100,000 points, and a trip can hold 50 tracks.
 
 When a trip has several tracks, such as one a day from driving mode, **their distances are added up** and all of them place photos. Where two tracks cover the same time, only the longer one counts, so a drive recorded twice isn't doubled. Tracks without times can't be compared: they are left out when others have times, and if none do, the most recent upload is used.
 

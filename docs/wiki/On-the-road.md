@@ -4,7 +4,7 @@ A trip is **planned**, then **under way**, then **done**. You move it along your
 
 ## Before you leave: keep it offline
 
-**Trip settings › ⤓ Keep offline** saves the trip and the map along its route on your phone, for places with no signal. Do it while you still have a signal.
+**Trip settings › Keep offline** saves the trip and the map along its route on your phone, for places with no signal. Do it while you still have a signal.
 
 - One trip at a time, on that device only, and only when Trip is opened over HTTPS.
 - Changes made with no signal are not saved.

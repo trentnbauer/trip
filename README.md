@@ -26,7 +26,7 @@
 - **Memories:** Photos placed on the route by when they were taken, a journal for each day, what you spent, and a page to keep or share once you're home.
 - **Sharing:** Invite people to plan with you, or share a read-only link that stops working on a date you choose.
 - **Your data:** Self-hosted, with backups; export to GPX, KML, iCal, JSON or Google My Maps, and keep a trip offline on your phone.
-- **Security:** Built-in Cloudflare tunnel, CrowdSec or Fail2Ban support, Turnstile, and roles for everyone.
+- **Security:** Built-in Cloudflare tunnel, CrowdSec or Fail2Ban support, Turnstile, single sign-on (OpenID Connect), and roles for everyone.
 
 ## Quick start
 
@@ -74,4 +74,5 @@ Most trip planners stop when you leave the driveway, and most travel journals st
 
 - A native phone app: Trip is a web app with a phone layout.
 - Languages: translation-ready, but only English so far.
+- Single sign-on: people need adding in Trip first, and links from Trip to Garage still take one press of Garage's sign-in button.
 - Garage: fill-ups and odometer readings go back only when you send them, after the trip is done.

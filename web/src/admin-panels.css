@@ -1,12 +1,12 @@
-.admin-extra-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}
-.admin-extra-stat{display:flex;flex-direction:column;gap:6px;min-width:0;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
-.admin-extra-stat strong{font-size:14px;overflow-wrap:anywhere}
-.admin-extra-stat .label{font-size:11px;color:var(--muted)}
-.admin-extra-stat .hint{margin:0;font-size:11px;overflow-wrap:anywhere}
-.activity-notice{color:var(--success,#3fcf8e)}
+.admin-extra-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.admin-extra-stat{display:flex;flex-direction:column;gap:8px;min-width:0;padding:13px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface)}
+.admin-extra-stat strong{font-size:var(--text-md);overflow-wrap:anywhere}
+.admin-extra-stat .label{font-size:var(--text-xs);color:var(--muted)}
+.admin-extra-stat .hint{margin:0;font-size:var(--text-sm);overflow-wrap:anywhere}
+.activity-notice{color:var(--text)}
 .activity-list{display:flex;flex-direction:column}
-.activity-event{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:14px;padding:13px 0;border-top:1px solid var(--line)}
-.activity-event-summary{font-size:14px;font-weight:600;overflow-wrap:anywhere}
-.activity-event-meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;color:var(--muted);font-size:12px}
-.activity-event-time{color:var(--muted);font-size:12px;white-space:nowrap}
-@media(max-width:640px){.admin-extra-grid{grid-template-columns:1fr}.activity-event{grid-template-columns:1fr;gap:5px}.activity-event-time{white-space:normal}}
+.activity-event{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:16px;padding:13px 0;border-top:1px solid var(--line)}
+.activity-event-summary{font-size:var(--text-md);font-weight:600;overflow-wrap:anywhere}
+.activity-event-meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;color:var(--muted);font-size:var(--text-sm)}
+.activity-event-time{color:var(--muted);font-size:var(--text-sm);white-space:nowrap}
+@media(max-width:640px){.admin-extra-grid{grid-template-columns:1fr}.activity-event{grid-template-columns:1fr;gap:4px}.activity-event-time{white-space:normal}}

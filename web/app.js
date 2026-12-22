@@ -10,6 +10,8 @@ const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' }; // i18n: labels
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
+// Line icons: the symbols at the bottom of index.html.
+const icon = name => '<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
 const esc = (s='') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api = async (path, options={}) => { const response = await (window.tripDemo?.fetch ?? fetch)(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText, signIn = false, challenge = ''; try { const body = await response.json(); message = body.error || message; signIn = body.signIn; challenge = body.challenge || ''; } catch {} if (signIn) showAuth('login'); const error = new Error(message); error.challenge = challenge; error.status = response.status; throw error; } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
@@ -597,7 +599,7 @@ const AUTH_MODES={
   login:{title:'Sign in',hint:'',submit:'Sign in',fields:[['name','Email address','text','username'],['password','Password','password','current-password']],other:['claim','I have a setup code']},
   claim:{title:'Set up your account',hint:'Use your email address and the setup code an admin gave you, then choose your password.',submit:'Set password and sign in',fields:[['name','Email address','text','username'],['setupCode','Setup code','text','one-time-code'],['newPassword','New password (at least 10 characters)','password','new-password']],other:['login','I already have a password']},
 };
-let authMode='login',turnstileSiteKey='',turnstileToken='',turnstileWidget=null,turnstileScriptPromise=null;
+let authMode='login',ssoName='',turnstileSiteKey='',turnstileToken='',turnstileWidget=null,turnstileScriptPromise=null;
 function loadTurnstile(){if(window.turnstile)return Promise.resolve();if(!turnstileScriptPromise)turnstileScriptPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.defer=true;s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Cloudflare Turnstile.'));document.head.appendChild(s);});return turnstileScriptPromise;}
 async function renderTurnstile(siteKey){turnstileSiteKey=siteKey;turnstileToken='';const box=$('turnstile-widget');box.classList.remove('hidden');box.innerHTML='';try{await loadTurnstile();turnstileWidget=window.turnstile.render(box,{sitekey:siteKey,callback:token=>{turnstileToken=token;},'expired-callback':()=>{turnstileToken='';},'error-callback':()=>{turnstileToken='';$('auth-error').textContent=tl('Cloudflare could not complete the check. Try again.');}});}catch(error){$('auth-error').textContent=error.message;}}
 function clearTurnstile(){turnstileToken='';if(turnstileWidget!==null&&window.turnstile)window.turnstile.remove(turnstileWidget);turnstileWidget=null;$('turnstile-widget').classList.add('hidden');$('turnstile-widget').innerHTML='';}
@@ -606,7 +608,24 @@ function showAuth(mode){
   $('auth-title').textContent=tl(m.title);$('auth-hint').textContent=m.hint?tl(m.hint):'';$('auth-submit').textContent=tl(m.submit);$('auth-error').textContent='';
   $('auth-fields').innerHTML=m.fields.map(([k,l,t,ac,optional])=>'<label><span class="label">'+esc(tl(l))+'</span><input class="set-field'+(k==='setupCode'?' mono':'')+'" name="'+k+'" type="'+t+'" autocomplete="'+ac+'"'+(optional?'':' required')+(t==='password'&&k==='newPassword'?' minlength="10"':'')+' spellcheck="false"></label>').join('');
   $('auth-switch').classList.toggle('hidden',!m.other);if(m.other)$('auth-switch').textContent=tl(m.other[1]);
+  $('auth-sso').classList.toggle('hidden',!ssoName||mode!=='login');$('auth-sso').disabled=false;$('auth-sso').textContent=tl('Continue with {name}',{name:ssoName});
   document.body.classList.add('signed-out');$('auth-view').classList.remove('hidden');$('auth-fields').querySelector('input').focus();
+}
+// Sign-in through the provider Garage uses too. The codes come from server/oidc.ts.
+const SSO_FAILED={off:'That way of signing in is off.',expired:'That sign-in took too long, or began in another browser. Try again.',refused:'The sign-in provider turned that sign-in down.',failed:'The sign-in provider can\'t be used right now. Sign in with your password, or ask an admin to check it.','no-email':'The sign-in provider didn\'t share your email address. Ask an admin to check its settings.',unverified:'The sign-in provider doesn\'t say your email address is verified. Ask an admin to check its settings.',unknown:'Nobody in Trip has that email address. Ask an admin to add you.'}; // i18n: labels
+async function startSso(){
+  const button=$('auth-sso');button.disabled=true;
+  try{location.assign((await api('/api/auth/sso',json('POST',{to:location.pathname+location.search}))).url);}
+  catch(err){$('auth-error').textContent=err.message;button.disabled=false;}
+}
+// Signed out: say why the provider's sign-in failed, or, on a link from Garage, go straight to it, once.
+function signedOut(){
+  const query=new URLSearchParams(location.search),failed=query.get('sso');
+  showAuth('login');
+  if(failed){query.delete('sso');history.replaceState(null,'',location.pathname+(query.size?'?'+query:''));$('auth-error').textContent=tl(Object.hasOwn(SSO_FAILED,failed)?SSO_FAILED[failed]:SSO_FAILED.failed);return;}
+  if(!ssoName||location.pathname!=='/journal')return;
+  try{if(sessionStorage.getItem('trip-sso'))return;sessionStorage.setItem('trip-sso','1');}catch{return;}
+  startSso();
 }
 async function submitAuth(e){
   e.preventDefault();const form=$('auth-form');
@@ -647,7 +666,7 @@ function renderTrips(){
   for(const k of ['past','done'])groups.get(k).sort((a,b)=>by(b,a));
   $('trip-menu').innerHTML=(state.trips.length?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(tl('No trips yet.'))+'</p>')
     +'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-new">'+esc(tl('＋ New trip'))+'</button>'
-    +(state.trip&&!viewOnly()?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+esc(tl('⧉ Duplicate this trip'))+'</button>':'');
+    +(state.trip&&!viewOnly()?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+icon('copy')+' '+esc(tl('Duplicate this trip'))+'</button>':'');
   $('trip-menu-duplicate')?.addEventListener('click',()=>{closeTrips();duplicateTrip().catch(err=>toast(err.message));});
   $('trip-menu-new').addEventListener('click',()=>{closeTrips();openNewTrip();});
   $('trip-menu').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
@@ -757,7 +776,7 @@ async function openJournal(carId=''){
   const current=carId?'':state.trip?await journalTimeline():'';
   if(carId&&!done.length){showDrawer('Journal','<div class="empty-state">'+esc(tl('No finished trips with this car yet. Choose it under Get ready › Car on a trip, and mark the trip done when you get home.'))+'</div>'+wholeJournal());bindWholeJournal();return;}
   // This trip's photos, recorded tracks and saved versions live with its journal.
-  const tools=carId?'<p class="eyebrow">'+esc(tl('Trips with {car}',{car:state.garageCars[done[0].id].label}))+'</p>'+wholeJournal():state.trip?'<div class="journal-tools"><button id="photos-button" class="pill-button">'+esc(tl('📷 Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+esc(tl('⤳ Tracks'))+'</button><button id="history-button" class="pill-button">'+esc(tl('◷ History'))+'</button></div>':'';
+  const tools=carId?'<p class="eyebrow">'+esc(tl('Trips with {car}',{car:state.garageCars[done[0].id].label}))+'</p>'+wholeJournal():state.trip?'<div class="journal-tools"><button id="photos-button" class="pill-button">'+icon('photos')+' '+esc(tl('Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+icon('tracks')+' '+esc(tl('Tracks'))+'</button><button id="history-button" class="pill-button">'+icon('history')+' '+esc(tl('History'))+'</button></div>':'';
   const bindTools=()=>{bindWholeJournal();$('photos-button')?.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));$('track-button')?.addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));$('history-button')?.addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));};
   if(!done.length&&!current){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>',tools);bindTools();return;}
   const past=await Promise.all(done.map(pastTrip));
@@ -788,9 +807,10 @@ async function openJournal(carId=''){
   }));
 }
 async function boot(){
-  const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';applyMe();
+  const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';ssoName=r.sso||'';applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
-  if(!r.user){showAuth(r.needsSetup?'setup':'login');return;}
+  if(!r.user){if(r.needsSetup)showAuth('setup');else signedOut();return;}
+  try{sessionStorage.removeItem('trip-sso');}catch{}
   document.body.classList.remove('signed-out');
   loadAppInfo();
   await loadTrips();
@@ -970,14 +990,14 @@ const aiPresets=()=>({
 // Public servers filled in, where empty and not set by the environment, when the app is first identified: as AI presets do.
 const MAP_DEFAULTS={NOMINATIM_BASE_URL:'https://nominatim.openstreetmap.org',OVERPASS_ENDPOINT:'https://overpass-api.de/api/interpreter',WEATHER_BASE_URL:'https://api.open-meteo.com'};
 const mapDefaults=()=>{const views=Object.fromEntries((adminState.data?.settings||[]).map(v=>[v.key,v]));return Object.fromEntries(Object.entries(MAP_DEFAULTS).filter(([k])=>!views[k]?.set&&!views[k]?.locked));};
-const ADMIN_SECTIONS=[['people','People & roles'],['maps','Maps & places'],['ai','AI ideas'],['security','Security'],['tunnel','Cloudflare Tunnel'],['garage','Garage'],['env','Env file']]; // i18n: labels
+const ADMIN_SECTIONS=[['people','People & roles'],['signin','Sign-in'],['maps','Maps & places'],['ai','AI ideas'],['security','Security'],['tunnel','Cloudflare Tunnel'],['garage','Garage'],['env','Env file']]; // i18n: labels
 const ADMIN_CARDS={maps:[['NOMINATIM_BASE_URL','Location search','Finds start points, destinations and stops by name. Nominatim-compatible.','geocoding'],['OVERPASS_ENDPOINT','Places','Lookouts, beaches, cafés and stays near the route, from OpenStreetMap via Overpass.','places'],['VALHALLA_BASE_URL','Routing (Valhalla)','Driving times and route lines that can leave out unpaved roads for "Sealed roads only", such as https://valhalla1.openstreetmap.de. Used before the OSRM servers below.','routing'],['OSRM_BASE_URL','Routing','Driving times, distances and route lines between stops. OSRM-compatible. Used when no Valhalla server answers. Off: legs show as straight-line estimates.','routing'],['WEATHER_BASE_URL','Weather','A forecast for each dated day, with a warning when rain is likely at outdoor stops. Open-Meteo-compatible, such as https://api.open-meteo.com (no key). Off: no forecast.','weather']]}; // i18n: labels
 const adminState={serverDrafts:{},section:'people',data:null,users:[],newCode:null,tests:{},security:null,securityTest:null,tunnel:null,env:null,garage:null};
 async function loadGarage(){try{adminState.garage=await api('/api/admin/garage/status');}catch{adminState.garage=null;}renderAdmin();}
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
-async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security,adminState.tunnel,adminState.env]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status'),api('/api/admin/tunnel'),api('/api/admin/env')]);adminState.garage=await api('/api/admin/garage/status').catch(()=>null);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
-async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
+async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security,adminState.tunnel,adminState.env]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status'),api('/api/admin/tunnel'),api('/api/admin/env')]);[adminState.garage,adminState.sso]=await Promise.all([api('/api/admin/garage/status').catch(()=>null),api('/api/admin/sso').catch(()=>null)]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
+async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();if(Object.keys(values).some(k=>k.startsWith('OAUTH_'))){adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();}toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
 function renderAdmin(){
   const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
   const lock=v=>v.locked?'<p class="lock-note">🔒 '+esc(tl('Set by {key}. The environment wins on restart.',{key:v.key}))+'</p>':'';
@@ -1008,6 +1028,17 @@ function renderAdmin(){
     if(c)html+='<section class="set-card code-card" role="status"><h3>'+esc(tl('Setup code for {name}',{name:c.name}))+'</h3><p class="setup-code mono">'+esc(c.code)+'</p><p class="hint">'+esc(tl('Give this to {name}. On the sign-in page they choose "I have a setup code", enter their email address and this code, and pick a password. It works once, for 7 days, and won\'t be shown again.',{name:c.name}))+'</p></section>';
     html+='<section class="set-card"><h3>'+esc(tl('Add a person'))+'</h3><p class="hint">'+esc(tl('Members plan trips. Admins also change these settings and manage people.'))+'</p><form id="person-add" class="person-add"><input class="set-field" name="email" type="email" maxlength="254" required placeholder="'+esc(tl('Email address'))+'" aria-label="'+esc(tl('Email address'))+'"><input class="set-field" name="displayName" maxlength="60" placeholder="'+esc(tl('Display name (optional)'))+'" aria-label="'+esc(tl('Display name'))+'"><select class="set-field" name="role" aria-label="'+esc(tl('Role'))+'"><option value="member">'+esc(tl('Member'))+'</option><option value="admin">'+esc(tl('Admin'))+'</option></select><button class="primary-button">'+esc(tl('Add'))+'</button></form><p class="form-error" id="person-error"></p></section>';
     html+='<section class="set-card"><h3>'+esc(tl('People'))+'</h3>'+adminState.users.map(u=>{const self=u.id===me.user?.id;return '<div class="set-row person-row"><div>'+esc(u.displayName||u.email||u.name)+(self?' <span class="hint">'+esc(tl('(you)'))+'</span>':'')+'<div class="hint">'+esc([u.displayName?u.email:'',u.name!==u.email&&u.name!==u.displayName?u.name:'',u.email?'':tl('No email')].filter(Boolean).join(' · '))+'</div>'+(u.setupPending?'<div class="hint">'+esc(tl('Waiting to set a password'))+'</div>':'')+'</div><div class="person-actions"><button type="button" class="pill-button" data-person-edit="'+esc(u.id)+'">'+esc(tl('Edit'))+'</button><select class="set-field" data-role="'+esc(u.id)+'" aria-label="'+esc(tl('Role for {name}',{name:u.name}))+'"'+(self?' disabled':'')+'><option value="member"'+(u.role==='member'?' selected':'')+'>'+esc(tl('Member'))+'</option><option value="admin"'+(u.role==='admin'?' selected':'')+'>'+esc(tl('Admin'))+'</option></select>'+(self?'':'<button type="button" class="pill-button" data-code="'+esc(u.id)+'">'+esc(tl('New setup code'))+'</button><button type="button" class="mini-button danger" data-remove="'+esc(u.id)+'"><span aria-label="'+esc(tl('Warning'))+'">⚠</span> '+esc(tl('Remove'))+'</button>')+'</div></div>';}).join('')+'</section>';
+  }else if(adminState.section==='signin'){
+    const g=adminState.sso||{},when=t=>new Date(t).toLocaleString();
+    html+=card('Single sign-on','Optional. People sign in with your identity provider (OpenID Connect), such as Authentik, Authelia, Keycloak or Google. Use the same one in Garage and one sign-in covers both. Only people added under People & roles get in, matched by email, and passwords keep working.',!!g.enabled, // i18n: labels
+      input(s.OAUTH_ISSUER,'Issuer address','https://auth.example.com')+testButton(s.OAUTH_ISSUER)+testLine('OAUTH_ISSUER') // i18n: labels
+      +'<div class="set-grid"><div>'+input(s.OAUTH_CLIENT_ID,'Client ID')+'</div><div>'+input(s.OAUTH_NAME,'Name on the button','SSO')+'</div></div>' // i18n: labels
+      +pick(s.OAUTH_TRUST_EMAIL,'If the provider doesn\'t say an email is verified',[['false','Refuse the sign-in'],['true','Trust the email anyway']]) // i18n: labels
+      +'<p class="hint">'+esc(tl('Only trust it when nobody can type any email address they like into the provider: the email decides whose account opens.'))+'</p>'
+      +'<label class="admin-field"><span class="label">'+esc(tl('Redirect address, to register with the provider'))+'</span><input class="set-field mono" readonly value="'+esc(location.origin+'/api/auth/sso/callback')+'"></label>'
+      +(g.enabled?'<div class="set-row"><div><strong>'+esc(tl('Last sign-in'))+'</strong><div class="hint">'+esc(g.lastOkAt?when(g.lastOkAt):tl('Not since Trip started'))+'</div></div></div>':'')
+      +(g.lastError?'<div class="set-row"><div><strong>'+esc(tl('Last problem'))+'</strong><div class="hint">'+esc(tl('The provider {problem} ({date})',{problem:g.lastError.message.replace(/\.$/,''),date:when(g.lastError.at)}))+'</div></div></div>':''));
+    html+=keyCard(s.OAUTH_CLIENT_SECRET,'From the provider, with the client ID. Write-only: it is encrypted and never shown again, and changing the issuer address removes it.','Client secret'); // i18n: labels
   }else if(adminState.section==='maps'){
     html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,d.providers[provider]&&!!s[key]?.value,serverList(s[key]))).join('');
     html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places. Saving it fills in the public servers for any card that is empty.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
@@ -1104,11 +1135,13 @@ function renderAdmin(){
       +input(s.AI_BASE_URL,'Server address',preset.base)+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model',preset.model)+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as',preset.name)+'</div></div>');
     html+=keyCard(s.AI_API_KEY,'Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.'); // i18n: labels
   }
-  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:k==='security'?adminState.security?.provider!=='off':k==='env'?!!adminState.env?.enabled:k==='garage'?!!adminState.garage?.enabled:!!adminState.tunnel?.enabled);
+  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='signin'?!!adminState.sso?.enabled:k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:k==='security'?adminState.security?.provider!=='off':k==='env'?!!adminState.env?.enabled:k==='garage'?!!adminState.garage?.enabled:!!adminState.tunnel?.enabled);
     // A tunnel switched on but not connected is broken, not on.
     const broken=k==='tunnel'&&on&&(adminState.tunnel.status!=='connected'||!!adminState.tunnel.setupError);
     return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(broken?'dot-warn':on?'dot-on':'dot-off')+'" aria-label="'+esc(broken?tl('Not working'):on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
   $('admin-body').innerHTML=html;
+  // On a phone the sections are one scrolling row: keep the open one in sight.
+  const row=$('admin-nav'),tab=row.querySelector('[aria-selected=true]');if(tab)row.scrollLeft=tab.offsetLeft-row.offsetLeft-16;
   $('admin-nav').querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>{adminState.section=b.dataset.section;adminState.newCode=null;renderAdmin();}));
   $('admin-body').querySelectorAll('[data-admin]').forEach(i=>i.addEventListener('change',()=>saveAdmin({[i.dataset.admin]:i.value.trim()||null,...(i.dataset.admin==='PROVIDER_USER_AGENT'&&i.value.trim()?mapDefaults():{})},$('admin-body').querySelector('[data-error="'+i.dataset.admin+'"]'))));
   $('tunnel-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,values=Object.fromEntries(new FormData(form));for(const key of ['CLOUDFLARE_API_TOKEN','TUNNEL_TOKEN'])if(!values[key])delete values[key];try{adminState.tunnel=await api('/api/admin/tunnel',json('PUT',values));adminState.data=await api('/api/admin/settings');renderAdmin();toast(adminState.tunnel.setupError||'Cloudflare Tunnel settings saved');}catch(err){$('tunnel-error').textContent=err.message;}});
@@ -1138,7 +1171,7 @@ function renderAdmin(){
   $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}finally{const current=$('security-test');if(current){current.disabled=false;current.textContent=tl('Test connection');}}});
   $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
   $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
-  const KEY_REMOVED={AI_API_KEY:'AI ideas stop working with services that need a key until you add one again. This can\'t be undone.',GARAGE_API_KEY:'Trip stops reading from Garage until you add a key again. This can\'t be undone.'}; // i18n: labels
+  const KEY_REMOVED={AI_API_KEY:'AI ideas stop working with services that need a key until you add one again. This can\'t be undone.',OAUTH_CLIENT_SECRET:'The provider\'s button goes away until you add the secret again. Passwords keep working. This can\'t be undone.',GARAGE_API_KEY:'Trip stops reading from Garage until you add a key again. This can\'t be undone.'}; // i18n: labels
   $('admin-body').querySelectorAll('[data-key-save]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.keySave,v=$('admin-body').querySelector('[data-key-input="'+key+'"]').value.trim();if(v)saveAdmin({[key]:v},$('admin-body').querySelector('[data-error="'+key+'"]'));}));
   $('admin-body').querySelectorAll('[data-key-remove]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.keyRemove;if(await askConfirm('Remove API key?',tl(KEY_REMOVED[key])))saveAdmin({[key]:null});}));
   $('garage-test')?.addEventListener('click',async()=>{adminState.tests.garage={pending:true};renderAdmin();try{adminState.tests.garage=await api('/api/admin/garage/test',{method:'POST'});}catch(err){adminState.tests.garage={error:err.message};}await loadGarage();});
@@ -1197,7 +1230,7 @@ function openTripSettings(){
     toast(raised!==v.roadSurface?tl('{vehicle} needs sealed roads, so this trip keeps to them.',{vehicle:vehicle.name})
       :v.roadSurface==='unsealed_preferred'&&vehicle&&!vehicle.offRoad?tl('Trip settings updated. {vehicle} isn\'t marked off-road capable.',{vehicle:vehicle.name}):tl('Trip settings updated'));
   },top);
-  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full trip-tools"><button type="button" id="import-places" class="secondary-button">'+esc(tl('⇪ Import places'))+'</button><button type="button" id="keep-offline" class="secondary-button">'+esc(tl('⤓ Keep offline'))+'</button><button type="button" id="delete-trip" class="secondary-button danger-text">'+esc(tl('🗑 Delete trip'))+'</button></div>');
+  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full trip-tools"><button type="button" id="import-places" class="secondary-button">'+icon('upload')+' '+esc(tl('Import places'))+'</button><button type="button" id="keep-offline" class="secondary-button">'+icon('offline')+' '+esc(tl('Keep offline'))+'</button><button type="button" id="delete-trip" class="secondary-button danger-text">'+icon('delete')+' '+esc(tl('Delete trip'))+'</button></div>');
   $('import-places').addEventListener('click',()=>{closeEditor();openImport();});
   $('keep-offline').addEventListener('click',()=>{closeEditor();openOffline();});
   $('delete-trip').addEventListener('click',()=>{closeEditor();deleteTrip();});
@@ -1811,6 +1844,7 @@ $('security-refresh')?.addEventListener('click',async()=>{try{adminState.securit
    $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
    $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
    $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
+$('auth-sso').addEventListener('click',startSso);
 document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){document.body.classList.remove('signed-out');$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('Could not load trips: {error}',{error:error.message}))+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
 function openGoogleMaps(){
   if(!state.trip){showDrawer('Google Maps','<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
