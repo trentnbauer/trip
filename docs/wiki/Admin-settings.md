@@ -23,10 +23,11 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 | **Identify this app** | A name for this app and a way to contact you. Nominatim and Overpass refuse requests that don't say who is asking. | `trip (you@example.com)` |
 | **Location search** | A Nominatim server. It finds start points, destinations and stops by name, and is needed for Home, New trip and *Plan a whole trip*. | `https://nominatim.openstreetmap.org` |
 | **Places** | An Overpass server, for lookouts, beaches, cafés and places to stay along the route. AI ideas needs it. | `https://overpass-api.de/api/interpreter` |
-| **Routing** | An OSRM server, for driving times, distances and route lines. Without one, legs are straight-line estimates. | `http://osrm:5000`, the routing container in `compose.yaml` |
+| **Routing** | An OSRM server, for driving times, distances and route lines. Without one, legs are straight-line estimates. | `http://osrm:5000`, the routing container in `compose.yaml`, or a public server such as `https://router.project-osrm.org` |
 | **Weather** | An Open-Meteo server, for a forecast on each dated day. No key is needed. | `https://api.open-meteo.com` |
 
 - The public Nominatim and Overpass servers are free for light use: about one request a second, with a real contact in *Identify this app*. Read their usage policies, or run your own for heavy use.
+- **Public routing instead of the container:** `https://router.project-osrm.org` and `https://routing.openstreetmap.de/routed-car` answer like the bundled one, with no download and no disk space. They are shared demo services: fine for planning a few trips, not for heavy use, and they can be slow or down. They can't avoid toll roads, so routes may use them. To switch, delete the `OSRM_BASE_URL` line and the `osrm-fetch` and `osrm` services from your compose file (or set `OSRM_REGION=off`), restart, then add the server here.
 - `compose.yaml` already sets Routing to its own OSRM container, so that card shows locked. That container downloads the roads for `OSRM_REGION` (Australia by default) on first start, which can take a while. Its **Test** can show *Answering (HTTP 400)*, which is normal: the address works, it just has no route to give for a test.
 - When everything works, export the env file (**Env file** section) so these settings can be restored. See [Environment variables](Environment-variables).
 
