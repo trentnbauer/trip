@@ -85,7 +85,7 @@ export async function handleSecurityAdminApi(req: IncomingMessage, res: ServerRe
     send(res, 404, { error: tl('Not found') }); return true;
   } catch (error) {
     if (error instanceof RangeError) send(res, 400, { error: tx(error.message) });
-    else send(res, 502, { error: error instanceof Error ? error.message : tl('Security service error') });
+    else send(res, 503, { error: error instanceof Error ? error.message : tl('Security service error') });
     return true;
   }
 }

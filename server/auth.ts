@@ -287,7 +287,7 @@ export class Auth {
     } catch (error) {
       if (!(error instanceof OidcError)) throw error;
       this.oidc!.problem(error.message);
-      throw new HttpError(502, tx('The sign-in provider can’t be used right now. Sign in with your password, or ask an admin to check it.'));
+      throw new HttpError(503, tx('The sign-in provider can’t be used right now. Sign in with your password, or ask an admin to check it.'));
     }
   }
 

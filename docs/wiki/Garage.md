@@ -69,13 +69,15 @@ The links use the **Garage address** from Admin settings, so if that is an addre
 
 While a trip has a Garage car, **＋ Add a cost** in the journal has extra fields for **Fuel**: fuel added, the odometer at the pump, the day and whether the tank was filled to the top. Fill them in to log a fill-up.
 
+When you start the trip with an odometer reading, **Also update … in Garage** sends that reading to the car. It is ticked; untick it to keep the reading in Trip only.
+
 When you mark the trip done, **Send to Garage** opens with the fill-ups and the odometer reading. Untick or change what you like; nothing is sent until you press **Send**. You can open it again from the finished trip.
 
 - Trip checks Garage for each fill-up first, so one that is already there isn't added again.
 - Garage's odometer only goes up. If it refuses a fill-up because its reading is lower, Trip stops there and shows Garage's reason.
 - Anyone who can edit the trip can send. Garage records it as the person whose API key Trip uses; Trip's **Activity log** says who sent it.
 
-API: `GET /api/trips/:id/garage-return` lists what can be sent, in Garage's units. `POST` with `{ "carId", "fillUpIds", "odometer" }` sends it (`odometer` is optional). Both answer 409 until the trip is done. A fill-up is logged with `fillUp` (`date`, `odometer`, `volume`, `units` as `km:L`, `mi:us_gal` or `mi:imp_gal`, and `full`) on a fuel cost.
+API: `GET /api/trips/:id/garage-return` lists what can be sent, in Garage's units. `POST` with `{ "carId", "fillUpIds", "odometer" }` sends it (`odometer` is optional). `GET` answers 409 until the trip is done; before that, `POST` takes only an odometer reading. A fill-up is logged with `fillUp` (`date`, `odometer`, `volume`, `units` as `km:L`, `mi:us_gal` or `mi:imp_gal`, and `full`) on a fuel cost.
 
 ## The car's trips, from Garage
 

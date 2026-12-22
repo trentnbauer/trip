@@ -29,6 +29,7 @@ const sending = new Set<string>();
 
 /**
  * GET /api/trips/:id/garage-return: a finished trip's fill-ups and end odometer reading, in Garage's units, for the person to check.
+ * Before that, POST takes only an odometer reading: the one entered when the trip starts.
  * POST with { carId, fillUpIds, odometer? } sends the ones they chose to the trip's Garage car. Sent fill-ups are never sent again.
  */
 export async function handleTripGarageReturnApi(
@@ -46,7 +47,8 @@ export async function handleTripGarageReturnApi(
   const link = links.get(tripId);
   if (!link) { send(res, 404, { error: tl('Garage vehicle is not linked to this trip.') }); return true; }
   if (!link.volumeUnit) { send(res, 409, { error: tl('Garage volume unit must be selected for mile-based vehicles.') }); return true; }
-  if (trip.status !== 'completed') { send(res, 409, { error: tl('Mark the trip done before sending it to Garage.') }); return true; }
+  const finished = trip.status === 'completed';
+  if (!finished && req.method === 'GET') { send(res, 409, { error: tl('Mark the trip done before sending it to Garage.') }); return true; }
 
   const fillUps = costs.list(tripId).filter((cost): cost is TripCost & { fillUp: FillUp } => !!cost.fillUp).map((cost): ReturnFillUp => ({
     id: cost.id, date: cost.fillUp.date, odometer: inUnit(cost.fillUp.odometer, cost.fillUp.units.startsWith('mi') ? 'mi' : 'km', link.distanceUnit),
@@ -60,7 +62,7 @@ export async function handleTripGarageReturnApi(
       const result = await garage.car(link.carId), car = (result.car && typeof result.car === 'object' ? result.car : result) as Record<string, unknown>;
       current = Number(car.odometer) || null;
       for (const fill of fillUps) if (!fill.sent && inGarage(result.history, fill)) { costs.markSent(tripId, fill.id, link.carId); fill.sent = true; }
-    } catch (error) { send(res, 502, { error: message(error) }); return true; }
+    } catch (error) { send(res, 503, { error: message(error) }); return true; }
     send(res, 200, { carId: link.carId, carLabel: link.carLabel, distanceUnit: link.distanceUnit, volumeUnit: link.volumeUnit, currentOdometer: current,
       endOdometer: outcome?.endOdometer !== undefined ? inUnit(outcome.endOdometer, outcome.odometerUnit ?? 'km', link.distanceUnit) : null, fillUps });
     return true;
@@ -76,6 +78,9 @@ export async function handleTripGarageReturnApi(
   if (odometer !== undefined && !(typeof odometer === 'number' && Number.isInteger(odometer) && odometer > 0 && odometer < 1e8)) { send(res, 400, { error: tl('Enter the odometer as a whole number.') }); return true; }
   // What was shown was for one car; if someone has changed it since, nothing goes to the new one unseen.
   if (carId !== link.carId) { send(res, 409, { error: tl('The trip\'s car has changed. Open this again to check what will be sent.') }); return true; }
+  // Under way, only a reading goes. Garage refuses a fill-up below its odometer, so an earlier one waiting here would be lost.
+  if (!finished && (fillUpIds.length || odometer === undefined)) { send(res, 409, { error: tl('Mark the trip done before sending it to Garage.') }); return true; }
+  if (!finished && fillUps.some(fill => !fill.sent && fill.odometer < (odometer as number))) { send(res, 409, { error: tl('A fill-up on this trip has a lower reading. Send both when the trip is done.') }); return true; }
   if (sending.has(tripId)) { send(res, 409, { error: tl('This trip is being sent to Garage already.') }); return true; }
   sending.add(tripId);
   const done: string[] = [];
@@ -94,6 +99,6 @@ export async function handleTripGarageReturnApi(
   } catch (cause) { error = message(cause); }
   finally { sending.delete(tripId); }
   if (done.length || odometerSent) onSent?.({ fillUps: done.length, ...(odometerSent ? { odometer: odometer as number } : {}), carLabel: link.carLabel, tripId });
-  send(res, error ? 502 : 200, { sentFillUps: done.length, odometerSent, ...(error ? { error } : {}) });
+  send(res, error ? 503 : 200, { sentFillUps: done.length, odometerSent, ...(error ? { error } : {}) });
   return true;
 }

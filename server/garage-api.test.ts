@@ -43,7 +43,7 @@ test('returns a gateway error when the upstream Garage is unavailable', async t 
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
   const response = await fetch(`http://127.0.0.1:${address.port}/api/admin/garage/cars`);
-  assert.equal(response.status, 502);
+  assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: 'Could not connect to Garage.' });
 });
 

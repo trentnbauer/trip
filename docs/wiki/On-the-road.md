@@ -12,7 +12,7 @@ A trip is **planned**, then **under way**, then **done**. You move it along your
 
 ## Start the trip
 
-Press **▶ Start trip**. You can enter the odometer reading, which gives you the real distance at the end. **Get ready** makes way for **▲ Drive**. You can still add, move and remove stops.
+Press **▶ Start trip**. You can enter the odometer reading, which gives you the real distance at the end. If the trip has a [Garage](Garage) car, a ticked box sends the reading there too. **Get ready** makes way for **▲ Drive**. You can still add, move and remove stops.
 
 ## Today's plan
 
