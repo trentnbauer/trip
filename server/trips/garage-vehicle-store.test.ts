@@ -28,8 +28,12 @@ test('stores one Garage car reference and explicit distance units per trip', t =
   assert.equal(updated.distanceUnit, 'mi');
   assert.equal(updated.volumeUnit, 'us_gal');
   assert.equal(links.get(trip.id)?.carLabel, '2010 Holden Commodore');
+  assert.equal(links.declined(trip.id), false);
   assert.equal(links.delete(trip.id), true);
   assert.equal(links.get(trip.id), undefined);
+  assert.equal(links.declined(trip.id), true, 'going without a car is remembered');
+  links.set(trip.id, 'car-1', 'Car 1', 'km', 'L');
+  assert.equal(links.declined(trip.id), false);
 });
 
 test('deletes the trip vehicle link when its trip is deleted', t => {

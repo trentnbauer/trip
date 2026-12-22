@@ -34,6 +34,7 @@ const PREFERENCES: Record<string, Check> = {
     tankLitres: amount, rangeKm: amount, roads: optional(oneOf('any', 'sealed_preferred', 'sealed_only')), offRoad: optional(isBoolean),
   })),
   packingLists: list(100, object({ name: text(80), items: list(1000, text(240)) })),
+  packingHidden: list(3, oneOf('camping', 'photography', 'weekend')),
 };
 
 function send(res: ServerResponse, status: number, body: unknown): true {

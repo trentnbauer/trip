@@ -60,10 +60,14 @@ A trip can store a reference to one Garage car with an explicit distance unit th
 
 ## Jobs and reminders in the checklist
 
-**☑ Checklist** has a section for the trip's Garage car:
+**Checklist** starts with a section for the trip's Garage car. A trip uses the first vehicle in your settings until you choose another; when that one came from Garage, it is linked to your trip by itself, so its jobs show without choosing it again. **No car for this trip** keeps it off.
 
-- **Open jobs**, each with a link to it in Garage. Close a job in Garage and it's ticked the next time you open the checklist. Only jobs finished since the car was chosen for the trip are shown.
-- **What falls due on the trip**: reminders due by date before the trip ends or within 14 days after it, and reminders due by distance within the trip's route plus a margin. Set the margin in **Settings › Your vehicles** (100 km or miles by default).
+- **What stops the trip**: open jobs marked **Around town** or **Not road-safe** in Garage, listed first.
+- **Jobs due**: open jobs with a target date before the trip ends or within 14 days after it.
+- **Other open jobs**, folded away and not counted in the trip's checklist.
+
+Each has a link to it in Garage. Close a job in Garage and it's ticked the next time you open the checklist. Only jobs finished since the car was chosen for the trip are shown.
+- **What falls due on the trip**: reminders due by date before the trip ends or within 14 days after it, and reminders due by distance within the trip's route plus a margin. Set the margin in **Settings › Your vehicles** (100 km or miles by default). Whatever Garage itself calls due soon is listed too. A trip with no dates counts from today.
 
 A reminder that Garage has already turned into a job is listed once, as that job. A job marked **Around town** or **Not road-safe** in Garage also shows as a warning on the trip until the trip is done. Trip only reads these; it never changes a job or reminder.
 
@@ -91,7 +95,7 @@ Garage can show this as a **Trip journal** tab on each car's page, once Trip's a
 
 ## Pre-trip checklist data
 
-`GET /api/trips/:id/garage-checklist` reads the linked Garage car's current open tasks, driving restrictions and active reminders. It marks date-based reminders that are overdue, due during the trip or due shortly afterwards, and odometer reminders that fall before the projected trip-end odometer. Completed tasks and completed/manual reminders are omitted. `marginKm` (0 to 10,000) adds a margin to the projected odometer. Jobs closed since the car was linked are in `closedTasks`, and an open job raised by a reminder carries it as `reminder`. This is a read-only snapshot; Garage remains the source of truth, so a subsequent request reflects tasks closed in Garage.
+`GET /api/trips/:id/garage-checklist` reads the linked Garage car's current open tasks, driving restrictions and active reminders. Jobs that limit driving come first. It marks date-based reminders that are overdue, due during the trip or due shortly afterwards (or, for a trip with no dates, within 14 days), reminders Garage calls due soon (`soon_in_garage`), and odometer reminders that fall before the projected trip-end odometer. Completed tasks and completed/manual reminders are omitted. `marginKm` (0 to 10,000) adds a margin to the projected odometer. Jobs closed since the car was linked are in `closedTasks`, and an open job raised by a reminder, or with a target date that falls due the same way, carries why as `reminder`. This is a read-only snapshot; Garage remains the source of truth, so a subsequent request reflects tasks closed in Garage.
 
 ## What is tested
 

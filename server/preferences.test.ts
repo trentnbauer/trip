@@ -51,12 +51,12 @@ test('settings that are not what the app saves are refused, and nothing is saved
   try {
     const ada = (await call('/api/auth/setup', 'POST', { name: 'ada@example.com', newPassword: pw('a') })).cookie!;
     for (const bad of [{}, [], null, 'x', { unknown: 1 }, { ['__proto__x']: 1 }, { visitMinutes: '45' }, { visitMinutes: 1441 }, { dayStart: '25:00' }, { accent: 'red;' }, { home: { ...home, latitude: 91 } },
-      { vehicles: [{ ...vehicle, unit: 'furlongs' }] }, { vehicles: [{ ...vehicle, name: { a: 1 } }] }, { vehicles: [null] }, { vehicles: [{ ...vehicle, extra: 1 }] }, { packingLists: [{ name: 'a' }] }, { sealed: false, distance: 'ly' }]) {
+      { vehicles: [{ ...vehicle, unit: 'furlongs' }] }, { vehicles: [{ ...vehicle, name: { a: 1 } }] }, { vehicles: [null] }, { vehicles: [{ ...vehicle, extra: 1 }] }, { packingLists: [{ name: 'a' }] }, { packingHidden: ['beach'] }, { sealed: false, distance: 'ly' }]) {
       assert.equal((await call('/api/me/preferences', 'PATCH', bad, ada)).status, 400, JSON.stringify(bad));
     }
     assert.equal((await call('/api/me/preferences', 'POST', { sealed: true }, ada)).status, 405);
     assert.deepEqual((await call('/api/me/preferences', 'GET', undefined, ada)).body.preferences, {});
-    assert.equal((await call('/api/me/preferences', 'PATCH', { home: null, fuelPrice: '', accent: '', packingLists: [{ name: 'Beach', items: ['Towels'] }], garageUnits: 'mi:us_gal' }, ada)).status, 200);
+    assert.equal((await call('/api/me/preferences', 'PATCH', { home: null, fuelPrice: '', accent: '', packingLists: [{ name: 'Beach', items: ['Towels'] }], packingHidden: ['camping'], garageUnits: 'mi:us_gal' }, ada)).status, 200);
   } finally { done(); }
 });
 

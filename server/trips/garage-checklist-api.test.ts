@@ -9,8 +9,8 @@ import { openTripStore } from './store.ts';
 import { openTripGarageVehicleStore } from './garage-vehicle-store.ts';
 import { parseTripCreate } from './validation.ts';
 
-const tripInput = () => {
-  const result = parseTripCreate({ name: 'Garage checklist', startDate: '2027-03-12', endDate: '2027-03-13',
+const tripInput = (dates: object = { startDate: '2027-03-12', endDate: '2027-03-13' }) => {
+  const result = parseTripCreate({ name: 'Garage checklist', ...dates,
     startLocation: { label: 'Start', latitude: -37.8, longitude: 144.9 }, preferences: {} });
   if (!result.ok) throw new Error('Test trip input is invalid.');
   return result.value;
@@ -93,4 +93,23 @@ test('returns an empty checklist when no Garage car is linked', async t => {
   t.after(() => new Promise<void>(resolve => server.close(() => { links.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
   assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/trips/${trip.id}/garage-checklist`)).status, 404);
+});
+
+test('a trip with no dates or route still lists what limits driving first, then what is due soon', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-garage-checklist-undated-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), links = openTripGarageVehicleStore(path), trip = trips.create(tripInput({}));
+  links.set(trip.id, 'car-1', 'Test vehicle', 'km', 'L');
+  const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const merc = { ...garage, car: async () => ({ car: { id: 'car-1', odometer: 5000 },
+    tasks: [{ id: 'paint', title: 'Paint', column: 'backlog', drive: 'N/A' }, { id: 'valves', title: 'Valves', column: 'next', due: day(5) },
+      { id: 'pedal', title: 'Brake pedal spongey', column: 'progress', drive: 'Around the block' }, { id: 'line', title: 'Brake line', column: 'hold', drive: 'Moving in garage' }],
+    reminders: [{ id: 'oil', title: 'Oil', dueDate: '', dueOdo: 5400, due: { status: 'soon', date: '', odometer: 5400 } },
+      { id: 'belt', title: 'Belt', dueDate: day(10) }, { id: 'coolant', title: 'Coolant', dueDate: day(40), due: { status: 'upcoming', date: day(40), odometer: null } }] }) };
+  const server = createServer(createHandler({ tripStore: trips, garageVehicleStore: links, garageAdmin: merc })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { links.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const result = await (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/trips/${trip.id}/garage-checklist`)).json() as any;
+  assert.deepEqual(result.openTasks.map((x: any) => x.id), ['line', 'pedal', 'paint', 'valves']);
+  assert.deepEqual(result.openTasks.map((x: any) => x.reminder?.reasons), [undefined, undefined, undefined, ['due_by_date']]);
+  assert.deepEqual(result.dueReminders.map((x: any) => [x.id, x.reasons]), [['oil', ['soon_in_garage']], ['belt', ['due_by_date']]]);
 });

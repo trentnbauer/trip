@@ -2,7 +2,7 @@
 
 Open **Settings** (the sliders icon in the top bar). Changes save as you make them. They are **saved to your account**, so every device you sign in on has them, and nobody else sees them. The theme and how driving mode looks stay with each device. With sign-in turned off (`AUTH_DISABLE`) there is no account, so everything stays in the browser.
 
-Settings made before Trip saved them to the account are kept: each browser adds its own the first time you open Trip there. Vehicles and packing lists are joined. If two browsers had different values for a single setting, such as home, the first one opened wins. A change made with no signal is sent when there is one.
+Settings made before Trip saved them to the account are kept: each browser adds its own the first time you open Trip there. Vehicles and checklist templates are joined. If two browsers had different values for a single setting, such as home, the first one opened wins. A change made with no signal is sent when there is one.
 
 | Setting | What it changes |
 |---|---|
@@ -15,6 +15,7 @@ Settings made before Trip saved them to the account are kept: each browser adds 
 | Your vehicles | Each vehicle is edited in its own dialog: its economy (combined, or in town and on the highway: a trip then weighs each leg by its average speed, under 60 km/h counting as town), fuel tank size (or battery size, for a kWh unit), the roads it can use and whether it's off-road capable. A vehicle that needs sealed roads keeps the trips it's used on to them: choosing it in Trip settings raises the trip's road surface preference to match. A trip set to prefer unsealed roads with a vehicle not marked off-road capable gets a warning. Its range is worked out from the tank and economy, so it needs both. The fuel estimate starts with the trip's vehicle; values entered on a trip are remembered for that trip and win. |
 | Show Garage reminders due within | How far past the end of a trip a Garage reminder can fall due and still be listed in the trip's checklist. |
 | Day starts, default visit, photography stop | The starting values in **Ask AI for ideas**. The visit lengths are also filled in when you add a stop or import places. *Day starts* also sets the times in [Today's plan](On-the-road) and in the food stop warning. |
+| Checklist templates | Lists you can add to any trip's checklist. Camping, Photography and A weekend away are there to start with; change or delete them, or add your own. Checklists you already made stay as they are. |
 | Max driving per day, prefer sealed roads, meal windows | The preferences given to **new** trips. Existing trips keep theirs; change them in **Trip settings**. A day that is on the road during a meal window with no café, lunch or dinner stop at that time says so. |
 | Avoid tolls | Whether routes, and links to Google Maps, skip toll roads where the routing server can. A leg that still uses one says so. |
 | Theme | Dark, Light or System (follows the device). The half-circle button switches between dark and light. |

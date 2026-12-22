@@ -64,7 +64,7 @@ test('checklist drawer calls the checklist API', () => {
   assert.match(source, /data-remove-check/);
 });
 
-test('checklist can start from a packing list and save one', () => {
+test('checklist can start from a template and save one', () => {
   for (const name of ['camping', 'photography', 'weekend']) assert.match(source, new RegExp(name + ':\\(\\)=>\\['));
   assert.match(source, /id="packing-form"/);
   assert.match(source, /savePref\('packingLists'/);
@@ -765,10 +765,10 @@ test('one of the person\'s own vehicles can replace the trip\'s Garage car, and 
   const calls: string[] = [], saved: Record<string, string> = { 'trip-fuel:t': '{"vehicleId":"garage","economy":9}' }, toasts: string[] = [];
   const state: any = { trip: { id: 't', preferences: { roadSurface: 'any' } }, car: { linked: true } };
   const { useOwnVehicle } = await run(['useOwnVehicle'], 'async function useOwnVehicle(', 'async function openFuelEstimate(', {
-    state, carBase: () => '/car', render() {}, toast: (m: string) => toasts.push(m), $: () => ({ classList: { add() {} } }), strictestSurface: () => 'sealed_only',
+    state, setTripCar: async () => { calls.push('DELETE /car'); }, render() {}, toast: (m: string) => toasts.push(m), $: () => ({ classList: { add() {} } }), strictestSurface: () => 'sealed_only',
     localStorage: { getItem: (k: string) => saved[k], setItem: (k: string, v: string) => { saved[k] = v; } }, json: (method: string, body: object) => ({ method, body }),
     api: async (path: string, o: any) => { calls.push(o.method + ' ' + path); return o.method === 'DELETE' ? { linked: false } : { trip: { preferences: { roadSurface: 'sealed_only' } } }; } });
-  await useOwnVehicle({ id: 'v', name: 'Van' }, true);
+  await useOwnVehicle({ id: 'v', name: 'Van' });
   assert.deepEqual(calls, ['DELETE /car', 'PATCH /api/trips/t']);
   assert.equal(state.trip.preferences.roadSurface, 'sealed_only');
   assert.equal(saved['trip-fuel:t'], '{"vehicleId":"v"}', 'figures typed for the last car are dropped');
@@ -919,4 +919,40 @@ test('planning a new trip with AI keeps what the New trip dialog had filled in',
   assert.equal(none.days, 2);
   assert.match((await run(undefined, {})).error, /Say where the trip starts/);
   assert.match((await run(undefined, { start: 'Nowhere' })).error, /Couldn’t find/);
+});
+
+test('the trip\'s default Garage car is linked by itself, once, and never on someone else\'s trip or against a choice', async () => {
+  const load = async (answer: object, access?: string, vehicle: object = { garageId: 'merc', name: 'Merc' }, status = 'planned', down = false) => {
+    const calls: string[] = [], state: any = { trip: { id: 't', status }, access: access ? { t: access } : {}, unowned: [] };
+    const { loadCar } = await inApp('const carBase=', '// The car\'s Garage jobs', ['loadCar'], { state, encodeURIComponent, featureOn: () => true, tripVehicle: () => vehicle, render() {}, loadGarageList: async () => {},
+      garageUnits: async () => ({ value: 'km:L' }), json: (method: string, body: object) => ({ method, body }),
+      api: async (_p: string, o?: any) => { if (!o) return answer; calls.push(o.method + ' ' + o.body.carId); if (down) throw new Error('down'); return { linked: true, carId: o.body.carId }; } });
+    await loadCar();
+    return { calls, car: state.car };
+  };
+  const off = { linked: false, declined: false };
+  assert.deepEqual((await load(off)).calls, ['PUT merc']);
+  assert.deepEqual((await load(off, 'owner')).calls, ['PUT merc']);
+  assert.deepEqual((await load(off, 'edit')).calls, []);
+  assert.deepEqual((await load({ linked: false, declined: true })).calls, []);
+  assert.deepEqual((await load({ linked: true })).calls, []);
+  assert.deepEqual((await load(off, 'owner', { name: 'Van' })).calls, []);
+  assert.deepEqual((await load(off, 'owner', undefined, 'completed')).calls, []);
+  assert.equal((await load(off, 'owner', undefined, 'planned', true)).car.unreachable, 'Merc');
+});
+
+test('checklist templates can be added, changed and deleted, the built-in ones too', async () => {
+  const prefs: any = {};
+  const { templates, saveTemplate } = await inApp('const PACKING=', 'function editTemplate(', ['templates', 'saveTemplate'], { prefs, tl: (x: string) => x, savePref: (k: string, v: unknown) => { prefs[k] = v; } });
+  const names = () => plain(templates().map((x: any) => x.name));
+  assert.deepEqual(names(), ['Camping', 'Photography', 'A weekend away']);
+  saveTemplate(templates()[0], { name: 'Camping', items: ['Swag'] });
+  assert.deepEqual(names(), ['Photography', 'A weekend away', 'Camping']);
+  assert.deepEqual(plain(templates()[2].items), ['Swag']);
+  saveTemplate(templates()[0], null);
+  saveTemplate(null, { name: 'Beach', items: ['Towels'] });
+  saveTemplate(templates()[1], { name: 'Camp', items: ['Swag', 'Mat'] });
+  assert.deepEqual(names(), ['A weekend away', 'Camp', 'Beach']);
+  saveTemplate(templates()[1], null);
+  assert.deepEqual(plain(prefs), { packingLists: [{ name: 'Beach', items: ['Towels'] }], packingHidden: ['camping', 'photography'] });
 });
