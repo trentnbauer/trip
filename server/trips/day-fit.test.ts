@@ -23,8 +23,8 @@ const all = [
   at('Castlemaine Gallery', 'photography', -37.06, 144.21, 'way 1'), at('Talbot Arch', 'photography', -37.17, 143.70, 'way 2'),
 ];
 const given = all.slice(0, 11).map(candidate => candidate.placeId);
-async function fit(placeIds: string[], more: Partial<DayFitOptions> = {}, metresPerSecond = 20) {
-  const candidates = new Map(all.map(candidate => [candidate.placeId, candidate]));
+async function fit(placeIds: string[], more: Partial<DayFitOptions> = {}, metresPerSecond = 20, extra: AiStopCandidate[] = []) {
+  const candidates = new Map([...all, ...extra].map(candidate => [candidate.placeId, candidate]));
   const places = () => [...candidates.values()].map(candidate => candidate.place);
   const visitMinutes = (place: Place) => place.id === 'Bendigo' ? 150 : place.category === 'photography' ? 60 : 45;
   const result = await fitDays({ days: [{ dayNumber: 1, placeIds }], warnings: [] }, {
@@ -36,7 +36,7 @@ async function fit(placeIds: string[], more: Partial<DayFitOptions> = {}, metres
     ...more,
   });
   const schedules = buildSuggestionSchedules(() => '09:00', 45, trip, result.suggestion, places(), result.routes, new Map([['Bendigo', 150]]), 60);
-  return { ...result, order: result.suggestion.days[0].placeIds, schedules, category: (id: string) => candidates.get(id)!.place.category };
+  return { ...result, order: result.suggestion.days[0].placeIds, schedules, category: (id: string) => candidates.get(id)!.place.category, name: (id: string) => candidates.get(id)!.place.name };
 }
 
 test('a draft with too many stops and four lunches becomes a day that can be done', async () => {
@@ -95,4 +95,13 @@ test('lunch asked for is added when the AI forgets it', async () => {
   const lockedStops = [{ placeId: 'Bendigo', dayNumber: 1, order: 1 }];
   const { order, category } = await fit(['Bendigo'], { lockedStops, kinds: ['lunch'], differentWayBackFrom: undefined });
   assert.equal(order.filter(id => category(id) === 'lunch').length, 1);
+});
+
+test('lunch is planned in a town with a choice of places to eat, not at the restaurant the AI chose', async () => {
+  const town = at('Castlemaine', 'lunch', -37.064, 144.217);
+  town.place.eateries = 12;
+  const { order, category, name } = await fit(['Bendigo', 'KFC'], { kinds: ['lunch'], differentWayBackFrom: undefined, startTime: () => '08:30' }, 20, [town]);
+  assert.deepEqual(order.filter(id => category(id) === 'lunch').map(name), ['Lunch in Castlemaine']);
+  const without = await fit(['Bendigo', 'KFC'], { kinds: ['lunch'], differentWayBackFrom: undefined });
+  assert.equal(without.order.filter(id => without.category(id) === 'lunch').length, 1, 'a restaurant still does when no town is near');
 });

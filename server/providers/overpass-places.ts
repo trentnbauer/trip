@@ -25,6 +25,8 @@ interface Element {
 interface ResponseData { elements?: unknown; remark?: unknown }
 // The public servers give each address a few slots and refuse what goes over them, so a trip of many days waits its turn here.
 const MAX_RUNNING = 2;
+/** A town with fewer places to eat than this is no choice at all. */
+const MIN_EATERIES = 3;
 const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 const categorySelectors: Record<StopCategory, Selector[]> = {
@@ -99,8 +101,13 @@ function buildQuery(input: PlacesSearch, limit: number): string {
   // Places to eat are listed apart, or a town's restaurants use up the limit before anything else is reached.
   const isFood = (selector: Selector) => ['restaurant', 'fast_food', 'cafe'].includes(selector.value ?? '');
   const groups = [[...selectors.values()].filter(selector => !isFood(selector)), [...selectors.values()].filter(isFood)].filter(group => group.length);
-  return '[out:json][timeout:15][maxsize:67108864];' + groups.map((group, i) =>
-    '(' + group.map(clause).join('') + ');out center tags ' + (groups.length === 1 ? limit : i ? Math.floor(limit / 2) || 1 : Math.ceil(limit / 2)) + ';').join('');
+  // Each town is followed by a count of what there is to eat within a short walk or drive of its centre.
+  const towns = input.foodTowns
+    ? 'nwr(around:' + (radius + 1500) + ',' + latitude + ',' + longitude + ')["amenity"~"^(restaurant|cafe|fast_food|pub)$"]["name"]->.food;'
+      + 'node' + around + '["place"~"^(city|town|village)$"]["name"]->.towns;foreach.towns->.town(.town out;nwr.food(around.town:1500);out count;);'
+    : '';
+  return '[out:json][timeout:' + (towns ? 25 : 15) + '][maxsize:67108864];' + groups.map((group, i) =>
+    '(' + group.map(clause).join('') + ');out center tags ' + (groups.length === 1 ? limit : i ? Math.floor(limit / 2) || 1 : Math.ceil(limit / 2)) + ';').join('') + towns;
 }
 
 function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = [], interests: string[] = []): StopCategory | undefined {
@@ -161,6 +168,21 @@ function parsePlaces(response: ResponseData, limit: number, requested: StopCateg
     if (places.length >= limit) break;
   }
   return places;
+}
+
+/** Splits off the towns, which are the elements with a count after them, keeping those with a choice of places to eat, most first. */
+function parseFoodTowns(response: ResponseData): { towns: Place[]; rest: ResponseData } {
+  const elements = response.elements as Element[];
+  const isCount = (element?: Element) => element?.type === 'count';
+  const towns = elements.flatMap((raw, i): Place[] => {
+    const eateries = isCount(elements[i + 1]) ? Number(elements[i + 1].tags?.total) : 0;
+    const name = typeof raw?.tags?.name === 'string' ? raw.tags.name.trim().slice(0, 100) : '';
+    const latitude = Number(raw?.lat ?? Number.NaN), longitude = Number(raw?.lon ?? Number.NaN);
+    if (!(eateries >= MIN_EATERIES) || isCount(raw) || !name || !(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180)) return [];
+    const providerPlaceId = 'node:' + raw.id;
+    return [{ id: 'overpass:' + providerPlaceId, name, category: 'lunch', location: { label: name, latitude, longitude, providerPlaceId }, eateries, source: { provider: 'overpass', providerPlaceId } }];
+  }).sort((a, b) => b.eateries! - a.eateries!);
+  return { towns, rest: { elements: elements.filter((raw, i) => !isCount(raw) && !isCount(elements[i + 1])) } };
 }
 
 /** Searches a bounded area for tagged OSM candidates. Results are not a complete POI catalogue. */
@@ -278,8 +300,9 @@ export class OverpassPlacesProvider implements PlacesProvider {
     return this.responseCache.getOrLoad('overpass:' + createProviderEndpointScope(this.endpoint), 'search', input, async () => {
     const payload = await this.run(query, 'places');
     const retrievedAt = new Date(this.now()).toISOString();
+    const { towns, rest } = input.foodTowns ? parseFoodTowns(payload) : { towns: [], rest: payload };
     return {
-      data: parsePlaces(payload, limit, input.categories, input.interests),
+      data: [...towns, ...parsePlaces(rest, limit, input.categories, input.interests)],
       metadata: {
         provider: 'overpass',
         retrievedAt,

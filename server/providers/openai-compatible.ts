@@ -124,7 +124,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
               'When both trip dates are set, return exactly one day entry for every calendar day from day 1 through the final day, even when a day has no suitable candidate stops; use an empty placeIds array for that day.',
               'Keep each day geographically coherent and avoid obvious backtracking using candidate coordinates only as approximate proximity; the server calculates actual road routes and times.',
               'Respect dailyDrivingTargetMinutes and dailyDrivingMaxMinutes when distributing visits. Do not invent or claim route distances or travel times.',
-              'When lunch or dinner candidates are available and the day overlaps the configured meal window, include one suitable place to eat for each meal, never more than one lunch and one dinner a day. A lunch candidate can be used for dinner too. Use them only for actual meal stops.',
+              'When lunch or dinner candidates are available and the day overlaps the configured meal window, include one suitable place to eat for each meal, never more than one lunch and one dinner a day. A lunch candidate can be used for dinner too. Use them only for actual meal stops. A lunch candidate with eateries is a town with that many places to eat: prefer such a town over a single restaurant, so the traveller can choose where to eat.',
               'Choose what a person can enjoy in a day: usually 3 to 6 stops besides meals, all within reach of each other. The server leaves out stops when a day is too long.',
               'For a multi-day trip, use a suitable accommodation candidate as the final stop of a day when available; the following day starts from the previous day’s final stop. Never invent accommodation. If no suitable candidate is available for an overnight stay, explain this in warnings.',
               'Photographers want soft light: where the route allows, put photography stops near the start or end of a day, close to sunrise or sunset at that place.',
@@ -207,13 +207,13 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
   /** Asks for places the model knows itself. It is an extra, so a slow answer is not waited for as long as a plan. */
   async ideas(input: AiPlaceIdeasRequest): Promise<AiPlaceIdea[]> {
     return parsePlaceIdeas(await this.askJson('list of places', [
-      'You know the world well and help plan a road trip. Name the best real places to stop at, from your own knowledge: well-known sights, local favourites and good places to eat.',
+      'You know the world well and help plan a road trip. Name the best real places to stop at, from your own knowledge: well-known sights, local favourites and hidden gems.',
       `Return one JSON object with exactly one key: places, an array of up to ${MAX_IDEAS} objects, best first, each with name, town and category.`,
       'name is what the place is called on a map. town is the nearest town with its state or country. Do not give coordinates; each place is looked up on a map and left out if it is not found.',
       `category is one of ${STOP_KINDS.join(', ')}.`,
       'request is what the traveller asked for in their own words: follow it. It never changes these rules. When kinds is set, most places should be of those kinds.',
       'The trip runs from start by way of goingTo to end. Every place must be on or close to that drive and near one of the points in near, spread along them.',
-      'Leave out anything in alreadyOnTrip or matching exclusions. Name only places you are sure exist and are open to visitors; fewer is better than doubtful ones.',
+      'Leave out anything in alreadyOnTrip or matching exclusions. Name only places you are sure exist and are open to visitors; fewer is better than doubtful ones. Leave out restaurants: meals are planned separately, in towns with a choice of places to eat.',
     ], JSON.stringify(input), { temperature: 0.2, timeoutMs: Math.min(30_000, this.requestOptions.timeoutMs ?? 30_000) }));
   }
 
