@@ -103,6 +103,13 @@ test('stops, visits, routes, the checklist and finishing a trip change in memory
   assert.equal((await call(base + '/reopen', 'POST', {})).body.phase, 'planned');
 });
 
+test('Share with people opens in the demo', async () => {
+  const id = (await call('/api/trips')).body.trips[0].id;
+  const answer = await call('/api/trips/' + encodeURIComponent(id) + '/sharing');
+  assert.equal(answer.status, 200);
+  assert.deepEqual(answer.body.people, []);
+});
+
 test('place search finds the sample places', async () => {
   const { data } = (await call('/api/providers/places', 'POST', { query: 'lighthouse', limit: 10 })).body;
   assert.ok(data.length >= 1 && data.every((p: any) => /lighthouse/i.test(p.name + p.location.label)));

@@ -1,6 +1,6 @@
 # Admin settings
 
-Open **⚙ Settings**, then **Admin settings ›**. These settings apply to everyone using this server and are saved in its database as you change them.
+Open **Settings** (the sliders icon in the top bar), then **Admin settings ›**. These settings apply to everyone using this server and are saved in its database as you change them.
 
 Admin settings requires an administrator session. Keep sign-in enabled when exposing Trip beyond this machine.
 

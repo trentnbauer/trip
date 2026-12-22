@@ -48,9 +48,16 @@ Check visible changes in the real app, in both themes, with long names and on a 
 
 - **Look:** follows Garage. Neutral greys (near-black in dark, warm off-white in light), Geist for text, Newsreader for page and panel titles, JetBrains Mono for small uppercase labels and stats. Controls are pills; cards and panels have 20px corners.
 - **Accent:** `--accent` with `--accent-fg` for text on it. The person can pick one in Settings; light accents get dark text.
+- **Sizes** are tokens at the top of `web/styles.css`. Use a token, never a new number; a test fails on a font size or corner that isn't one. The driving screen and photo pins on the map keep their own, larger sizes.
+  - **Text:** `--text-xs` 11 px (small uppercase labels, stats), `--text-sm` 12 px (secondary text), `--text-md` 14 px (body, buttons, fields), `--text-lg` 16 px (what matters most in a card). Nothing is smaller than 11 px. Titles: `--title-sm` 20 px (dialogs, sections), `--title-md` 24 px (panels), `--title-lg` 28 px (sign-in, phone pages), `--title-xl` 40 px (full pages).
+  - **Heights:** `--control` 40 px for buttons and fields, `--control-sm` 32 px inside cards and rows, `--control-lg` 48 px for a screen's one main action. With a finger (`pointer:coarse`) every target is at least 44 px and text in fields is 16 px.
+  - **Corners:** `--r-sm` 8 px (rows, small buttons), `--r-md` 12 px (fields, inner cards), `--r-lg` 20 px (panels, dialogs, settings cards), `--r-full` (pills).
+  - **Space:** 4, 8, 12, 16 or 20 px between things. 16 px inside a panel, 8 px between controls in a row, 12 px between cards.
+- **Icons** are line icons, 18 px with a 1.8 px stroke, in the set at the bottom of `web/index.html`; add one there and draw it with `icon('name')`. No emoji on buttons. The marks that carry a meaning (✦ AI, ⚠ removes data, ▶ start, ↗ opens elsewhere, ✓ done, ＋ add) stay as characters.
+- **Links** use `--accent`, never the browser's blue.
 - **Planner:** the map fills the screen; the left panel, the top bar and tool drawers float over it. The map tiles are darkened in the dark theme.
   - **Left panel: plan, then drive.** The trip name with ▶ Start trip and ↗ Export (the day's route in Google Maps), the trip's totals, then **Get ready** (car, checklist, fuel, trip settings; foldable, shown only before the trip starts). Once under way, a full-width ▲ Drive with Today's plan and Mark trip done. Then stop search, day pills, the stops with Add stop and Add day at the bottom, and one Ask AI for ideas bar as the footer.
-  - **Top bar, right: what's kept and shared.** ▤ Journal (with the trip's photos, tracks and history), ↗ Share ▾ (people, export files), theme and settings. Rarely used trip actions (import places, keep offline, delete trip) are in Trip settings.
+  - **Top bar, right: what's kept and shared.** Journal (with the trip's photos, tracks and history), Share ▾ (people, export files), theme and settings. Rarely used trip actions (import places, keep offline, delete trip) are in Trip settings.
   - **Driving mode records the drive** with no button; the line at the top says it is recording, or why it isn't.
 - **Phone (600 px and narrower, `web/phone.css`):** the map fills the screen under a one-row top bar, and the trip panel and tool drawers are sheets along the bottom.
   - A sheet is dragged by its heading and rests low, at half or full height. A tap on the grab bar or heading steps through them. Dragging a drawer down closes it. Use `makeSheet` in `web/app.js` rather than writing another one.

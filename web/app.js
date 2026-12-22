@@ -10,6 +10,8 @@ const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' }; // i18n: labels
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
+// Line icons: the symbols at the bottom of index.html.
+const icon = name => '<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
 const esc = (s='') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api = async (path, options={}) => { const response = await (window.tripDemo?.fetch ?? fetch)(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText, signIn = false, challenge = ''; try { const body = await response.json(); message = body.error || message; signIn = body.signIn; challenge = body.challenge || ''; } catch {} if (signIn) showAuth('login'); const error = new Error(message); error.challenge = challenge; error.status = response.status; throw error; } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
@@ -644,7 +646,7 @@ function renderTrips(){
   for(const k of ['past','done'])groups.get(k).sort((a,b)=>by(b,a));
   $('trip-menu').innerHTML=(state.trips.length?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(tl('No trips yet.'))+'</p>')
     +'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-new">'+esc(tl('＋ New trip'))+'</button>'
-    +(state.trip&&!viewOnly()?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+esc(tl('⧉ Duplicate this trip'))+'</button>':'');
+    +(state.trip&&!viewOnly()?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+icon('copy')+' '+esc(tl('Duplicate this trip'))+'</button>':'');
   $('trip-menu-duplicate')?.addEventListener('click',()=>{closeTrips();duplicateTrip().catch(err=>toast(err.message));});
   $('trip-menu-new').addEventListener('click',()=>{closeTrips();openNewTrip();});
   $('trip-menu').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
@@ -754,7 +756,7 @@ async function openJournal(carId=''){
   const current=carId?'':state.trip?await journalTimeline():'';
   if(carId&&!done.length){showDrawer('Journal','<div class="empty-state">'+esc(tl('No finished trips with this car yet. Choose it under Get ready › Car on a trip, and mark the trip done when you get home.'))+'</div>'+wholeJournal());bindWholeJournal();return;}
   // This trip's photos, recorded tracks and saved versions live with its journal.
-  const tools=carId?'<p class="eyebrow">'+esc(tl('Trips with {car}',{car:state.garageCars[done[0].id].label}))+'</p>'+wholeJournal():state.trip?'<div class="journal-tools"><button id="photos-button" class="pill-button">'+esc(tl('📷 Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+esc(tl('⤳ Tracks'))+'</button><button id="history-button" class="pill-button">'+esc(tl('◷ History'))+'</button></div>':'';
+  const tools=carId?'<p class="eyebrow">'+esc(tl('Trips with {car}',{car:state.garageCars[done[0].id].label}))+'</p>'+wholeJournal():state.trip?'<div class="journal-tools"><button id="photos-button" class="pill-button">'+icon('photos')+' '+esc(tl('Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+icon('tracks')+' '+esc(tl('Tracks'))+'</button><button id="history-button" class="pill-button">'+icon('history')+' '+esc(tl('History'))+'</button></div>':'';
   const bindTools=()=>{bindWholeJournal();$('photos-button')?.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));$('track-button')?.addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));$('history-button')?.addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));};
   if(!done.length&&!current){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>',tools);bindTools();return;}
   const past=await Promise.all(done.map(pastTrip));
@@ -1106,6 +1108,8 @@ function renderAdmin(){
     const broken=k==='tunnel'&&on&&(adminState.tunnel.status!=='connected'||!!adminState.tunnel.setupError);
     return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(broken?'dot-warn':on?'dot-on':'dot-off')+'" aria-label="'+esc(broken?tl('Not working'):on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
   $('admin-body').innerHTML=html;
+  // On a phone the sections are one scrolling row: keep the open one in sight.
+  const row=$('admin-nav'),tab=row.querySelector('[aria-selected=true]');if(tab)row.scrollLeft=tab.offsetLeft-row.offsetLeft-16;
   $('admin-nav').querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>{adminState.section=b.dataset.section;adminState.newCode=null;renderAdmin();}));
   $('admin-body').querySelectorAll('[data-admin]').forEach(i=>i.addEventListener('change',()=>saveAdmin({[i.dataset.admin]:i.value.trim()||null,...(i.dataset.admin==='PROVIDER_USER_AGENT'&&i.value.trim()?mapDefaults():{})},$('admin-body').querySelector('[data-error="'+i.dataset.admin+'"]'))));
   $('tunnel-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,values=Object.fromEntries(new FormData(form));for(const key of ['CLOUDFLARE_API_TOKEN','TUNNEL_TOKEN'])if(!values[key])delete values[key];try{adminState.tunnel=await api('/api/admin/tunnel',json('PUT',values));adminState.data=await api('/api/admin/settings');renderAdmin();toast(adminState.tunnel.setupError||'Cloudflare Tunnel settings saved');}catch(err){$('tunnel-error').textContent=err.message;}});
@@ -1194,7 +1198,7 @@ function openTripSettings(){
     toast(raised!==v.roadSurface?tl('{vehicle} needs sealed roads, so this trip keeps to them.',{vehicle:vehicle.name})
       :v.roadSurface==='unsealed_preferred'&&vehicle&&!vehicle.offRoad?tl('Trip settings updated. {vehicle} isn\'t marked off-road capable.',{vehicle:vehicle.name}):tl('Trip settings updated'));
   },top);
-  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full trip-tools"><button type="button" id="import-places" class="secondary-button">'+esc(tl('⇪ Import places'))+'</button><button type="button" id="keep-offline" class="secondary-button">'+esc(tl('⤓ Keep offline'))+'</button><button type="button" id="delete-trip" class="secondary-button danger-text">'+esc(tl('🗑 Delete trip'))+'</button></div>');
+  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full trip-tools"><button type="button" id="import-places" class="secondary-button">'+icon('upload')+' '+esc(tl('Import places'))+'</button><button type="button" id="keep-offline" class="secondary-button">'+icon('offline')+' '+esc(tl('Keep offline'))+'</button><button type="button" id="delete-trip" class="secondary-button danger-text">'+icon('delete')+' '+esc(tl('Delete trip'))+'</button></div>');
   $('import-places').addEventListener('click',()=>{closeEditor();openImport();});
   $('keep-offline').addEventListener('click',()=>{closeEditor();openOffline();});
   $('delete-trip').addEventListener('click',()=>{closeEditor();deleteTrip();});
