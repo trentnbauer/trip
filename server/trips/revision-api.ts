@@ -1,7 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { TripStore } from './store.ts';
+import type { TripPhotoStore } from './photo-store.ts';
 import { parseRevisionCreate } from './revision-validation.ts';
+import { tripTimeZone } from './trip-zone.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -54,6 +56,7 @@ export async function handleTripRevisionApi(
   req: IncomingMessage,
   res: ServerResponse,
   store?: TripStore,
+  photos?: TripPhotoStore,
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
@@ -75,7 +78,8 @@ export async function handleTripRevisionApi(
     return true;
   }
 
-  if (!store.get(tripId)) {
+  const existing = store.get(tripId);
+  if (!existing) {
     sendJson(res, 404, { error: tl('Not found') });
     return true;
   }
@@ -105,7 +109,11 @@ export async function handleTripRevisionApi(
     if (restoring) {
       if (req.method !== 'POST') methodNotAllowed(res, ['POST']);
       else if (!store.getRevision(tripId, revisionId)) sendJson(res, 404, { error: tl('Not found') });
-      else sendJson(res, 200, { trip: store.restoreRevision(tripId, revisionId) });
+      else {
+        const trip = store.restoreRevision(tripId, revisionId);
+        if (tripTimeZone(trip) !== tripTimeZone(existing)) photos?.forgetZonedPlacements(tripId);
+        sendJson(res, 200, { trip });
+      }
       return true;
     }
 

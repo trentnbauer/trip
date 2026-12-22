@@ -27,6 +27,8 @@ export interface TripPhotoStore {
   /** How many photos this trip has, and the bytes all trips' photos take, thumbnails included. */
   usage(tripId: string): { tripPhotos: number; totalBytes: number };
   place(tripId: string, photoId: string, at: { latitude: number; longitude: number; dayId?: string; stopId?: string }, method?: 'manual' | 'track'): TripPhotoMetadata | undefined;
+  /** Takes photos off the spots the track gave them when that relied on the trip's time zone, so they are placed again in its new one. */
+  forgetZonedPlacements(tripId: string): void;
   close(): void;
 }
 type PhotoRow = {
@@ -116,6 +118,10 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
       const trip = db.prepare('SELECT COUNT(*) AS n FROM trip_photos WHERE trip_id = ?').get(tripId) as { n: number };
       const all = db.prepare('SELECT COALESCE(SUM(byte_length + COALESCE(thumbnail_byte_length, 0)), 0) AS bytes FROM trip_photos').get() as { bytes: number };
       return { tripPhotos: trip.n, totalBytes: all.bytes };
+    },
+    forgetZonedPlacements(tripId) {
+      db.prepare(`UPDATE trip_photos SET latitude = NULL, longitude = NULL, day_id = NULL, stop_id = NULL, placement_method = 'unassigned'
+        WHERE trip_id = ? AND placement_method = 'track' AND taken_at NOT GLOB '*Z' AND taken_at NOT GLOB '*[+-][0-9][0-9]:[0-9][0-9]'`).run(tripId);
     },
     place(tripId, photoId, at, method = 'manual') {
       if (db.prepare(`UPDATE trip_photos SET latitude = ?, longitude = ?, placement_method = ?, day_id = COALESCE(?, day_id), stop_id = COALESCE(?, stop_id)

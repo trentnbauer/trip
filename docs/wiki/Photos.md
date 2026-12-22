@@ -10,7 +10,7 @@ Open **Journal › Photos** and choose **＋ Add photos**. Trip takes JPEG, PNG 
 | A time but no GPS | It goes where a [recorded track](GPX) was at that time. |
 | Neither | It stays off the map until you choose **Pin on map** and click the spot. |
 
-Cameras often record the time without a time zone. Set the trip's **time zone** in Trip settings so Trip can match those photos to the track. Photos you've already uploaded are placed once it's set.
+Cameras often record the time without a time zone. Trip reads those in the time zone of the trip's starting place. If the camera was on another one, choose it under **Time zone** in Trip settings: photos placed by their time are then placed again, and photos you pinned by hand stay put.
 
 Photos close together share one pin with a count. Zoom in to separate them.
 

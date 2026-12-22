@@ -65,7 +65,7 @@ test('a trip time zone is optional, checked, and can be cleared', () => {
 test('places timed photos without a position on the recorded track, once the trip has a time zone', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'trip-photo-track-')), path = join(dir, 'trips.sqlite');
   const trips = openTripStore(path), photos = openTripPhotoStore(path), tracks = openTripTrackStore(path);
-  const parsed = parseTripCreate({ name: 'Coast', startDate: '2027-01-10', startLocation: { label: 'Torquay', latitude: -38.33, longitude: 144.32 }, preferences: {} });
+  const parsed = parseTripCreate({ name: 'Coast', startDate: '2027-01-10', startLocation: { label: 'Torquay', latitude: -38.33, longitude: 144.32 }, preferences: { timeZone: 'Asia/Tokyo' } });
   if (!parsed.ok) throw new Error('Test trip input is invalid.');
   const trip = trips.create(parsed.value);
   const day = trips.createDay(trip.id, { dayNumber: 1, date: '2027-01-10', startLocation: null, endLocation: null, notes: '' });
@@ -81,20 +81,30 @@ test('places timed photos without a position on the recorded track, once the tri
   tracks.create(trip.id, Buffer.from(gpx), parseGpxTrack(gpx));
   const nextDay = gpx.replaceAll('2027-01-10', '2027-01-11').replaceAll('2027-01-09', '2027-01-10');
   tracks.create(trip.id, Buffer.from(nextDay), parseGpxTrack(nextDay));
-  assert.equal((await list()).get(onRoad.id)?.placementMethod, 'unassigned', 'camera clock unread without a time zone');
+  assert.equal((await list()).get(onRoad.id)?.placementMethod, 'unassigned', 'not on the track in the zone chosen by hand');
 
   const lorne = trips.createStop({ name: 'Lorne', category: 'beach', durationMinutes: 30, location: { label: 'Lorne', latitude: -38.54, longitude: 143.97 }, notes: '', origin: 'manual' } as never);
   trips.addStopToDay(day.id, lorne.id, 1); trips.setStopVisited(day.id, lorne.id, true);
-  const current = trips.get(trip.id)!, zoned = parseTripUpdate({ preferences: { timeZone: 'Australia/Melbourne' } }, current);
-  assert.ok(zoned.ok); trips.update({ ...current, ...zoned.value });
+  const setZone = async (timeZone: string | null) => assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/trips/${trip.id}`,
+    { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ preferences: { timeZone } }) })).status, 200);
+  await setZone(null);
   const placed = await list();
   assert.deepEqual([placed.get(onRoad.id)?.placementMethod, placed.get(onRoad.id)?.latitude?.toFixed(3)], ['track', '-38.435']);
   assert.deepEqual([placed.get(atLorne.id)?.placementMethod, placed.get(atLorne.id)?.stopId], ['track', lorne.id], 'next to a visited stop');
   assert.equal(placed.get(inGap.id)?.placementMethod, 'unassigned');
 
+  await setZone('Asia/Tokyo');
+  const moved = (await list()).get(atLorne.id);
+  assert.deepEqual([moved?.placementMethod, moved?.latitude, moved?.stopId], ['unassigned', undefined, undefined], 'a new zone takes back what the old one placed');
+  const beforeTokyo = trips.listRevisions(trip.id).sort((a, b) => b.revisionNumber - a.revisionNumber)[0];
+  assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/trips/${trip.id}/revisions/${beforeTokyo.id}/restore`, { method: 'POST' })).status, 200);
+  assert.equal((await list()).get(atLorne.id)?.placementMethod, 'track', 'restoring an older version brings its zone back');
+
   photos.place(trip.id, onRoad.id, { latitude: -38, longitude: 144 });
   photos.place(trip.id, onRoad.id, { latitude: -39, longitude: 145 }, 'track');
   assert.equal((await list()).get(onRoad.id)?.latitude, -38, 'a track never moves a photo pinned by hand');
+  await setZone('Asia/Tokyo');
+  assert.equal((await list()).get(onRoad.id)?.latitude, -38, 'nor does a new time zone');
 });
 
 test('an older photo table learns the track placement without losing photos', () => {
