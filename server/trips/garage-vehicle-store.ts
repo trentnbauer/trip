@@ -12,6 +12,8 @@ export interface TripGarageVehicle {
 }
 export interface TripGarageVehicleStore {
   get(tripId: string): TripGarageVehicle | undefined;
+  /** Each linked trip's car, by trip ID. */
+  cars(): Record<string, { id: string; label: string }>;
   set(tripId: string, carId: string, carLabel: string, distanceUnit: 'km' | 'mi', volumeUnit: GarageFuelVolumeUnit): TripGarageVehicle;
   delete(tripId: string): boolean;
   close(): void;
@@ -43,6 +45,7 @@ export function openTripGarageVehicleStore(databasePath: string): TripGarageVehi
     }
   } catch (error) { db.close(); throw error; }
   const select = db.prepare('SELECT * FROM trip_garage_vehicles WHERE trip_id = ?');
+  const all = db.prepare('SELECT * FROM trip_garage_vehicles');
   const upsert = db.prepare(`INSERT INTO trip_garage_vehicles (trip_id, car_id, car_label, distance_unit, volume_unit, linked_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(trip_id) DO UPDATE SET
     car_id = excluded.car_id, car_label = excluded.car_label, distance_unit = excluded.distance_unit,
@@ -50,6 +53,7 @@ export function openTripGarageVehicleStore(databasePath: string): TripGarageVehi
   const remove = db.prepare('DELETE FROM trip_garage_vehicles WHERE trip_id = ?');
   return {
     get(tripId) { const row = select.get(tripId) as Row | undefined; return row ? fromRow(row) : undefined; },
+    cars() { return Object.fromEntries((all.all() as Row[]).map(row => [row.trip_id, { id: row.car_id, label: row.car_label }])); },
     set(tripId, carId, carLabel, distanceUnit, volumeUnit) {
       if ((distanceUnit === 'km' && volumeUnit !== 'L') || (distanceUnit === 'mi' && volumeUnit !== 'us_gal' && volumeUnit !== 'imp_gal')) {
         throw new RangeError('Garage volume unit does not match its distance unit.');

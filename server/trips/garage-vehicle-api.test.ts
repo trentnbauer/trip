@@ -41,6 +41,12 @@ test('links a trip to a verified Garage car and exposes its fuel summary', async
   const get = await (await fetch(endpoint)).json() as { available: boolean; car: { model: string } };
   assert.equal(get.available, true);
   assert.equal(get.car.model, '230E');
+  const origin = new URL(endpoint).origin;
+  const list = await (await fetch(origin + '/api/trips')).json() as { garageCars: Record<string, unknown> };
+  assert.deepEqual(list.garageCars, { [trip.id]: { id: 'car-1', label: '1985 Mercedes-Benz 230E' } });
+  const journal = await fetch(origin + '/journal?car=car-1');
+  assert.equal(journal.status, 200, 'Garage opens the journal at this address');
+  assert.match(journal.headers.get('content-type') ?? '', /text\/html/);
   const fuel = await (await fetch(endpoint + '/fuel-summary')).json() as { distanceUnit: string; volumeUnit: string; metricInputs: { consumptionLitresPer100Km: number | null; fuelPricePerLitre: number | null } };
   assert.equal(fuel.distanceUnit, 'km');
   assert.equal(fuel.volumeUnit, 'L');
