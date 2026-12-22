@@ -45,7 +45,7 @@ const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 1
 const PROBES: Record<string, string> = {
   NOMINATIM_BASE_URL: 'status?format=json',
   OVERPASS_ENDPOINT: '?data=' + encodeURIComponent('[out:json];out;'),
-  OSRM_BASE_URL: 'nearest/v1/driving/0,0',
+  OSRM_BASE_URL: 'nearest/v1/driving/1,1', // router.project-osrm.org refuses 0,0
   WEATHER_BASE_URL: 'v1/forecast?latitude=0&longitude=0&current=temperature_2m',
 };
 export const MULTI_SERVER_KEYS: ReadonlySet<string> = new Set(['NOMINATIM_BASE_URL', 'OVERPASS_ENDPOINT', 'OSRM_BASE_URL', 'WEATHER_BASE_URL']);
@@ -229,16 +229,32 @@ export class SettingsService {
   }
 
   /** Asks each configured address for any HTTP answer, to show whether it is reachable. Answers for the first, with every server listed. */
-  async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string; servers?: Array<{ url: string; ok: boolean; status?: number; ms: number; error?: string }> }> {
+  async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string; servers?: Array<{ url: string; ok: boolean; status?: number; ms: number; error?: string; tolls?: boolean }> }> {
     const def = byKey.get(key);
     const value = def?.url ? resolveSettings(this.env, this.store.listAppSettings(), this.box).effective[key] : undefined;
     if (!value) throw new RangeError(tx('{key} is not set.', { key }));
     if (!MULTI_SERVER_KEYS.has(key)) return this.testOne(value);
     // Ask each service a real question, resolved the way its provider builds URLs, so a working server answers 200.
     const probe = PROBES[key] ?? '';
-    const servers = await Promise.all(splitServers(value).map(async url => ({ url, ...await this.testOne(new URL(probe, url).href) })));
+    const servers = await Promise.all(splitServers(value).map(async url => {
+      // Under the address's own path (…/routed-car), as the providers do; Overpass's address is the endpoint itself.
+      const base = probe.startsWith('?') ? url : url.replace(/\/*$/, '/');
+      const result = { url, ...await this.testOne(new URL(probe, base).href) };
+      // Public OSRM servers answer but can't leave out toll roads, so say which can.
+      return key === 'OSRM_BASE_URL' && result.status === 200 ? { ...result, tolls: await this.avoidsTolls(base) } : result;
+    }));
     const { url: _url, ...first } = servers[0];
     return { ...first, servers };
+  }
+
+  /** true or false once the server has said whether it can route around toll roads; undefined if it didn't say. */
+  private async avoidsTolls(url: string): Promise<boolean | undefined> {
+    try {
+      const response = await fetch(new URL('route/v1/driving/1,1;1.01,1.01?overview=false&exclude=toll', url), { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': this.views().find(v => v.key === 'PROVIDER_USER_AGENT')?.value || 'trip' } });
+      if (response.status === 200) { await response.body?.cancel(); return true; }
+      const body = await response.json().catch(() => null) as { code?: unknown } | null;
+      return response.status === 400 && body?.code === 'InvalidValue' ? false : undefined;
+    } catch { return undefined; }
   }
 
   private async testOne(url: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string }> {

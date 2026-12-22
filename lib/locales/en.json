@@ -949,6 +949,8 @@
  "about {time}": "about {time}",
  "arrive {time}": "arrive {time}",
  "by road": "by road",
+ "can avoid toll roads": "can avoid toll roads",
+ "can't avoid toll roads": "can't avoid toll roads",
  "cloudflared is connecting to Cloudflare.": "cloudflared is connecting to Cloudflare.",
  "cloudflared stopped.": "cloudflared stopped.",
  "driving": "driving",
