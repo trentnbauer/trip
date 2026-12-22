@@ -68,12 +68,17 @@ export async function verifySuggestionRoutes(
     toPlaceId?: string,
   ): Promise<RouteSegmentEstimate | undefined> => {
     if (sameLocation(from, to)) return undefined;
-    const options = { avoidTolls: true, roadSurface: trip.preferences.roadSurface };
-    // A preference, unlike "sealed only", isn't worth failing the whole draft over: plain routing, as route legs do.
-    const response = await provider.route(from, to, options).catch(error => {
-      if (!(error instanceof UnsupportedProviderCapabilityError) || options.roadSurface === 'sealed_only') throw error;
-      return provider.route(from, to, { ...options, roadSurface: 'any' });
-    });
+    // What the router can't honour is dropped, as route legs do: a road-surface preference (never "sealed only"), then
+    // avoiding tolls, which public OSRM servers refuse.
+    const surface = trip.preferences.roadSurface;
+    const tries = surface === 'sealed_only'
+      ? [{ avoidTolls: true, roadSurface: surface }, { avoidTolls: false, roadSurface: surface }]
+      : [{ avoidTolls: true, roadSurface: surface }, { avoidTolls: true, roadSurface: 'any' as const }, { avoidTolls: false, roadSurface: 'any' as const }];
+    let response: Awaited<ReturnType<RoutingProvider['route']>> | undefined;
+    for (const [i, options] of tries.entries()) {
+      try { response = await provider.route(from, to, options); break; }
+      catch (error) { if (!(error instanceof UnsupportedProviderCapabilityError) || i === tries.length - 1) throw error; }
+    }
     if (!isProviderResponse(response)) throw new Error('Routing provider returned an invalid response envelope.');
     const route = response.data;
     if (!Number.isFinite(route.distanceMetres) || route.distanceMetres < 0
