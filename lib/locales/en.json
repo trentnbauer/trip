@@ -623,7 +623,7 @@
  "Opening hours": "Opening hours",
  "Opening hours for {placeName} could not be checked ({reason}).": "Opening hours for {placeName} could not be checked ({reason}).",
  "Opening hours unknown, check before you go.": "Opening hours unknown, check before you go.",
- "Optional. People sign in with your identity provider (OpenID Connect), such as Authentik, Authelia, Keycloak or Google. Use the same one in Garage and nobody signs in twice. Only people added under People & roles get in, matched by email, and passwords keep working.": "Optional. People sign in with your identity provider (OpenID Connect), such as Authentik, Authelia, Keycloak or Google. Use the same one in Garage and nobody signs in twice. Only people added under People & roles get in, matched by email, and passwords keep working.",
+ "Optional. People sign in with your identity provider (OpenID Connect), such as Authentik, Authelia, Keycloak or Google. Use the same one in Garage and one sign-in covers both. Only people added under People & roles get in, matched by email, and passwords keep working.": "Optional. People sign in with your identity provider (OpenID Connect), such as Authentik, Authelia, Keycloak or Google. Use the same one in Garage and one sign-in covers both. Only people added under People & roles get in, matched by email, and passwords keep working.",
  "Optional. Trip reads your cars and their fuel economy from Garage, and links back to it. Off until both the address and an API key are saved.": "Optional. Trip reads your cars and their fuel economy from Garage, and links back to it. Off until both the address and an API key are saved.",
  "Other": "Other",
  "Other notes": "Other notes",
