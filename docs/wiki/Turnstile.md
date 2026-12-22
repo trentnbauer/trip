@@ -15,7 +15,7 @@ The challenge appears after pressing **Sign in** the first time. Complete it and
 ## Set it up
 
 1. In the Cloudflare dashboard, open **Turnstile** and add a widget. List every hostname people open Trip at.
-2. In Trip, open **Admin settings › Security** and paste the widget's **site key** and **secret key**. The card says whether Turnstile is ready or already asking.
+2. In Trip, open **Admin settings › Security** and paste the widget's **site key** and **secret key** into the *Cloudflare Turnstile* card. It turns on once both are saved, and says whether it is ready or already asking. The switch at the top of the card turns it off and on again without removing the keys.
 3. Before you sign out, check it in a private window.
 
 You can set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `.env` instead. The secret key is encrypted, never shown again and left out of backups.

@@ -13,6 +13,6 @@ The jail bans an address for 24 hours after 10 failed sign-ins within 15 minutes
 
 If Trip is behind a reverse proxy, configure the exact trusted proxy addresses using `CROWDSEC_TRUSTED_PROXIES` so the application records the visitor's address rather than the proxy address. The proxy must overwrite or safely append `X-Forwarded-For`.
 
-Set `FAIL2BAN_DISABLE=true` to disable the integration. The base `compose.yaml` does not run either security sidecar. Use either the CrowdSec or Fail2Ban Compose variant, not both.
+Set `FAIL2BAN_DISABLE=true` to disable the integration, or use the *Intrusion prevention* switch in Admin settings. The base `compose.yaml` does not run either security sidecar. Use either the CrowdSec or Fail2Ban Compose variant, not both.
 
 **Admin settings › Security** shows the log, the active bans and recent activity. It can't lift a ban, and the thresholds above can't be changed in Trip. If Fail2Ban stops answering, [Turnstile](Turnstile) can take over at sign-in.

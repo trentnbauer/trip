@@ -31,7 +31,7 @@ Set `CROWDSEC_TRUSTED_PROXIES` to exact comma-separated IP addresses of reverse 
 
 ## Failure behaviour
 
-`CROWDSEC_FAILURE_ACTION=pass` (default) fails open if the LAPI cannot be reached; `ban` fails closed. `CROWDSEC_DISABLE=true` disables the integration. CrowdSec takes precedence over Fail2Ban if both are configured, but use only one Compose variant.
+`CROWDSEC_FAILURE_ACTION=pass` (default) fails open if the LAPI cannot be reached; `ban` fails closed. `CROWDSEC_DISABLE=true` disables the integration, as does the *Intrusion prevention* switch in Admin settings. CrowdSec takes precedence over Fail2Ban if both are configured, but use only one Compose variant.
 
 Trip exposes a unified, read-only recent activity feed at `GET /api/admin/security/activity`. It reads the app's own auth-event log, validates each JSONL record, ignores partial or malformed lines, and returns up to 200 events newest first. The same endpoint returns Fail2Ban activity when Fail2Ban is the active provider. The endpoint is part of the admin API and requires an authenticated admin session.
 

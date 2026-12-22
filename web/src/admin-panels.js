@@ -104,9 +104,8 @@
           [['BACKUP_INTERVAL_HOURS', tl('Hours between backups'), '24'], ['BACKUP_RETENTION_DAYS', tl('Days to keep backups'), '30']].map(([key, label, ph]) =>
             '<label class="admin-field"><span class="label">' + escapeHtml(label) + '</span><input class="set-field mono" inputmode="numeric" data-backup-setting="' + key + '" value="' +
             escapeHtml(s[key]?.value || '') + '" placeholder="' + ph + '"' + (s[key]?.locked ? ' disabled' : '') + '></label>').join('') +
-          '<label class="admin-field"><span class="label">' + escapeHtml(tl('Back up when Trip starts')) + '</span><select class="set-field" data-backup-setting="BACKUP_RUN_ON_START"' +
-            (s.BACKUP_RUN_ON_START?.locked ? ' disabled' : '') + '>' + [['true', tl('Yes')], ['false', tl('No')]].map(([value, text]) =>
-            '<option value="' + value + '"' + ((s.BACKUP_RUN_ON_START?.value || 'true') === value ? ' selected' : '') + '>' + escapeHtml(text) + '</option>').join('') + '</select></label>' +
+          '<div class="set-row"><div>' + escapeHtml(tl('Back up when Trip starts')) + '</div><button type="button" class="switch" role="switch" id="backup-on-start" aria-checked="' +
+            (s.BACKUP_RUN_ON_START?.value !== 'false') + '" aria-label="' + escapeHtml(tl('Back up when Trip starts')) + '"' + (s.BACKUP_RUN_ON_START?.locked ? ' disabled' : '') + '></button></div>' +
           (['BACKUP_INTERVAL_HOURS', 'BACKUP_RETENTION_DAYS', 'BACKUP_RUN_ON_START'].some(k => s[k]?.locked) ? '<p class="lock-note">🔒 ' + escapeHtml(tl('Some of these are set in the environment, which wins on restart.')) + '</p>' : '') +
           '<p class="form-error" id="backup-setting-error" role="alert"></p>' +
         '</section>' +
@@ -119,14 +118,20 @@
         '</section>';
 
       body.querySelector('#backup-refresh')?.addEventListener('click', () => renderBackups());
-      body.querySelectorAll('[data-backup-setting]').forEach(field => field.addEventListener('change', async () => {
+      const save = async (key, value) => {
         const error = body.querySelector('#backup-setting-error');
         error.textContent = '';
         try {
-          await api('/api/admin/settings', json('PATCH', { values: { [field.dataset.backupSetting]: field.value.trim() || null } }));
+          await api('/api/admin/settings', json('PATCH', { values: { [key]: value } }));
           if (typeof toast === 'function') toast(tl('Saved'));
-        } catch (err) { error.textContent = err.message; }
-      }));
+          return true;
+        } catch (err) { error.textContent = err.message; return false; }
+      };
+      body.querySelectorAll('[data-backup-setting]').forEach(field => field.addEventListener('change', () => save(field.dataset.backupSetting, field.value.trim() || null)));
+      body.querySelector('#backup-on-start')?.addEventListener('click', async event => {
+        const button = event.currentTarget, on = button.getAttribute('aria-checked') !== 'true';
+        if (await save('BACKUP_RUN_ON_START', String(on))) button.setAttribute('aria-checked', String(on));
+      });
       body.querySelector('#backup-run')?.addEventListener('click', async event => {
         const button = event.currentTarget;
         const error = body.querySelector('#backup-error');

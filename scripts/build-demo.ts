@@ -13,7 +13,7 @@ const port = 20000 + Math.floor(Math.random() * 20000);
 const base = `http://127.0.0.1:${port}`;
 
 const server = spawn(process.execPath, [join(root, 'server/index.ts')], {
-  env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, AUTH_DISABLE: 'true', TURNSTILE_DISABLE: 'true', CROWDSEC_DISABLE: 'true' },
+  env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, AUTH_DISABLE: 'true' },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
 

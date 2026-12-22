@@ -17,9 +17,19 @@ Only admins can open them. Keep sign-in on when Trip can be reached from beyond 
 - **Activity log:** review the latest 100 sign-ins, account changes, settings changes, IP bans, backup events, changes to who can see a trip, deleted trips and admins' changes to other people's trips. Secret values are not recorded.
 - **Env file:** enable and download a generated `trip.env` containing the current configuration. The switch requires a recent sign-in, is unavailable while `AUTH_DISABLE` is on, and can be locked off with `ALLOW_ENV_EXPORT=false`. Treat the downloaded file as a secret.
 
+## Turning features on and off
+
+Every feature has a switch at the top of its card. It works at once, and turning a feature off keeps what you entered, so turning it on again needs nothing typed.
+
+- A feature comes on by itself once its details are filled in. Until then its switch is greyed out.
+- A greyed-out switch with a lock note is set by an environment variable (see [Environment variables](Environment-variables)).
+- The CrowdSec or Fail2Ban switch works once one of their compose files is in use.
+- Turning the tunnel off asks first, because you may be using it to reach Trip.
+- Scheduled backups can't be switched off, only the one made when Trip starts.
+
 ## Filling in Maps & places
 
-Each card lists servers that are tried in order: if one doesn't answer, the next is used. Press **+ Add server**, paste an address, then **Test**: it asks the server a real question, so a working one shows *Answering* with HTTP 200. For routing it also says whether the server can avoid toll roads (the public OSRM servers can't). A card shows **On** once it has a working server. Set **Identify this app** first, because location search and places stay off without it.
+Each card lists servers that are tried in order: if one doesn't answer, the next is used. Press **+ Add server**, paste an address, then **Test**: it asks the server a real question, so a working one shows *Answering* with HTTP 200. For routing it also says whether the server can avoid toll roads (the public OSRM servers can't). A card's switch comes on once it has a server. Set **Identify this app** first, because location search and places stay off without it.
 
 | Card | What to enter | Example |
 |---|---|---|
@@ -42,7 +52,7 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 1. Pick a **Provider**. *OpenAI-compatible* fills in `https://api.openai.com/v1` and model `gpt-4o-mini`; change the address for OpenRouter, Groq, LM Studio and similar. *Ollama (local)* fills in `http://localhost:11434/v1` and `llama3.1`. In Docker, use the address of the machine running Ollama instead of `localhost`.
 2. Check the **Model** is one your service offers. **Shown as** is only the name Trip shows.
 3. Paste the **API key** (not needed for Ollama). If you paste the key first, the provider's address and model are filled in for you.
-4. Press **Test**. The card shows **On** once the address and model are set. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip* needs **Location search**.
+4. Press **Test**. The switch comes on once the address and model are set. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip* needs **Location search**.
 
 ## Filling in Security
 

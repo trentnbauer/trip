@@ -18,7 +18,7 @@ Create your admin account first ([Signing in](Signing-in)): the first person to 
 
    Under **Account Resources** include just your account. Under **Zone Resources** include just the hostname's domain.
 2. In Trip, open **Admin settings › Cloudflare Tunnel** and enter your **Account ID**, the **API token** and the **Public hostname**, such as `trip.example.com`.
-3. Choose the **Allowed users** (below), set **Run the tunnel** to **On**, and press **Save and apply**.
+3. Choose the **Allowed users** (below), press **Save and apply**, then turn on the switch at the top of the card.
 
 Trip then makes the tunnel, puts Cloudflare Access in front of the hostname, and only after that adds the DNS record and connects. *What Trip did last* lists each step.
 

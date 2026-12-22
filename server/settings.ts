@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import { tl, tlog, tx } from '../lib/i18n.ts';
+import { envBool } from './env.ts';
 import { safeIssuer } from './oidc.ts';
 import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
@@ -44,9 +45,28 @@ export const SETTINGS = [
   { key: 'BACKUP_INTERVAL_HOURS', section: 'backups', url: false, secret: false },
   { key: 'BACKUP_RETENTION_DAYS', section: 'backups', url: false, secret: false },
   { key: 'BACKUP_RUN_ON_START', section: 'backups', url: false, secret: false },
+  { key: 'NOMINATIM_DISABLE', section: 'maps', url: false, secret: false },
+  { key: 'OVERPASS_DISABLE', section: 'maps', url: false, secret: false },
+  { key: 'VALHALLA_DISABLE', section: 'maps', url: false, secret: false },
+  { key: 'OSRM_DISABLE', section: 'maps', url: false, secret: false },
+  { key: 'WEATHER_DISABLE', section: 'maps', url: false, secret: false },
+  { key: 'AI_DISABLE', section: 'ai', url: false, secret: false },
+  { key: 'GARAGE_DISABLE', section: 'garage', url: false, secret: false },
+  { key: 'OAUTH_DISABLE', section: 'signin', url: false, secret: false },
+  { key: 'TURNSTILE_DISABLE', section: 'security', url: false, secret: false },
+  { key: 'CROWDSEC_DISABLE', section: 'security', url: false, secret: false },
+  { key: 'FAIL2BAN_DISABLE', section: 'security', url: false, secret: false },
+  { key: 'RATE_LIMIT_DISABLE', section: 'security', url: false, secret: false },
 ] as const;
+/** Each feature's off switch, and the settings the running app doesn't see while it is off. They stay saved. */
+const SWITCHES: Record<string, string[]> = {
+  NOMINATIM_DISABLE: ['NOMINATIM_BASE_URL'], OVERPASS_DISABLE: ['OVERPASS_ENDPOINT'], VALHALLA_DISABLE: ['VALHALLA_BASE_URL'], OSRM_DISABLE: ['OSRM_BASE_URL'],
+  WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
+  OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
+  CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [],
+};
 /** Settings that take one of a few words, and whole numbers with their limits. */
-const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'] };
+const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
 const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 100000], BACKUP_INTERVAL_HOURS: [1, 8760], BACKUP_RETENTION_DAYS: [1, 3650] };
 /** Settings that take several servers, tried in order. */
 const PROBES: Record<string, string> = {
@@ -106,11 +126,17 @@ export interface SettingsStore {
 
 export interface SettingView { key: SettingKey; section: string; secret: boolean; source: 'env' | 'saved' | 'unset'; locked: boolean; set: boolean; value?: string; unreadable?: boolean }
 
+/** A setting's value from the environment. An off switch counts only when it is true, so *_DISABLE=false, as .env.example had it, leaves the switch to the app. */
+export function envValue(env: ProviderEnvironment, key: string): string | undefined {
+  const value = env[key]?.trim();
+  return value && (!SWITCHES[key] || envBool(value)) ? value : undefined;
+}
+
 /** Environment, else saved, else unset. A value from the environment is locked: it wins on every start. */
 export function resolveSettings(env: ProviderEnvironment, saved: Record<string, string>, box: SecretBox): { effective: Record<string, string>; views: SettingView[] } {
   const effective: Record<string, string> = {};
   const views = SETTINGS.map((s): SettingView => {
-    const fromEnv = env[s.key]?.trim();
+    const fromEnv = envValue(env, s.key);
     const stored = saved[s.key];
     const opened = stored !== undefined && s.secret ? box.open(stored) : stored;
     const value = fromEnv || opened || undefined;
@@ -123,6 +149,8 @@ export function resolveSettings(env: ProviderEnvironment, saved: Record<string, 
       ...(!fromEnv && stored !== undefined && opened === undefined ? { unreadable: true } : {}),
     };
   });
+  for (const [key, hidden] of Object.entries(SWITCHES)) if (envBool(effective[key])) for (const one of hidden) delete effective[one];
+  if (envBool(effective.RATE_LIMIT_DISABLE)) effective.RATE_LIMIT_PER_MINUTE = '0';
   return { effective, views };
 }
 
@@ -244,7 +272,7 @@ export class SettingsService {
   /** Asks each configured address for any HTTP answer, to show whether it is reachable. Answers for the first, with every server listed. */
   async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string; servers?: Array<{ url: string; ok: boolean; status?: number; ms: number; error?: string; tolls?: boolean | 'soft'; unpaved?: boolean }> }> {
     const def = byKey.get(key);
-    const value = def?.url ? resolveSettings(this.env, this.store.listAppSettings(), this.box).effective[key] : undefined;
+    const value = def?.url ? this.views().find(v => v.key === key)?.value : undefined; // also while it is switched off
     if (!value) throw new RangeError(tx('{key} is not set.', { key }));
     if (key === 'OAUTH_ISSUER') {
       const result = await this.testOne(value.replace(/\/+$/, '') + '/.well-known/openid-configuration');

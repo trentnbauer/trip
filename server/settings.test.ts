@@ -265,3 +265,36 @@ test('Test says whether each Valhalla server can avoid unpaved roads and tolls',
     assert.deepEqual(result.servers?.map(s => [s.status, s.unpaved, s.tolls]), [[200, true, true], [200, true, 'soft'], [200, false, 'soft']]);
   } finally { for (const s of servers) s.close(); done(); }
 });
+
+test('switching a feature off hides its settings from the running app and keeps them for switching it back on', () => {
+  const { service, done } = setup({ OSRM_BASE_URL: 'https://router.example.org', OSRM_DISABLE: 'false' });
+  try {
+    const key = fakeKey();
+    service.save({ TURNSTILE_SITE_KEY: 'site', TURNSTILE_SECRET_KEY: key, GARAGE_BASE_URL: 'https://garage.example.org', GARAGE_API_KEY: key, RATE_LIMIT_PER_MINUTE: '50' });
+    assert.ok(service.providers.routing);
+    service.save({ TURNSTILE_DISABLE: 'true', GARAGE_DISABLE: 'true', OSRM_DISABLE: 'true', RATE_LIMIT_DISABLE: 'true' });
+    const off = service.effective();
+    for (const hidden of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'GARAGE_BASE_URL', 'GARAGE_API_KEY', 'OSRM_BASE_URL']) assert.equal(off[hidden], undefined, hidden);
+    assert.equal(off.RATE_LIMIT_PER_MINUTE, '0');
+    assert.equal(service.providers.routing, undefined, 'a feature set by the environment can be switched off too');
+    assert.ok(service.views().find(v => v.key === 'TURNSTILE_SECRET_KEY')!.set);
+    service.save({ TURNSTILE_DISABLE: null, GARAGE_DISABLE: null, OSRM_DISABLE: null, RATE_LIMIT_DISABLE: null });
+    assert.equal(service.effective().TURNSTILE_SECRET_KEY, key);
+    assert.equal(service.effective().GARAGE_API_KEY, key);
+    assert.equal(service.effective().RATE_LIMIT_PER_MINUTE, '50');
+    assert.ok(service.providers.routing);
+  } finally { done(); }
+});
+
+test('an off switch set to true in the environment wins and is locked; false leaves it to the app', () => {
+  const locked = setup({ TURNSTILE_DISABLE: 'true', CROWDSEC_DISABLE: 'false' });
+  try {
+    const view = (key: string) => locked.service.views().find(v => v.key === key)!;
+    assert.equal(view('TURNSTILE_DISABLE').locked, true);
+    assert.throws(() => locked.service.save({ TURNSTILE_DISABLE: null }), /environment/);
+    assert.equal(view('CROWDSEC_DISABLE').locked, false);
+    locked.service.save({ CROWDSEC_DISABLE: 'true' });
+    assert.equal(locked.service.effective().CROWDSEC_DISABLE, 'true');
+    assert.throws(() => locked.service.save({ CROWDSEC_DISABLE: 'off' }), RangeError);
+  } finally { locked.done(); }
+});
