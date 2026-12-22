@@ -21,3 +21,12 @@ test('forgets the oldest address once the table is full', () => {
   limiter.over('203.0.113.1', 0); limiter.over('203.0.113.2', 0); limiter.over('203.0.113.3', 0);
   assert.equal(limiter.over('203.0.113.1', 0), false);
 });
+
+test('a limit given as a function is read on each request, so a saved change applies at once', () => {
+  let limit = 1;
+  const limiter = rateLimiter(() => limit);
+  assert.equal(limiter.over('203.0.113.5', 0), false);
+  assert.equal(limiter.over('203.0.113.5', 1), true);
+  limit = 0;
+  assert.equal(limiter.over('203.0.113.5', 2), false);
+});

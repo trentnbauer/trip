@@ -10,13 +10,11 @@ import { SETTINGS, type SettingsService } from './settings.ts';
 export const ENV_ONLY: ReadonlyArray<{ key: string; secret?: boolean }> = [
   { key: 'TZ' }, { key: 'AUTH_DISABLE' }, { key: 'TRUST_PROXY' },
   { key: 'OSRM_REGION' },
-  { key: 'BACKUP_INTERVAL_HOURS' }, { key: 'BACKUP_RETENTION_DAYS' }, { key: 'BACKUP_RUN_ON_START' },
   { key: 'CROWDSEC_DISABLE' }, { key: 'CROWDSEC_LAPI_URL' }, { key: 'BOUNCER_KEY_trip', secret: true },
-  { key: 'CROWDSEC_TRUSTED_PROXIES' }, { key: 'CROWDSEC_FAILURE_ACTION' }, { key: 'CROWDSEC_LOG_FILE' },
+  { key: 'CROWDSEC_LOG_FILE' },
   { key: 'CROWDSEC_MACHINE_FILE' }, { key: 'CROWDSEC_MACHINE_ID' }, { key: 'CROWDSEC_MACHINE_PASSWORD', secret: true },
-  { key: 'RATE_LIMIT_PER_MINUTE' },
   { key: 'FAIL2BAN_DISABLE' }, { key: 'FAIL2BAN_DIR' },
-  { key: 'TURNSTILE_SITE_KEY' }, { key: 'TURNSTILE_SECRET_KEY', secret: true }, { key: 'TURNSTILE_FAILURE_ACTION' }, { key: 'TURNSTILE_DISABLE' },
+  { key: 'TURNSTILE_DISABLE' },
 ];
 /** Left out of the file: runtime state. APP_SECRET_KEY is never listed. Unlike TEMPLATE.md §3, the Cloudflare API setup
  * is exported (the owner's choice), so a moved server can bring its tunnel back up. */

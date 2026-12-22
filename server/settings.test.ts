@@ -190,3 +190,16 @@ test('a saved address cannot point at a cloud metadata service or at Trip itself
     service.save({ OSRM_BASE_URL: 'http://osrm:5000', AI_BASE_URL: 'http://127.0.0.1:11434/v1' });
   } finally { done(); }
 });
+
+test('security and backup settings saved in the app are checked before they are kept', () => {
+  const { service: settings, done } = setup();
+  try {
+  for (const [key, bad] of [['TURNSTILE_FAILURE_ACTION', 'maybe'], ['CROWDSEC_FAILURE_ACTION', 'block'], ['RATE_LIMIT_PER_MINUTE', '-1'], ['BACKUP_INTERVAL_HOURS', '0'],
+    ['BACKUP_RETENTION_DAYS', '1.5'], ['BACKUP_RUN_ON_START', 'yes'], ['CROWDSEC_TRUSTED_PROXIES', '10.0.0.0/8']]) {
+    assert.throws(() => settings.save({ [key]: bad }), RangeError, key);
+  }
+  settings.save({ TURNSTILE_FAILURE_ACTION: 'block', RATE_LIMIT_PER_MINUTE: '0', BACKUP_INTERVAL_HOURS: '6', CROWDSEC_TRUSTED_PROXIES: '172.18.0.2, ::1' });
+  assert.equal(settings.effective().RATE_LIMIT_PER_MINUTE, '0');
+  assert.equal(settings.effective().BACKUP_INTERVAL_HOURS, '6');
+  } finally { done(); }
+});
