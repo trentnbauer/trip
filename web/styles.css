@@ -122,7 +122,7 @@ a.primary-button{text-decoration:none;display:inline-flex;align-items:center}
 /* Settings › Your vehicles, and the vehicle picker in the fuel estimate. */
 .vehicle-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
 .vehicle-row{display:grid;grid-template-columns:minmax(0,1fr) 80px 100px 80px auto;gap:6px;align-items:center}
-.vehicle-row .set-field{min-width:0}.vehicle-source{grid-column:1/-1;font-size:11px;color:var(--muted);margin-top:-2px}
+.vehicle-row .set-field{min-width:0}.vehicle-row:not(:last-child){padding-bottom:10px;border-bottom:1px solid var(--line)}.vehicle-roads{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px}.vehicle-source{grid-column:1/-1;font-size:11px;color:var(--muted);margin-top:-2px}
 .fuel-economy{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ai-controls select{width:100%;border:1px solid var(--line);border-radius:10px;padding:0 9px;height:40px;background:var(--accent-soft);color:var(--text);font:inherit}
 /* Driving mode: full screen, big type, thumb-sized buttons. */

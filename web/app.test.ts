@@ -483,3 +483,16 @@ test('recording the drive thins straight roads, keeps corners, splits at a gap, 
   assert.equal(track.startedAt, '2026-12-22T01:00:03.000Z');
   assert.match(html, /id="drive-record"/);
 });
+
+test('a vehicle\'s road needs are the least its trips ask for', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf('const SURFACE_RANK='), end = source.indexOf('function tripVehicle(){');
+  const ctx: Record<string, unknown> = {};
+  runInNewContext(source.slice(start, end) + ';this.strictestSurface=strictestSurface;', ctx);
+  const strictest = ctx.strictestSurface as (s: string, v?: object) => string;
+  assert.equal(strictest('any', { roads: 'sealed_only' }), 'sealed_only');
+  assert.equal(strictest('unsealed_preferred', { roads: 'sealed_preferred' }), 'sealed_preferred');
+  assert.equal(strictest('sealed_only', { roads: 'sealed_preferred' }), 'sealed_only', 'never loosens the trip');
+  assert.equal(strictest('unsealed_preferred', { roads: 'any', offRoad: true }), 'unsealed_preferred');
+  assert.equal(strictest('sealed_preferred', undefined), 'sealed_preferred');
+});
