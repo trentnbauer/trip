@@ -36,7 +36,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `ACCESS_ALLOW` | `public` | Who Cloudflare Access lets through in API mode: `users` (everyone with a Trip account and an email) or `public` (bypass). Trip's own sign-in always applies. |
 | `TUNNEL_TOKEN` | empty | Secret token for token-only mode. Create the tunnel, route and DNS record yourself in Cloudflare. API mode takes precedence when its API token and account ID are configured. |
 | `CROWDSEC_VER` | `v1.8.2` | The CrowdSec engine's version. |
-| `CROWDSEC_DISABLE` | `false` | Turns off CrowdSec enforcement and event logging in the app. |
+| `CROWDSEC_DISABLE` | `false` | `true` turns off CrowdSec enforcement and event logging in the app. |
 | `CROWDSEC_LAPI_URL` | empty | CrowdSec Local API URL. |
 | `BOUNCER_KEY_trip` | empty | CrowdSec bouncer key; read-only decisions. |
 | `CROWDSEC_TRUSTED_PROXIES` | empty | Exact proxy IP addresses (comma-separated) allowed to supply the client IP in X-Forwarded-For. |
@@ -45,7 +45,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `CROWDSEC_MACHINE_FILE` | empty | Stack-generated machine credentials file, readable by Trip only. |
 | `CROWDSEC_MACHINE_ID` / `CROWDSEC_MACHINE_PASSWORD` | empty | Optional existing CrowdSec machine login. |
 | `RATE_LIMIT_PER_MINUTE` | `600` | Requests one address may make a minute before it gets HTTP 429 "Too many requests". Signed-in admins, the server itself and `/healthz` are never limited. `0` turns it off. Works with or without CrowdSec or Fail2Ban. |
-| `FAIL2BAN_DISABLE` | `false` | Turns off Fail2Ban enforcement and event logging in the app. |
+| `FAIL2BAN_DISABLE` | `false` | `true` turns off Fail2Ban enforcement and event logging in the app. |
 | `FAIL2BAN_DIR` | empty | Shared volume path used for Fail2Ban auth.log and ban markers. CrowdSec takes precedence if both are configured. |
 | `OAUTH_ISSUER` | empty | Address of your OpenID Connect provider, for [single sign-on](Single-sign-on). It must be https. |
 | `OAUTH_CLIENT_ID` | empty | The client ID the provider gave Trip. |
@@ -56,10 +56,17 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `TURNSTILE_SECRET_KEY` | empty | Cloudflare Turnstile secret key. Keep it in `.env`; never commit or expose it to the browser. |
 | `TURNSTILE_FAILURE_ACTION` | `pass` | When Cloudflare can't be reached: `pass` lets sign-in through, `block` refuses it. |
 | `TURNSTILE_DISABLE` | `false` | `true` turns [Turnstile](Turnstile) off, as if no keys were set. Use it to get back in. |
+| `NOMINATIM_DISABLE`, `OVERPASS_DISABLE`, `VALHALLA_DISABLE`, `OSRM_DISABLE`, `WEATHER_DISABLE` | `false` | `true` turns off location search, places, Valhalla routing, OSRM routing or the weather, and keeps its servers saved. |
+| `AI_DISABLE` | `false` | `true` turns AI ideas off and keeps its settings. |
+| `GARAGE_DISABLE` | `false` | `true` disconnects [Garage](Garage) and keeps its address and key. |
+| `OAUTH_DISABLE` | `false` | `true` turns [single sign-on](Single-sign-on) off and keeps its settings. Passwords keep working. |
+| `RATE_LIMIT_DISABLE` | `false` | `true` turns the request limit off and keeps its number. |
 
 ## Setting them in the app instead
 
 The map, weather, AI, Garage, tunnel, Turnstile and backup variables, `CROWDSEC_TRUSTED_PROXIES`, `CROWDSEC_FAILURE_ACTION` and `RATE_LIMIT_PER_MINUTE` can also be set in [Admin settings](Admin-settings). A variable set here wins, and shows as locked there.
+
+Each `*_DISABLE` variable above, apart from `AUTH_DISABLE`, is also a feature's switch in Admin settings. `true` here turns the feature off and locks its switch. `false` or empty leaves the switch to the admin.
 
 ## Maps, weather and AI
 

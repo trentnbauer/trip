@@ -4,17 +4,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tx, tlog } from '../lib/i18n.ts';
 import { envBool } from './env.ts';
 import type { Auth } from './auth.ts';
-import { SETTINGS, type SettingsService } from './settings.ts';
+import { envValue, SETTINGS, type SettingsService } from './settings.ts';
 
 /** Server settings read only from the environment, in .env.example order. Secrets are marked. */
 export const ENV_ONLY: ReadonlyArray<{ key: string; secret?: boolean }> = [
   { key: 'TZ' }, { key: 'AUTH_DISABLE' }, { key: 'TRUST_PROXY' },
   { key: 'OSRM_REGION' },
-  { key: 'CROWDSEC_DISABLE' }, { key: 'CROWDSEC_LAPI_URL' }, { key: 'BOUNCER_KEY_trip', secret: true },
+  { key: 'CROWDSEC_LAPI_URL' }, { key: 'BOUNCER_KEY_trip', secret: true },
   { key: 'CROWDSEC_LOG_FILE' },
   { key: 'CROWDSEC_MACHINE_FILE' }, { key: 'CROWDSEC_MACHINE_ID' }, { key: 'CROWDSEC_MACHINE_PASSWORD', secret: true },
-  { key: 'FAIL2BAN_DISABLE' }, { key: 'FAIL2BAN_DIR' },
-  { key: 'TURNSTILE_DISABLE' },
+  { key: 'FAIL2BAN_DIR' },
 ];
 /** Left out of the file: runtime state. APP_SECRET_KEY is never listed. Unlike TEMPLATE.md §3, the Cloudflare API setup
  * is exported (the owner's choice), so a moved server can bring its tunnel back up. */
@@ -29,7 +28,7 @@ export function envVariables(settings: SettingsService): Array<EnvVariable & { e
   const env = settings.environment(), saved = settings.saved(), out: Array<EnvVariable & { exportValue: string }> = [];
   for (const s of SETTINGS) {
     if (LEFT_OUT.has(s.key)) continue;
-    const fromEnv = env[s.key]?.trim(), fromApp = saved[s.key];
+    const fromEnv = envValue(env, s.key), fromApp = saved[s.key];
     if (!fromEnv && !fromApp) continue;
     const status: EnvStatus = fromEnv && fromApp ? (fromEnv === fromApp ? 'same' : 'different') : fromEnv ? 'env-only' : 'app-only';
     out.push({ key: s.key, secret: s.secret, status, exportValue: (fromEnv || fromApp)!, ...(s.secret ? {} : { value: fromEnv || fromApp }) });
