@@ -228,7 +228,7 @@ html.driving .drive-view,html.driving .drive-view *{transition:background-color 
 .garage-list{margin-top:18px}.garage-list h3{margin:0 0 6px;font-size:var(--text-md)}.garage-note{display:block;margin-top:3px;font-size:var(--text-sm);color:var(--muted)}.garage-list .export-link{white-space:nowrap}
 .lifecycle .ready-note{width:100%;margin:0}.ready-note:disabled{cursor:default}
 .ai-controls label.fill-row{display:flex;flex-direction:row;align-items:center;gap:12px;width:auto;font-weight:400}.ai-controls .fill-row input{width:18px;min-width:18px;height:18px;min-height:0;padding:0;margin:0;flex:none}.checklist-item .fill-row input:checked+span{text-decoration:none;color:var(--text)}
-#editor-fields .fill-row{display:flex;align-items:center;gap:12px;font-weight:400}#editor-fields .fill-row input{width:18px;height:18px;min-height:0;padding:0;flex:none}
+#editor-fields .fill-row{display:flex;flex-direction:row;align-items:center;gap:12px;font-weight:400}#editor-fields .fill-row input{width:18px;height:18px;min-height:0;padding:0;flex:none}
 
 /* Standards every screen follows (DESIGN.md). Kept last so they win over one-off rules above. */
 a{color:var(--accent)}a.brand,.release a{color:var(--text)}
