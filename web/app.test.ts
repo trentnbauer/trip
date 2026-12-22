@@ -447,3 +447,9 @@ test('driving mode goes dark from sunset to sunrise at the car, or when a light 
   assert.equal(driveDark('dark', 30, 500, false), true);
   assert.equal(driveDark('light', -20, 0, true), false);
 });
+
+test('saving the app’s name fills in the public map servers, only where empty and not set by the environment', () => {
+  for (const url of ['https://nominatim.openstreetmap.org', 'https://overpass-api.de/api/interpreter', 'https://api.open-meteo.com']) assert.ok(source.includes("'" + url + "'"), url);
+  assert.match(source, /filter\(\(\[k\]\)=>!views\[k\]\?\.set&&!views\[k\]\?\.locked\)/);
+  assert.match(source, /i\.dataset\.admin==='PROVIDER_USER_AGENT'&&i\.value\.trim\(\)\?mapDefaults\(\):\{\}/);
+});

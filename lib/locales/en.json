@@ -489,7 +489,7 @@
  "No trips yet.": "No trips yet.",
  "No vehicles yet.": "No vehicles yet.",
  "No {meal} stop was included for day {dayNumber}; the day overlaps the {windowStart}–{windowEnd} meal window.": "No {meal} stop was included for day {dayNumber}; the day overlaps the {windowStart}–{windowEnd} meal window.",
- "Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places.": "Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places.",
+ "Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places. Saving it fills in the public servers for any card that is empty.": "Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places. Saving it fills in the public servers for any card that is empty.",
  "Not available": "Not available",
  "Not dated yet": "Not dated yet",
  "Not found": "Not found",
