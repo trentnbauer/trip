@@ -20,7 +20,7 @@
 
 - **Plan on the map:** Days and stops on one map, with driving times and route lines between them, places along the way (lookouts, beaches, cafés, stays) and a weather forecast for each day.
 - **AI ideas:** Ask for a day's itinerary and get real places to choose from, scheduled around your meal times.
-- **On the road:** Start the trip and the panel turns from getting ready to driving: Today shows the next stop and when to leave; driving mode navigates or points a compass at it and records the road you drive; send the route to Google Maps.
+- **On the road:** Start the trip and the panel turns from getting ready to driving: Today shows the next stop and when to leave; driving mode navigates or points a compass at it, and can record the road you drive; send the route to Google Maps.
 - **Fuel and your car:** Fuel cost and range warnings from your vehicle's economy, with cars, fuel costs, open jobs and reminders read from [Garage](https://github.com/trentnbauer/Garage), and fill-ups sent back after the trip.
 - **Checklists:** A packing and pre-trip checklist for each trip.
 - **Memories:** Photos placed on the route by when they were taken, a journal for each day, what you spent, and a page to keep or share once you're home.

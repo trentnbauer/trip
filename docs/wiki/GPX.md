@@ -4,7 +4,7 @@ A track is the road you actually drove. Trip draws it next to the planned route,
 
 ## Recording in driving mode
 
-Driving mode records by itself while it is open; you don't need a GPX file.
+The first time you press **Drive** on a trip, Trip asks whether to record the road you drive. It keeps the answer for that trip on that device, and records while driving mode is open; you don't need a GPX file. **Stop recording** and **Record this drive** in driving mode change the answer.
 
 - Points are kept on the phone and sent every minute, and when you close driving mode or leave the app. With no signal they wait and go with the next send.
 - Each send replaces the one before, so a day ends with one track.

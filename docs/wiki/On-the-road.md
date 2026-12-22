@@ -26,13 +26,13 @@ It opens the day dated today. If no day has that date, it opens the next day wit
 
 **▲ Drive** follows your phone's GPS to the next stop. Allow location when the browser asks; Trip must be open over HTTPS.
 
-- **Navigation** turns the map to face the way you're going, with the next turn and the time left.
+- **Navigation** turns the map to face the way you're going, with the next turn and the time left. The place names are part of the map, so they turn with it. **N** keeps north at the top and the names upright, and the arrow turns instead. Your choice is remembered.
 - **Compass** points along the road to the stop, not straight at it, and shows a rough map. Unsealed roads nearby are marked.
 - **✓ Visited** marks the stop and moves to the next. **Skip** passes over it until you reload the page, without changing the plan.
 - **↗ Navigate** opens Google Maps instead.
 - The screen stays on while driving mode is open. It turns dark from sunset to sunrise; choose Auto, Light or Dark in [Settings](Settings).
 
-**It records the road you drive** for as long as it is open, and says so on screen. Recording stops when the phone sleeps or you leave the page. See [Recorded tracks](GPX).
+**It can record the road you drive.** Trip asks the first time you press **Drive** on a trip and keeps the answer for that trip on that device. **Stop recording** and **Record this drive** on the screen change it. Recording stops when the phone sleeps or you leave the page. See [Recorded tracks](GPX).
 
 Driving mode has been tested with a simulated GPS, not yet on a real phone in a car. Set it up before you drive, or have a passenger use it.
 
