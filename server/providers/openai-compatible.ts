@@ -181,9 +181,11 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: [
-            'The user describes a road trip that starts from their home. Return one JSON object with exactly these keys:',
+            'The user describes a road trip. Return one JSON object with exactly these keys:',
             'name (a short trip name), destination (the main place to head for, written as it would be typed into a map search, with its region or country when the user gave one; an empty string when there is no single destination),',
-            'days (a whole number from 1 to 30; 1 when not said), returnToStart (true when the trip comes back home, which is usual unless the user says it ends somewhere else).',
+            'days (a whole number from 1 to 30; 1 when not said), returnToStart (true when the trip comes back to where it started, which is usual unless the user says it ends somewhere else, or goes from one place to another),',
+            'start (where the trip starts, written as it would be typed into a map search; an empty string when the user does not say, which means their home),',
+            'roads ("unsealed" when the user wants dirt or gravel roads, four-wheel driving, off-road tracks or bush bashing; "sealed" when they want to stay on sealed roads; otherwise "any").',
             'Do not plan stops, and never add other keys.',
           ].join(' ') },
           { role: 'user', content: prompt },
@@ -207,5 +209,8 @@ export function parseTripBrief(value: unknown): TripBrief {
   const destination = typeof value.destination === 'string' ? value.destination.trim().slice(0, 200) : '';
   const days = typeof value.days === 'number' && Number.isInteger(value.days) ? value.days : Number.NaN;
   if (!name || !(days >= 1 && days <= 30) || typeof value.returnToStart !== 'boolean') throw new Error('AI provider returned an invalid trip brief.');
-  return { name, destination, days, returnToStart: value.returnToStart };
+  const start = typeof value.start === 'string' ? value.start.trim().slice(0, 200) : '';
+  // A model that leaves out or garbles the road style plans on any road, as before.
+  const roads = value.roads === 'sealed' || value.roads === 'unsealed' ? value.roads : 'any';
+  return { name, destination, days, returnToStart: value.returnToStart, start, roads };
 }

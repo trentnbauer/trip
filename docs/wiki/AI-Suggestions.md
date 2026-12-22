@@ -48,7 +48,7 @@ If a routing provider is injected, the endpoint calculates route estimates betwe
 
 The body is optional: `{ "prompt": "plan my lunch and dinner for each day", "near": [{ "latitude": …, "longitude": … }] }`. `prompt` (at most 500 characters) is passed to the AI as the traveller's request; it can't change the rules above. `near` adds up to 3 extra places to search for candidates around.
 
-`POST /api/ai/trip-brief` with `{ "prompt": "2 day road trip from home to Geelong and back" }` returns `{ brief: { name, destination, days, returnToStart } }`. The app uses it for **Plan a whole trip**: it creates the trip from the user's home, ends the middle day at the destination, and asks `suggest-itinerary` for the stops.
+`POST /api/ai/trip-brief` with `{ "prompt": "2 day road trip from home to Geelong and back" }` returns `{ brief: { name, destination, days, returnToStart, start, roads } }`. `start` is where the prompt says the trip starts (empty for home); `roads` is `unsealed` when it asks for dirt, gravel, four-wheel driving or bush bashing, `sealed` when it asks to stay on sealed roads, otherwise `any`. The app uses it for **Plan a whole trip**: it creates the trip from that start (or the user's home), with *Prefer unsealed roads* or *Prefer sealed roads* when asked (never looser than the first vehicle's road needs), ends the middle day at the destination of an out-and-back trip, and asks `suggest-itinerary` for the stops, passing the whole prompt on (for example "camping along the way").
 
 ## Applying a suggestion
 
