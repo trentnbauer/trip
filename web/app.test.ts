@@ -483,3 +483,9 @@ test('recording the drive thins straight roads, keeps corners, splits at a gap, 
   assert.equal(track.startedAt, '2026-12-22T01:00:03.000Z');
   assert.match(html, /id="drive-record"/);
 });
+
+test('the Plan menu chooses the trip\'s Garage car through the trip link API', () => {
+  assert.match(html, /id="car-button"/);
+  assert.match(source, /\/garage-vehicle'/);
+  assert.match(source, /json\('PUT',\{carId:\$\('car-id'\)\.value,distanceUnit,volumeUnit\}\)/);
+});
