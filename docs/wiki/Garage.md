@@ -58,6 +58,12 @@ When you mark the trip done, **Send to Garage** opens with the fill-ups and the 
 
 API: `GET /api/trips/:id/garage-return` lists what can be sent, in Garage's units. `POST` with `{ "carId", "fillUpIds", "odometer" }` sends it (`odometer` is optional). Both answer 409 until the trip is done. A fill-up is logged with `fillUp` (`date`, `odometer`, `volume`, `units` as `km:L`, `mi:us_gal` or `mi:imp_gal`, and `full`) on a fuel cost.
 
+## The car's trips, from Garage
+
+`/journal?car=<Garage car id>` on Trip's address opens the journal showing only the finished trips made with that car, with their photos, notes, distance and spending. **Show the whole journal** goes back to all of them. People sign in to Trip as usual, and see only the trips they can open.
+
+Garage can show this as a **Trip journal** tab on each car's page, once Trip's address is saved in Garage's Admin settings (needs a Garage version with that setting).
+
 ## Pre-trip checklist data
 
 `GET /api/trips/:id/garage-checklist` reads the linked Garage car's current open tasks, driving restrictions and active reminders. It marks date-based reminders that are overdue, due during the trip or due shortly afterwards, and odometer reminders that fall before the projected trip-end odometer. Completed tasks and completed/manual reminders are omitted. `marginKm` (0 to 10,000) adds a margin to the projected odometer. Jobs closed since the car was linked are in `closedTasks`, and an open job raised by a reminder carries it as `reminder`. This is a read-only snapshot; Garage remains the source of truth, so a subsequent request reflects tasks closed in Garage.

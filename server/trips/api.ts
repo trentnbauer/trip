@@ -69,6 +69,7 @@ export async function handleTripApi(
   store?: TripStore,
   /** The signed-in person, when sign-in is on: they see only trips they can open, and own the trips they make. */
   user?: AppUser,
+  garageCars: () => Record<string, { id: string; label: string }> = () => ({}),
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (pathname !== '/api/trips' && !pathname.startsWith('/api/trips/')) return false;
@@ -80,11 +81,11 @@ export async function handleTripApi(
   try {
     if (pathname === '/api/trips') {
       if (req.method === 'GET') {
-        if (!user) { sendJson(res, 200, { trips: store.list(), summaries: store.listTripSummaries() }); return true; }
+        if (!user) { sendJson(res, 200, { trips: store.list(), summaries: store.listTripSummaries(), garageCars: garageCars() }); return true; }
         const sharing = store.listTripSharing(), access: Record<string, string> = {};
         const trips = store.list().filter(trip => { const a = sharing.has(trip.id) ? accessTo(sharing.get(trip.id)!, user) : undefined; if (a) access[trip.id] = a; return !!a; });
-        const summaries = Object.fromEntries(Object.entries(store.listTripSummaries()).filter(([id]) => access[id]));
-        sendJson(res, 200, { trips, summaries, access });
+        const own = <T>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([id]) => access[id]));
+        sendJson(res, 200, { trips, summaries: own(store.listTripSummaries()), access, garageCars: own(garageCars()) });
         return true;
       }
       if (req.method === 'POST') {

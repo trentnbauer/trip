@@ -142,7 +142,7 @@ test('the map is the home screen and other trips are in the dropdown under the t
   assert.doesNotMatch(html, /id="trips-view"/);
   assert.match(html, /id="trip-menu"[^>]*role="menu"/);
   for (const group of ['Under way', 'Upcoming', 'Not dated yet', 'Past', 'Done']) assert.ok(source.includes(`'${group}'`), group);
-  assert.match(source, /await loadTrips\(\);\n\}/);
+  assert.match(source, /await loadTrips\(\);\n  await openAddress\(\);\n\}/);
   assert.doesNotMatch(source, /loadTrips\(\);openTrips\(\)/);
 });
 

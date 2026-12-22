@@ -165,6 +165,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (req.method === 'GET' || req.method === 'HEAD') {
     const assets: Record<string, { file: string; type: string }> = {
       '/': { file: '../web/index.html', type: 'text/html; charset=utf-8' },
+      '/journal': { file: '../web/index.html', type: 'text/html; charset=utf-8' }, // a car's page in Garage opens /journal?car=<id>
       '/app.js': { file: '../web/app.js', type: 'text/javascript; charset=utf-8' },
       '/polyline.js': { file: '../web/polyline.js', type: 'text/javascript; charset=utf-8' },
       '/styles.css': { file: '../web/styles.css', type: 'text/css; charset=utf-8' },
@@ -237,7 +238,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTripGarageChecklistApi(req, res, options.garageVehicleStore, tripStore, options.garageAdmin)) return;
   if (await handleTripExportApi(req, res, tripStore)) return;
   if (await handleTripStopApi(req, res, tripStore)) return;
-  if (await handleTripApi(req, res, tripStore, signedIn)) return;
+  if (await handleTripApi(req, res, tripStore, signedIn, () => options.garageVehicleStore?.cars() ?? {})) return;
   if (path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-language': lang() }).end(`<!doctype html><html lang="${lang()}"><title>App</title><p>${tl('Running version {version}.', { version })}</p></html>`);
     return;
