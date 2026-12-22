@@ -132,7 +132,7 @@ export async function applyTunnel(
     }
   }
   const runToken = await api('GET', `${account}/cfd_tunnel/${tunnel.id}/token`) as string;
-  return { id: tunnel.id, runToken, log };
+  return { id: tunnel.id, runToken, log, aud: typeof accessApp?.aud === 'string' ? accessApp.aud : null };
 }
 
 /** Keeps cloudflared alive and retains a bounded diagnostic log. */
@@ -203,6 +203,8 @@ export interface TunnelSettings {
 export class TunnelManager {
   private read: () => TunnelSettings;
   private run = runner();
+  /** The audience tag of the Access application Trip made, which its sign-in tokens carry (server/access.ts). */
+  accessAud: string | null = null;
   private appliedAt: string | null = null;
   private error: string | null = null;
   private lastConfigLog: string[] = [];
@@ -214,7 +216,7 @@ export class TunnelManager {
   async sync(): Promise<void> {
     const apply = async () => {
       const c = this.read();
-      if (!/^(1|true|yes|on)$/i.test(c.TUNNEL_ENABLED || '')) { this.run.stop(); this.error = null; return; }
+      if (!/^(1|true|yes|on)$/i.test(c.TUNNEL_ENABLED || '')) { this.run.stop(); this.error = null; this.accessAud = null; return; }
       try {
         let token = c.TUNNEL_TOKEN?.trim() || '';
         const apiToken = c.CLOUDFLARE_API_TOKEN?.trim() || '', accountId = c.CLOUDFLARE_ACCOUNT_ID?.trim() || '';
@@ -227,6 +229,7 @@ export class TunnelManager {
             service: `http://127.0.0.1:${process.env.PORT || 3000}`, name: c.TUNNEL_NAME,
           }, apiToken);
           token = applied.runToken;
+          this.accessAud = applied.aud;
           this.lastConfigLog = applied.log;
           this.appliedAt = new Date().toISOString();
           this.writePrevious?.(c.APP_HOSTNAME);
