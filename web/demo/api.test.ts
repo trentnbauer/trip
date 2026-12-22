@@ -40,7 +40,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
   '/api/auth/': 'switched off', '/api/auth/password': 'switched off', '/api/auth/logout': 'switched off',
   '/api/admin/settings/': 'switched off', '/api/admin/users/': 'switched off', '/api/admin/tunnel/test': 'switched off', '/api/admin/env/export': 'switched off',
   '/api/providers/route': 'switched off', '/api/providers/route-alternatives': 'switched off', '/api/providers/unsealed-roads': 'switched off', '/api/providers/fuel-stations': 'switched off',
-  '/api/releases': 'answered', '/api/ai/trip-brief': 'switched off', '/api/me/profile': 'switched off', '/api/me/api-keys': 'switched off', '/api/me/api-keys/': 'switched off',
+  '/api/releases': 'answered', '/api/ai/trip-brief': 'switched off', '/api/me/profile': 'switched off', '/api/me/preferences': 'switched off', '/api/me/api-keys': 'switched off', '/api/me/api-keys/': 'switched off',
   '/api/admin/security/test': 'switched off', '/api/admin/security/decisions': 'switched off', '/api/admin/security/decisions/': 'switched off',
 };
 

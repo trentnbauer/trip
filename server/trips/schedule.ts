@@ -150,10 +150,13 @@ export function buildDaySchedule(
     currentMinutes += finalDrivingMinutes;
   }
 
-  if (dayStartMinutes < lunch.end && currentMinutes > lunch.start && !orderedStops.some(item => item.stop.category === 'lunch')) {
+  // A café visited during the window is a food stop too, as in the planner's own warning (web/app.js, missingMeals).
+  const cafes = new Set(orderedStops.filter(item => item.stop.category === 'cafe').map(item => item.stop.id));
+  const cafeDuring = (window: { start: number; end: number }) => scheduled.some(stop => cafes.has(stop.stopId) && parseTime(stop.arrivalTime) <= window.end && parseTime(stop.departureTime) >= window.start);
+  if (dayStartMinutes < lunch.end && currentMinutes > lunch.start && !orderedStops.some(item => item.stop.category === 'lunch') && !cafeDuring(lunch)) {
     warnings.push({ code: 'meal_stop_missing', meal: 'lunch', windowStart: preferences.lunchWindow.start, windowEnd: preferences.lunchWindow.end });
   }
-  if (dayStartMinutes < dinner.end && currentMinutes > dinner.start && !orderedStops.some(item => item.stop.category === 'dinner')) {
+  if (dayStartMinutes < dinner.end && currentMinutes > dinner.start && !orderedStops.some(item => item.stop.category === 'dinner') && !cafeDuring(dinner)) {
     warnings.push({ code: 'meal_stop_missing', meal: 'dinner', windowStart: preferences.dinnerWindow.start, windowEnd: preferences.dinnerWindow.end });
   }
 

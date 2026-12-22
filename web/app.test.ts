@@ -774,3 +774,117 @@ test('one of the person\'s own vehicles can replace the trip\'s Garage car, and 
   assert.equal(saved['trip-fuel:t'], '{"vehicleId":"v"}', 'figures typed for the last car are dropped');
   assert.match(toasts[0], /Van needs sealed roads/);
 });
+
+const inApp = async (from: string, to: string, names: string[], globals: Record<string, unknown> = {}) => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf(from), end = source.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, from);
+  const ctx: Record<string, any> = { ...globals };
+  runInNewContext(source.slice(start, end) + ';' + names.map(n => `this.${n}=${n};`).join(''), ctx);
+  return ctx;
+};
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+test('a day on the road over a meal with no food stop at the time says so', async () => {
+  const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
+  const { missingMeals } = await inApp('const FOOD_STOPS=', 'function mealNote(', ['missingMeals'], { todayTimes });
+  const stop = (id: string, category: string, durationMinutes: number) => ({ stop: { id, category, durationMinutes }, association: {} });
+  const windows = [['lunch', 660, 840], ['dinner', 1020, 1200]];
+  const meals = (entries: unknown[], legs: unknown[] = []) => plain(missingMeals(entries, legs, 540, windows)).map((w: any) => w[0]);
+  assert.deepEqual(meals([stop('a', 'beach', 60)]), [], 'home before lunch');
+  assert.deepEqual(meals([stop('a', 'beach', 180)]), ['lunch']);
+  assert.deepEqual(meals([stop('a', 'beach', 60)], [{ durationSeconds: 3 * 3600 }]), ['lunch'], 'the drive home counts');
+  assert.deepEqual(meals([stop('a', 'beach', 150), stop('b', 'cafe', 30)]), []);
+  assert.deepEqual(meals([stop('b', 'cafe', 30), stop('a', 'beach', 180)]), ['lunch'], 'a morning coffee is not lunch');
+  assert.deepEqual(meals([stop('a', 'beach', 150), stop('b', 'lunch', 60), stop('c', 'beach', 300)]), ['dinner']);
+  assert.match(source, /unsealedNote\(day\)\+mealNote\(day\)/);
+});
+
+test('trips are under way once started, whatever their dates say', async () => {
+  const state: any = { started: {} };
+  const { tripGroup } = await inApp('function tripGroup(', '\n', ['tripGroup'], { state, today: () => '2026-12-23' });
+  const dated = { id: 'a', status: 'planned', startDate: '2026-12-22', endDate: '2026-12-25' };
+  assert.equal(tripGroup(dated), 'upcoming', 'its dates have come but nobody has started it');
+  assert.equal(tripGroup({ ...dated, startDate: '2026-12-01', endDate: '2026-12-02' }), 'past');
+  assert.equal(tripGroup({ id: 'b', status: 'draft' }), 'undated');
+  state.started = { a: '2026-12-22T08:00:00Z', b: '2026-12-22T08:00:00Z' };
+  assert.equal(tripGroup(dated), 'now');
+  assert.equal(tripGroup({ id: 'b', status: 'draft' }), 'now', 'also with no dates');
+  assert.equal(tripGroup({ ...dated, status: 'completed' }), 'done');
+});
+
+test('fuel is priced per US gallon beside US MPG, and kept per litre', async () => {
+  const { pricePer, priceLitre } = await inApp('const pricePer=', 'const priceLabel=', ['pricePer', 'priceLitre']);
+  assert.equal(pricePer(priceLitre(3.499, 'mpg_us'), 'mpg_us'), 3.499);
+  assert.equal(pricePer(1, 'mpg_us'), 3.7854);
+  assert.equal(pricePer(1.859, 'mpg_uk'), 1.859, 'the UK sells fuel by the litre');
+  assert.equal(pricePer('', 'mpg_us'), '');
+});
+
+test('interests are tick boxes, and new stops start with the default visit', () => {
+  assert.match(source, /name:'interests',label:'Interests',type:'checks'/);
+  assert.doesNotMatch(source, /Unknown interests/);
+  assert.match(source, /value:s\?\.durationMinutes\?\?defaultVisit\(\)/);
+});
+
+// The settings code with a stand-in account, browser storage and server.
+async function settingsApp(store: Record<string, string>, account: Record<string, unknown>, user = 'ada') {
+  const localStorage = new Proxy(store, { get: (t, k: string) => k === 'getItem' ? (key: string) => t[key] ?? null : k === 'setItem' ? (key: string, v: string) => { t[key] = v; } : t[k] });
+  const net = { down: false };
+  const api = async (_path: string, options?: { body: string }) => {
+    if (net.down) throw new Error('offline');
+    if (options) { Object.assign(account, JSON.parse(options.body)); return {}; }
+    return { preferences: structuredClone(account) };
+  };
+  const defaults = source.slice(source.indexOf('const PREF_DEFAULTS'), source.indexOf('// Vehicles, each with')).replace('const prefs = loadPrefs();', 'const prefs = loadPrefs();if(!prefs.vehicles)prefs.vehicles=[];');
+  const { runInNewContext } = await import('node:vm');
+  const ctx: Record<string, any> = { localStorage, api, me: { user: { id: user }, authDisabled: false }, state: {}, applyAccent() {}, renderSidebar() {}, toast() {}, json: (method: string, body: unknown) => ({ method, body: JSON.stringify(body) }), window: { addEventListener() {} } };
+  runInNewContext(defaults + source.slice(source.indexOf('function savePref('), source.indexOf('// Sign-in (server/auth.ts)')) + ';Object.assign(this,{prefs,syncPrefs,savePref,pushPrefs});', ctx);
+  return { ...ctx, net, sync: async () => { const changed = await ctx.syncPrefs(); await ctx.pushPrefs(); return changed; } } as Record<string, any>;
+}
+
+test('what each browser already held is kept when settings move to the account', async () => {
+  const account: Record<string, any> = {};
+  const outback = { id: '1', name: 'Outback', economy: 8, unit: 'l100' };
+  // The phone goes first, with nothing but defaults: it must not stop the computer's settings getting in.
+  const phone = await settingsApp({}, account);
+  await phone.sync();
+  assert.deepEqual(account, {});
+  const computer = await settingsApp({ 'trip-prefs': JSON.stringify({ visitMinutes: 90, home: { label: 'Lorne' }, vehicles: [outback], packingLists: [{ name: 'Beach', items: ['Towels'] }] }) }, account);
+  await computer.sync();
+  assert.equal(account.visitMinutes, 90); assert.deepEqual(account.home, { label: 'Lorne' });
+  assert.equal(await phone.sync(), true);
+  assert.equal(phone.prefs.visitMinutes, 90); assert.equal(phone.prefs.vehicles[0].name, 'Outback');
+  // A tablet with the same car under another id, a car of its own, and a different list.
+  const tablet: Record<string, string> = { 'trip-prefs': JSON.stringify({ vehicles: [{ ...outback, id: '9' }, { id: '2', name: 'Van', economy: 11, unit: 'l100' }], packingLists: [{ name: 'Beach', items: ['Umbrella'] }] }), 'trip-fuel:t1': JSON.stringify({ vehicleId: '9' }) };
+  await (await settingsApp(tablet, account)).sync();
+  assert.deepEqual(account.vehicles.map((v: any) => v.id), ['1', '2'], 'the same car is not listed twice');
+  assert.deepEqual(account.packingLists, [{ name: 'Beach', items: ['Towels', 'Umbrella'] }]);
+  assert.equal(JSON.parse(tablet['trip-fuel:t1']!).vehicleId, '1', 'the trip still has its car');
+  // Removed on one device stays removed on the others.
+  computer.savePref('vehicles', []); await computer.pushPrefs(); await phone.sync();
+  assert.deepEqual(plain(phone.prefs.vehicles), []);
+});
+
+test('a setting changed with no signal is sent later, and wins over the account until then', async () => {
+  const account: Record<string, any> = { visitMinutes: 30 }, browser: Record<string, string> = {};
+  const app = await settingsApp(browser, account);
+  await app.sync();
+  app.net.down = true;
+  app.savePref('visitMinutes', 75); await app.pushPrefs();
+  assert.equal(account.visitMinutes, 30);
+  const reopened = await settingsApp(browser, account);
+  await reopened.sync();
+  assert.equal(reopened.prefs.visitMinutes, 75); assert.equal(account.visitMinutes, 75);
+});
+
+test('the next person to sign in on a browser never gets the last one\'s settings', async () => {
+  const browser: Record<string, string> = { 'trip-prefs': JSON.stringify({ home: { label: 'Ada\'s house' }, visitMinutes: 90 }) };
+  await (await settingsApp(browser, {})).sync();
+  const mia: Record<string, any> = {}, app = await settingsApp(browser, mia, 'mia');
+  app.net.down = true;
+  await app.syncPrefs().catch(() => {});
+  assert.equal(app.prefs.home, undefined, 'not even with no signal'); assert.equal(app.prefs.visitMinutes, 45);
+  app.net.down = false; await app.sync();
+  assert.deepEqual(mia, {}); assert.doesNotMatch(browser['trip-prefs']!, /Ada/);
+});

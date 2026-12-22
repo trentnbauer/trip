@@ -1,6 +1,6 @@
 # On the road
 
-A trip is **planned**, then **under way**, then **done**. You move it along yourself; dates never start or finish a trip. When a trip's end date has passed, Trip offers to mark it done.
+A trip is **planned**, then **under way**, then **done**. You move it along yourself; dates never start or finish a trip, and the trip list shows a trip as under way only once you've started it. When a trip's end date has passed, Trip offers to mark it done.
 
 ## Before you leave: keep it offline
 
