@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { GarageError } from './garage.ts';
+import { GarageError, type GarageFuelInput } from './garage.ts';
 import type { GarageFuelSummary } from './garage-fuel.ts';
 import { toMetricGarageFuelInputs } from './garage-fuel-conversion.ts';
 import type { GarageFuelVolumeUnit } from './trips/garage-vehicle-store.ts';
@@ -9,6 +9,8 @@ export interface GarageAdminService {
   cars(): Promise<unknown[]>;
   car(id: string): Promise<Record<string, unknown>>;
   fuelSummary(id: string, units: 'km' | 'mi'): Promise<GarageFuelSummary>;
+  addFuel(id: string, fill: GarageFuelInput): Promise<Record<string, unknown>>;
+  addOdometer(id: string, odometer: number): Promise<Record<string, unknown>>;
   test(): Promise<{ ok: boolean; cars: number; ms: number; error?: string }>;
 }
 function send(res: ServerResponse, status: number, body: unknown): void {

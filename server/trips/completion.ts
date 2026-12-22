@@ -17,6 +17,9 @@ export interface TripCompletionOutcome {
   actualEndedAt?: string;
   distanceMetres?: number;
   distanceSource: TripDistanceSource;
+  /** The reading at the end, kept to offer it to Garage. */
+  endOdometer?: number;
+  odometerUnit?: 'km' | 'mi';
   stops: Array<{ tripDayId: string; stopId: string; outcome: 'visited' | 'skipped'; visitedAt?: string }>;
 }
 const validTime = (value: string): boolean => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
@@ -72,6 +75,7 @@ export function buildTripCompletionOutcome(snapshot: TripSnapshot, input: TripCo
     ...(input.actualStartedAt ? { actualStartedAt: input.actualStartedAt } : {}),
     ...(input.actualEndedAt ? { actualEndedAt: input.actualEndedAt } : {}),
     ...(distanceMetres !== undefined ? { distanceMetres } : {}),
+    ...(hasEnd ? { endOdometer: input.endOdometer, odometerUnit: input.odometerUnit } : {}),
     distanceSource, stops,
   };
 }

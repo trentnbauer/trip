@@ -6,18 +6,23 @@ import type { TripStore } from './store.ts';
 
 export const COST_CATEGORIES = ['fuel', 'food', 'accommodation', 'entry', 'other'] as const;
 export type CostCategory = typeof COST_CATEGORIES[number];
+export const FILL_UNITS = ['km:L', 'mi:us_gal', 'mi:imp_gal'] as const;
+/** What was read at the pump, in the units it was read in. */
+export interface FillUp { date: string; odometer: number; volume: number; units: typeof FILL_UNITS[number]; full: boolean }
 /** Money spent on a trip, in the person's own currency (Trip only shows their currency symbol next to it). */
-export interface TripCost { id: string; tripId: string; dayId?: string; category: CostCategory; amount: number; note?: string; createdAt: string }
-export interface CostInput { dayId?: string; category: CostCategory; amount: number; note?: string }
+export interface TripCost { id: string; tripId: string; dayId?: string; category: CostCategory; amount: number; note?: string; createdAt: string; fillUp?: FillUp; /** The Garage car this fill-up was sent to. */ garageCarId?: string }
+export interface CostInput { dayId?: string; category: CostCategory; amount: number; note?: string; fillUp?: FillUp }
 export interface TripCostStore {
   list(tripId: string): TripCost[];
   create(tripId: string, input: CostInput): TripCost;
   delete(tripId: string, costId: string): boolean;
+  markSent(tripId: string, costId: string, garageCarId: string): void;
   close(): void;
 }
-type CostRow = { id: string; trip_id: string; day_id: string | null; category: CostCategory; amount: number; note: string | null; created_at: string };
+type CostRow = { id: string; trip_id: string; day_id: string | null; category: CostCategory; amount: number; note: string | null; created_at: string; fill_json: string | null; garage_car_id: string | null };
 const fromRow = (row: CostRow): TripCost => ({ id: row.id, tripId: row.trip_id, ...(row.day_id ? { dayId: row.day_id } : {}),
-  category: row.category, amount: row.amount, ...(row.note ? { note: row.note } : {}), createdAt: row.created_at });
+  category: row.category, amount: row.amount, ...(row.note ? { note: row.note } : {}), createdAt: row.created_at,
+  ...(row.fill_json ? { fillUp: JSON.parse(row.fill_json) as FillUp } : {}), ...(row.garage_car_id ? { garageCarId: row.garage_car_id } : {}) });
 
 /** Stores costs in Trip's existing SQLite database, so normal backups include them. */
 export function openTripCostStore(databasePath: string): TripCostStore {
@@ -34,33 +39,50 @@ export function openTripCostStore(databasePath: string): TripCostStore {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS trip_costs_trip_idx ON trip_costs(trip_id, created_at);`);
+    const columns = db.prepare('PRAGMA table_info(trip_costs)').all() as { name: string }[];
+    if (!columns.some(c => c.name === 'fill_json')) db.exec('ALTER TABLE trip_costs ADD COLUMN fill_json TEXT; ALTER TABLE trip_costs ADD COLUMN garage_car_id TEXT;');
   } catch (error) { db.close(); throw error; }
   const get = db.prepare('SELECT * FROM trip_costs WHERE trip_id = ? AND id = ?');
   const list = db.prepare('SELECT * FROM trip_costs WHERE trip_id = ? ORDER BY created_at, id');
-  const insert = db.prepare('INSERT INTO trip_costs (id, trip_id, day_id, category, amount, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO trip_costs (id, trip_id, day_id, category, amount, note, created_at, fill_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const sent = db.prepare('UPDATE trip_costs SET garage_car_id = ? WHERE trip_id = ? AND id = ?');
   const remove = db.prepare('DELETE FROM trip_costs WHERE trip_id = ? AND id = ?');
   return {
     list(tripId) { return (list.all(tripId) as CostRow[]).map(fromRow); },
     create(tripId, input) {
       const id = randomUUID();
-      insert.run(id, tripId, input.dayId ?? null, input.category, input.amount, input.note ?? null, new Date().toISOString());
+      insert.run(id, tripId, input.dayId ?? null, input.category, input.amount, input.note ?? null, new Date().toISOString(), input.fillUp ? JSON.stringify(input.fillUp) : null);
       return fromRow(get.get(tripId, id) as CostRow);
     },
     delete(tripId, costId) { return remove.run(tripId, costId).changes > 0; },
+    markSent(tripId, costId, garageCarId) { sent.run(garageCarId, tripId, costId); },
     close() { db.close(); },
   };
+}
+
+function parseFillUp(value: unknown): FillUp {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(tl('Enter the fill-up\'s date, odometer and volume.'));
+  const { date, odometer, volume, units, full, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length) throw new TypeError(tl('Unknown field: {field}.', { field: Object.keys(rest)[0] }));
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date + 'T00:00:00Z').toJSON()?.slice(0, 10) !== date) throw new TypeError(tl('Enter the fill-up\'s date.'));
+  if (typeof odometer !== 'number' || !(odometer > 0 && odometer < 1e7)) throw new TypeError(tl('Enter the odometer reading at the pump.'));
+  if (typeof volume !== 'number' || !(volume > 0 && volume < 1e4)) throw new TypeError(tl('Enter how much fuel was added.'));
+  if (!FILL_UNITS.includes(units as FillUp['units'])) throw new TypeError(tl('Choose kilometres and litres, or miles and US or UK gallons.'));
+  if (typeof full !== 'boolean') throw new TypeError(tl('Say whether the tank was filled to the top.'));
+  return { date, odometer, volume, units: units as FillUp['units'], full };
 }
 
 /** A cost from the network: a plain object with a known category, an amount in cents precision, and an optional day and note. */
 export function parseCostInput(value: unknown): CostInput {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) throw new TypeError(tl('Request body must be a plain JSON object.'));
-  const { dayId, category, amount, note, ...rest } = value as Record<string, unknown>;
+  const { dayId, category, amount, note, fillUp, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length) throw new TypeError(tl('Unknown field: {field}.', { field: Object.keys(rest)[0] }));
   if (!COST_CATEGORIES.includes(category as CostCategory)) throw new TypeError(tl('Choose fuel, food, accommodation, entry or other.'));
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 10_000_000) throw new TypeError(tl('Enter an amount between 0 and 10,000,000.'));
   if (dayId !== undefined && (typeof dayId !== 'string' || !dayId)) throw new TypeError(tl('Choose a day of this trip.'));
   if (note !== undefined && (typeof note !== 'string' || note.length > 200)) throw new TypeError(tl('Keep the note under 200 characters.'));
-  return { category: category as CostCategory, amount: Math.round(amount * 100) / 100, ...(dayId ? { dayId } : {}), ...(typeof note === 'string' && note.trim() ? { note: note.trim() } : {}) };
+  if (fillUp !== undefined && category !== 'fuel') throw new TypeError(tl('Only a fuel cost can be a fill-up.'));
+  return { ...(fillUp !== undefined ? { fillUp: parseFillUp(fillUp) } : {}), category: category as CostCategory, amount: Math.round(amount * 100) / 100, ...(dayId ? { dayId } : {}), ...(typeof note === 'string' && note.trim() ? { note: note.trim() } : {}) };
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {

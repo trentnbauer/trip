@@ -56,6 +56,20 @@ echo "$list" | grep -q '"title":"Oil change"[^}]*"reasons":\["due_by_odometer"\]
 echo "$list" | grep -q '"dueReminders":\[\]' || fail "the reminder is listed twice: $list"
 curl -fs -X PATCH "$garage/api/v1/cars/cicar/tasks/cijob" -H "authorization: Bearer $key" -H "$json" -d '{"column":"done"}' >/dev/null || fail "could not close the job"
 curl -fs "$trip/api/trips/$trip_id/garage-checklist" | grep -q '"closedTasks":\[{"id":"cijob"' || fail "a job closed in Garage was not ticked"
+
+# After the trip: a fill-up and the odometer reading go to Garage, once.
+cost="$(curl -fs "$trip/api/trips/$trip_id/costs" -H "$json" -d '{"category":"fuel","amount":50,"fillUp":{"date":"2026-11-10","odometer":10700,"volume":20.5,"units":"km:L","full":true}}' | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')"
+[ -n "$cost" ] || fail "could not log a fill-up on the trip"
+curl -fs "$trip/api/trips/$trip_id/complete" -H "$json" -d '{"startOdometer":10500,"endOdometer":10722,"odometerUnit":"km"}' >/dev/null || fail "could not finish the trip"
+curl -fs "$trip/api/trips/$trip_id/garage-return" | grep -q '"endOdometer":10722,"fillUps":\[{.*"sent":false}' || fail "the fill-up and reading were not offered"
+back="{\"carId\":\"cicar\",\"fillUpIds\":[\"$cost\"],\"odometer\":10722}"
+sent="$(curl -s "$trip/api/trips/$trip_id/garage-return" -H "$json" -d "$back")"
+[ "$sent" = '{"sentFillUps":1,"odometerSent":true}' ] || fail "Garage did not take them: $sent"
+sent="$(curl -s "$trip/api/trips/$trip_id/garage-return" -H "$json" -d "$back")"
+[ "$sent" = '{"sentFillUps":0,"odometerSent":false}' ] || fail "they were sent twice: $sent"
+car="$(curl -fs "$garage/api/v1/cars/cicar" -H "authorization: Bearer $key")"
+echo "$car" | grep -q '"odometer":10722\|"odo":"10722"' || fail "Garage's odometer did not move: $car"
+[ "$(echo "$car" | grep -o '"gallons":20.5' | wc -l)" = 1 ] || fail "Garage does not hold the fill-up exactly once: $car"
 if grep -q "$key" "$dir/trip.log"; then fail "Trip logged the Garage API key"; fi
 
 # A wrong key is refused, and Admin shows it as the last problem.
@@ -66,4 +80,4 @@ trip="http://127.0.0.1:$((port + 1))"
 for _ in $(seq 30); do curl -fs "$trip/healthz" >/dev/null && break; sleep 1; done
 curl -fs -X POST "$trip/api/admin/garage/test" | grep -q 'rejected the API key' || fail "a wrong key was not reported"
 curl -fs "$trip/api/admin/garage/status" | grep -q '"lastError":{' || fail "Admin does not show the last problem"
-echo "Garage: Trip read a real Garage's car, fuel economy, jobs and reminders, and reported a wrong key."
+echo "Garage: Trip read a real Garage's car, fuel economy, jobs and reminders, sent a fill-up and odometer reading back once, and reported a wrong key."

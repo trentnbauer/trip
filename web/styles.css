@@ -227,3 +227,4 @@ html.driving .drive-view,html.driving .drive-view *{transition:background-color 
 /* The checklist's section from the trip's Garage car. */
 .garage-list{margin-top:18px}.garage-list h3{margin:0 0 6px;font-size:14px}.garage-note{display:block;margin-top:3px;font-size:11px;color:var(--muted)}.garage-list .export-link{white-space:nowrap}
 .lifecycle .ready-note{width:100%;margin:0}.ready-note:disabled{cursor:default}
+.ai-controls label.fill-row{display:flex;flex-direction:row;align-items:center;gap:10px;width:auto;font-weight:400}.ai-controls .fill-row input{width:18px;min-width:18px;height:18px;min-height:0;padding:0;margin:0;flex:none}.checklist-item .fill-row input:checked+span{text-decoration:none;color:var(--text)}
