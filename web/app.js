@@ -32,6 +32,8 @@ const isElectric=unit=>unit==='kwh100'||unit==='mi_kwh';
 const toLitres=(value,unit)=>MPG_FACTOR[unit]?MPG_FACTOR[unit]/value:value;
 const fromLitres=(litres,unit)=>Math.round((MPG_FACTOR[unit]?MPG_FACTOR[unit]/litres:litres)*10)/10;
 if(!Array.isArray(prefs.vehicles)){prefs.vehicles=Number(prefs.consumption)>0?[{id:crypto.randomUUID(),name:tl('My vehicle'),economy:Number(prefs.consumption),unit:'l100'}]:[];}
+// Ranges typed in before tank size replaced them become the tank they imply. One with no economy to work from keeps its range until it can.
+for(const v of prefs.vehicles){const tank=tankFromRange(v);if(tank){v.tankLitres=tank;delete v.rangeKm;}}
 const vehicleLitres=v=>Number(v?.economy)>0?toLitres(Number(v.economy),v.unit):null;
 const fmtDist = (metres, digits=1) => prefs.distance==='mi' ? tl('{n} mi',{n:(metres/1609.344).toFixed(digits)}) : tl('{n} km',{n:(metres/1000).toFixed(digits)});
 function toast(message){ $('toast').textContent=tl(message); $('toast').classList.remove('hidden'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>$('toast').classList.add('hidden'),2600); }
@@ -147,7 +149,7 @@ const SURFACE_RANK={any:0,unsealed_preferred:0,sealed_preferred:1,sealed_only:2}
 const strictestSurface=(surface,vehicle)=>(SURFACE_RANK[vehicle?.roads]||0)>(SURFACE_RANK[surface]||0)?vehicle.roads:surface;
 function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}return prefs.vehicles.find(v=>v.id===id)||(state.car?.linked&&prefs.vehicles.find(v=>v.garageId===state.car.carId))||prefs.vehicles[0];}
 function rangeWarning(leg){
-  const v=tripVehicle(),km=Number(v?.rangeKm);
+  const v=tripVehicle(),km=vehicleRangeKm(v);
   return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc((isElectric(v.unit)?tl('Longer than the {vehicle}\'s range of {range}. Plan a charging stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}):tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)})))+'</span>':'';
 }
 // Offline trip: this trip's API answers, the app and the map tiles along its route go into the cache that web/sw.js falls back to
@@ -540,7 +542,7 @@ function longestFuelGap(path,stations,near=3000){
 function fuelGap(day){
   const legs=state.legs.get(day.id)||[];
   if(state.fuelOff||!legs.length)return '';
-  const v=tripVehicle(),ev=isElectric(v?.unit),range=Number(v?.rangeKm)*1000;
+  const v=tripVehicle(),ev=isElectric(v?.unit),range=vehicleRangeKm(v)*1000;
   const key=day.id+'|'+(ev?'charging|':'')+legs.map(l=>l.calculatedAt).join(),known=state.fuel.get(key);
   const checking=checkNote(ev?tl('Checking for charging stations…'):tl('Checking for fuel stations…'));
   if(known===undefined){state.fuel.set(key,null);
@@ -941,7 +943,7 @@ function renderSettings(){
   const meal=(label,a,b)=>row(label,'','<div class="time-pair"><input class="set-field mono" data-pref="'+a+'" type="time" required value="'+esc(prefs[a])+'" aria-label="'+esc(tl('{meal} starts',{meal:tl(label)}))+'"><span>–</span><input class="set-field mono" data-pref="'+b+'" type="time" required value="'+esc(prefs[b])+'" aria-label="'+esc(tl('{meal} ends',{meal:tl(label)}))+'"></div>');
   $('settings-body').innerHTML='<div class="set-col">'+accountCard()
     +'<section class="set-card"><h3>'+esc(tl('Units'))+'</h3>'+row('Distance','Routes, legs and daily totals',seg('distance',[['mi','mi'],['km','km']],prefs.distance,true))+row('Currency','Fuel cost estimates',seg('currency',[['$','$'],['€','€'],['£','£']],prefs.currency))+'</section>'
-    +'<section class="set-card"><h3>'+esc(tl('Your vehicles'))+'</h3><p class="hint">'+esc(tl('Each vehicle has its own economy and, if you add it, its range when full in {unit}, so the planner can warn about legs that are too long. Choose a kWh unit for an electric car: the planner then looks for chargers instead of fuel. A vehicle that needs sealed roads keeps the trips it\'s used on to them. Pick a trip\'s vehicle in its Trip settings or fuel estimate; the first is used by default.',{unit:prefs.distance==='mi'?'mi':'km'}))+'</p>'
+    +'<section class="set-card"><h3>'+esc(tl('Your vehicles'))+'</h3><p class="hint">'+esc(tl('Each vehicle has its own economy and, if you add it, its fuel tank or battery size. Trip works out its range from the two, so the planner can warn about legs that are too long. Choose a kWh unit for an electric car: the planner then looks for chargers instead of fuel. A vehicle that needs sealed roads keeps the trips it\'s used on to them. Pick a trip\'s vehicle in its Trip settings or fuel estimate; the first is used by default.'))+'</p>'
       +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><div class="vehicle-text"><strong>'+esc(v.name)+'</strong><span class="muted">'+esc(vehicleSummary(v))+'</span>'+(v.garageId?'<span class="vehicle-source">'+esc(tl('From Garage'))+'</span>':'')+'</div><button type="button" class="pill-button" data-vedit="'+i+'">'+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'
       +'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
       +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button><button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button></div>'
@@ -1000,34 +1002,56 @@ function vehicleEconomy(v,legs=[...state.legs.values()].flat()){
   if(!town&&!road)return v.economy||h;
   return fromLitres((town*toLitres(t,v.unit)+road*toLitres(h,v.unit))/(town+road),v.unit);
 }
+// tankLitres is litres, or kWh of battery for an electric vehicle, so range is the same sum for both. 0 when it isn't known.
+function vehicleRangeKm(v,legs){
+  const economy=Number(vehicleEconomy(v,legs)),tank=Number(v?.tankLitres);
+  return tank>0&&economy>0?tank/toLitres(economy,v.unit)*100:Number(v?.rangeKm)||0;
+}
+function tankFromRange(v){
+  const economy=Number(vehicleEconomy(v,[])),range=Number(v?.rangeKm);
+  return range>0&&economy>0&&!v.tankLitres?Math.round(range*toLitres(economy,v.unit)/10)/10:0;
+}
+// Tanks are shown in US gallons beside US MPG, and in litres otherwise: cars rated in UK MPG still list their tank in litres.
+const tankUnit=unit=>isElectric(unit)?'kWh':unit==='mpg_us'?'gal':'L';
+const tankShown=(litres,unit)=>Math.round((unit==='mpg_us'?litres/3.785411784:litres)*10)/10;
+const tankLitres=(shown,unit)=>unit==='mpg_us'?shown*3.785411784:shown;
 // Each vehicle is edited in its own dialog; the settings page lists them one line each.
 const ROADS=[['any','Any road'],['sealed_preferred','Sealed roads where it can'],['sealed_only','Sealed roads only']]; // i18n: labels
 function vehicleSummary(v){
-  const unit=ECONOMY_UNITS.find(([k])=>k===v.unit)?.[1]||'',road=(ROADS.find(([k])=>k===(v.roads||'any'))||ROADS[0])[1];
-  return [v.townEconomy&&v.highwayEconomy?tl('{town} in town, {highway} on the highway',{town:v.townEconomy+' '+tl(unit),highway:v.highwayEconomy+' '+tl(unit)}):v.economy?v.economy+' '+tl(unit):tl('No economy yet'),v.rangeKm?tl('{distance} range',{distance:fmtDist(v.rangeKm*1000,0)}):'',tl(road),v.offRoad?tl('Off-road capable'):''].filter(Boolean).join(' · ');
+  const range=vehicleRangeKm(v,[]),unit=ECONOMY_UNITS.find(([k])=>k===v.unit)?.[1]||'',road=(ROADS.find(([k])=>k===(v.roads||'any'))||ROADS[0])[1];
+  return [v.townEconomy&&v.highwayEconomy?tl('{town} in town, {highway} on the highway',{town:v.townEconomy+' '+tl(unit),highway:v.highwayEconomy+' '+tl(unit)}):v.economy?v.economy+' '+tl(unit):tl('No economy yet'),v.tankLitres?isElectric(v.unit)?tl('{size} kWh battery',{size:tankShown(v.tankLitres,v.unit)}):tl('{size} {unit} tank',{size:tankShown(v.tankLitres,v.unit),unit:tankUnit(v.unit)}):'',range?tl('{distance} range',{distance:fmtDist(range*1000,0)}):'',tl(road),v.offRoad?tl('Off-road capable'):''].filter(Boolean).join(' · ');
 }
 function editVehicle(v){
-  const mi=prefs.distance==='mi',unit=v?.unit||(mi?'mpg_us':'l100');
+  const unit=v?.unit||(prefs.distance==='mi'?'mpg_us':'l100');
+  const tankLabel=u=>({kWh:tl('Battery size (kWh)'),gal:tl('Fuel tank size (US gallons)'),L:tl('Fuel tank size (litres)')})[tankUnit(u)];
   openEditor(v?'Edit vehicle':'Add vehicle',[
     {name:'name',label:'Name',required:true,full:true,value:v?.name||''},
     {name:'unit',label:'Economy unit',type:'select',value:unit,options:ECONOMY_UNITS.map(([value,label])=>({value,label}))},
     {name:'economy',label:'Fuel economy, combined',type:'number',step:'any',value:v?.economy??''},
     {name:'townEconomy',label:'In town',type:'number',step:'any',value:v?.townEconomy??''},
     {name:'highwayEconomy',label:'Highway',type:'number',step:'any',value:v?.highwayEconomy??''},
-    {name:'rangeKm',label:mi?'Range when full (mi)':'Range when full (km)',type:'number',step:'any',value:v?.rangeKm?Math.round(mi?v.rangeKm/1.609344:v.rangeKm):''},
+    {name:'tank',label:tankLabel(unit),type:'number',step:'any',value:v?.tankLitres?tankShown(v.tankLitres,unit):''},
     {name:'roads',label:'Roads it can use',type:'select',value:v?.roads||'any',options:ROADS.map(([value,label])=>({value,label}))},
     {name:'offRoad',label:'Off-road',type:'select',full:true,value:v?.offRoad?'yes':'no',options:[{value:'no',label:'Not off-road capable'},{value:'yes',label:'Off-road capable'}]}
   ],async f=>{
-    const num=x=>x===''?'':Number(x),economy=num(f.economy),town=num(f.townEconomy),highway=num(f.highwayEconomy),range=num(f.rangeKm);
+    const num=x=>x===''?'':Number(x),economy=num(f.economy),town=num(f.townEconomy),highway=num(f.highwayEconomy),tank=num(f.tank);
     if([town,highway].some(x=>x!==''&&!(x>0)))throw new Error(tl('Town and highway economy must be more than 0.'));
     if((town==='')!==(highway===''))throw new Error(tl('Enter both town and highway economy, or neither.'));
     if(!f.name.trim())throw new Error(tl('Give the vehicle a name.'));
     if(economy!==''&&!(economy>0))throw new Error(tl('Fuel economy must be more than 0.'));
-    if(range!==''&&!(range>0))throw new Error(tl('Range must be more than 0.'));
-    const next={...(v||{id:crypto.randomUUID()}),name:f.name.trim().slice(0,80),economy,townEconomy:town,highwayEconomy:highway,unit:f.unit,rangeKm:range===''?'':range*(mi?1.609344:1),roads:f.roads,offRoad:f.offRoad==='yes'};
+    if(tank!==''&&!(tank>0))throw new Error(tl('Tank or battery size must be more than 0.'));
+    const next={...(v||{id:crypto.randomUUID()}),name:f.name.trim().slice(0,80),economy,townEconomy:town,highwayEconomy:highway,unit:f.unit,tankLitres:tank===''?'':tankLitres(tank,f.unit),roads:f.roads,offRoad:f.offRoad==='yes'};
+    if(tank!=='')delete next.rangeKm;
     if(v)prefs.vehicles[prefs.vehicles.indexOf(v)]=next;else prefs.vehicles.push(next);
     savePref('vehicles',prefs.vehicles);renderSettings();
-  },v?.garageId?'<p class="field full muted">'+esc(v.economy?tl('From Garage. Importing again updates its name and economy.'):tl('From Garage, no fill-ups recorded yet'))+'</p>':'');
+  },v?.garageId?'<p class="field full muted">'+esc(v.economy?tl('From Garage. Importing again updates its name, economy and tank size.'):tl('From Garage, no fill-ups recorded yet'))+'</p>':'');
+  // Changing the economy unit changes what the tank is measured in: a tank is converted, and a battery isn't a tank.
+  const form=$('editor-form'),tank=form.elements.tank;let shown=unit;
+  form.elements.unit.addEventListener('change',e=>{
+    const next=e.target.value;
+    if(tank.value!=='')tank.value=isElectric(next)!==isElectric(shown)?'':tankUnit(next)===tankUnit(shown)?tank.value:tankShown(tankLitres(Number(tank.value),shown),next);
+    shown=next;tank.closest('.field').querySelector('label').textContent=tankLabel(next);
+  });
 }
 // The units Garage may record in, and the one to start from. Garage says km or miles but not which gallon; older versions say nothing.
 async function garageUnits(chosen){
@@ -1046,13 +1070,14 @@ async function importGarageVehicles(){
     let added=0;
     for(const car of vehicles){
       const economy=car.consumptionLitresPer100Km?fromLitres(car.consumptionLitresPer100Km,unit):'';
-      const mine=prefs.vehicles.find(x=>x.garageId===car.id);
+      let mine=prefs.vehicles.find(x=>x.garageId===car.id);
       if(mine){mine.name=car.label;if(economy){mine.economy=economy;mine.unit=unit;}}
-      else{prefs.vehicles.push({id:crypto.randomUUID(),garageId:car.id,name:car.label,economy,unit});added++;}
+      else{mine={id:crypto.randomUUID(),garageId:car.id,name:car.label,economy,unit};prefs.vehicles.push(mine);added++;}
+      if(car.tankLitres&&!isElectric(mine.unit)){mine.tankLitres=car.tankLitres;delete mine.rangeKm;}
     }
     savePref('garageUnits',v.units);savePref('vehicles',prefs.vehicles);renderSettings();
     toast(vehicles.length?tl('{added} added and {updated} updated from Garage.',{added,updated:vehicles.length-added}):tl('Garage has no cars yet.'));
-  },'<p class="field full muted">'+esc(tl('Adds each Garage car with the fuel economy from its fill-ups. Importing again updates them.'))+'</p>');
+  },'<p class="field full muted">'+esc(tl('Adds each Garage car with the fuel economy from its fill-ups and the fuel tank size from its specs. Importing again updates them.'))+'</p>');
 }
 // Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
 const aiPresets=()=>({
