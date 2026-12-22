@@ -1300,13 +1300,13 @@ async function openHistory(){if(!state.trip)return;const data=await api('/api/tr
 function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;$('drawer').classList.remove('hidden');}
 // Example requests, offered as one-tap chips. i18n: labels
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
-const AI_TRIP_EXAMPLES=['2 day road trip from home to Geelong and back','A day trip to the coast with a good lunch stop','A 4 day loop through the mountains, staying 2 nights in one town']; // i18n: labels
+const AI_TRIP_EXAMPLES=['2 day road trip from home to Geelong and back','3 days from Mansfield to Dargo, camping along the way on dirt tracks','A day trip to the coast with a good lunch stop','A 4 day loop through the mountains, staying 2 nights in one town']; // i18n: labels
 const chips=(list,target)=>'<div class="ai-examples">'+list.map(t=>'<button type="button" class="pill-button" data-example="'+target+'">'+esc(tl(t))+'</button>').join('')+'</div>';
 function openAi(){
   state.aiDraft=null;
   const planTrip='<form id="ai-trip-form" class="ai-controls"><label>'+esc(tl('Plan a whole trip'))+'<textarea id="ai-trip-prompt" rows="3" maxlength="500" required placeholder="'+esc(tl('Where to, for how long, and anything you want on the way'))+'"></textarea></label>'
-    +chips(AI_TRIP_EXAMPLES,'ai-trip-prompt')+'<small class="muted">'+esc(prefs.home?tl('Starts from home: {place}.',{place:prefs.home.label}):tl('Set your home in Settings first: the trip starts there.'))+'</small>'
-    +'<button id="ai-trip-go" class="primary-button" type="submit"'+(prefs.home?'':' disabled')+'>'+esc(tl('Plan the trip'))+'</button><p id="ai-trip-error" class="form-error" role="alert"></p></form>';
+    +chips(AI_TRIP_EXAMPLES,'ai-trip-prompt')+'<small class="muted">'+esc(prefs.home?tl('Starts from home ({place}) unless you say where.',{place:prefs.home.label}):tl('Say where it starts, or set your home in Settings.'))+'</small>'
+    +'<button id="ai-trip-go" class="primary-button" type="submit">'+esc(tl('Plan the trip'))+'</button><p id="ai-trip-error" class="form-error" role="alert"></p></form>';
   if(!state.trip){showDrawer('AI ideas',planTrip);bindAiTrip();return;}
   showDrawer('AI ideas','<div class="ai-intro"><p>'+esc(tl('Ask for something on {trip}. The AI sees the trip, its days and stops, and real places nearby.',{trip:state.trip.name}))+'</p><p class="muted">'+esc(tl('Existing stops stay in their current day and order. You see a draft before anything changes.'))+'</p></div><form id="ai-suggest-form" class="ai-controls">'
     +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Leave empty to fill the trip with good stops'))+'"></textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
@@ -1333,22 +1333,27 @@ function bindAiTrip(){
   $('ai-trip-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const prompt=$('ai-trip-prompt').value.trim(),button=$('ai-trip-go'),error=$('ai-trip-error'),home=prefs.home;
-    if(!prompt||!home)return;
+    if(!prompt)return;
     button.disabled=true;error.textContent='';
     const step=text=>{button.textContent=text;};
     try{
       step(tl('Reading your trip…'));
       const {brief}=await api('/api/ai/trip-brief',json('POST',{prompt}));
-      let place=null;
-      if(brief.destination){
-        step(tl('Finding {place}…',{place:brief.destination}));
-        place=((await api('/api/providers/geocode',json('POST',{query:brief.destination,limit:1}))).data||[])[0];
-        if(!place)throw new Error(tl('Couldn’t find {place} on the map. Name a town or landmark near it.',{place:brief.destination}));
-        place={label:place.label,latitude:place.latitude,longitude:place.longitude};
-      }
+      const find=async name=>{
+        step(tl('Finding {place}…',{place:name}));
+        const p=((await api('/api/providers/geocode',json('POST',{query:name,limit:1}))).data||[])[0];
+        if(!p)throw new Error(tl('Couldn’t find {place} on the map. Name a town or landmark near it.',{place:name}));
+        return {label:p.label,latitude:p.latitude,longitude:p.longitude};
+      };
+      const start=brief.start?await find(brief.start):home;
+      if(!start)throw new Error(tl('Say where the trip starts, or set your home in Settings.'));
+      const place=brief.destination?await find(brief.destination):null;
       step(tl('Setting up the trip…'));
       const loop=brief.returnToStart||!place;
-      const {trip}=await api('/api/trips',json('POST',{name:brief.name,startLocation:home,...(loop?{}:{endLocation:place}),preferences:newTripPreferences()}));
+      // Dirt or sealed roads asked for in the prompt, unless the first vehicle needs better roads than that.
+      const preferences=newTripPreferences(),asked={unsealed:'unsealed_preferred',sealed:'sealed_preferred'}[brief.roads];
+      if(asked)preferences.roadSurface=strictestSurface(asked,prefs.vehicles[0]);
+      const {trip}=await api('/api/trips',json('POST',{name:brief.name,startLocation:start,...(loop?{}:{endLocation:place}),preferences}));
       // Out and back over several days: the middle night is spent at the destination.
       const turn=place&&loop&&brief.days>1?Math.ceil(brief.days/2):0;
       for(let n=1;n<=brief.days;n++)await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:n,notes:'',...(n===turn?{endLocation:place}:{}),...(turn&&n===turn+1?{startLocation:place}:{})}));

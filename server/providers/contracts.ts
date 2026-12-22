@@ -116,6 +116,10 @@ export interface TripBrief {
   days: number;
   /** True when the trip ends back where it started. */
   returnToStart: boolean;
+  /** Where the trip starts, as it would be typed into a map search; empty to start from home. */
+  start: string;
+  /** The roads the user asked for: 'unsealed' for dirt, gravel or four-wheel driving, 'sealed' to stay on bitumen, else 'any'. */
+  roads: 'any' | 'sealed' | 'unsealed';
 }
 
 export interface AiSuggestedDay {
