@@ -1,0 +1,83 @@
+# Planning a trip
+
+**On a phone** the trip sits in a sheet over the map. Drag it by its heading, or tap the heading, to make it low, half or full height. Everything else you open is a sheet too; drag it down to close it.
+
+## Start a trip
+
+Choose **＋ New trip** from the list of trips. It needs a name and a starting place, which is your home if you saved one in [Settings](Settings). Leave the destination empty for a trip that ends where it started. The trip begins with one empty day.
+
+**✦ Plan it with AI instead** builds the whole trip from a sentence, such as "2 day road trip from home to Geelong and back". See [AI suggestions](AI-Suggestions).
+
+**Duplicate** copies the open trip with its days, stops and routes, as a new trip of your own. On a phone it is at the end of the list of trips.
+
+## Days and stops
+
+- **＋ Add day** adds a day at the end. A day starts where the one before it ended.
+- **＋ Add stop** asks you to click the map, then opens the stop's form. There you can search for a place or an address instead, which moves the stop to it.
+- The arrows on a stop move it up or down within its day.
+- Choosing a day shows only that day in the list and on the map. **Find a stop in this trip** searches stop names and notes.
+
+Changing stops recalculates the driving for that day and the next one.
+
+## Stop details
+
+Open a stop from the list to see:
+
+| Detail | Where it comes from |
+|---|---|
+| When | Its day, and the arrival time if the day was scheduled by AI ideas |
+| Light | Sunrise, sunset and golden hour, for **Photography** stops on a dated day. Times are in your device's time zone. |
+| Address, opening hours, website | The place you picked from search. Hours come from OpenStreetMap and can be missing or out of date, so check before you go. |
+| Notes | What you typed |
+| Visited | When you marked it visited |
+| Where this came from | Added by hand, suggested by AI ideas or imported, with the source of the place's details and when they were checked |
+
+From here you can edit it, open it in Google Maps, mark it visited or remove it.
+
+**Edit** changes the name, category, visit length, address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
+
+## Routes and warnings
+
+The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. Your choice lasts until that day's route is recalculated.
+
+Trip warns when:
+
+- a leg is longer than your vehicle's range, or a long stretch has no fuel station near the road (or charging station, for an electric vehicle);
+- part of the day is on unsealed roads and the trip prefers sealed ones;
+- a leg uses a toll road;
+- rain is likely at an outdoor stop on a dated day.
+
+These need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
+
+**Where to stay tonight** lists places to stay within 20 km of where a day ends. The one you pick becomes the day's last stop, and the next day starts there.
+
+## Get ready
+
+Until a trip starts, **Get ready** holds:
+
+- **Car:** the [Garage](Garage) car you're taking.
+- **Checklist:** things to pack and do. Add a built-in list (camping, photography, a weekend away), or save the current one as your own list in this browser. Jobs and reminders from Garage show here too.
+- **Fuel:** a [fuel estimate](Fuel-Estimates).
+- **Settings:** the trip's settings, below.
+
+An unfinished checklist doesn't stop you starting.
+
+## Trip settings
+
+- **Name, dates, start and destination.**
+- **Driving:** a daily target and maximum, and which roads to use. *Sealed roads only* and *Prefer sealed roads* need a Valhalla routing server. A vehicle that needs sealed roads raises this setting to match.
+- **Time zone:** needed to place photos that have no GPS. See [Photos](Photos).
+- **Interests, exclusions, required stops and meal times:** used by [AI ideas](AI-Suggestions).
+- **⇪ Import places:** adds stops from a GPX, KML or CSV file, such as a list exported from Google Maps. Up to 10 MB and 200 places at a time. Places with no location in the file are left out.
+- **⤓ Keep offline:** see [On the road](On-the-road).
+- **🗑 Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.
+
+Trip settings are part of **Get ready**, so they can't be opened once a trip has started. Mark the trip done and then reopen it to get them back.
+
+## Dates
+
+The dates in Trip settings put the trip in order in your list and say when it is over. **They don't date the individual days yet.** Only days dated through the [API](API) or made by a duplicate of a dated trip get the weather forecast, *Light*, and Today choosing the right day by itself.
+
+## Old versions
+
+Trip saves a snapshot before each change to a trip, its days or its stops. **Journal › ◷ History** lists them, and **Save snapshot** adds one. They can't be restored from the app yet.

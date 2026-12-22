@@ -1,0 +1,48 @@
+# Signing in
+
+People sign in with their **email address** and a password. A session lasts 30 days on each device.
+
+## The first account
+
+A new server has no accounts. The first person to open it creates one and becomes its **admin**, so do this as soon as Trip is running, before you make it reachable from the internet.
+
+Passwords need at least 10 characters. The display name is optional; other people see it when you share a trip.
+
+## Adding someone
+
+There is no public sign-up. An admin adds each person:
+
+1. In **Admin settings › People & roles**, enter their email address and choose **Member** or **Admin**. Members plan trips. Admins also change server settings, manage people and can see every trip.
+2. Trip shows a **setup code** once. Give it to them yourself, because Trip doesn't send email.
+3. On the sign-in page they choose **I have a setup code**, enter their email address and the code, and pick a password.
+
+A setup code works once and lasts 7 days. If it runs out, use **New setup code**.
+
+## Your account
+
+In **Settings**, under **Account**, you can change your display name and password, and sign out. Changing your password signs you out on every other device. Only admins can change email addresses, including their own.
+
+Signing out also removes any trip you kept offline on that device, and any recorded drive that hasn't been sent to the server yet.
+
+## Forgotten passwords
+
+Ask an admin for a new setup code. It ends the old password, signs the person out everywhere and removes their API keys. Their trips stay.
+
+**If the only admin is locked out:**
+
+1. Set `AUTH_DISABLE=true` in `.env` and run `docker compose up -d`. **Everyone who can reach Trip is now an admin**, so do this only while it can't be reached from the internet.
+2. In **Admin settings › People & roles**, make a new setup code for the admin's account.
+3. Set `AUTH_DISABLE=false`, run `docker compose up -d` again, and use the code on the sign-in page.
+
+## When sign-in is refused
+
+| Message | What it means |
+|---|---|
+| That email address and password don't match. | Trip gives the same answer for a wrong password and an unknown address. |
+| Too many tries. Wait 15 minutes and try again. | Five failures in 15 minutes from one network address, or for one account. |
+| This address is temporarily blocked. | [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) has banned the network address. |
+| That didn't check out. Try again. | The [Turnstile](Turnstile) challenge wasn't completed. |
+
+## Not supported yet
+
+Single sign-on, two-factor sign-in and passkeys. The [Cloudflare Tunnel](Cloudflare-Tunnel) can put Cloudflare's own login in front of Trip, but people still sign in to Trip after it.

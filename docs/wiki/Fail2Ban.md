@@ -15,4 +15,4 @@ If Trip is behind a reverse proxy, configure the exact trusted proxy addresses u
 
 Set `FAIL2BAN_DISABLE=true` to disable the integration. The base `compose.yaml` does not run either security sidecar. Use either the CrowdSec or Fail2Ban Compose variant, not both.
 
-The initial port covers failed sign-in logging and enforcement of Fail2Ban markers. Garage's Admin security controls, CAPTCHA challenge flow, ban activity feed, and configurable thresholds are not yet ported.
+**Admin settings › Security** shows the log, the active bans and recent activity. It can't lift a ban, and the thresholds above can't be changed in Trip. If Fail2Ban stops answering, [Turnstile](Turnstile) can take over at sign-in.

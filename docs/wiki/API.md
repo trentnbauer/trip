@@ -1,6 +1,6 @@
 # Trip API
 
-The HTTP API supports trip, day, stop, route-leg, revision and export operations. Provider search and route-estimation endpoints are available when provider adapters are injected into the server. AI itinerary generation is not exposed through an HTTP endpoint yet.
+Everything the app does goes through this HTTP API. This page covers API keys, trips, days, map services, schedules and AI drafts. Other pages cover [stops](Stop-API), [route legs](Route-Legs-API), [checklists](Checklist-API), [progress](Progress-API), [starting and finishing a trip](Trip-Completion), [the journal and costs](Trip-Journal), [photos](Photos), [tracks](GPX), [revisions](Revision-API), [exports](Export-API) and [Garage](Garage).
 
 ## Using it from another app (API keys)
 
@@ -111,7 +111,7 @@ Example request:
 }
 ```
 
-The server sums the saved route-leg distances for all trip days and calculates estimated litres and cost from the supplied vehicle consumption and fuel price. The API does not infer vehicle data or fuel prices. It returns `422` when the trip has no saved route estimates, `400` for invalid inputs, and `200` with `fuelEstimate` including distance, estimated litres, estimated cost and the number of route legs.
+The server sums the saved route-leg distances for all trip days and calculates estimated litres and cost from the supplied vehicle consumption and fuel price. With a [Garage](Garage) car linked to the trip, either figure can be left out and is taken from its fill-ups. Without one, send both. It returns `422` when the trip has no saved route estimates, `400` for invalid inputs, and `200` with `fuelEstimate` including distance, estimated litres, estimated cost and the number of route legs.
 
 ## Trip days
 
@@ -202,11 +202,11 @@ A nearby coordinate is required. Radius is limited to 100–20,000 metres and th
 }
 ```
 
-The bundled OSRM adapter can only honour `avoidTolls: false` and `roadSurface: "any"`; unsupported preferences return `422`.
+OSRM can only honour `roadSurface: "any"`, and `avoidTolls: true` only where the server supports it (the bundled one does, the public ones don't). Valhalla can also leave out unpaved roads. A preference no configured server can honour returns `422`.
 
 ### Provider configuration
 
-Provider adapters are injected through `createHandler({ providers })`. The default `server/index.ts` configuration does not select or configure external providers, so these endpoints return `503` until a deployment supplies them. No public geocoding, places or routing endpoint is selected automatically.
+The servers come from [Admin settings](Admin-settings) or the [environment](Environment-variables). An endpoint whose service isn't set up returns `503`.
 
 A successful response has the shape:
 
@@ -254,7 +254,7 @@ This endpoint uses the trip's saved preferences and locations to gather place ca
 
 The response is a draft only. It is not saved to the trip and does not change day-stop order. It includes a short-lived `draftId` that can be passed to `POST /api/trips/{tripId}/apply-suggestion` to explicitly apply the result. Drafts expire after 15 minutes, are held in process memory, and are lost if the server restarts. Applying a draft is rejected if the trip has changed since generation. Existing saved stops are held at their current day and order; new stops are added as generated stops, scheduled times and complete route estimates are persisted, and a pre-apply revision snapshot is created. Applying requires complete route estimates and day schedules. An itinerary exceeding the daily driving maximum or containing a visit outside published opening hours requires `confirmWarnings: true`. If a routing provider is configured, the response includes per-day route estimates, distance/driving totals and a check against the trip's daily driving maximum. When every route estimate is available, it also returns clock-time day schedules using the requested `startTime` (default `09:00`) and `visitDurationMinutes` (default `45`). Existing saved stops retain their stored durations; new candidate stops use the explicit default duration and the response warns about that assumption. The schedule includes the final return leg where a day end location is configured. If routing is not configured or cannot honour the road-surface preference, day schedules are omitted rather than inventing times. The response also includes `openingHoursChecks` for scheduled stops when day schedules are available. The checker supports a deliberately limited weekly subset of OSM `opening_hours` syntax: day names/ranges, `off`, `open`, `24/7` and simple time ranges (including split shifts). It checks the full planned visit, not just arrival. Unsupported formats, missing dates or missing source hours are returned as `unknown`; they are never treated as confirmed open. These are source-published hours, not a live confirmation that a venue is operating.
 
-Both a places provider and an itinerary suggestion provider must be injected into the server. The default server configuration does not select external providers and returns `503` until configured. Radius is limited to 100–20,000 metres; candidate limit is 1–50.
+Both a places server and an AI service must be set up; until then it returns `503`. Radius is limited to 100–20,000 metres; candidate limit is 1–50.
 
 
 ### Apply an AI itinerary suggestion

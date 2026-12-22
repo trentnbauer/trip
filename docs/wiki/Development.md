@@ -7,9 +7,11 @@ npm test
 npm start
 ```
 
-Before a pull request is ready, follow the checklist in [AGENTS.md](https://github.com/__owner__/__APP__/blob/main/AGENTS.md): tests, trying it in the running app in both themes, and building the image when the Dockerfile or dependencies change (`docker build -t app:ci . && APP_IMAGE=app:ci scripts/smoke.sh`).
+Before a pull request is ready, follow the checklist in [AGENTS.md](https://github.com/trentnbauer/trip/blob/main/AGENTS.md): tests, trying it in the running app in both themes, and building the image when the Dockerfile or dependencies change (`docker build -t app:ci . && APP_IMAGE=app:ci scripts/smoke.sh`).
 
 ## Setting up a new repository from the template
+
+This part is for starting another app from the same template, not for working on Trip.
 
 GitHub copies the files but not the settings. Once, after *Use this template*:
 
