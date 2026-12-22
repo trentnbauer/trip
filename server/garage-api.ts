@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { GarageError, type GarageFuelInput } from './garage.ts';
+import { GarageError, type GarageFuelInput, type GarageKeyInfo } from './garage.ts';
 import type { GarageFuelSummary } from './garage-fuel.ts';
 import { toMetricGarageFuelInputs } from './garage-fuel-conversion.ts';
 import type { GarageFuelVolumeUnit } from './trips/garage-vehicle-store.ts';
@@ -11,7 +11,8 @@ export interface GarageAdminService {
   fuelSummary(id: string, units: 'km' | 'mi'): Promise<GarageFuelSummary>;
   addFuel(id: string, fill: GarageFuelInput): Promise<Record<string, unknown>>;
   addOdometer(id: string, odometer: number): Promise<Record<string, unknown>>;
-  test(): Promise<{ ok: boolean; cars: number; ms: number; error?: string }>;
+  test(): Promise<{ ok: boolean; cars: number; ms: number; error?: string; key?: GarageKeyInfo }>;
+  me?(): Promise<GarageKeyInfo | null>;
 }
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
@@ -27,7 +28,7 @@ export async function handleGarageAdminApi(req: IncomingMessage, res: ServerResp
     if (path === '/api/admin/garage/status' && req.method === 'GET') { send(res, 200, service.status()); return true; }
     if (path === '/api/admin/garage/test' && req.method === 'POST') { send(res, 200, await service.test()); return true; }
     if (path === '/api/admin/garage/cars' && req.method === 'GET') { send(res, 200, { cars: await service.cars() }); return true; }
-    // Garage's public API does not expose its global unit setting, so callers must supply it.
+    // Older Garage versions don't say which units they record in, so callers supply them.
     const fuel = /^\/api\/admin\/garage\/cars\/([^/]+)\/fuel-summary$/.exec(path);
     if (fuel && req.method === 'GET') {
       let id: string;
@@ -52,13 +53,14 @@ export async function handleGarageAdminApi(req: IncomingMessage, res: ServerResp
 
 /**
  * GET /api/garage/vehicles?units=km|mi&volume=L|us_gal|imp_gal, for anyone signed in: the Garage cars with the
- * fuel economy from their fill-ups, so people can add them to their vehicles. Garage doesn't say which units it
- * records in, so the caller says. A car whose fill-ups can't be read is listed without an economy.
+ * fuel economy from their fill-ups, so people can add them to their vehicles. The caller says which units Garage records
+ * in: GET /api/garage/units answers { units: 'km' | 'mi' | null }, null when Garage is too old to say. A car whose fill-ups can't be read is listed without an economy.
  */
 export async function handleGarageVehiclesApi(req: IncomingMessage, res: ServerResponse, service?: GarageAdminService): Promise<boolean> {
   const url = new URL(req.url ?? '/', 'http://localhost');
-  if (url.pathname !== '/api/garage/vehicles') return false;
+  if (url.pathname !== '/api/garage/vehicles' && url.pathname !== '/api/garage/units') return false;
   if (req.method !== 'GET') { send(res, 405, { error: 'Method not allowed.' }); return true; }
+  if (url.pathname === '/api/garage/units') { send(res, 200, { units: (await service?.me?.())?.units ?? null }); return true; }
   if (!service) { send(res, 503, { error: 'Garage isn\'t connected. An admin can connect it in Admin settings.' }); return true; }
   const units = url.searchParams.get('units'), volume = url.searchParams.get('volume');
   if ((units !== 'km' || volume !== 'L') && (units !== 'mi' || (volume !== 'us_gal' && volume !== 'imp_gal'))) {

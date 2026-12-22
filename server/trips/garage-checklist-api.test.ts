@@ -31,6 +31,7 @@ const garage = {
       { id: 'rem-date', title: 'Registration', dueDate: '2027-03-13', done: false, manual: false },
       { id: 'rem-odo', title: 'Oil service', dueDate: '', dueOdo: 100100, done: false, manual: false },
       { id: 'rem-margin', title: 'Rotate tyres', dueDate: '', dueOdo: 100200, done: false, manual: false },
+      { id: 'rem-worked', title: 'Filter', dueDate: '', dueOdo: '', due: { status: 'soon', date: null, odometer: 100110 }, done: false, manual: false },
       { id: 'rem-raised', title: 'Coolant', dueDate: '2027-03-12', done: false, manual: false },
       { id: 'rem-overdue', title: 'Tyres', dueDate: '2027-03-01', done: false, manual: false },
       { id: 'rem-future', title: 'Brake fluid', dueDate: '2027-04-20', done: false, manual: false },
@@ -73,10 +74,10 @@ test('returns live open Garage tasks, driving warnings and reminders due during 
   assert.deepEqual(result.closedTasks.map(x => x.id), ['task-ticked']);
   assert.equal(result.openTasks[0].drivingRestriction, 'Around the block');
   assert.deepEqual(result.drivingWarnings.map(x => x.id), ['task-open']);
-  assert.deepEqual(result.dueReminders.map(x => x.id), ['rem-date', 'rem-odo', 'rem-overdue']);
+  assert.deepEqual(result.dueReminders.map(x => x.id), ['rem-date', 'rem-odo', 'rem-worked', 'rem-overdue']);
   assert.deepEqual(result.dueReminders[0].reasons, ['due_during_trip']);
   assert.deepEqual(result.dueReminders[1].reasons, ['due_by_odometer']);
-  assert.deepEqual(result.dueReminders[2].reasons, ['overdue_date']);
+  assert.deepEqual(result.dueReminders[2].reasons, ['due_by_odometer'], "Garage's own due reading is used when none is saved"); assert.deepEqual(result.dueReminders[3].reasons, ['overdue_date']);
   const list = `http://127.0.0.1:${address.port}/api/trips/${trip.id}/garage-checklist`;
   const wider = await (await fetch(list + '?marginKm=80')).json() as typeof result;
   assert.deepEqual(wider.dueReminders.find(x => x.id === 'rem-margin')?.reasons, ['due_within_margin']);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
+import { garageCarFuel, summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
 
 const records: GarageFuelRecord[] = [
   { id: 'f1', type: 'Fuel', fuelMode: true, date: '2026-10-01', odo: '10000', gallons: '40', cost: '80', title: '95 RON' },
@@ -49,4 +49,10 @@ test('reads fill-ups as Garage\'s API returns them: no fuelMode flag, numbers no
   const result = summariseGarageFuel(history, 'km');
   assert.equal(result.economy?.value, 8);
   assert.deepEqual(result.economy?.fillupRecordIds, ['b']);
+});
+
+test("uses Garage's own economy when it sends one in the same units", () => {
+  const fuel = (economy: unknown) => garageCarFuel({ history: records, fuel: { economy } }, 'km').economy?.value;
+  assert.equal(fuel({ value: 7.9, unit: 'L/100km' }), 7.9);
+  for (const other of [undefined, null, { value: 30, unit: 'mpg' }, { value: '7.9', unit: 'L/100km' }, { value: 0, unit: 'L/100km' }]) assert.equal(fuel(other), 8.2);
 });

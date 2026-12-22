@@ -1,6 +1,8 @@
 export interface GarageConfig { baseUrl?: string; apiKey?: string }
 /** A fill-up in Garage's own units: km and litres, or miles and gallons. */
 export interface GarageFuelInput { odometer: number; date: string; volume: number; cost: number; fill: 'full' | 'partial'; notes?: string }
+/** Whose key Trip uses, what it can do and the garage's units, from Garage versions that say. */
+export interface GarageKeyInfo { name: string; access: 'full' | 'readings' | 'read'; units: 'km' | 'mi' }
 export class GarageError extends Error {
   readonly status?: number;
   constructor(message: string, status?: number) { super(message); this.name = 'GarageError'; this.status = status; }
@@ -115,9 +117,22 @@ export class GarageClient {
     return this.call(carPath(id, '/odometer'), { odometer });
   }
 
-  async test(): Promise<{ ok: boolean; cars: number; ms: number; error?: string }> {
+  /** Null when Garage can't say: older versions have no /me. That isn't a problem to report, so it leaves lastError alone. */
+  async me(): Promise<GarageKeyInfo | null> {
+    try {
+      const { name, access, units } = await this.fetchJson('/api/v1/me');
+      const distance = (units as { distance?: unknown } | null)?.distance;
+      if (typeof name !== 'string' || (access !== 'full' && access !== 'readings' && access !== 'read') || (distance !== 'km' && distance !== 'mi')) return null;
+      return { name: name.slice(0, 100), access, units: distance };
+    } catch { return null; }
+  }
+
+  async test(): Promise<{ ok: boolean; cars: number; ms: number; error?: string; key?: GarageKeyInfo }> {
     const started = Date.now();
-    try { const cars = await this.cars(); return { ok: true, cars: cars.length, ms: Date.now() - started }; }
+    try {
+      const cars = await this.cars(), ms = Date.now() - started, key = await this.me();
+      return { ok: true, cars: cars.length, ms, ...(key ? { key } : {}) };
+    }
     catch (error) { return { ok: false, cars: 0, ms: Date.now() - started, error: error instanceof Error ? error.message : 'Could not connect to Garage.' }; }
   }
 }
