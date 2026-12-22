@@ -77,7 +77,7 @@ An unresolved required stop, incomplete routing or unavailable day schedule bloc
 
 The AI prompt asks the model to keep each day geographically coherent, use only day numbers within the trip dates, respect the configured daily driving target and maximum, and place available lunch/dinner candidates within their configured windows. Coordinates are only a rough proximity signal to the model; server-calculated route estimates and schedules remain authoritative.
 
-The schedule preview reports when a day overlaps a lunch or dinner window but has no stop of the corresponding category, when a meal stop arrives outside its configured window, and when driving exceeds the daily target. The server does not invent or automatically insert meal places. If no suitable candidate was found, the warning is shown for the user to resolve.
+The schedule preview reports when a day overlaps a lunch or dinner window but has no stop of the corresponding category and no café visit during the window, when a meal stop arrives outside its configured window, and when driving exceeds the daily target. The server does not invent or automatically insert meal places. If no suitable candidate was found, the warning is shown for the user to resolve.
 
 
 ## Applying schedule warnings

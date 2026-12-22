@@ -58,7 +58,7 @@ These need a places, routing or weather server, set by an admin in [Admin settin
 Until a trip starts, **Get ready** holds:
 
 - **Car:** the [Garage](Garage) car you're taking.
-- **Checklist:** things to pack and do. Add a built-in list (camping, photography, a weekend away), or save the current one as your own list in this browser. Jobs and reminders from Garage show here too.
+- **Checklist:** things to pack and do. Add a built-in list (camping, photography, a weekend away), or save the current one as your own list. Jobs and reminders from Garage show here too.
 - **Fuel:** a [fuel estimate](Fuel-Estimates).
 - **Settings:** the trip's settings, below.
 
@@ -69,7 +69,7 @@ An unfinished checklist doesn't stop you starting.
 - **Name, dates, start and destination.**
 - **Driving:** a daily target and maximum, and which roads to use. *Sealed roads only* and *Prefer sealed roads* need a Valhalla routing server. A vehicle that needs sealed roads raises this setting to match.
 - **Time zone:** needed to place photos that have no GPS. See [Photos](Photos).
-- **Interests, exclusions, required stops and meal times:** used by [AI ideas](AI-Suggestions).
+- **Interests, exclusions, required stops and meal times:** used by [AI ideas](AI-Suggestions). Interests are tick boxes. Meal times also set when a day warns that it has no food stop.
 - **Import places:** adds stops from a GPX, KML or CSV file, such as a list exported from Google Maps. Up to 10 MB and 200 places at a time. Places with no location in the file are left out.
 - **Keep offline:** see [On the road](On-the-road).
 - **Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.

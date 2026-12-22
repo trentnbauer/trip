@@ -111,3 +111,21 @@ test('adds up a track for each day, without counting the same drive twice', () =
   assert.equal(drivenTracks([untimed, track('5', 7_000)])?.distanceMetres, 9_000, 'without times, the newest');
   assert.equal(drivenTracks([]), undefined);
 });
+
+test('the trip list says which trips are under way: started and not yet done', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-started-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), completions = openTripCompletionStore(path);
+  const server = createServer(createHandler({ tripStore: trips, completionStore: completions })).listen(0);
+  await new Promise(r => server.once('listening', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/trips`;
+  try {
+    const trip = trips.create(tripInput());
+    const started = async () => (await (await fetch(base)).json() as { started: Record<string, string> }).started;
+    const post = (action: string, body: object) => fetch(`${base}/${trip.id}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.deepEqual(await started(), {});
+    await post('start', { actualStartedAt: '2027-03-01T08:00:00Z' });
+    assert.deepEqual(await started(), { [trip.id]: '2027-03-01T08:00:00Z' });
+    assert.equal((await post('complete', { completedAt: '2027-03-02T18:00:00Z' })).status, 200);
+    assert.deepEqual(await started(), {});
+  } finally { server.close(); completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); }
+});
