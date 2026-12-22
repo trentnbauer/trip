@@ -44,6 +44,9 @@ test('serves browser assets with their content types', async () => {
   const adminPanels = await fetch(origin + '/admin-panels.js');
   assert.equal(adminPanels.status, 200);
   assert.match(adminPanels.headers.get('content-type') || '', /javascript/);
+  const phoneStyles = await fetch(origin + '/phone.css');
+  assert.equal(phoneStyles.status, 200);
+  assert.match(phoneStyles.headers.get('content-type') || '', /text\/css/);
   const adminStyles = await fetch(origin + '/admin-panels.css');
   assert.equal(adminStyles.status, 200);
   assert.match(adminStyles.headers.get('content-type') || '', /text\/css/);  const worker = await fetch(origin + '/sw.js');

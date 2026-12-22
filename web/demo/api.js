@@ -152,7 +152,7 @@
     const link = document.createElement('a');
     link.href = data.repo; link.textContent = say('Get trip'); link.rel = 'noopener';
     banner.append(say('Demo with sample data. Changes last until you reload. Version {version}.', { version: data.version }) + ' ', link);
-    document.body.prepend(banner);
+    document.querySelector('.app-shell').prepend(banner);
     document.documentElement.classList.add('demo');
   });
 })();
