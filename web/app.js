@@ -41,7 +41,7 @@ function activeDays(){ return state.filter==='all' ? state.days : state.days.fil
 function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===day.id))%colours.length]; }
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.started=data.started||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.car=null;state.photos=[];render();fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
@@ -104,7 +104,7 @@ function renderReady(){
   $('ready-settings').textContent=tl(ROAD_LABELS[trip.preferences?.roadSurface]||'Any roads');
   $('ready-fuel').textContent=tl('Estimate');
   const own=state.checklist?.trip===trip.id?state.checklist:null,g=garageList(),closed=g?.closedTasks.length||0;
-  const c=own&&{done:own.done+closed,total:own.total+closed+(g?g.openTasks.length+g.dueReminders.length:0)};
+  const c=own&&{done:own.done+closed,total:own.total+closed+(g?g.openTasks.filter(tripJob).length+g.dueReminders.length:0)};
   $('ready-checklist').textContent=c?tl('{done} of {total}',{done:c.done,total:c.total}):'';
   $('ready-note').classList.toggle('hidden',!c||!c.total||c.done>=c.total);
   if(c)$('ready-note').textContent=tl('⚠ Checklist: {done} of {total} done. You can still start. Open checklist',{done:c.done,total:c.total});
@@ -160,7 +160,8 @@ function mealNote(day){
   const missing=missingMeals(entries,state.legs.get(day.id)||[],hm(prefs.dayStart)??540,[['lunch',hm(p.lunchWindow.start),hm(p.lunchWindow.end)],['dinner',hm(p.dinnerWindow.start),hm(p.dinnerWindow.end)]]);
   return missing.map(([meal,from,to])=>'<div class="leg-warn day-weather-warn" role="note">'+esc(meal==='lunch'?tl('No food stop at lunchtime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}):tl('No food stop at dinnertime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}))+'</div>').join('');
 }
-function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}return prefs.vehicles.find(v=>v.id===id)||(state.car?.linked&&prefs.vehicles.find(v=>v.garageId===state.car.carId))||prefs.vehicles[0];}
+// "No car for this trip" rules out the Garage ones, so none of them stands in as the default.
+function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}const all=state.car?.declined?prefs.vehicles.filter(v=>!v.garageId):prefs.vehicles;return all.find(v=>v.id===id)||(state.car?.linked&&all.find(v=>v.garageId===state.car.carId))||all[0];}
 function rangeWarning(leg){
   const v=tripVehicle(),km=vehicleRangeKm(v);
   return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc((isElectric(v.unit)?tl('Longer than the {vehicle}\'s range of {range}. Plan a charging stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}):tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)})))+'</span>':'';
@@ -680,7 +681,7 @@ function setTheme(choice){try{localStorage.setItem('trip-theme',choice);}catch{}
 function savePref(key,value){prefs[key]=value;prefsEdits++;try{localStorage.setItem('trip-prefs',JSON.stringify(prefs));}catch{}applyAccent();if(state.trip)renderSidebar();
   if(accountPrefs()&&ACCOUNT_PREFS.includes(key)){if(!prefsSync.unsent.includes(key))prefsSync.unsent.push(key);keepPrefsSync();pushPrefs();}}
 // Settings saved to the account. How driving mode looks, and the theme, stay with each device.
-const ACCOUNT_PREFS=['distance','currency','accent','fuelPrice','dueMargin','dayStart','visitMinutes','photoMinutes','maxDrivingHours','sealed','avoidTolls','lunchStart','lunchEnd','dinnerStart','dinnerEnd','garageUnits','home','vehicles','packingLists'];
+const ACCOUNT_PREFS=['distance','currency','accent','fuelPrice','dueMargin','dayStart','visitMinutes','photoMinutes','maxDrivingHours','sealed','avoidTolls','lunchStart','lunchEnd','dinnerStart','dinnerEnd','garageUnits','home','vehicles','packingLists','packingHidden'];
 // user: whose settings this browser holds; unsent: changes the account hasn't got yet, such as those made with no signal.
 const prefsSync={user:'',unsent:[]};
 try{const v=JSON.parse(localStorage.getItem('trip-prefs-sync')||'{}');if(typeof v.user==='string'&&Array.isArray(v.unsent))Object.assign(prefsSync,{user:v.user,unsent:v.unsent.filter(k=>ACCOUNT_PREFS.includes(k))});}catch{}
@@ -695,6 +696,7 @@ function mergePrefs(local,saved){
     if(mine==null||same(mine,PREF_DEFAULTS[key])||(Array.isArray(mine)&&!mine.length))continue;
     if(saved[key]==null){merged[key]=mine;continue;}
     if(!Array.isArray(mine))continue;
+    if(key==='packingHidden'){merged[key]=[...new Set([...saved[key],...mine])];continue;}
     const all=saved[key].map(x=>({...x}));
     for(const item of mine){
       if(key==='packingLists'){const twin=all.find(x=>x.name===item.name);if(twin)twin.items=[...new Set([...twin.items,...item.items])];else all.push(item);continue;}
@@ -1052,6 +1054,9 @@ function renderSettings(){
     +'<section class="set-card"><h3>'+esc(tl('Home'))+'</h3><p class="hint">'+esc(accountPrefs()?tl('New trips start here. Saved to your account, for you only.'):tl('New trips start here. On this device only.'))+'</p>'+placePickerHtml('home','Where you live',false)
       +'<div class="person-actions"><button type="button" class="pill-button" id="home-save">'+esc(tl('Save home'))+'</button></div><p class="form-error" id="home-error" role="alert"></p></section>'
     +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips, new stops and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Routes and Google Maps links skip toll roads where the routing server can')+'</section>'
+    +'<section class="set-card" id="templates-card"><h3>'+esc(tl('Checklist templates'))+'</h3><p class="hint">'+esc(tl('Lists you can add to any trip\'s checklist. Changing one here leaves checklists you already made as they are.'))+'</p>'
+      +(templates().length?'<div class="vehicle-list">'+templates().map((t,i)=>'<div class="vehicle-row"><div class="vehicle-text"><strong>'+esc(t.name)+'</strong><span class="muted">'+esc(t.items.length===1?tl('1 item'):tl('{n} items',{n:t.items.length}))+'</span></div><button type="button" class="pill-button" data-tedit="'+i+'" aria-label="'+esc(tl('Edit {name}',{name:t.name}))+'">'+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-tremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:t.name}))+'">✕</button></div>').join('')+'</div>':'<p class="muted">'+esc(tl('No templates yet.'))+'</p>')
+      +'<div class="person-actions"><button type="button" class="pill-button" id="template-add">'+esc(tl('＋ Add template'))+'</button></div></section>'
     +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
     +(me.user&&!me.authDisabled?'<section class="set-card" id="api-keys-card"><h3>'+esc(tl('API keys'))+'</h3><p class="hint">'+esc(tl('For scripts and other apps, such as Home Assistant or a phone shortcut. A key acts as you on your trips through /api/v1; one that can only read can\'t change anything. Each key is shown once.'))+'</p><div id="api-keys-list"></div><div class="person-actions"><button type="button" class="pill-button" id="api-key-add">'+esc(tl('＋ Make a key'))+'</button></div></section>':'')
     +'<section class="set-card"><h3>'+esc(tl('Accent colour'))+'</h3><p class="hint">'+esc(tl('Buttons, highlights and the selected day'))+'</p><div class="dots" role="radiogroup" aria-label="'+esc(tl('Accent colour'))+'">'+ACCENTS.map(([hex,name])=>'<button type="button" class="dot'+(hex?'':' dot-default')+'" role="radio" aria-checked="'+(prefs.accent===hex)+'" aria-label="'+esc(tl(name))+'" title="'+esc(tl(name))+'" data-accent="'+hex+'"'+(hex?' style="background:'+hex+'"':'')+'></button>').join('')+'</div></section>'
@@ -1068,6 +1073,9 @@ function renderSettings(){
   body.querySelectorAll('[data-pref]').forEach(input=>input.addEventListener('change',()=>{if(!input.checkValidity()){input.reportValidity();return;}const value=input.type==='number'&&input.value!==''?Number(input.value):input.value;savePref(input.dataset.pref,input.dataset.pref==='fuelPrice'&&value!==''?priceLitre(value,priceUnit()):value);}));
   body.querySelectorAll('[data-vedit]').forEach(b=>b.addEventListener('click',()=>editVehicle(prefs.vehicles[Number(b.dataset.vedit)])));
   body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',async()=>{const v=prefs.vehicles[Number(b.dataset.vremove)];if(!await askConfirm('Remove this vehicle?',accountPrefs()?tl('{name} is removed from your account, on every device.',{name:v.name}):tl('{name} is removed from this browser.',{name:v.name})))return;savePref('vehicles',prefs.vehicles.filter(x=>x.id!==v.id));renderSettings();}));
+  body.querySelectorAll('[data-tedit]').forEach(b=>b.addEventListener('click',()=>editTemplate(templates()[Number(b.dataset.tedit)])));
+  body.querySelectorAll('[data-tremove]').forEach(b=>b.addEventListener('click',async()=>{const t=templates()[Number(b.dataset.tremove)];if(!await askConfirm('Delete this template?',tl('{name} is deleted from your templates. Items already on a checklist stay. It can\'t be undone.',{name:t.name}),'Delete'))return;saveTemplate(t,null);renderSettings();}));
+  $('template-add').addEventListener('click',()=>editTemplate(null));
   $('vehicle-add').addEventListener('click',()=>editVehicle(null));
   $('vehicle-garage')?.addEventListener('click',()=>importGarageVehicles().catch(err=>toast(err.message)));
   $('whats-new').addEventListener('click',showReleases);
@@ -1403,7 +1411,7 @@ function openTripSettings(){
   openEditor('Trip settings',[
     {name:'dailyDrivingTargetMinutes',label:'Daily driving target (minutes)',type:'number',required:true,value:p.dailyDrivingTargetMinutes},
     {name:'dailyDrivingMaxMinutes',label:'Daily driving maximum (minutes)',type:'number',required:true,value:p.dailyDrivingMaxMinutes},
-    ...(prefs.vehicles.length?[{name:'vehicleId',label:'Vehicle',type:'select',value:tripVehicle()?.id,options:prefs.vehicles.map(x=>({value:x.id,label:x.name}))}]:[]),
+    ...(prefs.vehicles.length?[{name:'vehicleId',label:'Vehicle',type:'select',value:tripVehicle()?.id||'',options:[...(tripVehicle()?[]:[{value:'',label:'Not set'}]),...prefs.vehicles.map(x=>({value:x.id,label:x.name}))]}]:[]),
     {name:'roadSurface',label:'Road surface preference',type:'select',value:p.roadSurface,options:[{value:'any',label:'Any road surface'},{value:'sealed_preferred',label:'Prefer sealed roads'},{value:'sealed_only',label:'Sealed roads only'},{value:'unsealed_preferred',label:'Prefer unsealed roads'}]},
     {name:'timeZone',label:'Time zone the trip is in (reads camera clocks)',type:'select',value:p.timeZone||'',options:[{value:'',label:'Not set'},...Intl.supportedValuesOf('timeZone').map(zone=>({value:zone,label:zone}))]},
     {name:'interests',label:'Interests',type:'checks',value:p.interests,options:INTERESTS.map(([value,label])=>({value,label}))},
@@ -1440,12 +1448,14 @@ function openTripSettings(){
     };
     const vehicle=prefs.vehicles.find(x=>x.id===v.vehicleId),raised=strictestSurface(v.roadSurface,vehicle);
     body.preferences.roadSurface=raised;
+    const newVehicle=vehicle&&vehicle.id!==tripVehicle()?.id;
+    if(newVehicle)await setTripCar(vehicle);
     await api('/api/trips/'+encodeURIComponent(trip.id),json('PATCH',body));
     const span=daySpan(v.startDate,v.endDate),dated=v.startDate!==(trip.startDate||'')||v.endDate!==(trip.endDate||'');
     if(dated&&span>state.days.length)await growDays(span);
     if(!samePlace(startLocation,trip.startLocation)&&state.days.length)await refreshLegs(state.days[0].id);
     if(state.days.length&&!samePlace(endLocation||startLocation,trip.endLocation||trip.startLocation))await refreshLegs(state.days[state.days.length-1].id);
-    if(vehicle&&vehicle.id!==tripVehicle()?.id){const key='trip-fuel:'+trip.id;try{localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)||'{}'),vehicleId:vehicle.id}));}catch{}}
+    if(newVehicle){const key='trip-fuel:'+trip.id;try{localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)||'{}'),vehicleId:vehicle.id}));}catch{}}
     await loadTrips();
     toast(raised!==v.roadSurface?tl('{vehicle} needs sealed roads, so this trip keeps to them.',{vehicle:vehicle.name})
       :v.roadSurface==='unsealed_preferred'&&vehicle&&!vehicle.offRoad?tl('Trip settings updated. {vehicle} isn\'t marked off-road capable.',{vehicle:vehicle.name}):tl('Trip settings updated'));
@@ -1835,7 +1845,14 @@ async function applyAiDraft(){
 }
 // The trip's Garage car. Garage doesn't say which units it records in, so they are chosen with the car.
 const carBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/garage-vehicle';
-async function loadCar(){const id=state.trip?.id;const car=featureOn('garage')?await api(carBase()).catch(()=>null):null;if(state.trip?.id===id){state.car=car;state.garage=null;render();if(car?.linked)await loadGarageList().catch(()=>{});}}
+async function linkCar(base,garageId,was=null){const [distanceUnit,volumeUnit]=(await garageUnits(was?.linked?was.distanceUnit+':'+was.volumeUnit:'')).value.split(':');return api(base,json('PUT',{carId:garageId,distanceUnit,volumeUnit}));}
+// The trip's vehicle and its Garage link go together: a car from Garage is linked, and any other vehicle ends the link.
+async function setTripCar(vehicle){if(featureOn('garage'))state.car=vehicle.garageId?await linkCar(carBase(),vehicle.garageId,state.car):await api(carBase(),{method:'DELETE'});}
+async function loadCar(){const trip=state.trip,id=trip?.id,base=trip&&carBase();let car=trip&&featureOn('garage')?await api(base).catch(()=>null):null;
+  // A new trip takes the person's first vehicle; someone else's trip isn't given it. When that came from Garage it is linked too, or its jobs would never reach the checklist.
+  if(car&&!car.linked&&!car.declined&&state.trip?.id===id&&(['owner',undefined].includes(state.access?.[id])||state.unowned?.includes(id))&&!['completed','archived'].includes(trip.status)){
+    const mine=tripVehicle();if(mine?.garageId)car=await linkCar(base,mine.garageId).catch(()=>({linked:false,unreachable:mine.name}));}
+  if(state.trip?.id===id){state.car=car;state.garage=null;render();if(car?.linked)await loadGarageList().catch(()=>{});}}
 // The car's Garage jobs and the reminders this trip runs into, read fresh from Garage each time.
 const garageList=()=>state.car?.linked&&state.garage?.tripId===state.trip?.id&&state.garage.garageCarId===state.car.carId?state.garage:null;
 async function loadGarageList(){
@@ -1843,11 +1860,13 @@ async function loadGarageList(){
   const list=await api('/api/trips/'+encodeURIComponent(id)+'/garage-checklist?marginKm='+(prefs.distance==='mi'?margin*1.609344:margin).toFixed(1));
   if(state.trip?.id===id){state.garage=list;renderLifecycle();}
 }
+// The jobs that matter to this trip: they limit driving, or are due by about the end of it.
+const tripJob=t=>Boolean(t.drivingRestriction||t.reminder);
 // Garage's names for its driving limits.
 const driveLimit=drive=>drive==='Around the block'?tl('short trips only, no highway'):drive==='Moving in garage'?tl('not road-safe'):drive;
 function dueText(r,unit){
   const at=r.dueOdometer===null?'':Number(r.dueOdometer).toLocaleString()+' '+unit,date=r.dueDate?new Date(r.dueDate+'T12:00').toLocaleDateString():'';
-  const say={overdue_date:()=>tl('Due {date}, before this trip',{date}),due_during_trip:()=>tl('Due {date}, during this trip',{date}),due_soon:()=>tl('Due {date}, soon after this trip',{date}),
+  const say={overdue_date:()=>tl('Due {date}, before this trip',{date}),due_during_trip:()=>tl('Due {date}, during this trip',{date}),due_soon:()=>tl('Due {date}, soon after this trip',{date}),due_by_date:()=>tl('Due {date}',{date}),soon_in_garage:()=>tl('Due soon: {when}',{when:[date,at].filter(Boolean).join(' · ')}),
     overdue_odometer:()=>tl('Overdue, was due at {distance}',{distance:at}),due_by_odometer:()=>tl('Due at {distance}, during this trip',{distance:at}),due_within_margin:()=>tl('Due at {distance}, soon after this trip',{distance:at})};
   return r.reasons.map(k=>say[k]?.()).filter(Boolean).join(' · ');
 }
@@ -1876,10 +1895,11 @@ async function openGarageReturn(failed=''){
   });
 }
 function garageChecklist(list,error){
-  if(!state.car?.linked)return '';
+  if(!state.car?.linked&&!state.car?.unreachable)return '';
   const row=(item,note,done,warn)=>'<div class="checklist-item"><span>'+(done?'<span aria-label="'+esc(tl('Done'))+'">✓</span> <s>'+esc(item.title)+'</s>':esc(item.title))+(note?'<small class="'+(warn?'leg-warn':'garage-note')+'">'+esc(note)+'</small>':'')+'</span>'+(item.url?'<a class="export-link" href="'+esc(item.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {item} in Garage',{item:item.title}))+'">'+esc(tl('Garage ↗'))+'</a>':'')+'</div>';
-  const rows=list?[...list.openTasks.map(t=>row(t,[t.drivingRestriction?'⚠ '+driveLimit(t.drivingRestriction):'',t.reminder?dueText(t.reminder,list.distanceUnit):t.dueDate?tl('Target date {date}',{date:new Date(t.dueDate+'T12:00').toLocaleDateString()}):''].filter(Boolean).join(' · '),false,!!t.drivingRestriction)),...list.dueReminders.map(r=>row(r,dueText(r,list.distanceUnit))),...list.closedTasks.map(t=>row(t,'',true))]:[];
-  return '<section class="garage-list"><h3>'+esc(tl('{car} in Garage',{car:state.car.carLabel}))+'</h3>'+(error?'<p class="muted">'+esc(tl('Garage can\'t be reached right now, so its jobs aren\'t shown.'))+'</p>':rows.length?'<p class="muted">'+esc(tl('Finish these in Garage. They are ticked here the next time you open the checklist.'))+'</p>'+rows.join(''):'<p class="muted">'+esc(tl('No open jobs, and nothing falls due on this trip.'))+'</p>')+'</section>';
+  const job=t=>row(t,[t.drivingRestriction?'⚠ '+driveLimit(t.drivingRestriction):'',t.reminder?dueText(t.reminder,list.distanceUnit):t.dueDate?tl('Target date {date}',{date:new Date(t.dueDate+'T12:00').toLocaleDateString()}):''].filter(Boolean).join(' · '),false,!!t.drivingRestriction),other=list?list.openTasks.filter(t=>!tripJob(t)):[];
+  const rows=list?[...list.openTasks.filter(tripJob).map(job),...list.dueReminders.map(r=>row(r,dueText(r,list.distanceUnit))),...list.closedTasks.map(t=>row(t,'',true))]:[];
+  return '<section class="garage-list"><h3>'+esc(tl('{car} in Garage',{car:state.car.carLabel||state.car.unreachable}))+'</h3>'+(error?'<p class="muted">'+esc(tl('Garage can\'t be reached right now, so its jobs aren\'t shown.'))+'</p>':rows.length?'<p class="muted">'+esc(tl('Finish these in Garage. They are ticked here the next time you open the checklist.'))+'</p>'+rows.join(''):'<p class="muted">'+esc(tl('Nothing limits driving or falls due around this trip.'))+'</p>')+(other.length?'<details><summary>'+esc(tl('Other open jobs ({n})',{n:other.length}))+'</summary>'+other.map(job).join('')+'</details>':'')+'</section>';
 }
 async function openCar(){
   if(!state.trip){showDrawer('Car','<div class="empty-state">'+esc(tl('Create a trip before choosing a car.'))+'</div>');return;}
@@ -1906,19 +1926,19 @@ async function openCar(){
   $('car-form')?.addEventListener('submit',async e=>{
     e.preventDefault();const [distanceUnit,volumeUnit]=$('car-units').value.split(':'),picked=$('car-id').value,id=picked.slice(picked.indexOf(':')+1);
     try{
-      if(picked.startsWith('own:')){await useOwnVehicle(own.find(v=>v.id===id),Boolean(car));return;}
+      if(picked.startsWith('own:')){await useOwnVehicle(own.find(v=>v.id===id));return;}
       state.car=await api(carBase(),json('PUT',{carId:id,distanceUnit,volumeUnit}));savePref('garageUnits',$('car-units').value);
       // A newly chosen car starts from its own economy and price, not what was typed for the last one.
       if(state.car.carId!==car?.carId)try{localStorage.removeItem('trip-fuel:'+tripId);}catch{}
       $('drawer').classList.add('hidden');render();loadGarageList().catch(()=>{});toast(tl('This trip uses {car}.',{car:state.car.carLabel}));}
     catch(err){$('car-error').textContent=err.message;}
   });
-  $('car-remove')?.addEventListener('click',async()=>{try{state.car=await api(carBase(),{method:'DELETE'});$('drawer').classList.add('hidden');render();}catch(err){$('car-error').textContent=err.message;}});
+  $('car-remove')?.addEventListener('click',async()=>{try{state.car=await api(carBase(),{method:'DELETE'});try{localStorage.removeItem('trip-fuel:'+tripId);}catch{}$('drawer').classList.add('hidden');render();}catch(err){$('car-error').textContent=err.message;}});
 }
 // One of the person's own vehicles instead of a Garage car. Its road needs raise the trip's road setting, as in Trip settings.
-async function useOwnVehicle(vehicle,linked){
+async function useOwnVehicle(vehicle){
   const key='trip-fuel:'+state.trip.id,surface=state.trip.preferences.roadSurface,raised=strictestSurface(surface,vehicle);
-  if(linked)state.car=await api(carBase(),{method:'DELETE'});
+  await setTripCar(vehicle);
   if(raised!==surface)Object.assign(state.trip,(await api('/api/trips/'+encodeURIComponent(state.trip.id),json('PATCH',{preferences:{roadSurface:raised}}))).trip);
   // Figures typed for another car don't carry over.
   let saved={};try{saved=JSON.parse(localStorage.getItem(key)||'{}');}catch{}
@@ -1939,10 +1959,11 @@ async function openFuelEstimate(){
     catch{garageError=tl('Garage can\'t be reached right now, so enter the figures yourself.');}
     if(state.drawer!=='Fuel estimate'||state.trip?.id!==tripId)return;
   }
-  const useGarage=!!garage&&(saved.vehicleId==='garage'||!Object.keys(saved).length);
+  // An economy typed for this car in Settings beats an empty one from Garage.
+  const useGarage=!!garage&&(saved.vehicleId==='garage'||!Object.keys(saved).length&&(garage.economy!==''||!tripVehicle()?.economy));
   if(saved.vehicleId==='garage'&&!garage)saved.vehicleId=tripVehicle()?.id;
   // What was used on this trip last time, else the first vehicle. Older saves held litres per 100 km only.
-  const vehicle=useGarage?null:prefs.vehicles.find(v=>v.id===saved.vehicleId)||(saved.vehicleId||Number.isFinite(saved.consumptionLitresPer100Km)?null:prefs.vehicles[0]);
+  const vehicle=useGarage?null:prefs.vehicles.find(v=>v.id===saved.vehicleId)||(saved.vehicleId||Number.isFinite(saved.consumptionLitresPer100Km)?null:tripVehicle());
   const unit=saved.unit||(useGarage?garage.unit:vehicle?.unit)||'l100';
   const economy=Number.isFinite(saved.economy)?saved.economy:Number.isFinite(saved.consumptionLitresPer100Km)?fromLitres(saved.consumptionLitresPer100Km,unit):useGarage?garage.economy:vehicleEconomy(vehicle);
   const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:useGarage&&garage.price!==''?garage.price:prefs.fuelPrice;
@@ -1975,24 +1996,47 @@ async function openFuelEstimate(){
   });
 }
 function exportTrip(){if(!state.trip)return;const day=state.days.find(d=>d.id===state.filter);const query=day?'?days='+day.dayNumber:'';const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/exports/';const formats=[['Google My Maps CSV','Ordered stop pins for import into Google My Maps.','google-maps.csv','Download CSV ↗'],['KML','Trip stops and itinerary structure.','itinerary.kml','Download KML ↗'],['KMZ','Packaged KML itinerary.','itinerary.kmz','Download KMZ ↗'],['GPX','Stops and saved driving routes for GPS apps.','itinerary.gpx','Download GPX ↗'],['iCalendar','Scheduled stops as calendar events.','itinerary.ics','Download iCalendar ↗'],['JSON','Portable copy of the itinerary with routes and visit details.','itinerary.json','Download JSON ↗']];showDrawer('Export itinerary','<p class="muted">'+esc(day?tl('Exporting day {n} only. Choose All days to export the whole trip.',{n:day.dayNumber}):tl('Exporting the whole trip. Choose a day above to export only that day.'))+'</p>'+formats.map(([name,text,file,label])=>'<div class="history-item"><strong>'+esc(tl(name))+'</strong><p>'+esc(tl(text))+'</p><a class="export-link" href="'+base+file+query+'">'+esc(tl(label))+'</a></div>').join(''));}
-// Packing lists: a few built in, plus lists saved from a trip's checklist (saved like other Settings).
+// Checklist templates: a few built in, plus the person's own (saved like other Settings). Changing a built-in one hides it and saves the changed copy.
 // Written as tl() calls so the translation scanner finds each line.
 const PACKING={camping:()=>[tl('Camping'),tl('Tent and pegs'),tl('Sleeping bags'),tl('Camp stove and gas'),tl('Head torches'),tl('Water containers'),tl('First aid kit'),tl('Insect repellent')],photography:()=>[tl('Photography'),tl('Camera batteries, charged'),tl('Spare memory cards'),tl('Lens cloth'),tl('Tripod'),tl('Polarising filter'),tl('Power bank')],weekend:()=>[tl('A weekend away'),tl('Phone charger'),tl('Toiletries'),tl('Change of clothes'),tl('Snacks and water'),tl('Sunscreen'),tl('Driver\'s licence')]};
-function packingRow(items){
-  const saved=Array.isArray(prefs.packingLists)?prefs.packingLists:[];
-  return '<form id="packing-form" class="search-row packing-form"><select id="packing-list" aria-label="'+esc(tl('Packing list'))+'">'+Object.keys(PACKING).map(k=>'<option value="'+k+'">'+esc(PACKING[k]()[0])+'</option>').join('')+saved.map((l,i)=>'<option value="saved:'+i+'">'+esc(l.name)+'</option>').join('')+'</select><button class="secondary-button">'+esc(tl('Add this list'))+'</button>'+(items.length?'<button type="button" id="packing-save" class="secondary-button">'+esc(tl('Save as a list'))+'</button>':'')+(saved.length?'<button type="button" id="packing-delete" class="mini-button danger hidden">⚠ '+esc(tl('Delete this list'))+'</button>':'')+'</form>';
+const hiddenTemplates=()=>Array.isArray(prefs.packingHidden)?prefs.packingHidden:[];
+const templates=()=>[...Object.keys(PACKING).filter(k=>!hiddenTemplates().includes(k)).map(k=>{const [name,...items]=PACKING[k]();return {name,items,builtIn:k};}),...(Array.isArray(prefs.packingLists)?prefs.packingLists:[])];
+const sameName=(a,b)=>a.trim().toLowerCase()===b.trim().toLowerCase();
+// Puts next in place of old. Either can be null: to add one, or to delete one.
+function saveTemplate(old,next){
+  const lists=(Array.isArray(prefs.packingLists)?prefs.packingLists:[]).slice(),at=old&&!old.builtIn?lists.findIndex(l=>l.name===old.name):-1;
+  if(at>=0)lists.splice(at,1,...(next?[next]:[]));else if(next)lists.push(next);
+  savePref('packingLists',lists);
+  if(old?.builtIn)savePref('packingHidden',[...hiddenTemplates(),old.builtIn]);
 }
-async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div class="empty-state">'+esc(tl('Create a trip before adding a checklist.'))+'</div>');return;}const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/checklist';const [{items},garageDown]=await Promise.all([api(base),state.car?.linked?loadGarageList().then(()=>false,()=>true):false]);const done=items.filter(i=>i.completedAt).length;state.checklist={trip:state.trip.id,done,total:items.length};if(!$('get-ready').classList.contains('hidden'))renderReady();showDrawer('Checklist',(items.length?'<p class="muted">'+esc(tl('{done} of {total} done',{done,total:items.length}))+'</p>'+items.map(i=>'<div class="checklist-item"><label><input type="checkbox" data-check-id="'+esc(i.id)+'"'+(i.completedAt?' checked':'')+'> <span>'+esc(i.text)+'</span></label><button class="mini-button danger" data-remove-check="'+esc(i.id)+'" aria-label="'+esc(tl('Remove {item}',{item:i.text}))+'">⚠ '+esc(tl('Remove'))+'</button></div>').join(''):'<div class="empty-state">'+esc(tl('Nothing on the checklist yet.'))+'</div>')+garageChecklist(garageDown?null:garageList(),garageDown),'<form id="checklist-form" class="search-row checklist-form"><input id="checklist-text" maxlength="240" required placeholder="'+esc(tl('Add an item, such as Pack camera batteries'))+'" aria-label="'+esc(tl('New checklist item'))+'"><button class="primary-button">'+esc(tl('＋ Add'))+'</button></form>'+packingRow(items));
+// t: the template to change, or null for a new one. items: what a new one starts with.
+function editTemplate(t,items=[],name='',then=renderSettings){
+  openEditor(t?'Edit checklist template':'New checklist template',[{name:'name',label:'Name',required:true,full:true,value:t?.name||name},{name:'items',label:'Items (one per line)',type:'textarea',full:true,value:(t?.items||items).join('\n')}],values=>{
+    const name=values.name.trim(),list=values.items.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    if(!name)throw new Error(tl('Give the template a name.'));
+    if(name.length>80)throw new Error(tl('Keep the name to 80 characters.'));
+    if(templates().some(x=>x.name!==t?.name&&sameName(x.name,name)))throw new Error(tl('You already have a template called {name}.',{name}));
+    if(!list.length)throw new Error(tl('Add at least one item.'));
+    if(list.length>200)throw new Error(tl('A checklist holds up to 200 items.'));
+    if(list.some(x=>x.length>240))throw new Error(tl('Keep each item to 240 characters.'));
+    if(!t&&templates().length>=100)throw new Error(tl('You can keep up to 100 templates. Delete one first.'));
+    saveTemplate(t,{name,items:list});toast(tl('Saved {name}.',{name}));then();
+  });
+}
+function packingRow(items){
+  const all=templates();
+  return '<form id="packing-form" class="search-row packing-form">'+(all.length?'<select id="packing-list" aria-label="'+esc(tl('Checklist template'))+'">'+all.map((l,i)=>'<option value="'+i+'">'+esc(l.name)+'</option>').join('')+'</select><button class="secondary-button">'+esc(tl('Add this list'))+'</button>':'')+(items.length?'<button type="button" id="packing-save" class="secondary-button">'+esc(tl('Save as a template'))+'</button>':'')+'<button type="button" id="packing-edit" class="text-button">'+esc(tl('Edit templates'))+'</button></form>';
+}
+// Reads the car's jobs again, first linking a car that couldn't be reached last time. Answers whether Garage is out of reach.
+async function garageForChecklist(){if(state.car?.unreachable)await loadCar();if(state.car?.unreachable)return true;return state.car?.linked?loadGarageList().then(()=>false,()=>true):false;}
+async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div class="empty-state">'+esc(tl('Create a trip before adding a checklist.'))+'</div>');return;}const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/checklist';const [{items},garageDown]=await Promise.all([api(base),garageForChecklist()]);const done=items.filter(i=>i.completedAt).length;state.checklist={trip:state.trip.id,done,total:items.length};if(!$('get-ready').classList.contains('hidden'))renderReady();showDrawer('Checklist',garageChecklist(garageDown?null:garageList(),garageDown)+(items.length?'<p class="muted">'+esc(tl('{done} of {total} done',{done,total:items.length}))+'</p>'+items.map(i=>'<div class="checklist-item"><label><input type="checkbox" data-check-id="'+esc(i.id)+'"'+(i.completedAt?' checked':'')+'> <span>'+esc(i.text)+'</span></label><button class="mini-button danger" data-remove-check="'+esc(i.id)+'" aria-label="'+esc(tl('Remove {item}',{item:i.text}))+'">⚠ '+esc(tl('Remove'))+'</button></div>').join(''):'<div class="empty-state">'+esc(tl('Nothing on the checklist yet.'))+'</div>'),'<form id="checklist-form" class="search-row checklist-form"><input id="checklist-text" maxlength="240" required placeholder="'+esc(tl('Add an item, such as Pack camera batteries'))+'" aria-label="'+esc(tl('New checklist item'))+'"><button class="primary-button">'+esc(tl('＋ Add'))+'</button></form>'+packingRow(items));
   $('checklist-form').addEventListener('submit',async e=>{e.preventDefault();try{await api(base,json('POST',{text:$('checklist-text').value}));await openChecklist();$('checklist-text').focus();}catch(err){toast(err.message);}});
   document.querySelectorAll('[data-check-id]').forEach(box=>box.addEventListener('change',()=>api(base+'/'+encodeURIComponent(box.dataset.checkId),json('PATCH',{completed:box.checked})).then(openChecklist).catch(err=>toast(err.message))));
-  $('packing-form').addEventListener('submit',async e=>{e.preventDefault();const v=$('packing-list').value,list=v.startsWith('saved:')?prefs.packingLists[Number(v.slice(6))]?.items||[]:PACKING[v]?.().slice(1)||[];
+  $('packing-form').addEventListener('submit',async e=>{e.preventDefault();const list=templates()[Number($('packing-list')?.value)]?.items||[];
     const have=new Set(items.map(i=>i.text.trim().toLowerCase()));let added=0;
     try{for(const text of list)if(!have.has(text.trim().toLowerCase())){await api(base,json('POST',{text}));have.add(text.trim().toLowerCase());added++;}toast(tl('{n} items added.',{n:added}));await openChecklist();}catch(err){toast(err.message);}});
-  // Only lists saved here can be deleted, not the built-in ones.
-  const picked=()=>$('packing-list').value.startsWith('saved:')?prefs.packingLists[Number($('packing-list').value.slice(6))]:null;
-  $('packing-list').addEventListener('change',()=>$('packing-delete')?.classList.toggle('hidden',!picked()));
-  $('packing-delete')?.addEventListener('click',async()=>{const list=picked();if(!list||!await askConfirm('Delete this packing list?',tl('{name} is deleted from your saved lists. Items already on a checklist stay. It can\'t be undone.',{name:list.name}),'Delete'))return;savePref('packingLists',prefs.packingLists.filter(l=>l!==list));toast(tl('Deleted {name}.',{name:list.name}));openChecklist().catch(err=>toast(err.message));});
-  $('packing-save')?.addEventListener('click',()=>openEditor('Save as a packing list',[{name:'name',label:'List name',required:true,full:true,value:state.trip.name}],values=>{const name=String(values.name||'').trim().slice(0,80);if(!name)throw new Error(tl('Give the list a name.'));const lists=(Array.isArray(prefs.packingLists)?prefs.packingLists:[]).filter(l=>l.name!==name);lists.push({name,items:items.map(i=>i.text)});savePref('packingLists',lists);toast(tl('Saved {name}.',{name}));openChecklist();}));
+  $('packing-edit').addEventListener('click',()=>{$('drawer').classList.add('hidden');openSettings();$('templates-card').scrollIntoView();});
+  $('packing-save')?.addEventListener('click',()=>editTemplate(null,items.map(i=>i.text),state.trip.name,()=>openChecklist().catch(err=>toast(err.message))));
   document.querySelectorAll('[data-remove-check]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove checklist item?',tl('This removes the item from the checklist. It can\'t be undone.'))))return;await api(base+'/'+encodeURIComponent(b.dataset.removeCheck),{method:'DELETE'});await openChecklist();}catch(err){toast(err.message);}}));
 }
 // Recorded tracks (GPX). The server keeps the file; the browser reads its points to draw the driven line.

@@ -61,7 +61,7 @@ These need a places, routing or weather server, set by an admin in [Admin settin
 Until a trip starts, **Get ready** holds:
 
 - **Car:** the car you're taking: one of your vehicles from [Settings](Settings), or a [Garage](Garage) car. A vehicle that needs sealed roads raises the trip's road setting to match.
-- **Checklist:** things to pack and do. Add a built-in list (camping, photography, a weekend away), or save the current one as your own list. Jobs and reminders from Garage show here too.
+- **Checklist:** things to pack and do. Add a template (camping, photography, a weekend away, or your own), or save the current list as one. **Edit templates** opens them in [Settings](Settings). Garage jobs that limit driving, and maintenance due around the trip, show here too.
 - **Fuel:** a [fuel estimate](Fuel-Estimates).
 - **Settings:** the trip's settings, below.
 

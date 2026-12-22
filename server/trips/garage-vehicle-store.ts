@@ -15,7 +15,9 @@ export interface TripGarageVehicleStore {
   /** Each linked trip's car, by trip ID. */
   cars(): Record<string, { id: string; label: string }>;
   set(tripId: string, carId: string, carLabel: string, distanceUnit: 'km' | 'mi', volumeUnit: GarageFuelVolumeUnit): TripGarageVehicle;
+  /** Unlinks the car and remembers that the trip goes without one, so the person's default car isn't linked again. */
   delete(tripId: string): boolean;
+  declined(tripId: string): boolean;
   close(): void;
 }
 type Row = { trip_id: string; car_id: string; car_label: string; distance_unit: 'km' | 'mi'; volume_unit: GarageFuelVolumeUnit | null; linked_at: string; updated_at: string };
@@ -37,7 +39,8 @@ export function openTripGarageVehicleStore(databasePath: string): TripGarageVehi
         volume_unit TEXT,
         linked_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
-      );`);
+      );
+      CREATE TABLE IF NOT EXISTS trip_garage_declined (trip_id TEXT PRIMARY KEY NOT NULL REFERENCES trips(id) ON DELETE CASCADE);`);
     const columns = db.prepare('PRAGMA table_info(trip_garage_vehicles)').all() as Array<{ name: string }>;
     if (!columns.some(column => column.name === 'volume_unit')) {
       db.exec('ALTER TABLE trip_garage_vehicles ADD COLUMN volume_unit TEXT');
@@ -51,6 +54,9 @@ export function openTripGarageVehicleStore(databasePath: string): TripGarageVehi
     car_id = excluded.car_id, car_label = excluded.car_label, distance_unit = excluded.distance_unit,
     volume_unit = excluded.volume_unit, updated_at = excluded.updated_at`);
   const remove = db.prepare('DELETE FROM trip_garage_vehicles WHERE trip_id = ?');
+  const decline = db.prepare('INSERT OR IGNORE INTO trip_garage_declined (trip_id) VALUES (?)');
+  const accept = db.prepare('DELETE FROM trip_garage_declined WHERE trip_id = ?');
+  const isDeclined = db.prepare('SELECT 1 FROM trip_garage_declined WHERE trip_id = ?');
   return {
     get(tripId) { const row = select.get(tripId) as Row | undefined; return row ? fromRow(row) : undefined; },
     cars() { return Object.fromEntries((all.all() as Row[]).map(row => [row.trip_id, { id: row.car_id, label: row.car_label }])); },
@@ -60,9 +66,11 @@ export function openTripGarageVehicleStore(databasePath: string): TripGarageVehi
       }
       const now = new Date().toISOString(), existing = select.get(tripId) as Row | undefined;
       upsert.run(tripId, carId, carLabel, distanceUnit, volumeUnit, existing?.linked_at ?? now, now);
+      accept.run(tripId);
       return fromRow(select.get(tripId) as Row);
     },
-    delete(tripId) { return remove.run(tripId).changes > 0; },
+    delete(tripId) { decline.run(tripId); return remove.run(tripId).changes > 0; },
+    declined(tripId) { return isDeclined.get(tripId) !== undefined; },
     close() { db.close(); },
   };
 }

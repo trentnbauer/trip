@@ -56,10 +56,17 @@ export async function handleTripGarageChecklistApi(
     const reminders = Array.isArray(result.reminders) ? result.reminders.filter(isRecord) : [];
     const base = linkBase(garage.status().address);
     const taskLink = (task: Record<string, unknown>) => base && task.id ? { url: `${base}/task/${encodeURIComponent(String(task.id))}` } : {};
-    const jobs = tasks.filter(task => task.column !== 'done').map(task => ({
+    // A trip with only one date is a day trip; one with no dates could leave today.
+    const today = new Date().toISOString().slice(0, 10), dated = Boolean(trip.startDate || trip.endDate);
+    const departure = trip.startDate || today, tripEnd = trip.endDate || trip.startDate || today;
+    const soonDate = plusDays(tripEnd, 14);
+    const dateReason = (date: string): string | undefined => !date ? undefined : date < departure ? 'overdue_date'
+      : dated && date <= tripEnd ? 'due_during_trip' : soonDate && date <= soonDate ? (dated ? 'due_soon' : 'due_by_date') : undefined;
+    const limitRank = (drive: unknown) => drive === 'Moving in garage' ? 0 : typeof drive === 'string' && drive && drive !== 'N/A' ? 1 : 2;
+    const jobs = tasks.filter(task => task.column !== 'done').sort((a, b) => limitRank(a.drive) - limitRank(b.drive)).map(task => ({
       id: task.id, title: text(task.title), scheduleId: task.scheduleId, ...taskLink(task), column: task.column, priority: task.priority,
       ...(isDate(task.due) ? { dueDate: task.due } : {}),
-      ...(typeof task.drive === 'string' && task.drive && task.drive !== 'N/A' ? { drivingRestriction: text(task.drive) } : {}),
+      ...(limitRank(task.drive) < 2 ? { drivingRestriction: text(task.drive) } : {}),
     }));
     // Jobs finished since the car was chosen for this trip show as ticked; older ones are Garage's history, not this trip's.
     const closedTasks = tasks.filter(task => task.column === 'done' && typeof task.doneAt === 'string' && task.doneAt.slice(0, 10) >= link.linkedAt.slice(0, 10))
@@ -71,28 +78,30 @@ export async function handleTripGarageChecklistApi(
       ? routeDistanceMetres / (link.distanceUnit === 'km' ? 1000 : 1609.344) : undefined;
     const projectedOdometer = currentOdometer !== undefined && tripDistance !== undefined ? currentOdometer + tripDistance : undefined;
     const marginDistance = Number(margin ?? 0) / (link.distanceUnit === 'km' ? 1 : 1.609344);
-    const departure = trip.startDate || new Date().toISOString().slice(0, 10);
-    const soonDate = plusDays(trip.endDate, 14);
     const due = reminders.filter(reminder => reminder.done !== true && reminder.manual !== true).flatMap(reminder => {
       const reasons: string[] = [];
       // What Garage works out itself, such as a repeating reminder's next distance from its history. Older versions don't send it.
       const worked = isRecord(reminder.due) ? reminder.due : {};
       const dueDate = [reminder.dueDate, worked.date].find(isDate) ?? '';
-      if (dueDate && dueDate < departure) reasons.push('overdue_date');
-      else if (dueDate && trip.endDate && dueDate <= trip.endDate) reasons.push('due_during_trip');
-      else if (dueDate && soonDate && dueDate <= soonDate) reasons.push('due_soon');
+      const byDate = dateReason(dueDate);
+      if (byDate) reasons.push(byDate);
       const dueOdometer = finiteNumber(reminder.dueOdo) ?? finiteNumber(worked.odometer);
       if (dueOdometer !== undefined && currentOdometer !== undefined && dueOdometer <= currentOdometer) reasons.push('overdue_odometer');
       else if (dueOdometer !== undefined && projectedOdometer !== undefined && dueOdometer <= projectedOdometer) reasons.push('due_by_odometer');
       else if (dueOdometer !== undefined && projectedOdometer !== undefined && dueOdometer <= projectedOdometer + marginDistance) reasons.push('due_within_margin');
+      // Garage's own "due soon", which people set there, also covers a trip with no route yet.
+      if (!reasons.length && (worked.status === 'soon' || worked.status === 'overdue')) reasons.push('soon_in_garage');
       return reasons.length ? [{
         id: reminder.id, title: text(reminder.title), ...(base ? { url: `${base}/car/${encodeURIComponent(link.carId)}/reminders` } : {}), dueDate: dueDate || null,
         dueOdometer: dueOdometer ?? null, reasons,
       }] : [];
     });
     // A reminder that has raised an open job (Garage does this as one gets close) is listed once, as that job.
+    // A job's own target date counts the same way.
     const openTasks = jobs.map(({ scheduleId, ...job }) => {
-      const reminder = scheduleId ? due.find(item => item.id === scheduleId) : undefined;
+      const reason = dateReason(job.dueDate ?? '');
+      const reminder = (scheduleId ? due.find(item => item.id === scheduleId) : undefined)
+        ?? (reason ? { dueDate: job.dueDate, dueOdometer: null, reasons: [reason] } : undefined);
       return reminder ? { ...job, reminder: { dueDate: reminder.dueDate, dueOdometer: reminder.dueOdometer, reasons: reminder.reasons } } : job;
     });
     const drivingWarnings = openTasks.filter(task => task.drivingRestriction);

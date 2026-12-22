@@ -51,7 +51,7 @@ export async function handleTripGarageVehicleApi(
   try {
     if (!isFuel && req.method === 'GET') {
       const link = links.get(tripId);
-      if (!link) { send(res, 200, { linked: false }); return true; }
+      if (!link) { send(res, 200, { linked: false, declined: links.declined(tripId) }); return true; }
       if (!garage) { send(res, 200, { linked: true, available: false, ...link, car: null }); return true; }
       try {
         const result = await garage.car(link.carId);
@@ -79,7 +79,7 @@ export async function handleTripGarageVehicleApi(
       return true;
     }
     if (!isFuel && req.method === 'DELETE') {
-      links.delete(tripId); send(res, 200, { linked: false }); return true;
+      links.delete(tripId); send(res, 200, { linked: false, declined: true }); return true;
     }
     if (isFuel && req.method === 'GET') {
       const link = links.get(tripId);

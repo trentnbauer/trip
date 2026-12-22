@@ -87,7 +87,8 @@ export async function handleTripApi(
         const sharing = store.listTripSharing(), access: Record<string, string> = {};
         const trips = store.list().filter(trip => { const a = sharing.has(trip.id) ? accessTo(sharing.get(trip.id)!, user) : undefined; if (a) access[trip.id] = a; return !!a; });
         const own = <T>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([id]) => access[id]));
-        sendJson(res, 200, { trips, summaries: own(store.listTripSummaries()), access, garageCars: own(garageCars()), started: own(started()) });
+        sendJson(res, 200, { trips, summaries: own(store.listTripSummaries()), access, garageCars: own(garageCars()), started: own(started()),
+          unowned: trips.filter(trip => sharing.get(trip.id)!.ownerId === null).map(trip => trip.id) });
         return true;
       }
       if (req.method === 'POST') {

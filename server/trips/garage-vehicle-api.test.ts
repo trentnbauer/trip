@@ -31,7 +31,7 @@ test('links a trip to a verified Garage car and exposes its fuel summary', async
   t.after(() => new Promise<void>(resolve => server.close(() => { links.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
   const endpoint = `http://127.0.0.1:${address.port}/api/trips/${trip.id}/garage-vehicle`;
-  assert.deepEqual(await (await fetch(endpoint)).json(), { linked: false });
+  assert.deepEqual(await (await fetch(endpoint)).json(), { linked: false, declined: false });
   const put = await fetch(endpoint, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ carId: 'car-1', distanceUnit: 'km', volumeUnit: 'L' }) });
   assert.equal(put.status, 200);
   const linked = await put.json() as { carLabel: string; carId: string; volumeUnit: string };
@@ -53,7 +53,7 @@ test('links a trip to a verified Garage car and exposes its fuel summary', async
   assert.equal(fuel.metricInputs.consumptionLitresPer100Km, null);
   assert.equal(fuel.metricInputs.fuelPricePerLitre, null);
   assert.equal((await fetch(endpoint, { method: 'DELETE' })).status, 200);
-  assert.deepEqual(await (await fetch(endpoint)).json(), { linked: false });
+  assert.deepEqual(await (await fetch(endpoint)).json(), { linked: false, declined: true });
 });
 
 test('rejects missing Garage car IDs and unsupported distance units', async t => {
