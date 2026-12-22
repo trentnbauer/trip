@@ -33,6 +33,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
   '/api/trips/': 'answered', '/api/trips': 'answered', '/days/': 'answered', '/days': 'answered', '/stops/': 'answered', '/stops': 'answered',
   '/route-legs': 'answered', '/route-legs/refresh': 'answered', '/visited': 'answered', '/lifecycle': 'answered', '/checklist': 'answered',
   '/revisions': 'answered', '/sharing': 'answered', '/share-link': 'switched off', '/fuel-estimate': 'answered', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered', '/api/providers/weather': 'answered',
+  '/api/garage/units': 'switched off',
   '/api/admin/settings': 'answered', '/api/admin/users': 'answered', '/api/admin/security/status': 'answered', '/api/admin/tunnel': 'answered', '/api/admin/env': 'answered', '/api/admin/garage/status': 'answered', '/api/admin/garage/test': 'switched off',
   '/photos': 'answered', '/photos/': 'answered', '/original': 'answered', '/track': 'switched off', '/journal': 'answered', '/journal/': 'switched off', '/costs': 'answered', '/costs/': 'switched off',
   '/exports/': 'switched off', '/duplicate': 'switched off', '/apply-suggestion': 'switched off', '/test': 'switched off',

@@ -65,3 +65,12 @@ export function summariseGarageFuel(records: readonly GarageFuelRecord[], units:
     lastPriceByGrade: [...prices.values()].sort((a, b) => a.grade.localeCompare(b.grade)),
   };
 }
+
+/** A car's fuel figures: Garage's own economy where its API gives one in the same units, or worked out from the fill-ups. */
+export function garageCarFuel(car: Record<string, unknown>, units: 'km' | 'mi'): GarageFuelSummary {
+  const summary = summariseGarageFuel(Array.isArray(car.history) ? car.history as GarageFuelRecord[] : [], units);
+  const own = (car.fuel as { economy?: { value?: unknown; unit?: unknown } | null } | null | undefined)?.economy;
+  const unit = units === 'km' ? 'L/100km' : 'mpg';
+  if (own?.unit !== unit || typeof own.value !== 'number' || !(own.value > 0) || !Number.isFinite(own.value)) return summary;
+  return { ...summary, economy: { value: own.value, unit, fillupRecordIds: summary.economy?.fillupRecordIds ?? [] } };
+}

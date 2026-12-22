@@ -300,6 +300,19 @@ test('places import from CSV rows and Google Maps links, never asking for coordi
   assert.match(source, /id="import-file"[^>]*accept="\.gpx,\.kml,\.csv"/);
 });
 
+test('an imported map file with its own document type or entities is refused before it is parsed', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf('function csvRows('), end = source.indexOf('function openImport(');
+  const ctx: Record<string, unknown> = { DOMParser: class { constructor() { throw new Error('parsed'); } } };
+  runInNewContext(source.slice(start, end) + ';this.read=placesFromFile;', ctx);
+  const read = ctx.read as (text: string, name: string) => unknown;
+  for (const name of ['places.gpx', 'places.kml']) {
+    assert.deepEqual(JSON.parse(JSON.stringify(read('<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>', name))), { places: [], skipped: 0 });
+    assert.throws(() => read('<gpx/>', name), /parsed/, 'an ordinary file does reach the parser');
+  }
+  assert.match(source, /file\.size>MAX_IMPORT_BYTES/);
+});
+
 test('today view keeps planned times, and a late start moves later stops but never earlier', async () => {
   const { runInNewContext } = await import('node:vm');
   const start = source.indexOf('const hm='), end = source.indexOf('function openToday(');

@@ -352,6 +352,7 @@ async function openShare(){
       :tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.'))+'</p>'
     +(s.linkExpiresAt?'<p class="muted">'+esc(tl('It stops working on {date}.',{date:new Date(s.linkExpiresAt).toLocaleString()}))+'</p>':'')
     +'<label class="share-row"><span>'+esc(tl('A new link lasts'))+'</span><select id="share-link-days">'+'<option value="">'+esc(tl('Until you turn it off'))+'</option>'+[1,7,30,90].map(n=>'<option value="'+n+'">'+esc(tl(n===1?'{n} day':'{n} days',{n}))+'</option>').join('')+'</select></label>'
+    +'<label class="share-row"><span>'+esc(tl('Show where the trip starts and ends'))+'</span><input type="checkbox" id="share-link-home"></label><p class="muted">'+esc(tl('Left out unless you tick this, along with stops within 300 m of them, as they are often home.'))+'</p>'
     +'<div id="share-link-out"></div><div class="share-actions"><button class="secondary-button" id="share-link-make">'+esc(s.link?tl('Make a new link'):tl('Make a link'))+'</button>'
     +(s.link?'<button class="secondary-button danger-text" id="share-link-off">'+esc(tl('Turn off the link'))+'</button>':'')+'</div>':'';
   showDrawer(title,people+link);
@@ -364,7 +365,7 @@ async function openShare(){
   $('share-link-make')?.addEventListener('click',async()=>{
     if(s.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
     try{
-      const days=Number($('share-link-days').value),r=await api(base+'/share-link',json('POST',days?{expiresInDays:days}:{})),full=location.origin+r.path;
+      const days=Number($('share-link-days').value),r=await api(base+'/share-link',json('POST',{...(days?{expiresInDays:days}:{}),showHome:$('share-link-home').checked})),full=location.origin+r.path;
       await openShare();
       $('share-link-out').innerHTML='<p class="muted">'+esc(tl('Copy it now: it won’t be shown again.'))+'</p><div class="share-row"><input class="share-url" readonly value="'+esc(full)+'"><button class="secondary-button" id="share-copy">'+esc(tl('Copy'))+'</button></div>';
       $('share-copy').addEventListener('click',()=>navigator.clipboard.writeText(full).then(()=>toast(tl('Link copied.')),()=>{$('drawer-content').querySelector('.share-url').select();}));
@@ -870,7 +871,7 @@ function renderSettings(){
   body.querySelectorAll('[data-vedit]').forEach(b=>b.addEventListener('click',()=>editVehicle(prefs.vehicles[Number(b.dataset.vedit)])));
   body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',async()=>{const v=prefs.vehicles[Number(b.dataset.vremove)];if(!await askConfirm('Remove this vehicle?',tl('{name} is removed from this browser.',{name:v.name})))return;prefs.vehicles.splice(prefs.vehicles.indexOf(v),1);savePref('vehicles',prefs.vehicles);renderSettings();}));
   $('vehicle-add').addEventListener('click',()=>editVehicle(null));
-  $('vehicle-garage').addEventListener('click',importGarageVehicles);
+  $('vehicle-garage').addEventListener('click',()=>importGarageVehicles().catch(err=>toast(err.message)));
   $('whats-new').addEventListener('click',showReleases);
   if($('api-keys-card')){loadApiKeys();$('api-key-add').addEventListener('click',makeApiKey);}
 }
@@ -930,9 +931,16 @@ function editVehicle(v){
     savePref('vehicles',prefs.vehicles);renderSettings();
   },v?.garageId?'<p class="field full muted">'+esc(v.economy?tl('From Garage. Importing again updates its name and economy.'):tl('From Garage, no fill-ups recorded yet'))+'</p>':'');
 }
-// Garage doesn't say which units it records in, so ask once; each car's economy comes from its fill-ups.
-function importGarageVehicles(){
-  openEditor('Import from Garage',[{name:'units',label:'Garage records distance and fuel in',type:'select',full:true,value:prefs.garageUnits||(prefs.distance==='mi'?'mi:us_gal':'km:L'),options:[{value:'km:L',label:'Kilometres and litres'},{value:'mi:us_gal',label:'Miles and US gallons'},{value:'mi:imp_gal',label:'Miles and UK gallons'}]}],
+// The units Garage may record in, and the one to start from. Garage says km or miles but not which gallon; older versions say nothing.
+async function garageUnits(chosen){
+  const {units}=await api('/api/garage/units').catch(()=>({units:null}));
+  const options=[{value:'km:L',label:'Kilometres and litres'},{value:'mi:us_gal',label:'Miles and US gallons'},{value:'mi:imp_gal',label:'Miles and UK gallons'}].filter(o=>!units||o.value.startsWith(units+':'));
+  const value=[chosen,prefs.garageUnits,prefs.distance==='mi'?'mi:us_gal':'km:L'].find(v=>options.some(o=>o.value===v))||options[0].value;
+  return {options,value};
+}
+async function importGarageVehicles(){
+  const {options,value}=await garageUnits();
+  openEditor('Import from Garage',[{name:'units',label:'Garage records distance and fuel in',type:'select',full:true,value,options}],
   async v=>{
     const [units,volume]=v.units.split(':');
     const {vehicles}=await api('/api/garage/vehicles?units='+units+'&volume='+volume);
@@ -1078,10 +1086,10 @@ function renderAdmin(){
       (g.enabled?'':'<p class="hint">'+esc(tl('Garage isn\'t connected, so Trip works on its own and nothing is sent to Garage.'))+'</p>')
       +input(s.GARAGE_BASE_URL,'Garage address','https://garage.example.com') // i18n: labels
       +(g.enabled?'<button type="button" class="pill-button" id="garage-test">'+esc(tl('Test connection'))+'</button>':'')
-      +(t?'<p class="hint test-result" role="status">'+esc(t.pending?tl('Testing…'):t.ok?tl('Connected · cars found: {n} · {ms} ms',{n:t.cars,ms:t.ms}):t.error)+'</p>':'')
+      +(t?'<p class="hint test-result" role="status">'+esc(t.pending?tl('Testing…'):t.ok?tl('Connected · cars found: {n} · {ms} ms',{n:t.cars,ms:t.ms}):t.error)+'</p>'+(t.key?'<p class="hint">'+esc({full:tl('{name}\'s key, which can change anything they can. Trip only needs one that can add readings.',{name:t.key.name}),readings:tl('{name}\'s key, which can read and add readings: all Trip needs.',{name:t.key.name}),read:tl('{name}\'s key, which can only read, so Trip can\'t send fill-ups or the odometer back to Garage.',{name:t.key.name})}[t.key.access])+'</p>':''):'')
       +(g.enabled?'<div class="set-row"><div><strong>'+esc(tl('Last answered'))+'</strong><div class="hint">'+esc(g.lastOkAt?when(g.lastOkAt):tl('Not since Trip started'))+'</div></div>'+status(flowing)+'</div>'
         +(g.lastError?'<div class="set-row"><div><strong>'+esc(tl('Last problem'))+'</strong><div class="hint">'+esc(tl('{message} ({date})',{message:g.lastError.message,date:when(g.lastError.at)}))+'</div></div></div>':''):''));
-    html+=keyCard(s.GARAGE_API_KEY,'Make one in Garage under Settings › Security › API keys. The key acts as the person who made it. Write-only: it is encrypted and never shown again, and changing the address removes it.'); // i18n: labels
+    html+=keyCard(s.GARAGE_API_KEY,'Make one in Garage under Settings › Security › API keys. Choose Add readings if it offers a choice: that is all Trip needs. The key acts as the person who made it. Write-only: it is encrypted and never shown again, and changing the address removes it.'); // i18n: labels
   }else{
     // Provider presets as in Garage: picking one fills in the address and a model.
     const ai=/:11434\b/.test(s.AI_BASE_URL?.value||'')?'ollama':'openai', presets=aiPresets(), preset=presets[ai];
@@ -1533,17 +1541,15 @@ function garageChecklist(list,error){
 async function openCar(){
   if(!state.trip){showDrawer('Car','<div class="empty-state">'+esc(tl('Create a trip before choosing a car.'))+'</div>');return;}
   const tripId=state.trip.id,car=state.car?.linked?state.car:null;
-  const units=car?car.distanceUnit+':'+car.volumeUnit:prefs.garageUnits||(prefs.distance==='mi'?'mi:us_gal':'km:L');
   showDrawer('Car','<p class="muted">'+esc(tl('Loading cars from Garage…'))+'</p>');
   let vehicles=[],error='';
-  try{({vehicles}=await api('/api/garage/vehicles?units=km&volume=L'));}catch(err){error=err.message;}
+  const [units]=await Promise.all([garageUnits(car?car.distanceUnit+':'+car.volumeUnit:''),api('/api/garage/vehicles?units=km&volume=L').then(r=>{vehicles=r.vehicles;},err=>{error=err.message;})]);
   if(state.drawer!=='Car'||state.trip?.id!==tripId)return;
-  const unitOptions=[['km:L',tl('Kilometres and litres')],['mi:us_gal',tl('Miles and US gallons')],['mi:imp_gal',tl('Miles and UK gallons')]];
   if(car&&!vehicles.some(v=>v.id===car.carId))vehicles.unshift({id:car.carId,label:car.carLabel});
   showDrawer('Car',(car?'<p>'+esc(tl('This trip uses {car}.',{car:car.carLabel}))+'</p>'+(car.available?'':'<p class="muted">'+esc(tl('Garage can\'t be reached right now, so the car\'s details aren\'t shown.'))+'</p>'):'<p class="muted">'+esc(tl('Choose the Garage car you\'re taking.'))+'</p>')
     +(error?'<p class="form-error">'+esc(error)+'</p>':'')
     +(vehicles.length?'<form id="car-form" class="ai-controls"><label>'+esc(tl('Car'))+'<select id="car-id">'+vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v.id===car?.carId?' selected':'')+'>'+esc(v.label)+'</option>').join('')+'</select></label>'
-      +'<label>'+esc(tl('Garage records distance and fuel in'))+'<select id="car-units">'+unitOptions.map(([k,l])=>'<option value="'+k+'"'+(k===units?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>'
+      +'<label>'+esc(tl('Garage records distance and fuel in'))+'<select id="car-units">'+units.options.map(o=>'<option value="'+o.value+'"'+(o.value===units.value?' selected':'')+'>'+esc(tl(o.label))+'</option>').join('')+'</select></label>'
       +'<p id="car-error" class="form-error" role="alert"></p><div class="person-actions"><button class="primary-button">'+esc(tl('Use this car'))+'</button>'+(car?'<button type="button" class="pill-button" id="car-remove">'+esc(tl('No car for this trip'))+'</button>':'')+'</div></form>'
       :error?'':'<p class="muted">'+esc(tl('Garage has no cars yet.'))+'</p>'));
   $('car-form')?.addEventListener('submit',async e=>{
@@ -1636,15 +1642,18 @@ function placesFromCsv(text){
   const n=col('name','title','label'),la=col('lat','latitude'),lo=col('lon','lng','long','longitude'),note=col('note','notes','description','comment'),url=col('url','link');
   return rows.map(r=>{
     let lat=la>=0&&r[la]?.trim()?Number(r[la]):NaN,lon=lo>=0&&r[lo]?.trim()?Number(r[lo]):NaN;
-    if(!Number.isFinite(lat)||!Number.isFinite(lon)){let link=url<0?'':url===h.length-1?r.slice(url).join(','):r[url]||'';try{link=decodeURIComponent(link);}catch{}const m=/(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/.exec(link);lat=m?+m[1]:NaN;lon=m?+m[2]:NaN;}
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)){let link=url<0?'':url===h.length-1?r.slice(url).join(','):r[url]||'';link=link.slice(0,2000);try{link=decodeURIComponent(link);}catch{}const m=/(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/.exec(link);lat=m?+m[1]:NaN;lon=m?+m[2]:NaN;}
     return {name:n>=0?r[n]||'':'',latitude:lat,longitude:lon,notes:note>=0?r[note]||'':''};
   });
 }
+const MAX_IMPORT_BYTES=10*1024*1024;
 function placesFromFile(text,fileName){
   let list;
   if(/\.csv$/i.test(fileName))list=placesFromCsv(text);
+  // As for tracks: a map file never needs its own document type or entities, which can blow a small file up.
+  else if(/<!DOCTYPE|<!ENTITY/i.test(text))return {places:[],skipped:0};
   else{const doc=new DOMParser().parseFromString(text,'application/xml'),t=(el,tag)=>el.getElementsByTagName(tag)[0]?.textContent||'';
-    if(/\.kml$/i.test(fileName))list=[...doc.getElementsByTagName('Placemark')].filter(p=>p.getElementsByTagName('Point')[0]).map(p=>{const [lon,lat]=t(p.getElementsByTagName('Point')[0],'coordinates').trim().split(/\s+/)[0].split(',').map(Number);return {name:t(p,'name'),latitude:lat,longitude:lon,notes:t(p,'description').replace(/<[^>]*>/g,' ')};});
+    if(/\.kml$/i.test(fileName))list=[...doc.getElementsByTagName('Placemark')].filter(p=>p.getElementsByTagName('Point')[0]).map(p=>{const [lon,lat]=t(p.getElementsByTagName('Point')[0],'coordinates').trim().split(/\s+/)[0].split(',').map(Number);return {name:t(p,'name'),latitude:lat,longitude:lon,notes:t(p,'description').slice(0,20000).replace(/<[^<>]*>/g,' ')};});
     else{const pts=[...doc.getElementsByTagName('wpt')];list=(pts.length?pts:[...doc.getElementsByTagName('rtept')]).map(p=>({name:t(p,'name'),latitude:+p.getAttribute('lat'),longitude:+p.getAttribute('lon'),notes:t(p,'desc')}));}}
   const places=[],ok=p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180;
   for(const p of list.slice(0,200))if(ok(p))places.push({name:p.name.replace(/\s+/g,' ').trim().slice(0,120)||tl('Place {n}',{n:places.length+1}),latitude:p.latitude,longitude:p.longitude,notes:p.notes.replace(/\s+/g,' ').trim().slice(0,2000)});
@@ -1654,6 +1663,7 @@ function openImport(){
   if(!state.days.length){showDrawer('Import places','<div class="empty-state">'+esc(tl('Add a day to the trip first, then import places into it.'))+'</div>');return;}
   showDrawer('Import places','<p class="muted">'+esc(tl('Add stops from a GPX, KML or CSV file, such as a Google Maps saved list. Each place keeps the location in the file.'))+'</p><input id="import-file" class="import-file" type="file" accept=".gpx,.kml,.csv" aria-label="'+esc(tl('File to import'))+'"><div id="import-preview"></div>');
   $('import-file').addEventListener('change',async()=>{const file=$('import-file').files[0];if(!file)return;
+    if(file.size>MAX_IMPORT_BYTES){$('import-preview').innerHTML='<div class="empty-state">'+esc(tl('This file is over 10 MB, the most Trip can import.'))+'</div>';return;}
     let found;try{found=placesFromFile(await file.text(),file.name);}catch{found={places:[],skipped:0};}
     const {places,skipped}=found;
     if(!places.length){$('import-preview').innerHTML='<div class="empty-state">'+esc(tl('No places with a location were found in this file.'))+'</div>';return;}

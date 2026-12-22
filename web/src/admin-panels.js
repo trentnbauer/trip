@@ -162,11 +162,12 @@
         sign_in: tl('Sign-in'), account_created: tl('Account created'), account_claimed: tl('Account claimed'),
         settings_changed: tl('Settings changed'), garage_updated: tl('Sent to Garage'), ban_added: tl('IP ban added'), ban_removed: tl('IP ban removed'),
         backup_created: tl('Manual backup'), scheduled_backup_created: tl('Scheduled backup'),
+        trip_sharing_changed: tl('Trip sharing changed'), trip_deleted: tl('Trip deleted'), trip_changed_by_admin: tl('Trip changed by an admin'),
       };
       body.innerHTML =
         '<section class="set-card"><div class="card-top"><h3>' + escapeHtml(tl('Activity log')) +
           '</h3><button type="button" class="pill-button" id="activity-refresh">' + escapeHtml(tl('Refresh')) + '</button></div>' +
-          '<p class="hint">' + escapeHtml(tl('The latest 100 sign-ins, settings changes, IP bans and backup events. Secret values are not recorded.')) + '</p>' +
+          '<p class="hint">' + escapeHtml(tl('The latest 100 sign-ins, settings changes, IP bans, backup events, changes to who can see a trip, deleted trips and admin changes to other people’s trips. Secret values are not recorded.')) + '</p>' +
           (events.length ? '<div class="activity-list">' + events.map(item =>
             '<article class="activity-event"><div><div class="activity-event-summary">' +
               escapeHtml(item.summary || tl(labels[item.type] || 'Activity')) + '</div><div class="activity-event-meta">' +

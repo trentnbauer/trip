@@ -64,7 +64,7 @@ export async function handleTripGarageChecklistApi(
     // Jobs finished since the car was chosen for this trip show as ticked; older ones are Garage's history, not this trip's.
     const closedTasks = tasks.filter(task => task.column === 'done' && typeof task.doneAt === 'string' && task.doneAt.slice(0, 10) >= link.linkedAt.slice(0, 10))
       .map(task => ({ id: task.id, title: text(task.title), ...taskLink(task) }));
-    const currentOdometer = finiteNumber(car.odometer);
+    const currentOdometer = finiteNumber(result.odometer) ?? finiteNumber(car.odometer);
     const routeDistanceMetres = trips.listDays(tripId).flatMap(day => trips.listRouteLegs(day.id))
       .reduce((sum, leg) => sum + leg.distanceMetres, 0);
     const tripDistance = routeDistanceMetres > 0
@@ -75,11 +75,13 @@ export async function handleTripGarageChecklistApi(
     const soonDate = plusDays(trip.endDate, 14);
     const due = reminders.filter(reminder => reminder.done !== true && reminder.manual !== true).flatMap(reminder => {
       const reasons: string[] = [];
-      const dueDate = isDate(reminder.dueDate) ? reminder.dueDate : '';
+      // What Garage works out itself, such as a repeating reminder's next distance from its history. Older versions don't send it.
+      const worked = isRecord(reminder.due) ? reminder.due : {};
+      const dueDate = [reminder.dueDate, worked.date].find(isDate) ?? '';
       if (dueDate && dueDate < departure) reasons.push('overdue_date');
       else if (dueDate && trip.endDate && dueDate <= trip.endDate) reasons.push('due_during_trip');
       else if (dueDate && soonDate && dueDate <= soonDate) reasons.push('due_soon');
-      const dueOdometer = finiteNumber(reminder.dueOdo);
+      const dueOdometer = finiteNumber(reminder.dueOdo) ?? finiteNumber(worked.odometer);
       if (dueOdometer !== undefined && currentOdometer !== undefined && dueOdometer <= currentOdometer) reasons.push('overdue_odometer');
       else if (dueOdometer !== undefined && projectedOdometer !== undefined && dueOdometer <= projectedOdometer) reasons.push('due_by_odometer');
       else if (dueOdometer !== undefined && projectedOdometer !== undefined && dueOdometer <= projectedOdometer + marginDistance) reasons.push('due_within_margin');

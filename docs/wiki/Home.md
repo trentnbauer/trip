@@ -15,6 +15,7 @@ One sentence on what __APP__ does. **[Live demo](https://__owner__.github.io/__A
 - [Route legs API](Route-Legs-API): persist and retrieve provider route estimates.
 - [Checklist API](Checklist-API): manage packing and preparation checklist items.
 - [Progress API](Progress-API): get trip-wide and per-day visit progress.
+- [Sharing trips](Sharing-trips): who can see and change a trip, and read-only links.
 - [Settings](Settings): personal settings saved in your browser.
 - [Admin settings](Admin-settings): maps, places, routing and AI services for everyone on this server.
 - [Self-hosting maps](Self-hosting-maps): run location search and places yourself, and the disk space each needs.
