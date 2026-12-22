@@ -75,6 +75,8 @@
       const km = allLegs(t).reduce((n, l) => n + l.distanceMetres, 0) / 1000, litres = km * body.consumptionLitresPer100Km / 100;
       return reply(200, { fuelEstimate: { distanceKm: km, routeLegCount: allLegs(t).length, estimatedLitres: litres, estimatedCost: litres * body.fuelPricePerLitre } });
     }
+    // Deleting a sample trip lasts until the page is reloaded, like every other change in the demo.
+    if (!rest.length && method === 'DELETE') { const list = fx['/api/trips'].trips; list.splice(list.indexOf(trip(t)), 1); return reply(204); }
     // The demo has one person, so there is nobody to share a trip with.
     if (rest.length === 1 && rest[0] === 'sharing' && method === 'GET') return reply(200, { ownerId: 'demo', ownerName: 'Demo', access: 'owner', canManage: true, link: false, shares: [], people: [] });
     if (rest[0] === 'checklist') {

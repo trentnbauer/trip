@@ -98,6 +98,11 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
     if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET, PUT' }).end(); return true; }
     return sendSharing(res, store, tripId, user);
   }
+  // Deleting the whole trip is for its owner or an admin: someone it is shared with can change it, not remove it for everyone.
+  if (!match[2] && req.method === 'DELETE' && !canManage(sharing, user)) {
+    send(res, 403, { error: tl('Only the trip’s owner or an admin can delete it.') });
+    return true;
+  }
   if (access === 'view' && req.method !== 'GET' && req.method !== 'HEAD') {
     send(res, 403, { error: tl('You can view this trip but not change it.') });
     return true;

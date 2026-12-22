@@ -1138,6 +1138,13 @@ function openTripSettings(){
   },top);
   const getStart=bindPlacePicker('start',trip.startLocation),getEnd=bindPlacePicker('end',trip.endLocation||null);
 }
+async function deleteTrip(){
+  const trip=state.trip;if(!trip)return;
+  if(!await askConfirm('Delete this trip?',tl('{name} is deleted with its days, stops, photos, tracks, journal and costs, for everyone it is shared with. It can\'t be undone.',{name:trip.name}),'Delete trip'))return;
+  try{await api('/api/trips/'+encodeURIComponent(trip.id),{method:'DELETE'});}catch(err){toast(err.message);return;}
+  try{for(const k of Object.keys(localStorage))if(k==='trip-fuel:'+trip.id||k.startsWith(REC_PREFIX+trip.id+':'))localStorage.removeItem(k);if(localStorage.getItem('trip-last')===trip.id)localStorage.removeItem('trip-last');}catch{}
+  state.trip=null;await loadTrips();toast(tl('{name} was deleted.',{name:trip.name}));
+}
 async function duplicateTrip(){if(!state.trip)return;const sourceId=state.trip.id;const result=await api('/api/trips/'+encodeURIComponent(sourceId)+'/duplicate',json('POST',{}));state.trip=result.trip;await loadTrips();toast('Trip duplicated');}
 // A place field: search by name with the geocoding service, or type coordinates when it isn't set up or can't find the place.
 function placePickerHtml(key,label,required){
@@ -1581,7 +1588,7 @@ $('add-stop').addEventListener('click',()=>{if(!state.trip){openNewTrip();return
 $('stop-search').addEventListener('input',renderSidebar);
 $('history-button').addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));
 $('ai-button').addEventListener('click',openAi);$('panel-ai').addEventListener('click',openAi);
-$('trip-settings').addEventListener('click',openTripSettings);
+$('trip-settings').addEventListener('click',openTripSettings);$('delete-trip').addEventListener('click',deleteTrip);
 $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',openFuelEstimate);
 $('track-button').addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));
