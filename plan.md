@@ -174,12 +174,26 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
   - [x] **Left panel for planning and driving, right toolbar for the journal, sharing and settings**, built from the [left-panel canvas](https://claude.ai/artifact/2iyY3eVuP4ynRpgbcfWesx): Get ready (car, checklist, fuel, settings) before the trip starts, then Drive; driving mode always records.
   - [ ] **Rebuild the mobile UI** (later). The phone layout is the desktop panel squeezed into a bottom sheet: the topbar wraps, the panel scrolls as a whole and covers half the map. Design it for the phone first, likely a draggable sheet with plan and drive views, and big touch targets.
 
-- [ ] **Security review: people, sharing and imports.** Once trips have owners and can be shared.
+- [x] **Security review: people, sharing and imports.** Once trips have owners and can be shared.
   - Access control tested for every trip route: someone who isn't the owner or a named person gets 404, not the trip, for every trip ID they try (no IDOR); read-only sharing can't write.
   - Admin powers over other people's trips are explicit and logged.
   - Imported files (GPX, KML, CSV): size limits, XML parsed with external entities off, CSV cells that start with `=`, `+`, `-` or `@` made safe in exports so they don't run as spreadsheet formulas.
   - Read-only trip links: same rules as journal links in Phase 3.
   - A final pass of the Phase 1 checklist over everything added since, and the results kept in this file.
+  - **Outcome (Dec 2026), as tests in `server/trips/sharing-security.test.ts` unless noted:**
+    - Fixed: a read-only link showed where the trip starts and ends, by name and in its Google Maps links. It now leaves them out, and any stop within 300 m of them, unless the link is made with *Show where the trip starts and ends* ticked. Links made before this leave them out too.
+    - Fixed: someone who could only view a trip could open its old versions through the API, with notes and stops removed since. Only people who can change the trip can.
+    - Fixed: a trip someone can't see and a trip that doesn't exist gave slightly different 404 answers on some routes. They are now the same.
+    - Fixed: sharing changes, read-only links, deleted trips and an admin's changes to someone else's trip weren't in the activity log. An admin's edits are logged once an hour per trip.
+    - Fixed: the sharing list showed everyone's sign-in email. It now shows display names, and falls back to the sign-in name when someone has none or it matches someone else's.
+    - Fixed: imported files had no size limit. The limit is 10 MB, and a GPX or KML file with its own document type or entities is refused before it is parsed (`web/app.test.ts`).
+    - Checked: every trip route, with every method, answers 404 to someone who can't see the trip and refuses changes from someone who can only view it. A test fails if a new route isn't in its list. Another trip's days, stops, notes, costs, tracks and versions can't be reached through a trip of your own.
+    - Checked: CSV cells starting with `=`, `+`, `-` or `@` are made safe (`server/exports/google-my-maps.test.ts`). Imported places go through the same checks as a stop typed by hand.
+    - Checked: read-only links follow the Phase 3 rules (random, hashed, can expire or be turned off, no IDs, no notes, journal or photos). `npm audit` of the runtime dependencies: 0 vulnerabilities.
+    - Accepted, with the reason:
+      - Admins can open every trip, and opening one isn't logged. The sharing screen tells people so.
+      - A trip from before sharing has no owner, so anyone signed in can change, claim or delete it until someone saves its sharing.
+      - A read-only link keeps working if the trip's owner is removed. An admin can turn it off.
 
 ## Where the open issues went
 

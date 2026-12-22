@@ -28,6 +28,8 @@ An empty JSON object is also valid. The reason, when supplied, must be between 1
 
 `GET /api/trips/{tripId}/revisions/{revisionId}`
 
+Someone who can only view a trip gets `403` here: old versions can hold notes and stops removed since.
+
 Returns the revision metadata and its immutable trip snapshot, including the trip, days, day-stop associations and route legs.
 
 Unknown trips or revisions return `404 Not Found`. Only `GET` and `POST` are supported on the collection; individual revisions are read-only through this API.

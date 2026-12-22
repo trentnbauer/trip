@@ -352,6 +352,7 @@ async function openShare(){
       :tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.'))+'</p>'
     +(s.linkExpiresAt?'<p class="muted">'+esc(tl('It stops working on {date}.',{date:new Date(s.linkExpiresAt).toLocaleString()}))+'</p>':'')
     +'<label class="share-row"><span>'+esc(tl('A new link lasts'))+'</span><select id="share-link-days">'+'<option value="">'+esc(tl('Until you turn it off'))+'</option>'+[1,7,30,90].map(n=>'<option value="'+n+'">'+esc(tl(n===1?'{n} day':'{n} days',{n}))+'</option>').join('')+'</select></label>'
+    +'<label class="share-row"><span>'+esc(tl('Show where the trip starts and ends'))+'</span><input type="checkbox" id="share-link-home"></label><p class="muted">'+esc(tl('Left out unless you tick this, along with stops within 300 m of them, as they are often home.'))+'</p>'
     +'<div id="share-link-out"></div><div class="share-actions"><button class="secondary-button" id="share-link-make">'+esc(s.link?tl('Make a new link'):tl('Make a link'))+'</button>'
     +(s.link?'<button class="secondary-button danger-text" id="share-link-off">'+esc(tl('Turn off the link'))+'</button>':'')+'</div>':'';
   showDrawer(title,people+link);
@@ -364,7 +365,7 @@ async function openShare(){
   $('share-link-make')?.addEventListener('click',async()=>{
     if(s.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
     try{
-      const days=Number($('share-link-days').value),r=await api(base+'/share-link',json('POST',days?{expiresInDays:days}:{})),full=location.origin+r.path;
+      const days=Number($('share-link-days').value),r=await api(base+'/share-link',json('POST',{...(days?{expiresInDays:days}:{}),showHome:$('share-link-home').checked})),full=location.origin+r.path;
       await openShare();
       $('share-link-out').innerHTML='<p class="muted">'+esc(tl('Copy it now: it won’t be shown again.'))+'</p><div class="share-row"><input class="share-url" readonly value="'+esc(full)+'"><button class="secondary-button" id="share-copy">'+esc(tl('Copy'))+'</button></div>';
       $('share-copy').addEventListener('click',()=>navigator.clipboard.writeText(full).then(()=>toast(tl('Link copied.')),()=>{$('drawer-content').querySelector('.share-url').select();}));
@@ -1624,15 +1625,18 @@ function placesFromCsv(text){
   const n=col('name','title','label'),la=col('lat','latitude'),lo=col('lon','lng','long','longitude'),note=col('note','notes','description','comment'),url=col('url','link');
   return rows.map(r=>{
     let lat=la>=0&&r[la]?.trim()?Number(r[la]):NaN,lon=lo>=0&&r[lo]?.trim()?Number(r[lo]):NaN;
-    if(!Number.isFinite(lat)||!Number.isFinite(lon)){let link=url<0?'':url===h.length-1?r.slice(url).join(','):r[url]||'';try{link=decodeURIComponent(link);}catch{}const m=/(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/.exec(link);lat=m?+m[1]:NaN;lon=m?+m[2]:NaN;}
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)){let link=url<0?'':url===h.length-1?r.slice(url).join(','):r[url]||'';link=link.slice(0,2000);try{link=decodeURIComponent(link);}catch{}const m=/(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/.exec(link);lat=m?+m[1]:NaN;lon=m?+m[2]:NaN;}
     return {name:n>=0?r[n]||'':'',latitude:lat,longitude:lon,notes:note>=0?r[note]||'':''};
   });
 }
+const MAX_IMPORT_BYTES=10*1024*1024;
 function placesFromFile(text,fileName){
   let list;
   if(/\.csv$/i.test(fileName))list=placesFromCsv(text);
+  // As for tracks: a map file never needs its own document type or entities, which can blow a small file up.
+  else if(/<!DOCTYPE|<!ENTITY/i.test(text))return {places:[],skipped:0};
   else{const doc=new DOMParser().parseFromString(text,'application/xml'),t=(el,tag)=>el.getElementsByTagName(tag)[0]?.textContent||'';
-    if(/\.kml$/i.test(fileName))list=[...doc.getElementsByTagName('Placemark')].filter(p=>p.getElementsByTagName('Point')[0]).map(p=>{const [lon,lat]=t(p.getElementsByTagName('Point')[0],'coordinates').trim().split(/\s+/)[0].split(',').map(Number);return {name:t(p,'name'),latitude:lat,longitude:lon,notes:t(p,'description').replace(/<[^>]*>/g,' ')};});
+    if(/\.kml$/i.test(fileName))list=[...doc.getElementsByTagName('Placemark')].filter(p=>p.getElementsByTagName('Point')[0]).map(p=>{const [lon,lat]=t(p.getElementsByTagName('Point')[0],'coordinates').trim().split(/\s+/)[0].split(',').map(Number);return {name:t(p,'name'),latitude:lat,longitude:lon,notes:t(p,'description').slice(0,20000).replace(/<[^<>]*>/g,' ')};});
     else{const pts=[...doc.getElementsByTagName('wpt')];list=(pts.length?pts:[...doc.getElementsByTagName('rtept')]).map(p=>({name:t(p,'name'),latitude:+p.getAttribute('lat'),longitude:+p.getAttribute('lon'),notes:t(p,'desc')}));}}
   const places=[],ok=p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180;
   for(const p of list.slice(0,200))if(ok(p))places.push({name:p.name.replace(/\s+/g,' ').trim().slice(0,120)||tl('Place {n}',{n:places.length+1}),latitude:p.latitude,longitude:p.longitude,notes:p.notes.replace(/\s+/g,' ').trim().slice(0,2000)});
@@ -1642,6 +1646,7 @@ function openImport(){
   if(!state.days.length){showDrawer('Import places','<div class="empty-state">'+esc(tl('Add a day to the trip first, then import places into it.'))+'</div>');return;}
   showDrawer('Import places','<p class="muted">'+esc(tl('Add stops from a GPX, KML or CSV file, such as a Google Maps saved list. Each place keeps the location in the file.'))+'</p><input id="import-file" class="import-file" type="file" accept=".gpx,.kml,.csv" aria-label="'+esc(tl('File to import'))+'"><div id="import-preview"></div>');
   $('import-file').addEventListener('change',async()=>{const file=$('import-file').files[0];if(!file)return;
+    if(file.size>MAX_IMPORT_BYTES){$('import-preview').innerHTML='<div class="empty-state">'+esc(tl('This file is over 10 MB, the most Trip can import.'))+'</div>';return;}
     let found;try{found=placesFromFile(await file.text(),file.name);}catch{found={places:[],skipped:0};}
     const {places,skipped}=found;
     if(!places.length){$('import-preview').innerHTML='<div class="empty-state">'+esc(tl('No places with a location were found in this file.'))+'</div>';return;}

@@ -3,11 +3,9 @@ import { tl } from '../../lib/i18n.ts';
 import type { JournalStore } from './journal-store.ts';
 import type { Location } from './model.ts';
 import type { TripPhotoStore } from './photo-store.ts';
-import { esc, page } from './share-link.ts';
+import { esc, nearHome, page } from './share-link.ts';
 import type { TripStore } from './store.ts';
 
-const radians = (degrees: number) => degrees * Math.PI / 180;
-const metresApart = (a: Location, b: Location) => Math.hypot(radians(b.latitude - a.latitude), radians(b.longitude - a.longitude) * Math.cos(radians(a.latitude))) * 6_371_000;
 const km = (metres: number) => (metres / 1000).toFixed(metres < 10000 ? 1 : 0) + ' km';
 const PRINT = '<style>img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}.photos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}'
   + '.note{margin-top:10px;padding-left:10px;border-left:3px solid var(--accent)}.note p{margin:2px 0;white-space:pre-wrap}@media print{section{break-inside:avoid}body{background:#fff}}</style>';
@@ -29,8 +27,7 @@ export function handleJournalExport(req: IncomingMessage, res: ServerResponse, j
   const trip = trips.get(tripId);
   if (!trip) { fail(404, tl('Trip not found.')); return true; }
   const hideHome = url.searchParams.get('home') === 'hide';
-  const homes = [trip.startLocation, ...(trip.endLocation ? [trip.endLocation] : [])];
-  const private_ = (l: Location) => hideHome && homes.some(h => metresApart(h, l) <= 300);
+  const private_ = (l: Location) => hideHome && nearHome(trip, l);
   const zone = trip.preferences.timeZone;
   const clock = zone ? new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : undefined;
   const entries = journals.list(tripId), pictures = photos.list(tripId);
