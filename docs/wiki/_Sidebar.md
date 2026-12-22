@@ -23,6 +23,7 @@
 - [Self-hosting maps](Self-hosting-maps)
 - [Cloudflare Tunnel](Cloudflare-Tunnel)
 - [Turnstile](Turnstile)
+- [Single sign-on](Single-sign-on)
 - [CrowdSec](CrowdSec)
 - [Fail2Ban](Fail2Ban)
 - [Database backup](Database-Backup)

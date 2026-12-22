@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import { tl, tlog, tx } from '../lib/i18n.ts';
+import { safeIssuer } from './oidc.ts';
 import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
 
@@ -29,6 +30,11 @@ export const SETTINGS = [
   { key: 'TUNNEL_TOKEN', section: 'tunnel', url: false, secret: true },
   { key: 'GARAGE_BASE_URL', section: 'garage', url: true, secret: false },
   { key: 'GARAGE_API_KEY', section: 'garage', url: false, secret: true },
+  { key: 'OAUTH_ISSUER', section: 'signin', url: true, secret: false },
+  { key: 'OAUTH_CLIENT_ID', section: 'signin', url: false, secret: false },
+  { key: 'OAUTH_CLIENT_SECRET', section: 'signin', url: false, secret: true },
+  { key: 'OAUTH_NAME', section: 'signin', url: false, secret: false },
+  { key: 'OAUTH_TRUST_EMAIL', section: 'signin', url: false, secret: false },
   { key: 'TURNSTILE_SITE_KEY', section: 'security', url: false, secret: false },
   { key: 'TURNSTILE_SECRET_KEY', section: 'security', url: false, secret: true },
   { key: 'TURNSTILE_FAILURE_ACTION', section: 'security', url: false, secret: false },
@@ -40,7 +46,7 @@ export const SETTINGS = [
   { key: 'BACKUP_RUN_ON_START', section: 'backups', url: false, secret: false },
 ] as const;
 /** Settings that take one of a few words, and whole numbers with their limits. */
-const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'] };
+const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'] };
 const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 100000], BACKUP_INTERVAL_HOURS: [1, 8760], BACKUP_RETENTION_DAYS: [1, 3650] };
 /** Settings that take several servers, tried in order. */
 const PROBES: Record<string, string> = {
@@ -202,6 +208,7 @@ export class SettingsService {
         let url: URL | undefined;
         try { url = new URL(one); } catch { /* reported below */ }
         if (!url || !['http:', 'https:'].includes(url.protocol)) throw new RangeError(tx('{key} must be an http or https address.', { key }));
+        if (key === 'OAUTH_ISSUER' && (!safeIssuer(url.href) || url.username || url.password || url.search || url.hash)) throw new RangeError(tx('{key} must be an https address without credentials, a query or a fragment.', { key }));
         if (key === 'GARAGE_BASE_URL' && (url.username || url.password || url.search || url.hash)) {
           throw new RangeError('GARAGE_BASE_URL must not contain credentials, a query or a fragment.');
         }
@@ -227,6 +234,8 @@ export class SettingsService {
     const garageUrl = views.get('GARAGE_BASE_URL');
     if ('GARAGE_BASE_URL' in changes && !('GARAGE_API_KEY' in changes) && !views.get('GARAGE_API_KEY')!.locked
       && (changes.GARAGE_BASE_URL ?? '') !== (garageUrl?.value ?? '')) changes.GARAGE_API_KEY = null;
+    const issuer = views.get('OAUTH_ISSUER');
+    if ('OAUTH_ISSUER' in changes && !('OAUTH_CLIENT_SECRET' in changes) && !views.get('OAUTH_CLIENT_SECRET')!.locked && issuer?.value && (changes.OAUTH_ISSUER ?? '') !== issuer.value) changes.OAUTH_CLIENT_SECRET = null;
     this.store.saveAppSettings(changes);
     this.reload();
     return Object.keys(changes);
@@ -237,6 +246,10 @@ export class SettingsService {
     const def = byKey.get(key);
     const value = def?.url ? resolveSettings(this.env, this.store.listAppSettings(), this.box).effective[key] : undefined;
     if (!value) throw new RangeError(tx('{key} is not set.', { key }));
+    if (key === 'OAUTH_ISSUER') {
+      const result = await this.testOne(value.replace(/\/+$/, '') + '/.well-known/openid-configuration');
+      return result.ok && result.status !== 200 ? { ...result, ok: false, error: tl('No sign-in provider answered at this address (HTTP {status}).', { status: result.status! }) } : result;
+    }
     if (!MULTI_SERVER_KEYS.has(key)) return this.testOne(value);
     // Ask each service a real question, resolved the way its provider builds URLs, so a working server answers 200.
     const probe = PROBES[key] ?? '';
