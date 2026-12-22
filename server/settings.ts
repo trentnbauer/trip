@@ -12,6 +12,7 @@ export const SETTINGS = [
   { key: 'PROVIDER_USER_AGENT', section: 'maps', url: false, secret: false },
   { key: 'NOMINATIM_BASE_URL', section: 'maps', url: true, secret: false },
   { key: 'OVERPASS_ENDPOINT', section: 'maps', url: true, secret: false },
+  { key: 'VALHALLA_BASE_URL', section: 'maps', url: true, secret: false },
   { key: 'OSRM_BASE_URL', section: 'maps', url: true, secret: false },
   { key: 'WEATHER_BASE_URL', section: 'maps', url: true, secret: false },
   { key: 'AI_BASE_URL', section: 'ai', url: true, secret: false },
@@ -45,10 +46,11 @@ const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 1
 const PROBES: Record<string, string> = {
   NOMINATIM_BASE_URL: 'status?format=json',
   OVERPASS_ENDPOINT: '?data=' + encodeURIComponent('[out:json];out;'),
+  VALHALLA_BASE_URL: 'status',
   OSRM_BASE_URL: 'nearest/v1/driving/1,1', // router.project-osrm.org refuses 0,0
   WEATHER_BASE_URL: 'v1/forecast?latitude=0&longitude=0&current=temperature_2m',
 };
-export const MULTI_SERVER_KEYS: ReadonlySet<string> = new Set(['NOMINATIM_BASE_URL', 'OVERPASS_ENDPOINT', 'OSRM_BASE_URL', 'WEATHER_BASE_URL']);
+export const MULTI_SERVER_KEYS: ReadonlySet<string> = new Set(['NOMINATIM_BASE_URL', 'OVERPASS_ENDPOINT', 'OSRM_BASE_URL', 'VALHALLA_BASE_URL', 'WEATHER_BASE_URL']);
 const MAX_SERVERS = 5;
 /** Stored next to the settings but never set from the environment or the settings form. */
 const ENV_EXPORT_SWITCH = 'ENV_EXPORT_SWITCHED_ON';
@@ -155,7 +157,7 @@ export class SettingsService {
     // Each service is built on its own, so one half-filled service never turns the others off.
     const next: ProviderApiOptions = {}, problems: string[] = [];
     const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => effective[k]).map(k => [k, effective[k]]));
-    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY')]) {
+    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY')]) {
       try { Object.assign(next, createProvidersFromEnv(part)); }
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }
@@ -229,7 +231,7 @@ export class SettingsService {
   }
 
   /** Asks each configured address for any HTTP answer, to show whether it is reachable. Answers for the first, with every server listed. */
-  async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string; servers?: Array<{ url: string; ok: boolean; status?: number; ms: number; error?: string; tolls?: boolean }> }> {
+  async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string; servers?: Array<{ url: string; ok: boolean; status?: number; ms: number; error?: string; tolls?: boolean | 'soft'; unpaved?: boolean }> }> {
     const def = byKey.get(key);
     const value = def?.url ? resolveSettings(this.env, this.store.listAppSettings(), this.box).effective[key] : undefined;
     if (!value) throw new RangeError(tx('{key} is not set.', { key }));
@@ -241,7 +243,9 @@ export class SettingsService {
       const base = probe.startsWith('?') ? url : url.replace(/\/*$/, '/');
       const result = { url, ...await this.testOne(new URL(probe, base).href) };
       // Public OSRM servers answer but can't leave out toll roads, so say which can.
-      return key === 'OSRM_BASE_URL' && result.status === 200 ? { ...result, tolls: await this.avoidsTolls(base) } : result;
+      if (result.status !== 200) return result;
+      if (key === 'OSRM_BASE_URL') return { ...result, tolls: await this.avoidsTolls(base), unpaved: false };
+      return key === 'VALHALLA_BASE_URL' ? { ...result, ...await this.valhallaCan(base) } : result;
     }));
     const { url: _url, ...first } = servers[0];
     return { ...first, servers };
@@ -255,6 +259,29 @@ export class SettingsService {
       const body = await response.json().catch(() => null) as { code?: unknown } | null;
       return response.status === 400 && body?.code === 'InvalidValue' ? false : undefined;
     } catch { return undefined; }
+  }
+
+  /**
+   * Unpaved roads: exclude_unpaved arrived in Valhalla 3.1.4. Tolls: a strict exclusion needs 3.6 and the server's
+   * allow_hard_exclusions (warning 208 says it's off); otherwise Trip falls back to avoiding them where it can ('soft').
+   * The toll question uses a point only a whole-planet server knows, so a regional server is reported as 'soft'.
+   */
+  private async valhallaCan(base: string): Promise<{ unpaved?: boolean; tolls?: boolean | 'soft' }> {
+    const get = async (path: string) => {
+      try {
+        const response = await fetch(new URL(path, base), { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': this.views().find(v => v.key === 'PROVIDER_USER_AGENT')?.value || 'trip' } });
+        return await response.json().catch(() => null) as Record<string, unknown> | null;
+      } catch { return null; }
+    };
+    const version = String((await get('status'))?.version ?? '').match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
+    const atLeast = (...want: number[]) => !!version && (version[0] - want[0] || version[1] - want[1] || version[2] - want[2]) >= 0;
+    const probe = await get('route?json=' + encodeURIComponent(JSON.stringify({ locations: [{ lat: 1, lon: 1 }, { lat: 1.01, lon: 1.01 }], costing: 'auto', costing_options: { auto: { exclude_tolls: true } }, format: 'osrm' })));
+    const refused = Array.isArray(probe?.warnings) && probe.warnings.some((w: { code?: unknown }) => w?.code === 208);
+    return {
+      ...(version ? { unpaved: atLeast(3, 1, 4) } : {}),
+      // Every Valhalla can at least prefer roads without tolls, and Trip checks each route it gets back.
+      tolls: probe?.code === 'Ok' && !refused && atLeast(3, 6, 0) ? true : 'soft' as const,
+    };
   }
 
   private async testOne(url: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string }> {

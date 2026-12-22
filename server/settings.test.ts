@@ -248,3 +248,19 @@ test('Test says whether each routing server can avoid toll roads', async () => {
     assert.deepEqual(result.servers?.map(s => s.tolls), [true, false]);
   } finally { yes.close(); no.close(); done(); }
 });
+
+test('Test says whether each Valhalla server can avoid unpaved roads and tolls', async () => {
+  const { service, done } = setup();
+  // A current server that allows strict exclusions, one that doesn't (as valhalla1.openstreetmap.de), and one too old for either.
+  const valhalla = (version: string, warn: boolean) => createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(req.url?.startsWith('/status') ? { version } : { code: 'Ok', routes: [], ...(warn ? { warnings: [{ code: 208 }] } : {}) }));
+  }).listen(0, '127.0.0.1');
+  const servers = [valhalla('3.9.3-907fb22', false), valhalla('3.9.3', true), valhalla('3.0.9', false)];
+  await Promise.all(servers.map(s => new Promise<void>(r => s.listening ? r() : s.once('listening', r))));
+  try {
+    service.save({ VALHALLA_BASE_URL: servers.map(s => 'http://127.0.0.1:' + (s.address() as { port: number }).port).join(',') });
+    const result = await service.test('VALHALLA_BASE_URL');
+    assert.deepEqual(result.servers?.map(s => [s.status, s.unpaved, s.tolls]), [[200, true, true], [200, true, 'soft'], [200, false, 'soft']]);
+  } finally { for (const s of servers) s.close(); done(); }
+});
