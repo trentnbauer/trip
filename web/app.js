@@ -1510,7 +1510,17 @@ function openNewTrip(){
   },html);
   const getStart=bindPlacePicker('start',prefs.home||null),getEnd=bindPlacePicker('end');
   if(featureOn('ai'))$('editor-fields').insertAdjacentHTML('beforeend','<div class="field full"><button type="button" id="new-trip-ai" class="secondary-button">'+esc(tl('✦ Plan it with AI instead'))+'</button></div>');
-  $('new-trip-ai')?.addEventListener('click',()=>{const name=$('f-name').value.trim();closeEditor();openAi(true);if(name){$('ai-trip-prompt').value=name;}$('ai-trip-prompt').focus();});
+  // What is already filled in goes along to the AI form. A start that is just the saved home isn't a choice, so the request can still name another.
+  $('new-trip-ai')?.addEventListener('click',()=>{
+    try{
+      const startDate=$('f-startDate').value,endDate=$('f-endDate').value,start=getStart(),end=getEnd();
+      checkSpan(startDate,endDate);
+      if(start===undefined)throw new Error(tl('Choose the starting place from the search results, or enter its coordinates.'));
+      if(end===undefined)throw new Error(tl('Choose the destination from the search results, or clear it.'));
+      const given={name:$('f-name').value.trim(),startDate,endDate,start:samePlace(start,prefs.home)?null:start,end};
+      closeEditor();openAi(given);$('ai-trip-prompt').focus();
+    }catch(err){$('editor-error').textContent=err.message;}
+  });
   $('f-name').focus();
 }
 // How many days two dates cover, both included; 0 unless both are set.
@@ -1684,13 +1694,14 @@ function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;s
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
 const AI_TRIP_EXAMPLES=['2 day road trip from home to Geelong and back','3 days from Mansfield to Dargo, camping along the way on dirt tracks','A day trip to the coast with a good lunch stop','A 4 day loop through the mountains, staying 2 nights in one town']; // i18n: labels
 const chips=(list,target)=>'<div class="ai-examples">'+list.map(t=>'<button type="button" class="pill-button" data-example="'+target+'">'+esc(tl(t))+'</button>').join('')+'</div>';
-// wholeTrip: only the form that plans a new trip, as from the New trip dialog.
-function openAi(wholeTrip=false){
+// given: what the New trip dialog had filled in; with it, only the form that plans a new trip is shown.
+function openAi(given=null){
   state.aiDraft=null;
-  const planTrip='<form id="ai-trip-form" class="ai-controls"><label>'+esc(tl('Plan a whole trip'))+'<textarea id="ai-trip-prompt" rows="3" maxlength="500" required placeholder="'+esc(tl('Where to, for how long, and anything you want on the way'))+'"></textarea></label>'
-    +chips(AI_TRIP_EXAMPLES,'ai-trip-prompt')+'<small class="muted">'+esc(prefs.home?tl('Starts from home ({place}) unless you say where.',{place:prefs.home.label}):tl('Say where it starts, or set your home in Settings.'))+'</small>'
+  const from=given?.start||prefs.home,kept=given?[given.name,given.end&&from?tl('{from} → {to}',{from:shortPlace(from),to:shortPlace(given.end)}):given.end?tl('To {place}',{place:shortPlace(given.end)}):given.start?tl('From {place}',{place:shortPlace(given.start)}):'',given.startDate?dateRange(given.startDate,given.endDate):given.endDate?tl('Until {date}',{date:fmtDate(given.endDate)}):''].filter(Boolean).join(' · '):'';
+  const planTrip='<form id="ai-trip-form" class="ai-controls">'+(kept?'<p id="ai-trip-given">'+esc(tl('Using what you filled in: {details}',{details:kept}))+'</p>':'')+'<label>'+esc(tl('Plan a whole trip'))+'<textarea id="ai-trip-prompt" rows="3" maxlength="500" required placeholder="'+esc(tl('Where to, for how long, and anything you want on the way'))+'"></textarea></label>'
+    +chips(AI_TRIP_EXAMPLES,'ai-trip-prompt')+(given?.start?'':'<small class="muted">'+esc(prefs.home?tl('Starts from home ({place}) unless you say where.',{place:prefs.home.label}):tl('Say where it starts, or set your home in Settings.'))+'</small>')
     +'<button id="ai-trip-go" class="primary-button" type="submit">'+esc(tl('Plan the trip'))+'</button><p id="ai-trip-error" class="form-error" role="alert"></p></form>';
-  if(!state.trip||wholeTrip===true){showDrawer('AI ideas',planTrip);bindAiTrip();return;}
+  if(!state.trip||given){showDrawer('AI ideas',planTrip);bindAiTrip(given||{});return;}
   showDrawer('AI ideas','<div class="ai-intro"><p>'+esc(tl('Ask for something on {trip}. The AI sees the trip, its days and stops, and real places nearby.',{trip:state.trip.name}))+'</p><p class="muted">'+esc(tl('Existing stops stay in their current day and order. You see a draft before anything changes.'))+'</p></div><form id="ai-suggest-form" class="ai-controls">'
     +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Leave empty to fill the trip with good stops'))+'">'+esc(state.aiRequest?.tripId===state.trip.id?state.aiRequest.prompt:'')+'</textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
     +(state.days.length?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')
@@ -1713,7 +1724,8 @@ function aiDraft(tripId,prompt,near,params={}){
   const query=new URLSearchParams({startTime:prefs.dayStart,visitDurationMinutes:String(prefs.visitMinutes),photographyVisitDurationMinutes:String(prefs.photoMinutes),...params});
   return api('/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+query.toString(),json('POST',{...(prompt?{prompt}:{}),...(near.length?{near}:{})}));
 }
-function bindAiTrip(){
+// given: details from the New trip dialog. They win over what the AI reads in the request.
+function bindAiTrip(given={}){
   document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{const t=$(b.dataset.example);t.value=b.textContent;t.focus();}));
   $('ai-trip-form').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -1730,18 +1742,19 @@ function bindAiTrip(){
         if(!p)throw new Error(tl('Couldn’t find {place} on the map. Name a town or landmark near it.',{place:name}));
         return {label:p.label,latitude:p.latitude,longitude:p.longitude};
       };
-      const start=brief.start?await find(brief.start):home;
+      const start=given.start||(brief.start?await find(brief.start):home);
       if(!start)throw new Error(tl('Say where the trip starts, or set your home in Settings.'));
-      const place=brief.destination?await find(brief.destination):null;
+      // With a destination filled in, a place named in the request is only somewhere to look for stops, so not finding it is fine.
+      const place=brief.destination?await find(brief.destination).catch(err=>{if(given.end)return null;throw err;}):null;
       step(tl('Setting up the trip…'));
-      const loop=brief.returnToStart||!place;
+      const end=given.end||(brief.returnToStart?null:place),loop=!end||samePlace(start,end),days=daySpan(given.startDate,given.endDate)||brief.days;
       // Dirt or sealed roads asked for in the prompt, unless the first vehicle needs better roads than that.
       const preferences=newTripPreferences(),asked={unsealed:'unsealed_preferred',sealed:'sealed_preferred'}[brief.roads];
       if(asked)preferences.roadSurface=strictestSurface(asked,prefs.vehicles[0]);
-      const {trip}=await api('/api/trips',json('POST',{name:brief.name,startLocation:start,...(loop?{}:{endLocation:place}),preferences}));
+      const {trip}=await api('/api/trips',json('POST',{name:given.name||brief.name,...(given.startDate?{startDate:given.startDate}:{}),...(given.endDate?{endDate:given.endDate}:{}),startLocation:start,...(loop?{}:{endLocation:end}),preferences}));
       // Out and back over several days: the middle night is spent at the destination.
-      const turn=place&&loop&&brief.days>1?Math.ceil(brief.days/2):0;
-      for(let n=1;n<=brief.days;n++)await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:n,notes:'',...(n===turn?{endLocation:place}:{}),...(turn&&n===turn+1?{startLocation:place}:{})}));
+      const turn=place&&loop&&days>1?Math.ceil(days/2):0;
+      for(let n=1;n<=days;n++)await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:n,notes:'',...(n===turn?{endLocation:place}:{}),...(turn&&n===turn+1?{startLocation:place}:{})}));
       await loadTrips();await selectTrip(trip.id);
       step(tl('Planning the stops…'));
       renderAiDraft(await aiDraft(trip.id,prompt,place?[{latitude:place.latitude,longitude:place.longitude}]:[]));
@@ -2130,7 +2143,7 @@ document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault()
 $('journal-button').addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
 $('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
 $('stop-search').addEventListener('input',renderSidebar);
-$('ai-button').addEventListener('click',openAi);
+$('ai-button').addEventListener('click',()=>openAi());
 $('trip-settings').addEventListener('click',openTripSettings);
 $('get-ready-toggle').addEventListener('click',()=>{try{localStorage.setItem('trip-ready-folded',localStorage.getItem('trip-ready-folded')==='1'?'0':'1');}catch{}renderReady();});
 $('ready-note').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));

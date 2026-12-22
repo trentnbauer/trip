@@ -6,7 +6,7 @@
 
 Choose **＋ New trip** from the list of trips. It needs a name and a starting place, which is your home if you saved one in [Settings](Settings). Leave the destination empty for a trip that ends where it started. Dates are optional: with a start and an end date the trip gets a day for each, up to 100, and without them it begins with one empty day.
 
-**✦ Plan it with AI instead** builds the whole trip from a sentence, such as "2 day road trip from home to Geelong and back". See [AI suggestions](AI-Suggestions).
+**✦ Plan it with AI instead** builds the whole trip from a sentence, such as "2 day road trip from home to Geelong and back". The name, dates, start and destination you have already filled in are kept, and win over what the sentence says. See [AI suggestions](AI-Suggestions).
 
 **Duplicate** copies the open trip with its days, stops and routes, as a new trip of your own. On a phone it is at the end of the list of trips.
 
