@@ -33,7 +33,7 @@
 .brand{font:600 22px var(--serif)}.brand-mark{border-radius:50%;background:var(--accent)}
 .panel-heading h1{font:600 28px/1.1 var(--serif);letter-spacing:0}.drawer-heading h2{font:600 24px/1.1 var(--serif)}
 .eyebrow,.day-heading,.stat,.leg-row,.leg-meta,.save-status{font-family:var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.eyebrow{font-size:10px}.stat{background:transparent;border:1px solid var(--line);border-radius:999px;font-size:10px;letter-spacing:.06em;padding:4px 10px}
+.stat-button{color:inherit;font-family:inherit;cursor:pointer}.stat-button:hover{border-color:var(--accent)}.eyebrow{font-size:10px}.stat{background:transparent;border:1px solid var(--line);border-radius:999px;font-size:10px;letter-spacing:.06em;padding:4px 10px}
 .day-filter{border-radius:999px}.day-filter.active{background:var(--accent);color:var(--accent-fg)}
 .subtle-button{border-radius:999px;color:var(--text)}.subtle-button:hover,.icon-button:hover{background:var(--accent-soft);filter:none}.icon-button{border-radius:50%}
 .primary-button,.secondary-button,.danger-button{border-radius:999px;padding:0 16px;height:36px;font-size:13px}.primary-button{background:var(--accent)}

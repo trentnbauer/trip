@@ -495,3 +495,9 @@ test('driving mode takes the screen lock back when the app is shown again', asyn
   await handler(); assert.equal(locks, 1, 'a held lock is left alone');
   drive.watch = null; drive.wake = null; await handler(); assert.equal(locks, 1, 'not after driving mode closes');
 });
+
+test('the Plan menu chooses the trip\'s Garage car through the trip link API', () => {
+  assert.match(html, /id="car-button"/);
+  assert.match(source, /\/garage-vehicle'/);
+  assert.match(source, /json\('PUT',\{carId:\$\('car-id'\)\.value,distanceUnit,volumeUnit\}\)/);
+});
