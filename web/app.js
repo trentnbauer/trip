@@ -860,6 +860,10 @@ function importGarageVehicles(){
   },'<p class="field full muted">'+esc(tl('Adds each Garage car with the fuel economy from its fill-ups. Importing again updates them.'))+'</p>');
 }
 // Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
+const aiPresets=()=>({
+  openai:{label:tl('OpenAI-compatible'),name:'OpenAI',base:'https://api.openai.com/v1',model:'gpt-4o-mini',hint:tl('OpenAI, OpenRouter, Groq, LM Studio… Change the address for services other than OpenAI.')},
+  ollama:{label:tl('Ollama (local)'),name:'Ollama',base:'http://localhost:11434/v1',model:'llama3.1',hint:tl('A model running on your own network. Nothing leaves the house. In Docker, use the address of the machine running Ollama instead of localhost.')},
+});
 const ADMIN_SECTIONS=[['people','People & roles'],['maps','Maps & places'],['ai','AI ideas'],['security','Security'],['tunnel','Cloudflare Tunnel'],['garage','Garage'],['env','Env file']]; // i18n: labels
 const ADMIN_CARDS={maps:[['NOMINATIM_BASE_URL','Location search','Finds start points, destinations and stops by name. Nominatim-compatible.','geocoding'],['OVERPASS_ENDPOINT','Places','Lookouts, beaches, cafés and stays near the route, from OpenStreetMap via Overpass.','places'],['OSRM_BASE_URL','Routing','Driving times, distances and route lines between stops. OSRM-compatible. Off: legs show as straight-line estimates.','routing'],['WEATHER_BASE_URL','Weather','A forecast for each dated day, with a warning when rain is likely at outdoor stops. Open-Meteo-compatible, such as https://api.open-meteo.com (no key). Off: no forecast.','weather']]}; // i18n: labels
 const adminState={serverDrafts:{},section:'people',data:null,users:[],newCode:null,tests:{},security:null,securityTest:null,tunnel:null,env:null,garage:null};
@@ -981,8 +985,11 @@ function renderAdmin(){
         +(g.lastError?'<div class="set-row"><div><strong>'+esc(tl('Last problem'))+'</strong><div class="hint">'+esc(tl('{message} ({date})',{message:g.lastError.message,date:when(g.lastError.at)}))+'</div></div></div>':''):''));
     html+=keyCard(s.GARAGE_API_KEY,'Make one in Garage under Settings › Security › API keys. The key acts as the person who made it. Write-only: it is encrypted and never shown again, and changing the address removes it.'); // i18n: labels
   }else{
+    // Provider presets as in Garage: picking one fills in the address and a model.
+    const ai=/:11434\b/.test(s.AI_BASE_URL?.value||'')?'ollama':'openai', presets=aiPresets(), preset=presets[ai];
     html+=card('AI ideas','Drafts itineraries from real place candidates. Any OpenAI-compatible service, including local ones. Needs an address and a model.',d.providers.itinerary, // i18n: labels
-      input(s.AI_BASE_URL,'Server address','https://api.example.com/v1')+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model','')+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as','')+'</div></div>');
+      '<label class="admin-field"><span class="label">'+esc(tl('Provider'))+'</span><select class="set-field" id="ai-preset"'+(s.AI_BASE_URL?.locked?' disabled':'')+'>'+Object.entries(presets).map(([k,p])=>'<option value="'+k+'"'+(k===ai?' selected':'')+'>'+esc(p.label)+'</option>').join('')+'</select><span class="hint">'+esc(preset.hint)+'</span></label>'
+      +input(s.AI_BASE_URL,'Server address',preset.base)+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model',preset.model)+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as',preset.name)+'</div></div>');
     html+=keyCard(s.AI_API_KEY,'Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.'); // i18n: labels
   }
   $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:k==='security'?adminState.security?.provider!=='off':k==='env'?!!adminState.env?.enabled:k==='garage'?!!adminState.garage?.enabled:!!adminState.tunnel?.enabled);return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(on?'dot-on':'dot-off')+'" aria-label="'+esc(on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
@@ -999,6 +1006,7 @@ function renderAdmin(){
   $('admin-body').querySelectorAll('[data-server]').forEach(i=>i.addEventListener('change',()=>saveServers(i.dataset.server,serverValues(i.dataset.server))));
   $('admin-body').querySelectorAll('[data-server-remove]').forEach(b=>b.addEventListener('click',()=>{const key=b.dataset.serverRemove,list=serverValues(key);list.splice(Number(b.dataset.index),1);saveServers(key,list);}));
   $('admin-body').querySelectorAll('[data-server-add]').forEach(b=>b.addEventListener('click',()=>{const key=b.dataset.serverAdd;adminState.serverDrafts[key]=[...serverValues(key),''];renderAdmin();[...$('admin-body').querySelectorAll('[data-server="'+key+'"]')].pop()?.focus();}));
+  $('ai-preset')?.addEventListener('change',e=>{const p=aiPresets()[e.target.value],locked=k=>adminState.data?.settings.find(v=>v.key===k)?.locked,values={};for(const [k,v] of [['AI_BASE_URL',p.base],['AI_MODEL',p.model],['AI_PROVIDER_NAME',p.name]])if(!locked(k))values[k]=v;saveAdmin(values);});
   $('admin-body').querySelectorAll('[data-test]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.test;adminState.tests[key]={pending:true};renderAdmin();try{adminState.tests[key]=await api('/api/admin/settings/'+key+'/test',{method:'POST'});}catch(err){adminState.tests[key]={error:err.message};}renderAdmin();}));
   const users=async()=>{({users:adminState.users}=await api('/api/admin/users'));renderAdmin();};
   const personName=id=>adminState.users.find(u=>u.id===id)?.name||'';
