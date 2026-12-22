@@ -453,3 +453,33 @@ test('saving the app’s name fills in the public map servers, only where empty 
   assert.match(source, /filter\(\(\[k\]\)=>!views\[k\]\?\.set&&!views\[k\]\?\.locked\)/);
   assert.match(source, /i\.dataset\.admin==='PROVIDER_USER_AGENT'&&i\.value\.trim\(\)\?mapDefaults\(\):\{\}/);
 });
+
+test('recording the drive thins straight roads, keeps corners, splits at a gap, and makes a GPX file Trip reads as a track', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const { parseGpxTrack } = await import('../server/trips/gpx.ts');
+  const start = source.indexOf('const toRad='), end = source.indexOf('// Navigation mode:');
+  const ctx: Record<string, unknown> = { tl: (t: string) => t, prefs: {}, fmtDist: (m: number) => m };
+  runInNewContext(source.slice(start, end) + ';this.addRecPoint=addRecPoint;this.recGpx=recGpx;this.recMetres=recMetres;', ctx);
+  const { addRecPoint, recGpx, recMetres } = ctx as any;
+  const kept: any[] = [], t0 = Date.parse('2026-12-22T01:00:00Z');
+  let s = 0;
+  const fix = (lat: number, lon: number) => { s += 3; addRecPoint(kept, { latitude: lat, longitude: lon, t: t0 + s * 1000 }); };
+  // 3 km due north then 1 km due east, about 100 km/h with a fix every 3 s (110 fixes).
+  for (let i = 0; i <= 36; i++) fix(-38 + i * 0.00075, 145);
+  const corner = { latitude: -38 + 36 * 0.00075, longitude: 145 };
+  for (let i = 1; i <= 12; i++) fix(corner.latitude, 145 + i * 0.00095);
+  assert.ok(kept.length <= 12, 'a straight road keeps a point every 500 m, not every fix: ' + kept.length);
+  assert.ok(kept.some(p => p.latitude === corner.latitude && p.longitude === corner.longitude), 'the corner is kept');
+  // Standing still adds nothing; ten minutes later, 5 km on, a new segment begins.
+  const before = kept.length;
+  fix(corner.latitude, 145 + 12 * 0.00095);
+  assert.equal(kept.length, before);
+  s += 600; fix(-37.95, 145.05); fix(-37.949, 145.05); fix(-37.945, 145.05);
+  const track = parseGpxTrack(recGpx(kept));
+  assert.equal(track.segmentCount, 2);
+  assert.equal(track.pointCount, kept.length);
+  assert.ok(Math.abs(track.distanceMetres - recMetres(kept)) < 1, 'the phone shows the distance the server will count');
+  assert.ok(track.distanceMetres > 3900 && track.distanceMetres < 4700, 'the corner keeps the true length and the gap is not counted: ' + track.distanceMetres);
+  assert.equal(track.startedAt, '2026-12-22T01:00:03.000Z');
+  assert.match(html, /id="drive-record"/);
+});
