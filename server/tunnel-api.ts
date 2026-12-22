@@ -34,12 +34,12 @@ export async function handleTunnelAdminApi(req: IncomingMessage, res: ServerResp
     }
     if (path === '/api/admin/tunnel/test' && req.method === 'POST') {
       const result = await service.test();
-      send(res, result.ok ? 200 : 502, result); return true;
+      send(res, result.ok ? 200 : 503, result); return true;
     }
     res.writeHead(405, { allow: path.endsWith('/test') ? 'POST' : 'GET, PUT' }).end();
     return true;
   } catch (error) {
-    send(res, error instanceof RangeError ? 400 : 502, { error: error instanceof Error ? error.message : tl('Cloudflare Tunnel error') });
+    send(res, error instanceof RangeError ? 400 : 503, { error: error instanceof Error ? error.message : tl('Cloudflare Tunnel error') });
     return true;
   }
 }

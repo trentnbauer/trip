@@ -40,5 +40,5 @@ test('Admin Tunnel API validates JSON and surfaces configuration errors', async 
   const rejected = await fetch(s.origin + '/api/admin/tunnel', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ UNKNOWN: 'x' }) });
   assert.equal(rejected.status, 400);
   const testResult = await fetch(s.origin + '/api/admin/tunnel/test', { method: 'POST' });
-  assert.equal(testResult.status, 502);
+  assert.equal(testResult.status, 503);
 });

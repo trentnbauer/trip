@@ -45,7 +45,8 @@ export async function handleGarageAdminApi(req: IncomingMessage, res: ServerResp
     }
     send(res, 404, { error: 'Not found.' });
   } catch (error) {
-    const status = error instanceof GarageError && error.status === 404 ? 404 : 502;
+    // 503, not 502: Cloudflare swaps a 502's body for its own page, so the reason would never reach the app.
+    const status = error instanceof GarageError && error.status === 404 ? 404 : 503;
     send(res, status, { error: error instanceof Error ? error.message : 'Garage request failed.' });
   }
   return true;
@@ -77,7 +78,7 @@ export async function handleGarageVehiclesApi(req: IncomingMessage, res: ServerR
     }));
     send(res, 200, { vehicles });
   } catch (error) {
-    send(res, 502, { error: error instanceof Error ? error.message : 'Garage request failed.' });
+    send(res, 503, { error: error instanceof Error ? error.message : 'Garage request failed.' });
   }
   return true;
 }
