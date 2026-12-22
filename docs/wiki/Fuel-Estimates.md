@@ -3,10 +3,10 @@
 **Get ready › Fuel** works out how much fuel or electricity a trip needs and what it costs, before the trip starts. It needs routes between your stops.
 
 1. Pick a vehicle from [Settings](Settings), or the trip's [Garage](Garage) car, which fills in its economy and the last price paid.
-2. Check the economy and enter the price per litre, or per kWh for an electric vehicle.
+2. Check the economy and enter the price per litre, per US gallon when the economy is in US MPG, or per kWh for an electric vehicle.
 3. Press **Estimate fuel**.
 
-What you enter is remembered for that trip, in this browser.
+What you enter is remembered for that trip, in this browser. Switching the unit between litres and US gallons converts the price.
 
 - **Town and highway economy:** if a vehicle has both, each leg is weighed by its average speed. Under 60 km/h counts as town.
 - **Economy units:** litres per 100 km, miles per gallon (US or UK), or a kWh unit for electric vehicles.

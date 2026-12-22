@@ -20,7 +20,7 @@ const problemText = body => Array.isArray(body.issues) && body.issues.length ? b
 const featureOff = err => err.notConfigured || [403,422].includes(err.status);
 const api = async (path, options={}) => { const response = await (window.tripDemo?.fetch ?? fetch)(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let body = {}; try { body = await response.json() || {}; } catch {} if (body.signIn) showAuth('login'); throw Object.assign(new Error(problemText(body) || tl('The server didn’t give a proper answer (error {status}). Try again in a minute.', { status: response.status })), { challenge: body.challenge || '', status: response.status, notConfigured: body.notConfigured === true }); } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
-// Personal settings live in this browser only, not with the account; see renderSettings.
+// Personal settings: kept in this browser and, for ACCOUNT_PREFS, saved to the account so every device has them; see syncPrefs.
 const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', dueMargin:100, accent:'' };
 function loadPrefs(){ try{ const v=JSON.parse(localStorage.getItem('trip-prefs')||'{}'); return v&&typeof v==='object'&&!Array.isArray(v)?{...PREF_DEFAULTS,...v}:{...PREF_DEFAULTS}; }catch{ return {...PREF_DEFAULTS}; } }
 const prefs = loadPrefs();
@@ -41,7 +41,7 @@ function activeDays(){ return state.filter==='all' ? state.days : state.days.fil
 function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===day.id))%colours.length]; }
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.started=data.started||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.car=null;state.photos=[];render();fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
@@ -147,6 +147,19 @@ function renderFilters(){const html=['<button class="day-filter '+(state.filter=
 // A vehicle's road needs set the least a trip using it may ask for: a car that needs sealed roads makes its trips avoid unsealed ones.
 const SURFACE_RANK={any:0,unsealed_preferred:0,sealed_preferred:1,sealed_only:2};
 const strictestSurface=(surface,vehicle)=>(SURFACE_RANK[vehicle?.roads]||0)>(SURFACE_RANK[surface]||0)?vehicle.roads:surface;
+const FOOD_STOPS=new Set(['lunch','dinner','cafe']);
+// The meals a day is on the road for with no food stop at the time. Times are minutes after midnight; windows is [[meal,start,end],…].
+function missingMeals(entries,legs,startMin,windows){
+  const times=todayTimes(entries,legs,startMin),last=entries.length-1;
+  const finish=last<0?startMin:times[last].planned+entries[last].stop.durationMinutes+legs.filter(l=>!l.toStopId).reduce((n,l)=>n+l.durationSeconds/60,0);
+  return windows.filter(([,from,to])=>startMin<to&&finish>from&&!entries.some(({stop},i)=>FOOD_STOPS.has(stop.category)&&times[i].planned<=to&&times[i].planned+stop.durationMinutes>=from));
+}
+function mealNote(day){
+  const entries=state.stops.get(day.id)||[],p=state.trip.preferences;
+  if(state.lifecycle?.outcome||entries.every(e=>e.association.visitedAt))return '';
+  const missing=missingMeals(entries,state.legs.get(day.id)||[],hm(prefs.dayStart)??540,[['lunch',hm(p.lunchWindow.start),hm(p.lunchWindow.end)],['dinner',hm(p.dinnerWindow.start),hm(p.dinnerWindow.end)]]);
+  return missing.map(([meal,from,to])=>'<div class="leg-warn day-weather-warn" role="note">'+esc(meal==='lunch'?tl('No food stop at lunchtime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}):tl('No food stop at dinnertime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}))+'</div>').join('');
+}
 function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}return prefs.vehicles.find(v=>v.id===id)||(state.car?.linked&&prefs.vehicles.find(v=>v.garageId===state.car.carId))||prefs.vehicles[0];}
 function rangeWarning(leg){
   const v=tripVehicle(),km=vehicleRangeKm(v);
@@ -303,7 +316,7 @@ function renderSidebar(){
     const legs=state.legs.get(day.id)||[];
     const routeUrls=googleMapsRouteUrls(day);
     const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('');
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+dayPhotos(day));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
     entries.forEach((entry,i)=>{
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
@@ -643,7 +656,7 @@ function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDa
   const ends=state.filter==='all'?[state.trip?.startLocation,state.trip?.endLocation]:points.length?[]:activeDays().flatMap(d=>(state.legs.get(d.id)||[]).flatMap(l=>[l.fromLocation,l.toLocation]));
   for(const l of ends)if(l)points.push([l.latitude,l.longitude]);
   if(points.length===1)state.map.setView(points[0],11);else if(points.length>1)state.map.fitBounds(points,{...mapPadding(),maxZoom:11});}
-function fields(items){return items.map(f=>'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
+function fields(items){return items.map(f=>f.type==='checks'?'<fieldset class="field full checks"><legend>'+esc(tl(f.label))+'</legend>'+f.options.map(o=>'<label><input type="checkbox" name="'+f.name+'-'+o.value+'"'+(f.value.includes(o.value)?' checked':'')+'> '+esc(tl(o.label))+'</label>').join('')+'</fieldset>':'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
 // One save at a time: pressing Save again while the first is on its way does nothing, and a slow save never touches a form opened since.
 function openEditor(title,items,onSave,extraHtml=''){const form=$('editor-form'),button=$('editor-submit');let saving=false;button.disabled=false;$('editor-title').textContent=tl(title);$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();const submit=form.onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;button.disabled=true;const values=Object.fromEntries(new FormData(form).entries());let problem='';try{await onSave(values);}catch(error){problem=error.message;}saving=false;if(form.onsubmit!==submit)return;button.disabled=false;if(problem)$('editor-error').textContent=problem;else $('editor').close();};}
 // accept is the confirm button's label; danger styles it red with the warning icon (DESIGN.md: Removing data).
@@ -655,7 +668,67 @@ const accentFg=hex=>{const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16))
 function applyAccent(){const style=document.documentElement.style;if(/^#[0-9a-f]{6}$/i.test(prefs.accent)){style.setProperty('--accent',prefs.accent);style.setProperty('--accent-fg',accentFg(prefs.accent));}else{style.removeProperty('--accent');style.removeProperty('--accent-fg');}}
 function themeChoice(){const v=localStorage.getItem('trip-theme');return v==='light'||v==='dark'?v:'system';}
 function setTheme(choice){try{localStorage.setItem('trip-theme',choice);}catch{}document.documentElement.dataset.theme=choice==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):choice;state.theme=document.documentElement.dataset.theme;}
-function savePref(key,value){prefs[key]=value;try{localStorage.setItem('trip-prefs',JSON.stringify(prefs));}catch{}applyAccent();if(state.trip)renderSidebar();}
+function savePref(key,value){prefs[key]=value;prefsEdits++;try{localStorage.setItem('trip-prefs',JSON.stringify(prefs));}catch{}applyAccent();if(state.trip)renderSidebar();
+  if(accountPrefs()&&ACCOUNT_PREFS.includes(key)){if(!prefsSync.unsent.includes(key))prefsSync.unsent.push(key);keepPrefsSync();pushPrefs();}}
+// Settings saved to the account. How driving mode looks, and the theme, stay with each device.
+const ACCOUNT_PREFS=['distance','currency','accent','fuelPrice','dueMargin','dayStart','visitMinutes','photoMinutes','maxDrivingHours','sealed','avoidTolls','lunchStart','lunchEnd','dinnerStart','dinnerEnd','garageUnits','home','vehicles','packingLists'];
+// user: whose settings this browser holds; unsent: changes the account hasn't got yet, such as those made with no signal.
+const prefsSync={user:'',unsent:[]};
+try{const v=JSON.parse(localStorage.getItem('trip-prefs-sync')||'{}');if(typeof v.user==='string'&&Array.isArray(v.unsent))Object.assign(prefsSync,{user:v.user,unsent:v.unsent.filter(k=>ACCOUNT_PREFS.includes(k))});}catch{}
+const accountPrefs=()=>Boolean(me.user)&&!me.authDisabled;
+function keepPrefsSync(){try{localStorage.setItem('trip-prefs-sync',JSON.stringify(prefsSync));}catch{}}
+// What a browser held before settings were saved to the account goes in with what is already there, so nothing is lost:
+// lists are joined, and a single value fills a gap. renamed: vehicles that were in both, by the id this browser used.
+function mergePrefs(local,saved){
+  const merged={...saved},renamed={},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  for(const key of ACCOUNT_PREFS){
+    const mine=local[key];
+    if(mine==null||same(mine,PREF_DEFAULTS[key])||(Array.isArray(mine)&&!mine.length))continue;
+    if(saved[key]==null){merged[key]=mine;continue;}
+    if(!Array.isArray(mine))continue;
+    const all=saved[key].map(x=>({...x}));
+    for(const item of mine){
+      if(key==='packingLists'){const twin=all.find(x=>x.name===item.name);if(twin)twin.items=[...new Set([...twin.items,...item.items])];else all.push(item);continue;}
+      const twin=all.find(x=>x.id===item.id||(item.garageId?x.garageId===item.garageId:!x.garageId&&same({...x,id:''},{...item,id:''})));
+      if(!twin){all.push(item);continue;}
+      for(const [k,v] of Object.entries(item))if(twin[k]===undefined||twin[k]==='')twin[k]=v;
+      if(twin.id!==item.id)renamed[item.id]=twin.id;
+    }
+    merged[key]=all;
+  }
+  return {merged,renamed,unsent:ACCOUNT_PREFS.filter(k=>k in merged&&!same(merged[k],saved[k]))};
+}
+let prefsEdits=0,prefsPush=null;
+/** Brings this browser's settings in line with the account's. Returns whether any changed. */
+async function syncPrefs(){
+  if(!accountPrefs())return false;
+  // Someone else's settings, home address included, are never shown to or saved for the next person on this browser.
+  if(prefsSync.user&&prefsSync.user!==me.user.id){for(const k of ACCOUNT_PREFS){if(k in PREF_DEFAULTS)prefs[k]=PREF_DEFAULTS[k];else delete prefs[k];}prefs.vehicles=[];Object.assign(prefsSync,{user:me.user.id,unsent:[]});storePrefs();}
+  const user=me.user.id,edits=prefsEdits,before=JSON.stringify(prefs),{preferences:saved}=await api('/api/me/preferences');
+  // Changed while the answer was on its way, or someone else signed in: the answer may be out of date.
+  if(edits!==prefsEdits||me.user?.id!==user)return false;
+  if(prefsSync.user===user){for(const k of ACCOUNT_PREFS)if(k in saved&&!prefsSync.unsent.includes(k))prefs[k]=saved[k];}
+  else{
+    const {merged,renamed,unsent}=mergePrefs(prefs,saved);
+    // Single values changed here since signing in are newer than the account's.
+    for(const k of prefsSync.unsent)if(!Array.isArray(prefs[k])){merged[k]=prefs[k];if(!unsent.includes(k))unsent.push(k);}
+    Object.assign(prefs,merged);Object.assign(prefsSync,{user,unsent});
+    try{for(const k of Object.keys(localStorage))if(k.startsWith('trip-fuel:')){const v=JSON.parse(localStorage.getItem(k));if(renamed[v?.vehicleId])localStorage.setItem(k,JSON.stringify({...v,vehicleId:renamed[v.vehicleId]}));}}catch{}
+  }
+  storePrefs();pushPrefs();
+  return JSON.stringify(prefs)!==before;
+}
+function storePrefs(){try{localStorage.setItem('trip-prefs',JSON.stringify(prefs));}catch{}keepPrefsSync();applyAccent();}
+// Sends unsent changes one at a time. One that can't be sent now waits for the next change, sync or signal.
+function pushPrefs(){return prefsPush||=(async()=>{
+  while(accountPrefs()&&prefsSync.user===me.user.id&&prefsSync.unsent.length){
+    const key=prefsSync.unsent[0],value=JSON.stringify(prefs[key]??null);
+    try{await api('/api/me/preferences',json('PATCH',{[key]:JSON.parse(value)}));}
+    catch(err){if(![400,413].includes(err.status))return;toast(err.message);}
+    if(JSON.stringify(prefs[key]??null)===value){prefsSync.unsent=prefsSync.unsent.filter(k=>k!==key);keepPrefsSync();}
+  }
+})().finally(()=>{prefsPush=null;});}
+window.addEventListener('online',()=>pushPrefs());
 // Sign-in (server/auth.ts). setup: the first admin, with the code from the log; claim: a new person, with the code an admin gave them.
 const me={user:null,authDisabled:false};
 const AUTH_MODES={
@@ -695,29 +768,27 @@ async function submitAuth(e){
   e.preventDefault();const form=$('auth-form');
   if(!form.checkValidity()){form.reportValidity();return;}
   const body=Object.fromEntries(new FormData(form));if(turnstileToken)body.turnstileToken=turnstileToken;const button=$('auth-submit');button.disabled=true;
-  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await loadTrips();await openAddress();}
+  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await syncPrefs().catch(()=>{});await loadTrips();await openAddress();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
-// Trips dashboard: the home screen. Trips are grouped by where they sit in time; done means marked done (status completed or archived).
+async function signOut(){await pushPrefs();await api('/api/auth/logout',{method:'POST'});await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
+// Trips are grouped by where they stand: under way means started, whatever the dates say; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
-function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(!t.startDate)return 'undated';if(t.startDate>now)return 'upcoming';if(end>=now)return 'now';return 'past';}
+function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(state.started?.[t.id])return 'now';if(!t.startDate)return 'undated';return end>=now?'upcoming':'past';}
 const TRIP_GROUPS=[['now','Under way'],['upcoming','Upcoming'],['undated','Not dated yet'],['past','Past'],['done','Done']]; // i18n: labels
 const fmtDate=d=>new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
 const shortPlace=l=>(l?.label||'').split(',')[0].trim();
 // life: a finished trip's lifecycle, for its real dates and distance in place of the planned ones.
 function tripCard(t,life){
-  const s=state.summaries?.[t.id]||{days:0,stops:0,visited:0,distanceMetres:0,durationSeconds:0},g=tripGroup(t),now=today();
+  const s=state.summaries?.[t.id]||{days:0,stops:0,visited:0,distanceMetres:0,durationSeconds:0};
   const actual=actualDates(life),driven=life?.outcome?.distanceMetres,dates=actual?dateRange(actual.start,actual.end):t.startDate?dateRange(t.startDate,t.endDate):tl('No dates yet');
-  const days=Math.round((Date.parse(t.startDate+'T00:00:00Z')-Date.parse(now+'T00:00:00Z'))/864e5);
-  const when=g==='upcoming'?(days===1?tl('Tomorrow'):tl('In {n} days',{n:days})):g==='now'?tl('Day {n} of {total}',{n:1-days,total:s.days||1}):'';
   const route=t.endLocation?tl('{from} → {to}',{from:shortPlace(t.startLocation),to:shortPlace(t.endLocation)}):tl('Loop from {from}',{from:shortPlace(t.startLocation)});
   const stats=[tl(s.days===1?'{n} day':'{n} days',{n:s.days}),tl(s.stops===1?'{n} stop':'{n} stops',{n:s.stops})];
   if(driven!==undefined)stats.push(tl('{distance} driven',{distance:fmtDist(driven,0)}));
   else if(s.distanceMetres)stats.push(fmtDist(s.distanceMetres,0),fmtMinutes(s.durationSeconds)+' '+tl('driving'));
   if(s.visited)stats.push(tl('{visited} of {stops} visited',{visited:s.visited,stops:s.stops}));
-  return '<button type="button" class="trip-card'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-card-top"><span class="trip-card-dates">'+esc(dates)+'</span>'+(when?'<span class="status-pill on">'+esc(when)+'</span>':'')+'</span><span class="trip-card-name">'+esc(t.name)+'</span><span class="trip-card-route">'+esc(route)+'</span><span class="trip-card-stats">'+stats.map(x=>'<span>'+esc(x)+'</span>').join('')+'</span></button>';
+  return '<button type="button" class="trip-card'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-card-top"><span class="trip-card-dates">'+esc(dates)+'</span></span><span class="trip-card-name">'+esc(t.name)+'</span><span class="trip-card-route">'+esc(route)+'</span><span class="trip-card-stats">'+stats.map(x=>'<span>'+esc(x)+'</span>').join('')+'</span></button>';
 }
 function tripRow(t){
   const g=tripGroup(t),dates=t.startDate?dateRange(t.startDate,t.endDate):tl('No dates yet');
@@ -738,7 +809,7 @@ function renderTrips(){
   $('trip-menu').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
 }
 // Totals change with every edit, so the list is fetched fresh each time the menu opens.
-async function openTrips(){renderTrips();$('trip-menu').classList.remove('hidden');$('trip-switch').setAttribute('aria-expanded','true');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};state.access=d.access||{};renderTrips();}catch(err){toast(err.message);}}
+async function openTrips(){renderTrips();$('trip-menu').classList.remove('hidden');$('trip-switch').setAttribute('aria-expanded','true');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};state.access=d.access||{};state.started=d.started||{};renderTrips();}catch(err){toast(err.message);}}
 function closeTrips(){$('trip-menu').classList.add('hidden');$('trip-switch').setAttribute('aria-expanded','false');}
 // Journal: finished trips, newest first, with the photos taken on them.
 // The selected trip's story, day by day: what was visited and when, the drive, photos and notes written during or after it.
@@ -887,6 +958,8 @@ async function boot(){
   try{sessionStorage.removeItem('trip-sso');}catch{}
   document.body.classList.remove('signed-out');
   loadAppInfo();
+  // With no signal, this browser's own copy is used.
+  await syncPrefs().catch(()=>{});
   await loadTrips();
   await openAddress();
 }
@@ -933,7 +1006,7 @@ function bindAccountCard(){
   $('profile-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;if(!f.checkValidity()){f.reportValidity();return;}try{const r=await api('/api/me/profile',json('PATCH',Object.fromEntries(new FormData(f))));me.user={...me.user,...r.user};$('profile-error').textContent='';toast(tl('Saved'));renderSettings();}catch(err){$('profile-error').textContent=err.message;}});
   $('password-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;if(!f.checkValidity()){f.reportValidity();return;}try{await api('/api/auth/password',json('POST',{name:me.user.name,...Object.fromEntries(new FormData(f))}));f.reset();$('password-error').textContent='';toast('Password changed');}catch(err){$('password-error').textContent=err.message;}});
 }
-function openSettings(){renderSettings();$('settings-view').classList.remove('hidden');$('settings-back').focus();}
+function openSettings(){renderSettings();syncPrefs().then(changed=>{if(changed){renderSettings();if(state.trip)render();}}).catch(()=>{});$('settings-view').classList.remove('hidden');$('settings-back').focus();}
 function closeSettings(){$('settings-view').classList.add('hidden');$('settings-button').focus();}
 function renderSettings(){
   const seg=(key,opts,current,mono)=>'<div class="seg'+(mono?' mono':'')+'" role="radiogroup">'+opts.map(([v,l])=>'<button type="button" role="radio" aria-checked="'+(current===v)+'" data-seg="'+key+'" data-value="'+esc(v)+'">'+esc(tl(l))+'</button>').join('')+'</div>';
@@ -947,13 +1020,13 @@ function renderSettings(){
       +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><div class="vehicle-text"><strong>'+esc(v.name)+'</strong><span class="muted">'+esc(vehicleSummary(v))+'</span>'+(v.garageId?'<span class="vehicle-source">'+esc(tl('From Garage'))+'</span>':'')+'</div><button type="button" class="pill-button" data-vedit="'+i+'">'+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'
       +'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
       +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button><button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button></div>'
-      +'<div class="set-grid">'+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+field('dueMargin',prefs.distance==='mi'?'Show Garage reminders due within (mi after a trip)':'Show Garage reminders due within (km after a trip)','number','required min="0" max="5000" step="any"')+'</div></section>'
+      +'<div class="set-grid">'+'<label><span class="label">'+esc(priceLabel(priceUnit()))+'</span><input class="set-field mono" data-pref="fuelPrice" type="number" value="'+esc(pricePer(prefs.fuelPrice,priceUnit()))+'" min="0" step="any"></label>'+field('dueMargin',prefs.distance==='mi'?'Show Garage reminders due within (mi after a trip)':'Show Garage reminders due within (km after a trip)','number','required min="0" max="5000" step="any"')+'</div></section>'
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))
       +row('Driving mode','Auto turns dark from sunset to sunrise where you are, and in tunnels on phones with a light sensor.',seg('driveLight',[['auto','Auto'],['light','Light'],['dark','Dark']],prefs.driveLight||'auto'))+'</section>'
     +'</div><div class="set-col">'
-    +'<section class="set-card"><h3>'+esc(tl('Home'))+'</h3><p class="hint">'+esc(tl('New trips start here. On this device only.'))+'</p>'+placePickerHtml('home','Where you live',false)
+    +'<section class="set-card"><h3>'+esc(tl('Home'))+'</h3><p class="hint">'+esc(accountPrefs()?tl('New trips start here. Saved to your account, for you only.'):tl('New trips start here. On this device only.'))+'</p>'+placePickerHtml('home','Where you live',false)
       +'<div class="person-actions"><button type="button" class="pill-button" id="home-save">'+esc(tl('Save home'))+'</button></div><p class="form-error" id="home-error" role="alert"></p></section>'
-    +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Routes and Google Maps links skip toll roads where the routing server can')+'</section>'
+    +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips, new stops and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Routes and Google Maps links skip toll roads where the routing server can')+'</section>'
     +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
     +(me.user&&!me.authDisabled?'<section class="set-card" id="api-keys-card"><h3>'+esc(tl('API keys'))+'</h3><p class="hint">'+esc(tl('For scripts and other apps, such as Home Assistant or a phone shortcut. A key acts as you on your trips through /api/v1; one that can only read can\'t change anything. Each key is shown once.'))+'</p><div id="api-keys-list"></div><div class="person-actions"><button type="button" class="pill-button" id="api-key-add">'+esc(tl('＋ Make a key'))+'</button></div></section>':'')
     +'<section class="set-card"><h3>'+esc(tl('Accent colour'))+'</h3><p class="hint">'+esc(tl('Buttons, highlights and the selected day'))+'</p><div class="dots" role="radiogroup" aria-label="'+esc(tl('Accent colour'))+'">'+ACCENTS.map(([hex,name])=>'<button type="button" class="dot'+(hex?'':' dot-default')+'" role="radio" aria-checked="'+(prefs.accent===hex)+'" aria-label="'+esc(tl(name))+'" title="'+esc(tl(name))+'" data-accent="'+hex+'"'+(hex?' style="background:'+hex+'"':'')+'></button>').join('')+'</div></section>'
@@ -967,9 +1040,9 @@ function renderSettings(){
   body.querySelectorAll('[data-toggle]').forEach(b=>b.addEventListener('click',()=>{savePref(b.dataset.toggle,!prefs[b.dataset.toggle]);renderSettings();}));
   body.querySelectorAll('[data-accent]').forEach(b=>b.addEventListener('click',()=>{savePref('accent',b.dataset.accent);renderSettings();}));
   // Invalid input is reported and not saved, so a bad value never reaches a new trip.
-  body.querySelectorAll('[data-pref]').forEach(input=>input.addEventListener('change',()=>{if(!input.checkValidity()){input.reportValidity();return;}savePref(input.dataset.pref,input.type==='number'&&input.value!==''?Number(input.value):input.value);}));
+  body.querySelectorAll('[data-pref]').forEach(input=>input.addEventListener('change',()=>{if(!input.checkValidity()){input.reportValidity();return;}const value=input.type==='number'&&input.value!==''?Number(input.value):input.value;savePref(input.dataset.pref,input.dataset.pref==='fuelPrice'&&value!==''?priceLitre(value,priceUnit()):value);}));
   body.querySelectorAll('[data-vedit]').forEach(b=>b.addEventListener('click',()=>editVehicle(prefs.vehicles[Number(b.dataset.vedit)])));
-  body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',async()=>{const v=prefs.vehicles[Number(b.dataset.vremove)];if(!await askConfirm('Remove this vehicle?',tl('{name} is removed from this browser.',{name:v.name})))return;prefs.vehicles.splice(prefs.vehicles.indexOf(v),1);savePref('vehicles',prefs.vehicles);renderSettings();}));
+  body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',async()=>{const v=prefs.vehicles[Number(b.dataset.vremove)];if(!await askConfirm('Remove this vehicle?',accountPrefs()?tl('{name} is removed from your account, on every device.',{name:v.name}):tl('{name} is removed from this browser.',{name:v.name})))return;savePref('vehicles',prefs.vehicles.filter(x=>x.id!==v.id));renderSettings();}));
   $('vehicle-add').addEventListener('click',()=>editVehicle(null));
   $('vehicle-garage').addEventListener('click',()=>importGarageVehicles().catch(err=>toast(err.message)));
   $('whats-new').addEventListener('click',showReleases);
@@ -1015,6 +1088,12 @@ function tankFromRange(v){
 const tankUnit=unit=>isElectric(unit)?'kWh':unit==='mpg_us'?'gal':'L';
 const tankShown=(litres,unit)=>Math.round((unit==='mpg_us'?litres/3.785411784:litres)*10)/10;
 const tankLitres=(shown,unit)=>unit==='mpg_us'?shown*3.785411784:shown;
+// Prices are kept per litre (or per kWh), and shown and typed per US gallon beside US MPG.
+const pricePer=(perLitre,unit)=>perLitre===''?'':Math.round((unit==='mpg_us'?perLitre*3.785411784:perLitre)*1e4)/1e4;
+const priceLitre=(shown,unit)=>unit==='mpg_us'?shown/3.785411784:shown;
+const priceLabel=unit=>isElectric(unit)?tl('Electricity price per kWh'):unit==='mpg_us'?tl('Fuel price per US gallon'):tl('Fuel price per litre');
+// The unit the fuel price in Settings is in: the first vehicle that takes fuel.
+const priceUnit=()=>prefs.vehicles.find(v=>!isElectric(v.unit))?.unit;
 // Each vehicle is edited in its own dialog; the settings page lists them one line each.
 const ROADS=[['any','Any road'],['sealed_preferred','Sealed roads where it can'],['sealed_only','Sealed roads only']]; // i18n: labels
 function vehicleSummary(v){
@@ -1042,7 +1121,8 @@ function editVehicle(v){
     if(tank!==''&&!(tank>0))throw new Error(tl('Tank or battery size must be more than 0.'));
     const next={...(v||{id:crypto.randomUUID()}),name:f.name.trim().slice(0,80),economy,townEconomy:town,highwayEconomy:highway,unit:f.unit,tankLitres:tank===''?'':tankLitres(tank,f.unit),roads:f.roads,offRoad:f.offRoad==='yes'};
     if(tank!=='')delete next.rangeKm;
-    if(v)prefs.vehicles[prefs.vehicles.indexOf(v)]=next;else prefs.vehicles.push(next);
+    const at=prefs.vehicles.findIndex(x=>x.id===next.id);
+    if(at<0)prefs.vehicles.push(next);else prefs.vehicles[at]=next;
     savePref('vehicles',prefs.vehicles);renderSettings();
   },v?.garageId?'<p class="field full muted">'+esc(v.economy?tl('From Garage. Importing again updates its name, economy and tank size.'):tl('From Garage, no fill-ups recorded yet'))+'</p>':'');
   // Changing the economy unit changes what the tank is measured in: a tank is converted, and a battery isn't a tank.
@@ -1281,6 +1361,7 @@ function renderAdmin(){
   $('garage-test')?.addEventListener('click',async()=>{adminState.tests.garage={pending:true};renderAdmin();try{adminState.tests.garage=await api('/api/admin/garage/test',{method:'POST'});}catch(err){adminState.tests.garage={error:err.message};}await loadGarage();});
 }
 function closeEditor(){if($('editor').open)$('editor').close();}
+const INTERESTS=[['scenic','Scenic views'],['coastal','Coast'],['photography','Photography'],['food','Food'],['history','History'],['nature','Nature'],['architecture','Architecture'],['wildlife','Wildlife']]; // i18n: labels
 function openTripSettings(){
   if(!state.trip){showDrawer('Trip settings','<div class="empty-state">'+esc(tl('Create a trip before editing its settings.'))+'</div>');return;}
   const trip=state.trip,p=trip.preferences;
@@ -1291,7 +1372,7 @@ function openTripSettings(){
     ...(prefs.vehicles.length?[{name:'vehicleId',label:'Vehicle',type:'select',value:tripVehicle()?.id,options:prefs.vehicles.map(x=>({value:x.id,label:x.name}))}]:[]),
     {name:'roadSurface',label:'Road surface preference',type:'select',value:p.roadSurface,options:[{value:'any',label:'Any road surface'},{value:'sealed_preferred',label:'Prefer sealed roads'},{value:'sealed_only',label:'Sealed roads only'},{value:'unsealed_preferred',label:'Prefer unsealed roads'}]},
     {name:'timeZone',label:'Time zone the trip is in (reads camera clocks)',type:'select',value:p.timeZone||'',options:[{value:'',label:'Not set'},...Intl.supportedValuesOf('timeZone').map(zone=>({value:zone,label:zone}))]},
-    {name:'interests',label:'Interests (comma-separated)',value:p.interests.join(', '),full:true,placeholder:'scenic, photography, coastal'},
+    {name:'interests',label:'Interests',type:'checks',value:p.interests,options:INTERESTS.map(([value,label])=>({value,label}))},
     {name:'exclusions',label:'Exclude (one per line)',type:'textarea',value:p.exclusions.join('\n'),full:true},
     {name:'requiredStops',label:'Required stops (one per line)',type:'textarea',value:p.requiredStops.join('\n'),full:true},
     {name:'lunchStart',label:'Lunch window starts',type:'time',required:true,value:p.lunchWindow.start},
@@ -1299,10 +1380,7 @@ function openTripSettings(){
     {name:'dinnerStart',label:'Dinner window starts',type:'time',required:true,value:p.dinnerWindow.start},
     {name:'dinnerEnd',label:'Dinner window ends',type:'time',required:true,value:p.dinnerWindow.end}
   ],async v=>{
-    const interests=v.interests.split(',').map(value=>value.trim()).filter(Boolean);
-    const allowed=new Set(['scenic','coastal','photography','food','history','nature','architecture','wildlife']);
-    const invalid=interests.filter(value=>!allowed.has(value));
-    if(invalid.length)throw new Error('Unknown interests: '+invalid.join(', ')+'. Use scenic, coastal, photography, food, history, nature, architecture or wildlife.');
+    const interests=INTERESTS.map(([value])=>value).filter(value=>v['interests-'+value]);
     if(v.startDate&&v.endDate&&v.endDate<v.startDate)throw new Error('End date must not be before start date.');
     const startLocation=getStart(),endLocation=getEnd();
     if(!startLocation)throw new Error(tl('Choose the starting place from the search results, or enter its coordinates.'));
@@ -1452,6 +1530,7 @@ function openStopDetails(id){
   $('details-visited').addEventListener('click',()=>toggleStopVisited(day.id,id).then(()=>openStopDetails(id)).catch(err=>toast(err.message)));
   $('details-remove').addEventListener('click',()=>removeStop(day.id,id).then(()=>{if(!findStop(id))$('drawer').classList.add('hidden');}).catch(err=>toast(err.message)));
 }
+const defaultVisit=category=>Number(category==='photography'?prefs.photoMinutes:prefs.visitMinutes);
 function openStopEditor(existing,dayId,coords){
   const day=state.days.find(d=>d.id===dayId)||dayForNewStop();
   if(!day){toast('Add a trip day first');return;}
@@ -1463,7 +1542,7 @@ function openStopEditor(existing,dayId,coords){
     +fields([
       {name:'name',label:'Stop name',required:true,value:s?.name||''},
       {name:'category',label:'Category',type:'select',value:s?.category||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},
-      {name:'durationMinutes',label:'Visit duration (minutes)',type:'number',required:true,value:s?.durationMinutes??45},
+      {name:'durationMinutes',label:'Visit duration (minutes)',type:'number',required:true,value:s?.durationMinutes??defaultVisit()},
       {name:'label',label:'Address',value:s?.location.label||'',placeholder:tl('Street address or a short description')},
       {name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}])
     +'<details class="pick-manual field full"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><div class="pick-coords"><input id="f-latitude" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(s?.location.latitude??coords?.lat??'')+'" placeholder="'+esc(tl('Latitude'))+'" aria-label="'+esc(tl('Latitude'))+'"><input id="f-longitude" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(s?.location.longitude??coords?.lng??'')+'" placeholder="'+esc(tl('Longitude'))+'" aria-label="'+esc(tl('Longitude'))+'"></div></details>';
@@ -1484,6 +1563,10 @@ function openStopEditor(existing,dayId,coords){
     await refreshLegs(day.id);await selectTrip(state.trip.id);toast(s?'Stop updated':'Stop added');
   },html);
   const results=$('place-search-results');
+  // The visit follows the category's default until a length is typed.
+  let suggested=defaultVisit();
+  const suggestVisit=()=>{const input=$('f-durationMinutes');if(s||input.value!==String(suggested))return;suggested=defaultVisit($('f-category').value);input.value=suggested;};
+  $('f-category').addEventListener('change',suggestVisit);
   if(!s&&!coords)$('place-search-query').focus();
   $('pick-on-map')?.addEventListener('click',()=>{closeEditor();state.addPin=true;showMap();toast('Click the map to place the stop');});
   const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;details=null;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
@@ -1506,7 +1589,7 @@ function openStopEditor(existing,dayId,coords){
     // One of the two failed just now: say what is missing from the list.
     if(places.status==='rejected'&&!featureOff(places.reason))results.insertAdjacentHTML('beforeend','<p class="muted" role="status">'+esc(tl('Shops, cafés and sights couldn’t be searched just now, so only addresses are listed.'))+'</p>');
     if(addresses.status==='rejected'&&!featureOff(addresses.reason))results.insertAdjacentHTML('beforeend','<p class="muted" role="status">'+esc(tl('Addresses couldn’t be searched just now, so only places are listed.'))+'</p>');
-    results.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>{const p=placeList[Number(b.dataset.place)];selectedPlace=p;details=placeDetails(p,places.value.metadata);clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=p.category;choose(p.location,p.address||p.location.label);}));
+    results.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>{const p=placeList[Number(b.dataset.place)];selectedPlace=p;details=placeDetails(p,places.value.metadata);clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=p.category;suggestVisit();choose(p.location,p.address||p.location.label);}));
     results.querySelectorAll('[data-address]').forEach(b=>b.addEventListener('click',()=>{const a=addressList[Number(b.dataset.address)];selectedPlace=null;details={address:a.label,source:{provider:addresses.value.metadata?.provider||'nominatim',...(a.providerPlaceId?{providerPlaceId:a.providerPlaceId}:{}),...(addresses.value.metadata?.retrievedAt?{verifiedAt:addresses.value.metadata.retrievedAt}:{})}};clearPlaceReference=true;if(!$('f-name').value.trim())$('f-name').value=a.label.split(',')[0];choose(a,a.label);}));
   };
   $('place-search-button').addEventListener('click',search);
@@ -1734,32 +1817,35 @@ async function openFuelEstimate(){
   const economy=Number.isFinite(saved.economy)?saved.economy:Number.isFinite(saved.consumptionLitresPer100Km)?fromLitres(saved.consumptionLitresPer100Km,unit):useGarage?garage.economy:vehicleEconomy(vehicle);
   const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:useGarage&&garage.price!==''?garage.price:prefs.fuelPrice;
   const unitOptions=u=>ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(u===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('');
-  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+(garage?'<option value="garage"'+(useGarage?' selected':'')+'>'+esc(tl('{car} (Garage)',{car:car.carLabel}))+'</option>':'')+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle||useGarage?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><p id="fuel-garage" class="muted"></p><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label><span id="fuel-price-label"></span><input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
+  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+(garage?'<option value="garage"'+(useGarage?' selected':'')+'>'+esc(tl('{car} (Garage)',{car:car.carLabel}))+'</option>':'')+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle||useGarage?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><p id="fuel-garage" class="muted"></p><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label><span id="fuel-price-label"></span><input id="fuel-price" type="number" min="0" step="any" required value="'+esc(pricePer(price,unit))+'" placeholder="'+(unit==='mpg_us'?'e.g. 3.50':'e.g. 1.85')+'"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
   // Electric units price energy per kWh; the server's sums are the same either way.
-  const energyLabel=()=>{$('fuel-price-label').textContent=isElectric($('fuel-unit').value)?tl('Electricity price per kWh'):tl('Fuel price per litre');};
+  // Going between litres and gallons converts the price; the price of electricity isn't the price of fuel, so that is left to the person.
+  let priced=unit;
+  const energyLabel=()=>{const next=$('fuel-unit').value,input=$('fuel-price');$('fuel-price-label').textContent=priceLabel(next);
+    if(input.value!==''&&!isElectric(next)&&!isElectric(priced)&&(next==='mpg_us')!==(priced==='mpg_us'))input.value=pricePer(priceLitre(Number(input.value),priced),next);priced=next;};
   energyLabel();$('fuel-unit').addEventListener('change',energyLabel);
   const garageNote=()=>{$('fuel-garage').textContent=$('fuel-vehicle').value!=='garage'?garageError:garage.economy===''?tl('Garage needs two full-tank fill-ups to work out this car\'s economy, so enter it yourself.'):garage.price===''?tl('Economy from this car\'s fill-ups in Garage. No price is recorded there.'):tl('From this car\'s fill-ups in Garage. The price is the last one paid for {grade}. Change either figure to use your own.',{grade:garage.grade});};
   garageNote();
-  $('fuel-vehicle').addEventListener('change',()=>{garageNote();if($('fuel-vehicle').value==='garage'){$('fuel-consumption').value=garage.economy;$('fuel-unit').value=garage.unit;if(garage.price!=='')$('fuel-price').value=garage.price;energyLabel();return;}const v=prefs.vehicles.find(x=>x.id===$('fuel-vehicle').value);if(!v)return;$('fuel-consumption').value=vehicleEconomy(v);$('fuel-unit').value=v.unit;energyLabel();});
+  $('fuel-vehicle').addEventListener('change',()=>{garageNote();if($('fuel-vehicle').value==='garage'){$('fuel-consumption').value=garage.economy;$('fuel-unit').value=garage.unit;energyLabel();if(garage.price!=='')$('fuel-price').value=pricePer(garage.price,garage.unit);return;}const v=prefs.vehicles.find(x=>x.id===$('fuel-vehicle').value);if(!v)return;$('fuel-consumption').value=vehicleEconomy(v);$('fuel-unit').value=v.unit;energyLabel();});
   $('fuel-estimate-form').addEventListener('submit',async event=>{
     event.preventDefault();
-    const entered=Number($('fuel-consumption').value),unit=$('fuel-unit').value,consumption=toLitres(entered,unit),fuelPrice=Number($('fuel-price').value);
+    const entered=Number($('fuel-consumption').value),unit=$('fuel-unit').value,consumption=toLitres(entered,unit),shownPrice=Number($('fuel-price').value),fuelPrice=priceLitre(shownPrice,unit);
     if(!Number.isFinite(consumption)||consumption<=0||!Number.isFinite(fuelPrice)||fuelPrice<0){$('fuel-estimate-error').textContent=tl('Enter a positive consumption value and a non-negative fuel price.');return;}
     // Figures left as Garage gave them aren't saved or sent, so the next estimate follows the latest fill-ups.
-    const fromGarage=$('fuel-vehicle').value==='garage',ownEconomy=!fromGarage||entered!==garage.economy||unit!==garage.unit,ownPrice=!fromGarage||fuelPrice!==garage.price;
+    const fromGarage=$('fuel-vehicle').value==='garage',ownEconomy=!fromGarage||entered!==garage.economy||unit!==garage.unit,ownPrice=!fromGarage||shownPrice!==pricePer(garage.price,unit);
     const button=$('fuel-estimate-submit'),errorElement=$('fuel-estimate-error'),resultElement=$('fuel-estimate-result');button.disabled=true;button.textContent=tl('Calculating…');errorElement.textContent='';
     try{
       const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{...(ownEconomy?{consumptionLitresPer100Km:consumption}:{}),...(ownPrice?{fuelPricePerLitre:fuelPrice}:{})}));
       try{localStorage.setItem(key,JSON.stringify(fromGarage?{vehicleId:'garage',...(ownEconomy?{economy:entered,unit}:{}),...(ownPrice?{fuelPricePerLitre:fuelPrice}:{})}:{vehicleId:$('fuel-vehicle').value,economy:entered,unit,fuelPricePerLitre:fuelPrice}));}catch{}
       const estimate=result.fuelEstimate;
-      const ev=isElectric(unit),amount=Number(estimate.estimatedLitres).toFixed(1);
-      resultElement.innerHTML='<div class="history-item"><strong>'+esc(ev?tl('Estimated trip energy'):tl('Estimated trip fuel'))+'</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+esc(ev?tl('{n} kWh of charging',{n:amount}):tl('{n} L of fuel',{n:amount}))+'</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
+      const ev=isElectric(unit),gallons=unit==='mpg_us',amount=(Number(estimate.estimatedLitres)/(gallons?3.785411784:1)).toFixed(1);
+      resultElement.innerHTML='<div class="history-item"><strong>'+esc(ev?tl('Estimated trip energy'):tl('Estimated trip fuel'))+'</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+esc(ev?tl('{n} kWh of charging',{n:amount}):gallons?tl('{n} US gallons of fuel',{n:amount}):tl('{n} L of fuel',{n:amount}))+'</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
     }catch(error){errorElement.textContent=error.message;}
     finally{button.disabled=false;button.textContent=tl('Estimate fuel');}
   });
 }
 function exportTrip(){if(!state.trip)return;const day=state.days.find(d=>d.id===state.filter);const query=day?'?days='+day.dayNumber:'';const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/exports/';const formats=[['Google My Maps CSV','Ordered stop pins for import into Google My Maps.','google-maps.csv','Download CSV ↗'],['KML','Trip stops and itinerary structure.','itinerary.kml','Download KML ↗'],['KMZ','Packaged KML itinerary.','itinerary.kmz','Download KMZ ↗'],['GPX','Stops and saved driving routes for GPS apps.','itinerary.gpx','Download GPX ↗'],['iCalendar','Scheduled stops as calendar events.','itinerary.ics','Download iCalendar ↗'],['JSON','Portable copy of the itinerary with routes and visit details.','itinerary.json','Download JSON ↗']];showDrawer('Export itinerary','<p class="muted">'+esc(day?tl('Exporting day {n} only. Choose All days to export the whole trip.',{n:day.dayNumber}):tl('Exporting the whole trip. Choose a day above to export only that day.'))+'</p>'+formats.map(([name,text,file,label])=>'<div class="history-item"><strong>'+esc(tl(name))+'</strong><p>'+esc(tl(text))+'</p><a class="export-link" href="'+base+file+query+'">'+esc(tl(label))+'</a></div>').join(''));}
-// Packing lists: a few built in, plus lists saved from a trip's checklist (this browser only, like other Settings).
+// Packing lists: a few built in, plus lists saved from a trip's checklist (saved like other Settings).
 // Written as tl() calls so the translation scanner finds each line.
 const PACKING={camping:()=>[tl('Camping'),tl('Tent and pegs'),tl('Sleeping bags'),tl('Camp stove and gas'),tl('Head torches'),tl('Water containers'),tl('First aid kit'),tl('Insect repellent')],photography:()=>[tl('Photography'),tl('Camera batteries, charged'),tl('Spare memory cards'),tl('Lens cloth'),tl('Tripod'),tl('Polarising filter'),tl('Power bank')],weekend:()=>[tl('A weekend away'),tl('Phone charger'),tl('Toiletries'),tl('Change of clothes'),tl('Snacks and water'),tl('Sunscreen'),tl('Driver\'s licence')]};
 function packingRow(items){
@@ -1824,7 +1910,7 @@ function openImport(){
       +'<button class="primary-button">'+esc(tl('Add the ticked places'))+'</button></form>';
     $('import-form').addEventListener('submit',async e=>{e.preventDefault();const dayId=$('import-day').value,category=$('import-category').value,base='/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops';
       const chosen=[...document.querySelectorAll('[data-import]:checked')].map(b=>places[Number(b.dataset.import)]);let added=0;
-      try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:Number(prefs.visitMinutes)||45,location:{label:p.name,latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
+      try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:defaultVisit(category),location:{label:p.name,latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
       if(added){await refreshLegs(dayId);await selectTrip(state.trip.id);}toast(tl('Stops added: {n}.',{n:added}));});
   });
 }

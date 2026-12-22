@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -130,6 +130,9 @@ export interface TripStore {
   createUser(input: { name: string; email?: string | null; displayName?: string | null; role: UserRole; passwordHash?: string; setupHash?: string; setupExpiresAt?: string }): AppUser;
   updateUser(id: string, patch: { email?: string | null; displayName?: string | null; role?: UserRole; passwordHash?: string | null; setupHash?: string | null; setupExpiresAt?: string | null }): AppUser | undefined;
   deleteUser(id: string): boolean;
+  /** A person's own settings (home, vehicles, planning defaults), by name. */
+  getUserPreferences(userId: string): Record<string, unknown>;
+  saveUserPreferences(userId: string, values: Readonly<Record<string, unknown>>): void;
   createSession(tokenHash: string, userId: string, expiresAt: string): void;
   getSessionUser(tokenHash: string, now: string): AppUser | undefined;
   deleteSession(tokenHash: string): void;
@@ -402,6 +405,19 @@ function migrate(db: DatabaseSync): void {
       BEGIN IMMEDIATE;
       ALTER TABLE trips ADD COLUMN share_link_home INTEGER NOT NULL DEFAULT 0;
       PRAGMA user_version = 16;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 17) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE user_preferences (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        value_json TEXT NOT NULL,
+        PRIMARY KEY (user_id, key)
+      );
+      PRAGMA user_version = 17;
       COMMIT;
     `);
   }
@@ -1297,6 +1313,16 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     deleteUser(id) {
       return Number(db.prepare('DELETE FROM users WHERE id = ?').run(id).changes) > 0;
+    },
+    getUserPreferences(userId) {
+      const rows = db.prepare('SELECT key, value_json FROM user_preferences WHERE user_id = ?').all(userId) as Array<{ key: string; value_json: string }>;
+      return Object.fromEntries(rows.map(row => [row.key, JSON.parse(row.value_json)]));
+    },
+    saveUserPreferences(userId, values) {
+      const save = db.prepare('INSERT INTO user_preferences (user_id, key, value_json) VALUES (?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value_json = excluded.value_json');
+      db.exec('BEGIN IMMEDIATE');
+      try { for (const [key, value] of Object.entries(values)) save.run(userId, key, JSON.stringify(value)); db.exec('COMMIT'); }
+      catch (error) { db.exec('ROLLBACK'); throw error; }
     },
     createSession(tokenHash, userId, expiresAt) {
       const now = new Date().toISOString();

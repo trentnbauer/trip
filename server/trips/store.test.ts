@@ -95,7 +95,7 @@ test('migrates a version 1 database to the current schema without losing trips',
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 16);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 17);
   check.close();
 });
 
@@ -246,7 +246,7 @@ test('migrates a version 2 database to the current schema', (t) => {
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 16);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 17);
   check.close();
   assert.deepEqual(store.listRouteLegs('no-day'), []);
 });
@@ -759,7 +759,7 @@ test('persists visited timestamps in trip snapshots and restores them', t => {
   assert.equal(store.listDayStops(day.id)[0].association.visitedAt, marked?.visitedAt);
 
   const schema = new DatabaseSync(databasePath);
-  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 16);
+  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 17);
   assert.ok((schema.prepare('PRAGMA table_info(trip_day_stops)').all() as Array<{ name: string }>).some(column => column.name === 'visited_at'));
   schema.close();
 });

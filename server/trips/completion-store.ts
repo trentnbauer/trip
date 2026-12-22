@@ -25,6 +25,8 @@ export interface TripCompletionStore {
   complete(tripId: string, outcome: TripCompletionOutcome, revisionId?: string): TripLifecycleState;
   reopen(tripId: string): boolean;
   history(tripId: string): TripCompletionHistory[];
+  /** When each trip that is under way was started, by trip ID. */
+  started(): Record<string, string>;
   close(): void;
 }
 type StateRow = { trip_id: string; started_at: string | null; start_odometer: number | null; odometer_unit: string | null; completed_at: string | null; outcome_json: string | null };
@@ -112,6 +114,10 @@ export function openTripCompletionStore(databasePath: string): TripCompletionSto
       return transaction(() => updateReopen.run(new Date().toISOString(), tripId).changes > 0);
     },
     history(tripId) { return (selectHistory.all(tripId) as HistoryRow[]).map(historyFromRow); },
+    started() {
+      const rows = db.prepare('SELECT trip_id, started_at FROM trip_lifecycle WHERE started_at IS NOT NULL AND completed_at IS NULL').all() as Array<{ trip_id: string; started_at: string }>;
+      return Object.fromEntries(rows.map(row => [row.trip_id, row.started_at]));
+    },
     close() { db.close(); },
   };
 }

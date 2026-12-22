@@ -40,7 +40,8 @@
   const setStatus = (t, status) => Object.assign(trip(t), { status, updatedAt: now() });
 
   function lifecycle(t, action, body) {
-    const key = tripPath(t) + '/lifecycle', life = fx[key];
+    const key = tripPath(t) + '/lifecycle', life = fx[key], started = fx['/api/trips'].started ||= {};
+    if (action === 'start') started[t] = now(); else delete started[t];
     if (action === 'start') fx[key] = { ...life, phase: 'underway', startedAt: now(), ...(Number.isFinite(body.startOdometer) ? { startOdometer: body.startOdometer, odometerUnit: body.odometerUnit === 'mi' ? 'mi' : 'km' } : {}) };
     else if (action === 'reopen') { fx[key] = { phase: 'planned', tripId: t, history: [] }; setStatus(t, 'planned'); }
     else {
