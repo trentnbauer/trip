@@ -22,6 +22,11 @@ class RequestError extends Error {
     this.status = status;
   }
 }
+/** Says in the server's log why a service failed; the person only learns that it did. No request details: they hold places. */
+export function logProviderFailure(what: string, error: unknown): void {
+  const cause = error instanceof Error && error.cause instanceof Error ? ` (${(error.cause as NodeJS.ErrnoException).code ?? error.cause.name})` : '';
+  console.warn(`Trip provider (${what}): ${error instanceof Error ? error.message.slice(0, 300) : 'failed'}${cause}`);
+}
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
@@ -167,7 +172,7 @@ export async function handleProviderApi(
       : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? tl('Places provider is not configured on this server.')
       : operation === 'weather' ? tl('Weather provider is not configured on this server.')
       : tl('Routing provider is not configured on this server.');
-    sendJson(res, 503, { error: message });
+    sendJson(res, 503, { error: message, notConfigured: true });
     return true;
   }
   try {
@@ -213,7 +218,14 @@ export async function handleProviderApi(
   } catch (error) {
     if (error instanceof RequestError) sendJson(res, error.status, { error: error.message });
     else if (error instanceof UnsupportedProviderCapabilityError) sendJson(res, 422, { error: tl('Validation failed') });
-    else sendJson(res, 502, { error: tl('Internal server error') });
+    else {
+      logProviderFailure(operation, error);
+      // 503, not 502: Cloudflare swaps a 502's body for its own page, so the reason would never reach the app.
+      sendJson(res, 503, { error: provider === providers.geocoding ? tl('The address search isn’t answering right now. Try again in a minute.')
+        : provider === providers.places ? tl('The places service isn’t answering right now. Try again in a minute.')
+        : provider === providers.weather ? tl('The weather service isn’t answering right now. Try again in a minute.')
+        : tl('The routing service isn’t answering right now. Try again in a minute.') });
+    }
     return true;
   }
 }

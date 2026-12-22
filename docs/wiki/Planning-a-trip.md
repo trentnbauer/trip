@@ -13,11 +13,13 @@ Choose **＋ New trip** from the list of trips. It needs a name and a starting p
 ## Days and stops
 
 - **＋ Add day** adds a day at the end. A day starts where the one before it ended.
-- **＋ Add stop** asks you to click the map, then opens the stop's form. There you can search for a place or an address instead, which moves the stop to it.
+- **＋ Add stop** opens the stop's form with the search ready: look for a place or an address, or choose **Pick the place on the map instead** and click the spot.
 - The arrows on a stop move it up or down within its day.
 - Choosing a day shows only that day in the list and on the map. **Find a stop in this trip** searches stop names and notes.
 
-Changing stops recalculates the driving for that day and the next one.
+Changing stops recalculates the driving for that day and the next one with stops.
+
+The last day ends with the drive to the destination, or home on a loop, even when it has no stops yet. The map marks the start with ▶ and the destination with ⚑.
 
 ## Stop details
 
@@ -47,7 +49,7 @@ Trip warns when:
 - a leg uses a toll road;
 - rain is likely at an outdoor stop on a dated day.
 
-These need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
+These need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). While a check runs, or when its service didn't answer, the day says so; **Try again** asks once more. The reason it failed is in the container's log, on a line starting `Trip provider`. A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
 
 **Where to stay tonight** lists places to stay within 20 km of where a day ends. The one you pick becomes the day's last stop, and the next day starts there.
 

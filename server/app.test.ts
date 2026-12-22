@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -60,4 +61,15 @@ test('keeps the health endpoint independent of the web app', async () => {
   const response = await fetch(origin + '/healthz');
   assert.equal(response.status, 200);
   assert.equal(await response.text(), 'ok');
+});
+
+test('the page asks for each local script and stylesheet by its contents, so an old cached copy is never run with it', async () => {
+  const html = await (await fetch(origin)).text();
+  for (const path of ['/app.js', '/polyline.js', '/styles.css', '/phone.css', '/admin-panels.js', '/admin-panels.css']) {
+    const asset = Buffer.from(await (await fetch(origin + path)).arrayBuffer());
+    const version = createHash('sha256').update(asset).digest('hex').slice(0, 12);
+    assert.ok(html.includes(`"${path}?v=${version}"`), path);
+    assert.equal((await fetch(`${origin}${path}?v=${version}`)).status, 200);
+  }
+  assert.doesNotMatch(html, /(?:src|href)="\/[^"?]+\.(?:js|css)"/);
 });

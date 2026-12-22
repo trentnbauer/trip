@@ -112,7 +112,7 @@ body.signed-out .app-shell>:not(.auth-view){visibility:hidden}.auth-view{positio
 .lifecycle-actions{display:flex;gap:8px;flex-wrap:wrap}
 .env-row{align-items:flex-start}
 .env-value{max-width:55%;overflow-wrap:anywhere;text-align:right;font-size:var(--text-sm)}
-a.primary-button{text-decoration:none;display:inline-flex;align-items:center}
+a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;align-items:center}
 /* Pages demo: the banner takes the map note's place. */
 .demo .map-note{display:none}
 .demo-banner{position:absolute;z-index:350;left:390px;bottom:22px;max-width:calc(100vw - 460px);background:var(--surface-solid);border:1px solid var(--accent);box-shadow:var(--shadow);border-radius:var(--r-full);padding:8px 13px;color:var(--text);font-size:var(--text-sm)}
@@ -185,7 +185,7 @@ path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff
 .view-only #add-stop,.view-only #add-day,.view-only #trip-settings,.view-only #ai-button,.view-only #duplicate-trip,.view-only .stop-actions,.view-only .stop-order button,.view-only [data-stay],.view-only [data-alt-leg],.view-only #trip-lifecycle button:not(#lifecycle-drive){display:none}
 .share-heading{margin:20px 0 4px;font-size:var(--text-md)}.share-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.danger-text,.menu-item.danger-text{color:var(--danger)}
 .share-url{flex:1;min-width:0;background:var(--surface-solid);color:var(--text);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 8px;font:var(--text-xs) ui-monospace,monospace}
-.photo-upload{display:inline-block;margin-bottom:4px}.photo-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:12px}.photo-grid figure{margin:0}.photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r-md);display:block;background:var(--accent-soft)}.photo-grid figcaption{font-size:var(--text-sm);color:var(--muted);margin-top:4px}.photo-grid figcaption span{display:flex;gap:4px;flex-wrap:wrap}
+.photo-upload{display:inline-flex;align-items:center;margin-bottom:4px}.photo-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:12px}.photo-grid figure{margin:0}.photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r-md);display:block;background:var(--accent-soft)}.photo-grid figcaption{font-size:var(--text-sm);color:var(--muted);margin-top:4px}.photo-grid figcaption span{display:flex;gap:4px;flex-wrap:wrap}
 .day-photos{display:flex;gap:4px;align-items:center;margin:0 5px 6px 21px;padding:0;border:0;background:transparent;cursor:pointer;color:var(--muted);font:600 var(--text-sm) var(--font)}.day-photos img{width:34px;height:34px;object-fit:cover;border-radius:var(--r-sm)}
 .photo-pin{background:none;border:0}.photo-frame{isolation:isolate;position:absolute;left:0;top:0;box-sizing:border-box;width:58px;height:76px;padding:3px;border:4px solid #fff;border-radius:13px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.16),0 6px 14px rgba(0,0,0,.25);transition:transform .15s;transform-origin:50% calc(100% + 11px)}.photo-frame::after{content:'';z-index:-1;position:absolute;left:50%;bottom:-11px;width:14px;height:14px;box-sizing:border-box;background:#fff;border-right:4px solid #fff;border-bottom:4px solid #fff;border-bottom-right-radius:3px;transform:translateX(-50%) rotate(45deg);box-shadow:2px 2px 3px rgba(0,0,0,.18)}.leaflet-container .photo-pin .photo-frame img{width:100%;height:100%;border-radius:7px;object-fit:cover;display:block}.photo-pin.small .photo-frame{width:44px;height:58px;border-width:3px;padding:2px}.photo-pin.selected .photo-frame{transform:scale(1.25);border-color:var(--accent)}.photo-pin.selected .photo-frame::after{border-color:var(--accent)}.photo-count{position:absolute;top:-10px;right:-12px;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:11px;background:var(--accent);color:var(--accent-fg);font:700 12px/22px var(--sans,'Geist',system-ui,sans-serif);text-align:center;box-shadow:0 0 0 2px #fff}.photo-pop{max-width:220px;max-height:220px;border-radius:8px;display:block}
 .picking{cursor:crosshair}
@@ -223,7 +223,9 @@ html.driving .drive-view,html.driving .drive-view *{transition:background-color 
 .panel-footer{gap:12px}.ai-bar{flex:1;min-width:0;text-align:left;border:1px solid var(--line);border-radius:var(--r-full);background:var(--accent-soft);color:var(--text);font:600 var(--text-md) var(--font);font-family:inherit;padding:9px 14px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .journal-tools,.trip-tools{display:flex;gap:8px;flex-wrap:wrap}.journal-tools{margin-bottom:12px}
 .drive-record{cursor:default}.drive-record:empty{display:none}.drive-record.on{border-color:var(--danger);color:var(--danger)}
-.day-heading{flex-wrap:wrap}.itinerary-panel>*{flex-shrink:0}.itinerary-panel>.stop-list{flex-shrink:1;min-height:0}
+.day-heading{flex-wrap:wrap}.itinerary-panel>*{flex-shrink:0}.itinerary-panel>.stop-list{flex:none;overflow:visible}
+/* The whole panel scrolls, so what sits above the stops never squeezes them; the AI bar stays at the bottom. */
+.itinerary-panel{overflow:auto;overscroll-behavior:contain}.itinerary-panel>.panel-footer{position:sticky;bottom:0;z-index:1;margin-top:auto;background:var(--surface-solid)}
 /* The checklist's section from the trip's Garage car. */
 .garage-list{margin-top:18px}.garage-list h3{margin:0 0 6px;font-size:var(--text-md)}.garage-note{display:block;margin-top:3px;font-size:var(--text-sm);color:var(--muted)}.garage-list .export-link{white-space:nowrap}
 .lifecycle .ready-note{width:100%;margin:0}.ready-note:disabled{cursor:default}
@@ -257,3 +259,5 @@ input[type=checkbox]:not(.switch){width:18px;height:18px;accent-color:var(--acce
   :is(.drawer,dialog) .export-link{display:inline-flex;align-items:center;min-height:44px}.share-row{min-height:44px}
   summary{padding:14px 0}.dot{width:44px;height:44px}.checklist-item label{min-height:44px}
 }
+/* The trip's start and destination: neutral, so the coloured, numbered pins stay the stops. */
+.end-pin{background:var(--text);color:var(--surface-solid);border-color:var(--surface-solid);font-size:var(--text-sm)}

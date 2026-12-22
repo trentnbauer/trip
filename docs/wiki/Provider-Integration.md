@@ -88,7 +88,7 @@ Read the [official Nominatim Usage Policy](https://operations.osmfoundation.org/
 - Requires a nearby coordinate; it does not geocode a text-only region.
 - Builds a constrained Overpass QL query with a 15-second server timeout, a 64 MiB requested memory ceiling and a maximum 20 km search radius.
 - Maps supported OSM tags into the app's stop categories and returns names, coordinates, OSM object IDs and available address/website/opening-hours tags.
-- Serializes requests and spaces their starts by at least one second per process.
+- Runs at most two queries at a time and spaces their starts by at least one second per process.
 - Detects Overpass `remark` errors even when the HTTP response is successful.
 - Uses an explicit endpoint and descriptive application `User-Agent`; no public endpoint is selected automatically.
 

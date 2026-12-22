@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import sharp from 'sharp';
 import { createHandler } from '../app.ts';
+import { openTripCompletionStore } from './completion-store.ts';
 import { openJournalStore } from './journal-store.ts';
 import { openTripPhotoStore } from './photo-store.ts';
 import { createPhotoThumbnail } from './photo-thumbnail.ts';
@@ -57,4 +58,38 @@ test('downloads the journal as one page, leaving out home and every photo positi
 
   assert.equal((await fetch(url.replace(trip.id, 'missing'))).status, 404);
   assert.equal((await fetch(url, { method: 'POST' })).status, 405);
+});
+
+test('the page shows photos that fit no day, and a finished trip\'s real dates and distance', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-journal-export-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), journals = openJournalStore(path), photos = openTripPhotoStore(path), completions = openTripCompletionStore(path);
+  const parsed = parseTripCreate({ name: 'Coast', startDate: '2027-01-10', endDate: '2027-01-11', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 }, preferences: { timeZone: 'Australia/Melbourne' } });
+  if (!parsed.ok) throw new Error('Test trip input is invalid.');
+  const trip = trips.create(parsed.value);
+  for (const [dayNumber, date] of [[1, '2027-01-10'], [2, '2027-01-11']] as const) trips.createDay(trip.id, { dayNumber, date, startLocation: null, endLocation: null, notes: '' });
+  const jpeg = await sharp({ create: { width: 40, height: 30, channels: 3, background: 'orange' } }).jpeg().toBuffer();
+  const add = async (metadata: object) => photos.create({ tripId: trip.id, upload: validatePhotoUpload(jpeg, 'image/jpeg'), metadata, data: jpeg, thumbnail: await createPhotoThumbnail(jpeg), placementMethod: 'gps' } as Parameters<typeof photos.create>[0]);
+  await add({}); // no date
+  await add({ takenAt: '2020-05-01T12:00:00' }); // not one of the trip's days
+  await add({ takenAt: '2027-01-10T12:00:00' }); // day 1
+  await add({ takenAt: '2020-05-01T12:00:00', latitude: -37.8, longitude: 144.9 }); // at home
+  const server = createServer(createHandler({ tripStore: trips, journalStore: journals, photoStore: photos, completionStore: completions })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { completions.close(); photos.close(); journals.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const get = async (query = '') => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/trips/${trip.id}/journal/export.html${query}`)).text();
+  const count = (html: string) => html.split('data:image/webp').length - 1;
+
+  const planned = await get();
+  assert.equal(count(planned), 4, 'no photo is left out');
+  assert.equal(count(planned.slice(planned.indexOf('Other photos'))), 3);
+  assert.match(planned, /2027-01-10 – 2027-01-11/);
+  assert.equal(count(await get('?home=hide')), 3, 'a copy without home leaves out the loose photo taken there');
+
+  // Driven later than planned: 20:00 UTC on 1 March is already 2 March in Melbourne.
+  completions.complete(trip.id, { tripId: trip.id, completedAt: '2027-03-03T03:00:00Z', actualStartedAt: '2027-03-01T20:00:00Z', actualEndedAt: '2027-03-03T03:00:00Z', distanceMetres: 200_000, distanceSource: 'odometer', stops: [] });
+  const done = await get();
+  assert.match(done, /2027-03-02 – 2027-03-03 · 200 km driven, from odometer readings/);
+  assert.match(done, /Day 1<\/h2><p class="muted">2027-03-02</);
+  assert.match(done, /Day 2<\/h2><p class="muted">2027-03-03</);
+  assert.doesNotMatch(done, /muted">[^<]*2027-01-1/, 'the planned dates are gone');
 });

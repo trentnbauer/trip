@@ -847,7 +847,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         if (!Number.isInteger(leg.order) || leg.order !== index + 1) {
           throw new RangeError('Route leg order must be a contiguous sequence starting at one.');
         }
-        if ((!leg.fromStopId && !leg.toStopId)
+        // Only a day with no stops can have a leg that touches none: straight from its start to its end.
+        if ((!leg.fromStopId && !leg.toStopId && associatedStopIds.size)
           || (leg.fromStopId && !associatedStopIds.has(leg.fromStopId))
           || (leg.toStopId && !associatedStopIds.has(leg.toStopId))) {
           throw new RangeError('Route leg stop references must belong to the selected trip day.');

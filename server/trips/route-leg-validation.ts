@@ -67,8 +67,6 @@ export function parseRouteLegsReplace(input: unknown): ValidationResult<RouteLeg
       if (id !== undefined && (typeof id !== 'string' || !id.trim() || id.length > 500))
         issues.push({ path: `${path}.${key}`, message: 'Must be a non-empty stop ID of at most 500 characters.' });
     }
-    if (fromStopId === undefined && toStopId === undefined)
-      issues.push({ path, message: 'At least one route endpoint must reference a stop.' });
 
     const fromLocation = parseLocation(value.fromLocation, `${path}.fromLocation`, issues);
     const toLocation = parseLocation(value.toLocation, `${path}.toLocation`, issues);
@@ -91,7 +89,6 @@ export function parseRouteLegsReplace(input: unknown): ValidationResult<RouteLeg
       && provider && provider.length <= 100 && typeof value.calculatedAt === 'string' && !Number.isNaN(Date.parse(value.calculatedAt))
       && (fromStopId === undefined || typeof fromStopId === 'string' && fromStopId.trim().length > 0 && fromStopId.length <= 500)
       && (toStopId === undefined || typeof toStopId === 'string' && toStopId.trim().length > 0 && toStopId.length <= 500)
-      && (fromStopId !== undefined || toStopId !== undefined)
       && (value.geometry === undefined || typeof value.geometry === 'string' && value.geometry.length <= 200000) && tollOk) {
       legs.push({
         order: index + 1,

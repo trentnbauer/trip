@@ -3,7 +3,7 @@
 Trip has two kinds of Google Maps links:
 
 - **Individual stops:** **Open in Maps** in a stop's details opens the stop's saved position. **Navigate**, in Today's plan and driving mode, starts directions to the next stop.
-- **Day routes:** **Open route in Google Maps** on each day, and the trip's **↗ Export** button for every day at once, open driving directions through that day's stops.
+- **Day routes:** **Open route in Google Maps** on each day, and the trip's **↗ Google Maps** button for every day at once, open driving directions through that day's stops.
 
 The links use Google's public Maps URL format and do not require a Google Maps API key. They are navigation hand-offs only: Google Maps calculates its own route, which may differ from the route estimate shown in Trip.
 

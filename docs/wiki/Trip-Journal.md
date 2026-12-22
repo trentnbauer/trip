@@ -4,7 +4,9 @@
 
 ## The open trip
 
-Each day shows its driving, its stops and when you visited them, your photos, notes and costs.
+Each day shows its driving, its stops and when you visited them, your photos, notes and costs. Photos with no date, or from a date that isn't one of the trip's days, are under *Other photos*.
+
+Once a trip is done, its journal shows the dates it was really driven and the distance from the track or odometer. The route planned for each day stays, marked as planned.
 
 - **＋ Write a note** adds a note to a day, or to the trip as a whole under *Other notes*. A note can be up to 20,000 characters.
 - **＋ Add a cost** records fuel, food, accommodation, entry fees or anything else. Trip totals them by type. Amounts show your currency symbol from [Settings](Settings); nothing is converted.
@@ -41,7 +43,7 @@ These need a sign-in session, or an [API key](API) under `/api/v1`.
 | POST | `/api/trips/:id/journal` | Creates a note: `body` (required), `title` (up to 120 characters), `dayId`, `occurredAt`. |
 | PATCH, DELETE | `/api/trips/:id/journal/:entryId` | Changes or deletes a note. |
 | GET | `/api/trips/:id/journal/timeline` | A day-by-day view of notes, stops, photos and route totals. Notes and photos with no day are listed separately. |
-| GET | `/api/trips/:id/journal/export.html` | The downloaded copy. `?home=hide` leaves out the start and end. |
+| GET | `/api/trips/:id/journal/export.html` | The downloaded copy. `?home=hide` leaves out the start and end. `?tz=Australia/Melbourne` is the time zone for a finished trip's dates when the trip has none set. |
 | GET, POST | `/api/trips/:id/costs` | Lists or adds costs: `category` (`fuel`, `food`, `accommodation`, `entry` or `other`), `amount`, and optional `dayId`, `note` and `fillUp`. |
 | DELETE | `/api/trips/:id/costs/:costId` | Removes a cost. |
 
