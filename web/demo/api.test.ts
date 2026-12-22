@@ -34,7 +34,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
   '/route-legs': 'answered', '/route-legs/refresh': 'answered', '/visited': 'answered', '/lifecycle': 'answered', '/checklist': 'answered',
   '/revisions': 'answered', '/sharing': 'answered', '/share-link': 'switched off', '/fuel-estimate': 'answered', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered', '/api/providers/weather': 'answered',
   '/api/garage/units': 'switched off',
-  '/api/admin/settings': 'answered', '/api/admin/users': 'answered', '/api/admin/security/status': 'answered', '/api/admin/tunnel': 'answered', '/api/admin/env': 'answered', '/api/admin/garage/status': 'answered', '/api/admin/garage/test': 'switched off',
+  '/api/admin/settings': 'answered', '/api/admin/users': 'answered', '/api/admin/security/status': 'answered', '/api/admin/tunnel': 'answered', '/api/admin/env': 'answered', '/api/admin/sso': 'answered', '/api/auth/sso': 'switched off', '/api/auth/sso/callback': 'switched off', '/api/admin/garage/status': 'answered', '/api/admin/garage/test': 'switched off',
   '/photos': 'answered', '/photos/': 'answered', '/original': 'answered', '/track': 'switched off', '/journal': 'answered', '/journal/': 'switched off', '/costs': 'answered', '/costs/': 'switched off',
   '/exports/': 'switched off', '/duplicate': 'switched off', '/apply-suggestion': 'switched off', '/test': 'switched off',
   '/api/auth/': 'switched off', '/api/auth/password': 'switched off', '/api/auth/logout': 'switched off',
@@ -64,7 +64,7 @@ test('the demo answers every read the app makes when it opens a trip', async () 
     }
     for (const sub of ['/lifecycle', '/checklist', '/revisions', '/photos', '/journal', '/costs']) assert.equal((await call(base + sub)).status, 200, base + sub);
   }
-  for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env', '/api/admin/garage/status']) assert.equal((await call(path)).status, 200, path);
+  for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env', '/api/admin/sso', '/api/admin/garage/status']) assert.equal((await call(path)).status, 200, path);
 });
 
 test('stops, visits, routes, the checklist and finishing a trip change in memory', async () => {

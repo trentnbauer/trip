@@ -16,6 +16,7 @@
 - [Settings](Settings)
 - [Admin settings](Admin-settings)
 - [Self-hosting maps](Self-hosting-maps)
+- [Single sign-on](Single-sign-on)
 - [CrowdSec](CrowdSec)
 - [Fail2Ban](Fail2Ban)
 - [Environment variables](Environment-variables)

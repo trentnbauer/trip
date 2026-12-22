@@ -7,6 +7,7 @@ Admin settings requires an administrator session. Keep sign-in enabled when expo
 ## Sections
 
 - **People & roles:** view accounts, create member/admin accounts with one-time setup codes, change roles, regenerate a setup code (this signs the person out, ends their password and removes their API keys), and remove another account. The last administrator and your own account cannot be removed accidentally.
+- **Sign-in:** [single sign-on](Single-sign-on) with your identity provider, and its last sign-in and last problem.
 - **Maps & places:** the location search (Nominatim), places (Overpass) and routing (OSRM) servers, and the User-Agent that Nominatim and Overpass require.
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
 - **Security:** CrowdSec or Fail2Ban status, blocklists and the Turnstile fail-over.
@@ -48,6 +49,10 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 | **Cloudflare Turnstile** | In the Cloudflare dashboard, go to **Turnstile**, add a widget for Trip's hostname, and paste its **site key** here and its **secret key** in the card below. Sign-in then asks for the challenge when CrowdSec or Fail2Ban can't be reached, or always when neither is set up. *When Cloudflare can't be reached* chooses between letting sign-in through (the default) and blocking it. |
 | **Limits** | Requests one address may make a minute. Admins are never limited. `0` turns it off. |
 | **CrowdSec settings** | Shown when CrowdSec is on. *Trusted proxies* lists the exact addresses of proxies in front of Trip, such as your reverse proxy, separated by commas. *When CrowdSec can't be reached* chooses between letting visitors through (the default) and blocking them. See [CrowdSec](CrowdSec). |
+
+## Filling in Sign-in
+
+Optional: let people sign in with your identity provider. See [Single sign-on](Single-sign-on).
 
 ## Filling in Garage
 
