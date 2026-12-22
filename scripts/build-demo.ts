@@ -104,13 +104,14 @@ try {
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'demo'), { recursive: true });
-  for (const file of ['app.js', 'polyline.js', 'styles.css']) cpSync(join(root, 'web', file), join(out, file));
+  for (const file of ['app.js', 'polyline.js', 'styles.css', 'favicon.svg']) cpSync(join(root, 'web', file), join(out, file));
   cpSync(join(root, 'web/src/admin-panels.js'), join(out, 'admin-panels.js'));
   cpSync(join(root, 'web/src/admin-panels.css'), join(out, 'admin-panels.css'));
   cpSync(join(root, 'web/demo/api.js'), join(out, 'demo/api.js'));
   writeFileSync(join(out, 'demo/data.js'), `window.TRIP_DEMO_DATA=${JSON.stringify({ version, repo: 'https://github.com/trentnbauer/trip', fixtures })};\n`);
   const html = readFileSync(join(root, 'web/index.html'), 'utf8')
     .replace('href="/styles.css"', 'href="styles.css"')
+    .replace('href="/favicon.svg"', 'href="favicon.svg"')
     .replace('href="/admin-panels.css"', 'href="admin-panels.css"')
     .replace('src="/admin-panels.js"', 'src="admin-panels.js"')
     .replace('href="/" aria-label', 'href="./" aria-label')

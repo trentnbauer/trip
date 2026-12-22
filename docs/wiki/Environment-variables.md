@@ -14,6 +14,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `NOMINATIM_BASE_URL` | empty | Explicit Nominatim-compatible geocoding endpoint; empty disables geocoding. |
 | `OVERPASS_ENDPOINT` | empty | Explicit Overpass interpreter endpoint; empty disables place search. |
 | `OSRM_BASE_URL` | empty | Explicit OSRM-compatible routing endpoint; empty disables routing. |
+| `WEATHER_BASE_URL` | empty | Open-Meteo-compatible forecast endpoint, such as `https://api.open-meteo.com`; empty turns the forecast off. |
 | `AI_BASE_URL` | empty | OpenAI-compatible API base URL. Configure together with `AI_MODEL`. |
 | `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. |
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |

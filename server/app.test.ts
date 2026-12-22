@@ -35,6 +35,9 @@ test('serves browser assets with their content types', async () => {
   assert.equal(polyline.status, 200);
   assert.match(polyline.headers.get('content-type') || '', /javascript/);
   assert.match(await polyline.text(), /decodeTripPolyline/);
+  const icon = await fetch(origin + '/favicon.svg');
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
   const styles = await fetch(origin + '/styles.css');
   assert.equal(styles.status, 200);
   assert.match(styles.headers.get('content-type') || '', /text\/css/);
