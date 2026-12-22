@@ -103,6 +103,8 @@ export interface AiStopCandidate {
   /** ID of a provider-sourced place or an existing saved stop; AI must not invent place identifiers. */
   placeId: string;
   place: Place;
+  /** Where it was found, when the traveller named somewhere to go: around the start, around that place, or along one of two ways between them. */
+  area?: 'start' | 'destination' | 'way 1' | 'way 2';
   /** Route estimate from the preceding itinerary location, when available. */
   routeFromPrevious?: Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>;
 }
@@ -114,6 +116,8 @@ export interface AiItineraryRequest {
   requiredPlaceIds: string[];
   /** Existing saved stops that regeneration must retain at the same day and position. */
   lockedStops: Array<{ placeId: string; dayNumber: number; order: number }>;
+  /** Candidates for the places the traveller asked to go to by name. They are in requiredPlaceIds too. */
+  destinations?: string[];
   /** The one day being redone: its lockedStops keep their order, but stops may go before, between and after them. */
   flexibleDay?: number;
   /** How many days the trip has, for trips without dates. */
@@ -134,6 +138,10 @@ export interface TripBrief {
   start: string;
   /** The roads the user asked for: 'unsealed' for dirt, gravel or four-wheel driving, 'sealed' to stay on bitumen, else 'any'. */
   roads: 'any' | 'sealed' | 'unsealed';
+  /** Every place the user asks to go to by name, the destination first; at most 3. */
+  visit: string[];
+  /** The kinds of stop asked for, such as photography; empty when not said. */
+  kinds: StopCategory[];
 }
 
 export interface AiSuggestedDay {

@@ -246,10 +246,11 @@ const samePlace=(a,b)=>Boolean(a&&b)&&Math.abs(a.latitude-b.latitude)<1e-6&&Math
 function legSummary(leg){const text=fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds);return leg.provider==='straight-line'?tl('≈ {estimate} · straight line',{estimate:text}):text;}
 // Recalculates driving legs for a day and the ones it leads to: through any days with no stops, up to the next one with some. Never blocks the edit that caused it.
 async function refreshLegs(dayId){const i=Math.max(0,state.days.findIndex(d=>d.id===dayId)),next=state.days.findIndex((d,j)=>j>i&&state.stops.get(d.id)?.length);for(const day of state.days.slice(i,next<0?undefined:next+1)){try{const r=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/route-legs/refresh'+(prefs.avoidTolls?'':'?tolls=allow'),{method:'POST'});state.legs.set(day.id,r.routeLegs||[]);}catch{}}}
-// A last day with no stops still has the drive to the destination. New trips, and trips from before that was counted, get it when they're opened.
+// The last day ends with the drive to the destination, or home on a loop, even with no stops. New trips, and trips from before that was counted, get it when they're opened.
 async function addEndLeg(){
   const trip=state.trip,last=state.days[state.days.length-1];
-  if(!last||viewOnly()||state.lifecycle?.outcome||state.stops.get(last.id)?.length||state.legs.get(last.id)?.length||(!trip.endLocation&&!state.days.some(d=>state.stops.get(d.id)?.length)))return;
+  const at=last&&state.stops.get(last.id)?.slice(-1)[0]?.stop.location;
+  if(!last||viewOnly()||state.lifecycle?.outcome||samePlace(at,last.endLocation||trip.endLocation||trip.startLocation)||state.legs.get(last.id)?.some(l=>!l.toStopId)||(!trip.endLocation&&!state.days.some(d=>state.stops.get(d.id)?.length)))return;
   await refreshLegs(last.id);
   if(state.trip?.id===trip.id&&state.legs.get(last.id)?.length){renderSidebar();renderMap();}
 }
@@ -651,8 +652,8 @@ function renderMap(){
   }
   // Where the trip starts and ends, under the stops. A loop has one pin; a single day shows them only if it is the first or last.
   const {startLocation:from,endLocation:to}=state.trip||{},loop=!to||samePlace(from,to),shows=day=>state.filter==='all'||state.filter===day?.id;
-  const endPin=(location,mark,title)=>{const at=locationPoint(location);if(at)L.marker(at,{icon:L.divIcon({className:'',html:'<div class="map-pin end-pin">'+mark+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title,zIndexOffset:-1000}).bindTooltip(esc(title)).addTo(state.layers);};
-  if(shows(state.days[0])||(loop&&shows(state.days[state.days.length-1])))endPin(from,'▶',loop?tl('Start and end: {place}',{place:shortPlace(from)}):tl('Start: {place}',{place:shortPlace(from)}));
+  const endPin=(location,mark,title)=>{const at=locationPoint(location);if(at)L.marker(at,{icon:L.divIcon({className:'',html:'<div class="map-pin end-pin'+(mark.length>1?' loop-pin':'')+'">'+mark+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title,zIndexOffset:-1000}).bindTooltip(esc(title)).addTo(state.layers);};
+  if(shows(state.days[0])||(loop&&shows(state.days[state.days.length-1])))endPin(from,loop?'▶⚑':'▶',loop?tl('Start and end: {place}',{place:shortPlace(from)}):tl('Start: {place}',{place:shortPlace(from)}));
   if(!loop&&shows(state.days[state.days.length-1]))endPin(to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
 }
 function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){const z=Math.max(11,state.map.getZoom()),at=state.map.project(marker.getLatLng(),z).add([0,phone.matches?(drawerSheet.height('half')-SHEET_TOP)/2:0]);state.map.flyTo(state.map.unproject(at,z),z,{duration:.5});marker.openPopup();}}
@@ -1701,32 +1702,34 @@ function openAi(given=null){
   const planTrip='<form id="ai-trip-form" class="ai-controls">'+(kept?'<p id="ai-trip-given">'+esc(tl('Using what you filled in: {details}',{details:kept}))+'</p>':'')+'<label>'+esc(tl('Plan a whole trip'))+'<textarea id="ai-trip-prompt" rows="3" maxlength="500" required placeholder="'+esc(tl('Where to, for how long, and anything you want on the way'))+'"></textarea></label>'
     +chips(AI_TRIP_EXAMPLES,'ai-trip-prompt')+(given?.start?'':'<small class="muted">'+esc(prefs.home?tl('Starts from home ({place}) unless you say where.',{place:prefs.home.label}):tl('Say where it starts, or set your home in Settings.'))+'</small>')
     +'<button id="ai-trip-go" class="primary-button" type="submit">'+esc(tl('Plan the trip'))+'</button><p id="ai-trip-error" class="form-error" role="alert"></p></form>';
+  // One box: it plans a new trip, or changes the open one.
   if(!state.trip||given){showDrawer('AI ideas',planTrip);bindAiTrip(given||{});return;}
   showDrawer('AI ideas','<div class="ai-intro"><p>'+esc(tl('Ask for something on {trip}. The AI sees the trip, its days and stops, and real places nearby.',{trip:state.trip.name}))+'</p><p class="muted">'+esc(tl('Existing stops stay in their current day and order. You see a draft before anything changes.'))+'</p></div><form id="ai-suggest-form" class="ai-controls">'
-    +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Leave empty to fill the trip with good stops'))+'">'+esc(state.aiRequest?.tripId===state.trip.id?state.aiRequest.prompt:'')+'</textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
-    +(state.days.length?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')
+    +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Where to go and what to see on the way. Leave empty to fill the trip with good stops.'))+'">'+esc(state.aiRequest?.tripId===state.trip.id?state.aiRequest.prompt:'')+'</textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
+    +(state.days.some(d=>state.stops.get(d.id)?.length)?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')
     +'<details><summary>'+esc(tl('Times and durations'))+'</summary><label>'+esc(tl('Day start time'))+'<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label><label>'+esc(tl('Default visit duration (minutes)'))+'<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.visitMinutes)+'" required></label><label>'+esc(tl('Photography stop duration (minutes)'))+'<input id="ai-photo-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.photoMinutes)+'" required></label></details>'
-    +'<button id="ai-generate" class="primary-button" type="submit">'+esc(tl('Make a draft'))+'</button><p id="ai-error" class="form-error" role="alert"></p></form><hr class="ai-split">'+planTrip);
-  bindAiTrip();
+    +'<button id="ai-generate" class="primary-button" type="submit">'+esc(tl('Make a draft'))+'</button><p id="ai-error" class="form-error" role="alert"></p></form>');
+  bindAiExamples();
   $('ai-suggest-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const startTime=$('ai-start-time').value;
     const duration=Number($('ai-visit-duration').value),photoDuration=Number($('ai-photo-duration').value);
     if(!startTime||![duration,photoDuration].every(n=>Number.isInteger(n)&&n>=0&&n<=1440)){$('ai-error').textContent=tl('Enter a valid start time and visit duration.');return;}
     const button=$('ai-generate');button.disabled=true;button.textContent=tl('Thinking…');$('ai-error').textContent='';
-    try{renderAiDraft(await aiDraft(state.trip.id,$('ai-prompt').value.trim(),[],{startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration),...($('ai-redo-day')?.value?{redoDay:$('ai-redo-day').value}:{})}));}
+    try{renderAiDraft(await aiDraft(state.trip.id,$('ai-prompt').value.trim(),{startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration),...($('ai-redo-day')?.value?{redoDay:$('ai-redo-day').value}:{})}));}
     catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent=tl('Try again');}
   });
 }
 // The request is kept, so Regenerate can run it again and the form still has it.
-function aiDraft(tripId,prompt,near,params={}){
-  state.aiRequest={tripId,prompt,near,params};
+function aiDraft(tripId,prompt,params={}){
+  state.aiRequest={tripId,prompt,params};
   const query=new URLSearchParams({startTime:prefs.dayStart,visitDurationMinutes:String(prefs.visitMinutes),photographyVisitDurationMinutes:String(prefs.photoMinutes),...params});
-  return api('/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+query.toString(),json('POST',{...(prompt?{prompt}:{}),...(near.length?{near}:{})}));
+  return api('/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+query.toString(),json('POST',prompt?{prompt}:{}));
 }
+function bindAiExamples(){document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{const t=$(b.dataset.example);t.value=b.textContent;t.focus();}));}
 // given: details from the New trip dialog. They win over what the AI reads in the request.
 function bindAiTrip(given={}){
-  document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{const t=$(b.dataset.example);t.value=b.textContent;t.focus();}));
+  bindAiExamples();
   $('ai-trip-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const prompt=$('ai-trip-prompt').value.trim(),button=$('ai-trip-go'),error=$('ai-trip-error'),home=prefs.home;
@@ -1757,7 +1760,7 @@ function bindAiTrip(given={}){
       for(let n=1;n<=days;n++)await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:n,notes:'',...(n===turn?{endLocation:place}:{}),...(turn&&n===turn+1?{startLocation:place}:{})}));
       await loadTrips();await selectTrip(trip.id);
       step(tl('Planning the stops…'));
-      renderAiDraft(await aiDraft(trip.id,prompt,place?[{latitude:place.latitude,longitude:place.longitude}]:[]));
+      renderAiDraft(await aiDraft(trip.id,prompt));
     }catch(err){error.textContent=err.message;button.disabled=false;button.textContent=tl('Try again');}
   });
 }
@@ -1797,11 +1800,11 @@ function renderAiDraft(data){
     '<p class="ai-apply-note">'+esc(applyNote)+'</p>'+
     '<p id="ai-draft-error" class="form-error" role="alert"></p><div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">Regenerate</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
   $('ai-regenerate').addEventListener('click',async()=>{
-    const button=$('ai-regenerate'),apply=$('ai-apply'),{tripId,prompt,near,params}=request;
+    const button=$('ai-regenerate'),apply=$('ai-apply'),{tripId,prompt,params}=request;
     button.disabled=apply.disabled=true;button.textContent=tl('Thinking…');$('ai-draft-error').textContent='';
     // The person may have closed this draft or moved to another trip while waiting.
     const here=()=>button.isConnected&&!$('drawer').classList.contains('hidden')&&state.trip?.id===tripId;
-    try{const next=await aiDraft(tripId,prompt,near,params);if(here())renderAiDraft(next);}
+    try{const next=await aiDraft(tripId,prompt,params);if(here())renderAiDraft(next);}
     catch(error){if(!here())return;$('ai-draft-error').textContent=error.message;button.disabled=false;apply.disabled=!canApply;button.textContent=tl('Try again');}
   });
   $('ai-apply').addEventListener('click',()=>applyAiDraft().catch(error=>toast(error.message)));

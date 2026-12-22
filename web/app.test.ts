@@ -20,6 +20,36 @@ test('trip selector exposes a disabled-until-selected duplicate action', () => {
   assert.match(html, /title="Duplicate selected trip"/);
 });
 
+test('opening a trip adds the last drive when it is missing, and only then', async () => {
+  const home = { latitude: -37.5, longitude: 143.8 }, falls = { latitude: -37.6, longitude: 144 };
+  const run = async (trip: object, stops: object[], legs: object[]) => {
+    const refreshed: string[] = [], state = { trip: { id: 't', startLocation: home, ...trip }, days: [{ id: 'd' }], stops: new Map([['d', stops.map(location => ({ stop: { location } }))]]), legs: new Map([['d', legs]]) };
+    const { addEndLeg } = await inApp('// The last day ends with the drive', 'function googleMapsStopUrl(', ['addEndLeg'], {
+      state, viewOnly: () => false, samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, refreshLegs: (id: string) => { refreshed.push(id); }, renderSidebar() {}, renderMap() {},
+    });
+    await addEndLeg(); return refreshed.length;
+  };
+  assert.equal(await run({}, [falls], [{ toStopId: 's' }]), 1, 'a loop saved without its drive home gets it');
+  assert.equal(await run({}, [falls], [{ toStopId: 's' }, {}]), 0, 'it is there already');
+  assert.equal(await run({}, [falls, home], [{ toStopId: 's' }]), 0, 'the last stop is home');
+  assert.equal(await run({}, [], []), 0, 'a new loop has nowhere to drive home from');
+  assert.equal(await run({ endLocation: falls }, [], []), 1, 'an empty day still drives to the destination');
+});
+
+test('AI ideas shows one text field, for the open trip or for a new one', async () => {
+  const shown: string[] = [];
+  const el = { addEventListener() {} };
+  const run = async (trip: unknown, given?: unknown) => {
+    const { openAi } = await inApp('// given: what the New trip dialog had filled in', '// The request is kept, so Regenerate', ['openAi'], {
+      state: { trip, days: [], stops: new Map() }, prefs: { home: null, dayStart: '09:00', visitMinutes: 45, photoMinutes: 60 }, AI_EXAMPLES: [], AI_TRIP_EXAMPLES: [],
+      $: () => el, tl: (text: string) => text, esc: (text: string) => text, chips: () => '', bindAiTrip() {}, bindAiExamples() {}, showDrawer: (_: string, body: string) => { shown.push(body); },
+    });
+    openAi(given);
+  };
+  await run({ id: 't', name: 'Bendigo Day Trip' }); await run(null); await run({ id: 't', name: 'Open' }, { name: 'New' });
+  assert.deepEqual(shown.map(body => [...body.matchAll(/<textarea id="([^"]+)"/g)].map(m => m[1])), [['ai-prompt'], ['ai-trip-prompt'], ['ai-trip-prompt']]);
+});
+
 test('AI itinerary controls call the draft and apply endpoints', () => {
   assert.match(source, /\/suggest-itinerary/);
   assert.match(source, /\/apply-suggestion/);
@@ -901,7 +931,7 @@ test('planning a new trip with AI keeps what the New trip dialog had filled in',
     };
     const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', 'function renderAiDraft(', ['bindAiTrip'], {
       $, api, json: (method: string, body: unknown) => ({ method, body }), document: { querySelectorAll: () => [] }, prefs: { home, vehicles: [] }, tl: (text: string) => text,
-      newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, aiDraft() {}, renderAiDraft() {}, encodeURIComponent,
+      newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, bindAiExamples() {}, aiDraft() {}, renderAiDraft() {}, encodeURIComponent,
       samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, daySpan: (a: string, b: string) => a && b ? (Date.parse(b) - Date.parse(a)) / 864e5 + 1 : 0,
     });
     bindAiTrip(given);
