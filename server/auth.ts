@@ -208,7 +208,7 @@ export class Auth {
     }
     if (this.disabled) throw new HttpError(400, tx('Sign-in is turned off on this server (AUTH_DISABLE).'));
     const body = await readBody(req);
-    const name = field(body, 'name', 60), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
+    const name = field(body, 'name', 254), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
     if (this.turnstile?.siteKey && this.turnstile.secret && await this.turnstile.required()) {
       const error = await (this.turnstile.verify || verifyTurnstile)(fetch, this.turnstile.secret, address, body.turnstileToken);
       if (error === TURNSTILE_UNAVAILABLE && !this.turnstile.blockWhenUnavailable) console.warn('Trip: Cloudflare Turnstile could not be reached; letting sign-in through (TURNSTILE_FAILURE_ACTION=pass).');
@@ -221,7 +221,8 @@ export class Auth {
 
     if (path === '/api/auth/setup') {
       if (!this.needsFirstAdmin) throw new HttpError(409, tx('This server already has an admin. Sign in instead.'));
-      const user = this.store.createUser({ name, ...profile(body), role: 'admin', passwordHash: hashSecret(password(body)) });
+      const account = withEmail({ ...body, email: name });
+      const user = this.store.createUser({ name: account.email, ...account, role: 'admin', passwordHash: hashSecret(password(body)) });
       this.needsFirstAdmin = false;
       console.log(`${user.name} created the admin account.`);
       this.startSession(req, res, user);
@@ -232,7 +233,7 @@ export class Auth {
     if (path === '/api/auth/login') {
       const secret = field(body, 'password', 200);
       const found = this.store.getUserSecrets(name);
-      if (!found || !verifySecret(secret, found.passwordHash)) { this.fail(keys); this.onFailure?.(address); throw new HttpError(401, tx('That name and password don’t match.')); }
+      if (!found || !verifySecret(secret, found.passwordHash)) { this.fail(keys); this.onFailure?.(address); throw new HttpError(401, tx('That email address and password don’t match.')); }
       this.startSession(req, res, found);
       this.onAuthenticated?.(found, address, 'sign_in');
       send(res, 200, { user: this.store.getUser(found.id) });
@@ -275,7 +276,8 @@ export class Auth {
       if (!ROLES.has(role as UserRole)) throw new HttpError(400, tx('Choose admin or member.'));
       const { code, ...hashes } = setup();
       let user: AppUser;
-      try { user = this.store.createUser({ name: field(body, 'name', 60), ...profile(body), role: role as UserRole, ...hashes }); }
+      const account = withEmail({ ...body, email: body.email ?? body.name });
+      try { user = this.store.createUser({ name: account.email, ...account, role: role as UserRole, ...hashes }); }
       catch (error) { if (error instanceof RangeError) throw new HttpError(409, /email/.test(error.message) ? tx('Someone else already has this email.') : tx('A person with this name already exists.')); throw error; }
       if (user.email) this.onEmailChange?.(user.email, '');
       send(res, 201, { user, setupCode: code });
@@ -324,6 +326,13 @@ function saveProfileFor(store: UserStore, onEmailChange: AuthOptions['onEmailCha
   catch (error) { if (error instanceof RangeError) throw new HttpError(409, tx('Someone else already has this email.')); throw error; }
   if (patch.email !== undefined && (patch.email || '') !== (user.email || '')) onEmailChange?.(patch.email || '', user.email || '');
   return updated;
+}
+
+/** New accounts sign in with their email address, so it is required. */
+function withEmail(body: Record<string, unknown>): { email: string; displayName?: string | null } {
+  const { email, displayName } = profile(body);
+  if (!email) throw new HttpError(400, tx('Enter a valid email address.'));
+  return { email, displayName };
 }
 
 /** Optional email and display name: missing leaves them, blank or null clears them. */

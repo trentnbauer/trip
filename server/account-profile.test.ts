@@ -31,13 +31,13 @@ async function setup() {
 test('accounts keep an email and a display name; admin email changes are passed on for Cloudflare Access', async () => {
   const { call, changes, done } = await setup();
   try {
-    const admin = await call('/api/auth/setup', 'POST', { name: 'ada', displayName: 'Ada L', email: 'Ada@Example.com', newPassword: pw('a') });
+    const admin = await call('/api/auth/setup', 'POST', { name: 'ada@example.com', displayName: 'Ada L', email: 'Ada@Example.com', newPassword: pw('a') });
     assert.equal(admin.status, 201);
     assert.deepEqual([admin.body.user.displayName, admin.body.user.email], ['Ada L', 'ada@example.com']);
     const c = admin.cookie!;
-    const bob = (await call('/api/admin/users', 'POST', { name: 'bob', email: 'bob@example.com', displayName: 'Bob' }, c)).body.user;
+    const bob = (await call('/api/admin/users', 'POST', { name: 'bob@example.com', email: 'bob@example.com', displayName: 'Bob' }, c)).body.user;
     assert.deepEqual(changes.pop(), ['bob@example.com', '']);
-    assert.equal((await call('/api/admin/users', 'POST', { name: 'bobby', email: 'BOB@example.com' }, c)).status, 409, 'one email per person');
+    assert.equal((await call('/api/admin/users', 'POST', { name: 'bobby@example.com', email: 'BOB@example.com' }, c)).status, 409, 'one email per person');
     assert.equal((await call('/api/admin/users', 'POST', { name: 'eve', email: 'not an email' }, c)).status, 400);
     await call('/api/admin/users/' + bob.id, 'PATCH', { email: 'robert@example.com' }, c);
     assert.deepEqual(changes.pop(), ['robert@example.com', 'bob@example.com']);
@@ -52,9 +52,9 @@ test('accounts keep an email and a display name; admin email changes are passed 
 test('members set their own display name but not their email', async () => {
   const { call, done } = await setup();
   try {
-    const c = (await call('/api/auth/setup', 'POST', { name: 'ada', newPassword: pw('a') })).cookie!;
-    const { setupCode } = (await call('/api/admin/users', 'POST', { name: 'mia' }, c)).body;
-    const m = (await call('/api/auth/claim', 'POST', { name: 'mia', setupCode, newPassword: pw('m') })).cookie!;
+    const c = (await call('/api/auth/setup', 'POST', { name: 'ada@example.com', newPassword: pw('a') })).cookie!;
+    const { setupCode } = (await call('/api/admin/users', 'POST', { name: 'mia@example.com' }, c)).body;
+    const m = (await call('/api/auth/claim', 'POST', { name: 'mia@example.com', setupCode, newPassword: pw('m') })).cookie!;
     assert.equal((await call('/api/me/profile', 'PATCH', { displayName: 'Mia R' }, m)).body.user.displayName, 'Mia R');
     assert.equal((await call('/api/me/profile', 'PATCH', { email: 'outsider@example.com' }, m)).status, 403, 'an email can let someone through Cloudflare Access');
     assert.equal((await call('/api/me/profile', 'PATCH', { role: 'admin' }, m)).status, 400);

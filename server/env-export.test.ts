@@ -36,7 +36,7 @@ async function setup(env: Record<string, string> = {}, authOptions: { disabled?:
     return { status: res.status, headers: res.headers, cookie: res.headers.get('set-cookie')?.split(';')[0], body: res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text };
   };
   const quiet = async <T>(fn: () => Promise<T>) => { const l = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = l; } };
-  const admin = async () => (await quiet(() => call('/api/auth/setup', { body: { name: 'Ada', newPassword: pw('a') } }))).cookie!;
+  const admin = async () => (await quiet(() => call('/api/auth/setup', { body: { name: 'ada@example.com', newPassword: pw('a') } }))).cookie!;
   // Moves every session's sign-in time back, as if the admin signed in a while ago.
   const age = (minutes: number) => {
     const db = new DatabaseSync(file);
@@ -78,8 +78,8 @@ test('only admins see it: members and signed-out visitors are refused', async ()
   const { call, quiet, admin, done } = await setup();
   try {
     const adminCookie = await admin();
-    const added = await quiet(() => call('/api/admin/users', { body: { name: 'Bob', role: 'member' }, cookie: adminCookie }));
-    const claimed = await quiet(() => call('/api/auth/claim', { body: { name: 'Bob', setupCode: added.body.setupCode, newPassword: pw('b') } }));
+    const added = await quiet(() => call('/api/admin/users', { body: { name: 'bob@example.com', role: 'member' }, cookie: adminCookie }));
+    const claimed = await quiet(() => call('/api/auth/claim', { body: { name: 'bob@example.com', setupCode: added.body.setupCode, newPassword: pw('b') } }));
     for (const path of ['/api/admin/env', '/api/admin/env/download']) {
       assert.equal((await call(path, { cookie: claimed.cookie })).status, 403, `member: ${path}`);
       assert.equal((await call(path)).status, 401, `signed out: ${path}`);

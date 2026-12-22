@@ -1244,7 +1244,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return row ? fromUserRow(row) : undefined;
     },
     getUserSecrets(name) {
-      const row = db.prepare('SELECT * FROM users WHERE name = ? COLLATE NOCASE').get(name) as UserRow | undefined;
+      const row = db.prepare('SELECT * FROM users WHERE name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE').get(name, name.toLowerCase()) as UserRow | undefined;
       return row ? { ...fromUserRow(row), ...(row.password_hash ? { passwordHash: row.password_hash } : {}), ...(row.setup_hash ? { setupHash: row.setup_hash } : {}), ...(row.setup_expires_at ? { setupExpiresAt: row.setup_expires_at } : {}) } : undefined;
     },
     createUser(input) {
