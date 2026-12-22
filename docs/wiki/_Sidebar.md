@@ -14,6 +14,7 @@
 - [Progress API](Progress-API)
 - [Settings](Settings)
 - [Admin settings](Admin-settings)
+- [Self-hosting maps](Self-hosting-maps)
 - [CrowdSec](CrowdSec)
 - [Fail2Ban](Fail2Ban)
 - [Environment variables](Environment-variables)
