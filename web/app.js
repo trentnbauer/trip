@@ -799,6 +799,8 @@ function renderSettings(){
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))
       +row('Driving mode','Auto turns dark from sunset to sunrise where you are, and in tunnels on phones with a light sensor.',seg('driveLight',[['auto','Auto'],['light','Light'],['dark','Dark']],prefs.driveLight||'auto'))+'</section>'
     +'</div><div class="set-col">'
+    +'<section class="set-card"><h3>'+esc(tl('Home'))+'</h3><p class="hint">'+esc(tl('New trips start here. On this device only.'))+'</p>'+placePickerHtml('home','Where you live',false)
+      +'<div class="person-actions"><button type="button" class="pill-button" id="home-save">'+esc(tl('Save home'))+'</button></div><p class="form-error" id="home-error" role="alert"></p></section>'
     +'<section class="set-card"><h3>'+esc(tl('Planning defaults'))+'</h3><p class="hint">'+esc(tl('Used for new trips and when AI ideas schedule a day.'))+'</p><div class="set-grid">'+field('dayStart','Day starts','time','required')+field('maxDrivingHours','Max driving per day (hours)','number','required min="0.5" max="24" step="0.5"')+field('visitMinutes','Default visit (minutes)','number','required min="0" max="1440" step="5"')+field('photoMinutes','Photography stop (minutes)','number','required min="0" max="1440" step="5"')+'</div>'+toggle('sealed','Prefer sealed roads','New trips prefer sealed roads')+toggle('avoidTolls','Avoid tolls','Routes and Google Maps links skip toll roads where the routing server can')+'</section>'
     +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
     +(me.user&&!me.authDisabled?'<section class="set-card" id="api-keys-card"><h3>'+esc(tl('API keys'))+'</h3><p class="hint">'+esc(tl('For scripts and other apps, such as Home Assistant or a phone shortcut. A key acts as you on your trips through /api/v1; one that can only read can\'t change anything. Each key is shown once.'))+'</p><div id="api-keys-list"></div><div class="person-actions"><button type="button" class="pill-button" id="api-key-add">'+esc(tl('＋ Make a key'))+'</button></div></section>':'')
@@ -807,6 +809,8 @@ function renderSettings(){
     +'</div>';
   const body=$('settings-body');
   bindAccountCard();
+  const getHome=bindPlacePicker('home',prefs.home||null);
+  $('home-save').addEventListener('click',()=>{const home=getHome();if(home===undefined){$('home-error').textContent=tl('Choose your home from the search results, or clear it.');return;}savePref('home',home);toast(home?tl('Home saved'):tl('Home cleared'));renderSettings();});
   body.querySelectorAll('[data-seg]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.seg==='theme')setTheme(b.dataset.value);else savePref(b.dataset.seg,b.dataset.value);renderSettings();}));
   body.querySelectorAll('[data-toggle]').forEach(b=>b.addEventListener('click',()=>{savePref(b.dataset.toggle,!prefs[b.dataset.toggle]);renderSettings();}));
   body.querySelectorAll('[data-accent]').forEach(b=>b.addEventListener('click',()=>{savePref('accent',b.dataset.accent);renderSettings();}));
@@ -1126,21 +1130,18 @@ function bindPlacePicker(key,initial=null){
     return query.value.trim()?undefined:null;
   };
 }
-const addDays=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
 function openNewTrip(){
-  const html=fields([{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend',full:true},{name:'startDate',label:'Start date',type:'date'},{name:'endDate',label:'End date',type:'date'}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
+  const html=fields([{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend',full:true}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
   openEditor('New trip',[],async v=>{
     const startLocation=getStart(),endLocation=getEnd();
     if(!startLocation)throw new Error(tl('Choose the starting place from the search results, or enter its coordinates.'));
     if(endLocation===undefined)throw new Error(tl('Choose the destination from the search results, or clear it.'));
-    if(v.startDate&&v.endDate&&v.endDate<v.startDate)throw new Error(tl('The end date is before the start date.'));
-    const dates=v.startDate&&v.endDate?Array.from({length:Math.round((Date.parse(v.endDate)-Date.parse(v.startDate))/864e5)+1},(_,i)=>addDays(v.startDate,i)):[v.startDate||undefined];
-    if(dates.length>60)throw new Error(tl('Plan up to 60 days at a time.'));
-    const {trip}=await api('/api/trips',json('POST',{name:v.name,...(v.startDate?{startDate:v.startDate}:{}),...(v.endDate?{endDate:v.endDate}:{}),startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
-    for(const [i,date] of dates.entries())await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:i+1,...(date?{date}:{}),notes:''}));
+    // No dates here: a new trip starts with one undated day; dates are added by editing the trip.
+    const {trip}=await api('/api/trips',json('POST',{name:v.name,startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
+    await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));
     state.trip=trip;await loadTrips();toast('Trip created');
   },html);
-  const getStart=bindPlacePicker('start'),getEnd=bindPlacePicker('end');
+  const getStart=bindPlacePicker('start',prefs.home||null),getEnd=bindPlacePicker('end');
   $('f-name').focus();
 }
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
