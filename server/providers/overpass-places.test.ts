@@ -194,3 +194,21 @@ test('lists fuel stations along a path, nodes and mapped areas alike', async () 
   await provider.fuelStations([[-37.5, 144.1], [-38, 144.9]], 'charging');
   assert.match(query, /nwr\["amenity"="charging_station"\]\(around:3000,/);
 });
+
+test('runs at most two queries at a time, and takes a query the server gave up on as a failure, not as no results', async () => {
+  let running = 0, most = 0, now = 0;
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    now: () => now, sleep: async ms => { now += ms; },
+    request: { maxRetries: 0, fetchImpl: async () => {
+      most = Math.max(most, ++running);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      running--;
+      return new Response(JSON.stringify({ elements: [], remark: 'runtime error: Query timed out' }));
+    } },
+  });
+  const path: Array<[number, number]> = [[-37, 144], [-38, 145]];
+  const results = await Promise.allSettled([1, 2, 3].flatMap(() => [provider.fuelStations(path), provider.unsealedRoads(path)]));
+  assert.equal(most, 2);
+  assert.ok(results.every(r => r.status === 'rejected' && /Query timed out/.test(String(r.reason))), 'an empty answer would warn of a stretch with no fuel');
+});

@@ -4,6 +4,7 @@ import { tl } from '../../lib/i18n.ts';
 import type { Place, Stop, StopCategory, Trip } from './model.ts';
 import type { ApplyItineraryDayInput, TripStore } from './store.ts';
 import { isProviderResponse, type AiItineraryRequest, type AiItinerarySuggestion, type AiStopCandidate, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider } from '../providers/contracts.ts';
+import { logProviderFailure } from '../providers/api.ts';
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
 import { verifySuggestionRoutes, type SuggestionRouteVerification } from './route-verification.ts';
 import { buildSuggestionSchedules, type SuggestionSchedules } from './suggestion-schedule.ts';
@@ -143,13 +144,16 @@ async function readPrompt(req: IncomingMessage, required: boolean): Promise<{ pr
 }
 async function handleTripBrief(req: IncomingMessage, res: ServerResponse, providers: ItinerarySuggestionProviders): Promise<void> {
   if (req.method !== 'POST') { sendJson(res, 405, { error: tl('Method not allowed') }); return; }
-  if (!providers.itinerary?.brief) { sendJson(res, 503, { error: tl('AI itinerary providers are not configured on this server.') }); return; }
+  if (!providers.itinerary?.brief) { sendJson(res, 503, { error: tl('AI ideas aren’t set up on this server. An admin can add an AI service in Admin settings.'), notConfigured: true }); return; }
   try {
     const { prompt } = await readPrompt(req, true);
     sendJson(res, 200, { brief: await providers.itinerary.brief(prompt) });
   } catch (error) {
     if (error instanceof RequestError) sendJson(res, error.status, { error: error.message });
-    else sendJson(res, 502, { error: tl('The AI service didn’t answer with a usable trip. Try saying where to go and for how many days.') });
+    else {
+      logProviderFailure('AI trip brief', error);
+      sendJson(res, 503, { error: tl('The AI service didn’t answer with a usable trip. Try saying where to go and for how many days.') });
+    }
   }
 }
 
@@ -330,10 +334,11 @@ export async function handleItinerarySuggestionApi(
     return true;
   }
   if (!providers.places || !providers.itinerary) {
-    sendJson(res, 503, { error: tl('AI itinerary providers are not configured on this server.') });
+    sendJson(res, 503, { error: providers.itinerary ? tl('Places provider is not configured on this server.') : tl('AI ideas aren’t set up on this server. An admin can add an AI service in Admin settings.'), notConfigured: true });
     return true;
   }
 
+  let asking: 'places' | 'AI' = 'places';
   try {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const radiusMetres = parseIntegerParameter(url, 'radiusMetres', 20_000, 100, 20_000);
@@ -433,11 +438,11 @@ export async function handleItinerarySuggestionApi(
     }
 
     if (candidates.size === 0) {
-      sendJson(res, 422, { error: tl('Validation failed'), warnings: [tl('No eligible place candidates were found for this trip.')] });
+      sendJson(res, 422, { error: tl('No eligible place candidates were found for this trip.'), warnings: [tl('No eligible place candidates were found for this trip.')] });
       return true;
     }
     if (candidates.size > 100 || lockedStops.length > 100) {
-      sendJson(res, 422, { error: tl('Validation failed'), warnings: [tl('The existing itinerary contains too many stops to generate safely in one request.')] });
+      sendJson(res, 422, { error: tl('The existing itinerary contains too many stops to generate safely in one request.'), warnings: [tl('The existing itinerary contains too many stops to generate safely in one request.')] });
       return true;
     }
 
@@ -456,6 +461,7 @@ export async function handleItinerarySuggestionApi(
       ...(!trip.startDate && days.length ? { dayCount: days.length } : {}),
       ...(prompt ? { request: prompt } : {}),
     };
+    asking = 'AI';
     const response = await providers.itinerary.suggest(input);
     if (!isProviderResponse(response)) throw new Error('AI provider returned an invalid response envelope.');
     // Redoing a day: every other day stays exactly as saved, whatever the model returned for it.
@@ -532,9 +538,10 @@ export async function handleItinerarySuggestionApi(
     return true;
   } catch (error) {
     if (error instanceof RequestError) {
-      sendJson(res, error.status, { error: tl('Validation failed') });
+      sendJson(res, error.status, { error: error.message });
     } else {
-      sendJson(res, 502, { error: tl('Internal server error') });
+      logProviderFailure('AI ideas, ' + asking, error);
+      sendJson(res, 503, { error: asking === 'places' ? tl('The places service isn’t answering right now. Try again in a minute.') : tl('The AI service didn’t answer with a usable plan. Try again in a minute.') });
     }
     return true;
   }

@@ -30,6 +30,9 @@
       from = stop.location;
       return leg;
     });
+    // The last day goes on to the destination, or home on a loop, even with no stops of its own.
+    const end = index === days.length - 1 ? trip(t).endLocation || trip(t).startLocation : null, metres = end ? distance(from, end) : 0;
+    if (metres > 0) legs.push({ id: id(), tripDayId: d, order: legs.length + 1, ...(legs.length ? { fromStopId: legs.at(-1).toStopId } : {}), fromLocation: from, toLocation: end, distanceMetres: metres, durationSeconds: Math.round(metres / (60000 / 3600)), provider: 'straight-line', calculatedAt: now() });
     fx[dayPath(t, d) + '/route-legs'] = { routeLegs: legs };
     return legs;
   }

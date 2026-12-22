@@ -7,8 +7,8 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   event.respondWith(fetch(request).catch(async (error) => {
-    const cache = await caches.open(CACHE);
-    const hit = await cache.match(request, { ignoreSearch: request.mode === 'navigate', ignoreVary: true });
+    const cache = await caches.open(CACHE), url = new URL(request.url); // the page asks for /app.js?v=…, kept as /app.js
+    const hit = await cache.match(request, { ignoreSearch: request.mode === 'navigate' || (url.origin === self.location.origin && !url.pathname.startsWith('/api/')), ignoreVary: true });
     if (hit) return hit;
     throw error;
   }));

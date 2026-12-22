@@ -91,6 +91,10 @@ const inlineScriptHashes = (() => {
     return [...html.matchAll(/<script>([\s\S]*?)<\/script\s*>/gi)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
   } catch { return ''; }
 })();
+/** Gives each local script and stylesheet in index.html an address that changes with its contents, so a copy cached under last version's address is never run with this page. */
+const versionAssets = (html: string, assets: Record<string, { file: string }>): string =>
+  html.replace(/(src|href)="(\/[\w-]+\.(?:js|css))"/g, (whole, attribute: string, path: string) => assets[path]
+    ? `${attribute}="${path}?v=${createHash('sha256').update(readFileSync(new URL(assets[path].file, import.meta.url))).digest('hex').slice(0, 12)}"` : whole);
 /** Sent with every answer; a handler's own headers (a stricter CSP on shared pages and photos) replace these. */
 export const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
@@ -183,8 +187,9 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     };
     const asset = assets[path];
     if (asset) {
-      const content = readFileSync(new URL(asset.file, import.meta.url));
-      // no-cache: the browser asks every time, so a page never runs last version's scripts after an update.
+      const file = readFileSync(new URL(asset.file, import.meta.url));
+      const content = asset.type.startsWith('text/html') ? Buffer.from(versionAssets(file.toString('utf8'), assets)) : file;
+      // no-cache: the browser asks every time. A proxy can replace it (Cloudflare does, with 4 hours), so the page also asks for its scripts by content hash.
       res.writeHead(200, { 'content-type': asset.type, 'cache-control': 'no-cache', 'content-length': content.byteLength });
       res.end(req.method === 'HEAD' ? undefined : content);
       return;
@@ -232,7 +237,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTripProgressApi(req, res, tripStore)) return;
   if (await handleTripChecklistApi(req, res, tripStore)) return;
   if (await handleTripCostApi(req, res, options.costStore, tripStore)) return;
-  if (handleJournalExport(req, res, options.journalStore, options.photoStore, tripStore)) return;
+  if (handleJournalExport(req, res, options.journalStore, options.photoStore, tripStore, options.completionStore)) return;
   if (await handleTripJournalTimelineApi(req, res, options.journalStore, options.photoStore, tripStore)) return;
   if (await handleTripJournalApi(req, res, options.journalStore, tripStore)) return;
   if (await handleTripCompletionApi(req, res, options.completionStore, tripStore, options.trackStore)) return;
