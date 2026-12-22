@@ -992,7 +992,10 @@ function renderAdmin(){
       +input(s.AI_BASE_URL,'Server address',preset.base)+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model',preset.model)+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as',preset.name)+'</div></div>');
     html+=keyCard(s.AI_API_KEY,'Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.'); // i18n: labels
   }
-  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:k==='security'?adminState.security?.provider!=='off':k==='env'?!!adminState.env?.enabled:k==='garage'?!!adminState.garage?.enabled:!!adminState.tunnel?.enabled);return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(on?'dot-on':'dot-off')+'" aria-label="'+esc(on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
+  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:k==='security'?adminState.security?.provider!=='off':k==='env'?!!adminState.env?.enabled:k==='garage'?!!adminState.garage?.enabled:!!adminState.tunnel?.enabled);
+    // A tunnel switched on but not connected is broken, not on.
+    const broken=k==='tunnel'&&on&&(adminState.tunnel.status!=='connected'||!!adminState.tunnel.setupError);
+    return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(broken?'dot-warn':on?'dot-on':'dot-off')+'" aria-label="'+esc(broken?tl('Not working'):on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
   $('admin-body').innerHTML=html;
   $('admin-nav').querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>{adminState.section=b.dataset.section;adminState.newCode=null;renderAdmin();}));
   $('admin-body').querySelectorAll('[data-admin]').forEach(i=>i.addEventListener('change',()=>saveAdmin({[i.dataset.admin]:i.value.trim()||null},$('admin-body').querySelector('[data-error="'+i.dataset.admin+'"]'))));
