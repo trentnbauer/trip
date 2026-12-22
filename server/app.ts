@@ -215,7 +215,9 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (path === '/api/releases' && req.method === 'GET') {
     // Behind sign-in (auth.handle above); without a releases source the version alone is still shown.
     const info = options.releases ? await options.releases(version) : { current: version, releases: [], all: [], source: 'none' };
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(info));
+    // Which optional parts work here, so the page can leave out buttons that would only lead to an error. AI ideas pick from real places.
+    const features = { ai: !!options.providers?.itinerary && !!options.providers.places, garage: !!options.garageAdmin?.status().enabled };
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ ...info, features }));
     return;
   }
   if (await handleGarageAdminApi(req, res, options.garageAdmin)) return;

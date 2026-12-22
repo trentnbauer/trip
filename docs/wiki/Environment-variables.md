@@ -25,6 +25,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. |
 | `GARAGE_BASE_URL` | empty | Your [Garage](Garage) address, such as `https://garage.example.com`. |
 | `GARAGE_API_KEY` | empty | An API key made in Garage. Keep it in `.env`; never commit or log it. |
+| `BACKUP_DISABLE` | `false` | `true` turns scheduled backups off, including the one made when Trip starts. Backups you have are kept, and an admin can still make one. |
 | `BACKUP_INTERVAL_HOURS` | `24` | Hours between backups (1 to 8760). See [Database backup](Database-Backup). |
 | `BACKUP_RETENTION_DAYS` | `30` | Days to keep backups (1 to 3650). |
 | `BACKUP_RUN_ON_START` | `true` | Make a backup each time Trip starts. |

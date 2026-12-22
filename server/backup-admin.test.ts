@@ -24,8 +24,13 @@ test('reports backups and creates a manual backup', t => {
   assert.match(created.createdBackup, /^trip-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite$/);
   assert.equal(created.latestBackup?.name, created.createdBackup);
   assert.ok((created.latestBackup?.sizeBytes ?? 0) > 0);
-  assert.ok(created.nextRunAt);
   assert.equal(service.status().backups.length, 1);
+
+  let on = true;
+  const scheduled = createBackupAdminService({ databasePath, backupDirectory, intervalHours: 24, retentionDays: 30, enabled: () => on, nextRunAt: Date.parse('2027-01-01T00:00:00Z') });
+  assert.deepEqual([scheduled.status().enabled, scheduled.status().nextRunAt], [true, '2027-01-01T00:00:00.000Z']);
+  on = false;
+  assert.deepEqual([scheduled.status().enabled, scheduled.status().nextRunAt], [false, null]);
 });
 
 test('backup admin routes require a signed-in administrator', async t => {

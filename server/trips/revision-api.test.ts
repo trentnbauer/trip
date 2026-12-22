@@ -93,3 +93,21 @@ test('returns not found for missing trips and revisions and restricts methods', 
   assert.equal(method.status, 405);
   assert.equal(method.headers.get('allow'), 'GET, POST');
 });
+
+test('restores a revision over HTTP and saves the trip as it was first', async t => {
+  const { base, tripId } = await startApi(t);
+  const collection = `${base}/api/trips/${tripId}/revisions`;
+  const { revision } = await (await fetch(collection, json({}))).json() as { revision: { id: string; revisionNumber: number } };
+  assert.equal((await fetch(`${base}/api/trips/${tripId}`, json({ name: 'Renamed' }, 'PATCH'))).status, 200);
+
+  const restored = await fetch(`${collection}/${revision.id}/restore`, { method: 'POST' });
+  assert.equal(restored.status, 200);
+  assert.equal((await restored.json() as { trip: { name: string } }).trip.name, 'Example weekend');
+  const { revisions } = await (await fetch(collection)).json() as { revisions: Array<{ id: string; reason?: string }> };
+  assert.equal(revisions[0].reason, `Before restoring version ${revision.revisionNumber}`);
+  const undo = await fetch(`${collection}/${revisions[0].id}/restore`, { method: 'POST' });
+  assert.equal((await undo.json() as { trip: { name: string } }).trip.name, 'Renamed');
+
+  assert.equal((await fetch(`${collection}/missing/restore`, { method: 'POST' })).status, 404);
+  assert.equal((await fetch(`${collection}/${revision.id}/restore`)).status, 405);
+});

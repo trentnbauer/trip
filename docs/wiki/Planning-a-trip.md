@@ -84,4 +84,4 @@ A day given a different date through the [API](API) keeps it when the trip moves
 
 ## Old versions
 
-Trip saves a snapshot before each change to a trip, its days or its stops. **Journal › History** lists them, and **Save snapshot** adds one. They can't be restored from the app yet.
+Trip saves a snapshot before each change to a trip, its days or its stops. **Journal › History** lists them, and **Save snapshot** adds one. **Restore** puts the trip's days, stops, visited marks, routes and settings back to a saved version, and saves the trip as it is now first, so you can undo it. The checklist, journal, photos and costs are kept; ones on a day that the old version doesn't have move to *Other*.

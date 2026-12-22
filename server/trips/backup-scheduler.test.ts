@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync, readdirSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { delay, parseBackupSchedulerConfig, pruneOldTripBackups, runBackupCycle } from './backup-scheduler.ts';
+import { delay, parseBackupSchedulerConfig, pruneOldTripBackups, runBackupCycle, runBackupScheduler, type BackupSchedulerConfig } from './backup-scheduler.ts';
 import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
 
@@ -82,4 +82,25 @@ test('waits out an interval longer than one Node timer can hold', async t => {
   await delay(8760 * 3_600_000);
   assert.ok(slept.every(ms => ms <= 2 ** 31 - 1), 'a longer timer fires at once, making backups without end');
   assert.equal(slept.reduce((a, b) => a + b, 0), 8760 * 3_600_000);
+});
+
+test('makes scheduled backups only while they are switched on', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-backup-switch-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const databasePath = join(directory, 'trips.sqlite'), backupDirectory = join(directory, 'backups');
+  openTripStore(databasePath).close();
+  const ticks: Array<() => void> = [];
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void) => { ticks.push(run); return 0; }) as unknown as typeof setTimeout);
+  t.mock.method(console, 'log', () => {});
+  const tick = async () => { ticks.shift()!(); for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  let on = false;
+  const config: BackupSchedulerConfig = { databasePath, backupDirectory, intervalHours: 24, retentionDays: 30, runOnStart: true, enabled: () => on };
+  void runBackupScheduler(config);
+  assert.equal(existsSync(backupDirectory), false, 'none at start');
+  assert.ok(config.nextRunAt! > Date.now());
+  await tick();
+  assert.equal(existsSync(backupDirectory), false, 'none while off');
+  on = true;
+  await tick();
+  assert.equal(readdirSync(backupDirectory).length, 1, 'back on without a restart');
 });

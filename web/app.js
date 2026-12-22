@@ -857,7 +857,7 @@ const COST_LABELS={fuel:'Fuel',food:'Food',accommodation:'Accommodation',entry:'
 const money=n=>prefs.currency+Number(n).toFixed(2);
 function costLines(list){
   if(!list.length)return '';
-  return '<ul class="jt-costs">'+list.map(c=>'<li><span>'+esc(tl(COST_LABELS[c.category]))+(c.note?' <span class="muted">'+esc(c.note)+'</span>':'')+(c.fillUp?' <span class="muted">'+esc(fillText(c.fillUp.volume,c.fillUp.odometer,...c.fillUp.units.split(':').reverse()))+'</span>':'')+'</span><span>'+esc(money(c.amount))+(viewOnly()?'':' <button class="mini-button danger" data-cost-remove="'+esc(c.id)+'" aria-label="'+esc(tl('Remove cost'))+'">×</button>')+'</span></li>').join('')+'</ul>';
+  return '<ul class="jt-costs">'+list.map(c=>'<li><span>'+esc(tl(COST_LABELS[c.category]))+(c.note?' <span class="muted">'+esc(c.note)+'</span>':'')+(c.fillUp?' <span class="muted">'+esc(fillText(c.fillUp.volume,c.fillUp.odometer,...c.fillUp.units.split(':').reverse()))+'</span>':'')+'</span><span>'+esc(money(c.amount))+(viewOnly()?'':' <button class="mini-button" data-cost-edit="'+esc(c.id)+'">'+esc(tl('Edit'))+'</button> <button class="mini-button danger" data-cost-remove="'+esc(c.id)+'" aria-label="'+esc(tl('Remove cost'))+'">×</button>')+'</span></li>').join('')+'</ul>';
 }
 const addCost=dayId=>viewOnly()?'':'<button class="text-button" data-cost-add="'+esc(dayId||'')+'">'+esc(tl('＋ Add a cost'))+'</button>';
 function costTotals(list,heading=total=>tl('Spent on this trip: {total}',{total})){
@@ -868,18 +868,20 @@ function costTotals(list,heading=total=>tl('Spent on this trip: {total}',{total}
 const volumeName=unit=>unit==='L'?tl('L'):tl('gal');
 const fillText=(volume,odometer,volumeUnit,distanceUnit)=>tl('{volume} at {odometer}',{volume:Number(volume).toLocaleString()+' '+volumeName(volumeUnit),odometer:Number(odometer).toLocaleString()+' '+distanceUnit});
 // With a Garage car on the trip, a fuel cost can also be logged as a fill-up, to send to Garage when the trip is done.
-function costEditor(dayId){
-  const car=state.car?.linked&&state.car.volumeUnit?state.car:null,planned=state.days.find(d=>d.id===dayId)?.date,now=localToday();
-  const fill=car?[{name:'volume',label:tl('Fuel added, {unit} (optional)',{unit:volumeName(car.volumeUnit)}),type:'number',step:'any'},{name:'odometer',label:tl('Odometer at the pump, {unit}',{unit:car.distanceUnit}),type:'number',step:'1'},{name:'fillDate',label:'Filled on',type:'date',value:planned&&planned<now?planned:now},{name:'full',label:'Filled to the top',type:'select',value:'yes',options:[{value:'yes',label:'Yes'},{value:'no',label:'No, only part'}]}]:[];
-  openEditor('Add a cost',[{name:'category',label:'What for',type:'select',value:'fuel',options:Object.entries(COST_LABELS).map(([value,label])=>({value,label}))},{name:'amount',label:'Amount',type:'number',step:'0.01',required:true},{name:'note',label:'Note (optional)',full:true,placeholder:'Shell, Torquay'},...fill],async v=>{
+function costEditor(dayId,existing){
+  // A fill-up already logged keeps the units it was read in, whatever car the trip has now.
+  const was=existing?.fillUp,[distanceUnit,volumeUnit]=was?.units.split(':')||[];
+  const car=was?{distanceUnit,volumeUnit}:state.car?.linked&&state.car.volumeUnit?state.car:null,planned=state.days.find(d=>d.id===dayId)?.date,now=localToday();
+  const fill=car?[{name:'volume',label:tl('Fuel added, {unit} (optional)',{unit:volumeName(car.volumeUnit)}),type:'number',step:'any',value:was?.volume},{name:'odometer',label:tl('Odometer at the pump, {unit}',{unit:car.distanceUnit}),type:'number',step:'1',value:was?.odometer},{name:'fillDate',label:'Filled on',type:'date',value:was?.date||(planned&&planned<now?planned:now)},{name:'full',label:'Filled to the top',type:'select',value:was&&!was.full?'no':'yes',options:[{value:'yes',label:'Yes'},{value:'no',label:'No, only part'}]}]:[];
+  openEditor(existing?'Edit cost':'Add a cost',[{name:'category',label:'What for',type:'select',value:existing?.category||'fuel',options:Object.entries(COST_LABELS).map(([value,label])=>({value,label}))},{name:'amount',label:'Amount',type:'number',step:'0.01',required:true,value:existing?.amount},{name:'note',label:'Note (optional)',full:true,placeholder:'Shell, Torquay',value:existing?.note},...fill],async v=>{
     const amount=Number(v.amount);
     if(!(amount>=0))throw new Error(tl('Enter an amount of 0 or more.'));
     const isFill=car&&v.category==='fuel'&&(v.volume!==''||v.odometer!=='');
     if(isFill&&!(Number(v.volume)>0&&Number(v.odometer)>0))throw new Error(tl('Enter both the fuel added and the odometer, or neither.'));
     if(isFill&&(!v.fillDate||v.fillDate>localToday()))throw new Error(tl('Enter the day you filled up, not one in the future.'));
-    await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs',json('POST',{category:v.category,amount,...(isFill?{fillUp:{date:v.fillDate,odometer:Number(v.odometer),volume:Number(v.volume),units:car.distanceUnit+':'+car.volumeUnit,full:v.full==='yes'}}:{}),...(dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}));
+    await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs'+(existing?'/'+encodeURIComponent(existing.id):''),json(existing?'PUT':'POST',{category:v.category,amount,...(isFill?{fillUp:{date:v.fillDate,odometer:Number(v.odometer),volume:Number(v.volume),units:car.distanceUnit+':'+car.volumeUnit,full:v.full==='yes'}}:{}),...(dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}));
     await openJournal();
-  },fill.length?'<p class="field full muted">'+esc(tl('Add the fuel and odometer to log a fill-up you can send to Garage when the trip is done.'))+'</p>':'');
+  },fill.length?'<p class="field full muted">'+esc(existing?.garageCarId?tl('This fill-up is already in Garage. Changes here don\'t reach it, so change it there too.'):tl('Add the fuel and odometer to log a fill-up you can send to Garage when the trip is done.'))+'</p>':'');
   const show=()=>fill.forEach(f=>$('f-'+f.name).closest('.field').classList.toggle('hidden',$('f-category').value!=='fuel'));
   $('f-category').addEventListener('change',show);show();
 }
@@ -950,6 +952,7 @@ async function openJournal(carId=''){
   content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
   content.querySelectorAll('[data-note-add]').forEach(b=>b.addEventListener('click',()=>noteEditor(null,b.dataset.noteAdd)));
   content.querySelectorAll('[data-cost-add]').forEach(b=>b.addEventListener('click',()=>costEditor(b.dataset.costAdd)));
+  content.querySelectorAll('[data-cost-edit]').forEach(b=>b.addEventListener('click',()=>{const cost=state.costs.find(c=>c.id===b.dataset.costEdit);costEditor(cost.dayId||'',cost);}));
   content.querySelectorAll('[data-cost-remove]').forEach(b=>b.addEventListener('click',async()=>{
     if(!await askConfirm('Remove this cost?',tl('It comes off the trip total. It can\'t be undone.')))return;
     try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs/'+encodeURIComponent(b.dataset.costRemove),{method:'DELETE'});await openJournal();}catch(err){toast(err.message);}
@@ -986,9 +989,13 @@ async function loadAppInfo(){
   try{
     const info=await api('/api/releases');
     if(appInfo&&info.current!==appInfo.current&&sessionStorage.getItem('trip-reloaded-for')!==info.current){sessionStorage.setItem('trip-reloaded-for',info.current);location.reload();return;}
-    appInfo=info;
+    const had=featureOn('garage');appInfo=info;
+    $('ai-button').classList.toggle('hidden',!featureOn('ai'));
+    if(state.trip&&had!==featureOn('garage'))loadCar();
   }catch{}
 }
+// AI ideas and Garage are optional: their buttons go when this server has them off. Until it has said so, they stay.
+function featureOn(name){return appInfo?.features?.[name]!==false;}
 document.addEventListener('visibilitychange',()=>{if(appInfo&&document.visibilityState==='visible'&&Date.now()-appInfoAt>600000)loadAppInfo();});
 function showReleases(){
   const info=appInfo||{current:'',releases:[],all:[]},newer=new Set(info.releases.map(r=>r.url)),now=String(info.current).replace(/^v/,'');
@@ -1028,8 +1035,8 @@ function renderSettings(){
     +'<section class="set-card"><h3>'+esc(tl('Your vehicles'))+'</h3><p class="hint">'+esc(tl('Each vehicle has its own economy and, if you add it, its fuel tank or battery size. Trip works out its range from the two, so the planner can warn about legs that are too long. Choose a kWh unit for an electric car: the planner then looks for chargers instead of fuel. A vehicle that needs sealed roads keeps the trips it\'s used on to them. Pick a trip\'s vehicle in its Trip settings or fuel estimate; the first is used by default.'))+'</p>'
       +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><div class="vehicle-text"><strong>'+esc(v.name)+'</strong><span class="muted">'+esc(vehicleSummary(v))+'</span>'+(v.garageId?'<span class="vehicle-source">'+esc(tl('From Garage'))+'</span>':'')+'</div><button type="button" class="pill-button" data-vedit="'+i+'">'+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'
       +'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
-      +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button><button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button></div>'
-      +'<div class="set-grid">'+'<label><span class="label">'+esc(priceLabel(priceUnit()))+'</span><input class="set-field mono" data-pref="fuelPrice" type="number" value="'+esc(pricePer(prefs.fuelPrice,priceUnit()))+'" min="0" step="any"></label>'+field('dueMargin',prefs.distance==='mi'?'Show Garage reminders due within (mi after a trip)':'Show Garage reminders due within (km after a trip)','number','required min="0" max="5000" step="any"')+'</div></section>'
+      +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button>'+(featureOn('garage')?'<button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button>':'')+'</div>'
+      +'<div class="set-grid">'+'<label><span class="label">'+esc(priceLabel(priceUnit()))+'</span><input class="set-field mono" data-pref="fuelPrice" type="number" value="'+esc(pricePer(prefs.fuelPrice,priceUnit()))+'" min="0" step="any"></label>'+(featureOn('garage')?field('dueMargin',prefs.distance==='mi'?'Show Garage reminders due within (mi after a trip)':'Show Garage reminders due within (km after a trip)','number','required min="0" max="5000" step="any"'):'')+'</div></section>'
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))
       +row('Driving mode','Auto turns dark from sunset to sunrise where you are, and in tunnels on phones with a light sensor.',seg('driveLight',[['auto','Auto'],['light','Light'],['dark','Dark']],prefs.driveLight||'auto'))+'</section>'
     +'</div><div class="set-col">'
@@ -1053,7 +1060,7 @@ function renderSettings(){
   body.querySelectorAll('[data-vedit]').forEach(b=>b.addEventListener('click',()=>editVehicle(prefs.vehicles[Number(b.dataset.vedit)])));
   body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',async()=>{const v=prefs.vehicles[Number(b.dataset.vremove)];if(!await askConfirm('Remove this vehicle?',accountPrefs()?tl('{name} is removed from your account, on every device.',{name:v.name}):tl('{name} is removed from this browser.',{name:v.name})))return;savePref('vehicles',prefs.vehicles.filter(x=>x.id!==v.id));renderSettings();}));
   $('vehicle-add').addEventListener('click',()=>editVehicle(null));
-  $('vehicle-garage').addEventListener('click',()=>importGarageVehicles().catch(err=>toast(err.message)));
+  $('vehicle-garage')?.addEventListener('click',()=>importGarageVehicles().catch(err=>toast(err.message)));
   $('whats-new').addEventListener('click',showReleases);
   if($('api-keys-card')){loadApiKeys();$('api-key-add').addEventListener('click',makeApiKey);}
 }
@@ -1183,7 +1190,7 @@ async function loadGarage(){try{adminState.garage=await api('/api/admin/garage/s
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
 async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security,adminState.tunnel,adminState.env]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status'),api('/api/admin/tunnel'),api('/api/admin/env')]);[adminState.garage,adminState.sso]=await Promise.all([api('/api/admin/garage/status').catch(()=>null),api('/api/admin/sso').catch(()=>null)]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
-async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>/^(TURNSTILE|CROWDSEC|FAIL2BAN)_/.test(k))){adminState.security=await api('/api/admin/security/status');renderAdmin();}if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();if(Object.keys(values).some(k=>/^(OAUTH|ACCESS)_/.test(k))){adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();}toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
+async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>/^(TURNSTILE|CROWDSEC|FAIL2BAN)_/.test(k))){adminState.security=await api('/api/admin/security/status');renderAdmin();}if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();if(Object.keys(values).some(k=>/^(AI|GARAGE|OVERPASS)_|^PROVIDER_/.test(k)))loadAppInfo();if(Object.keys(values).some(k=>/^(OAUTH|ACCESS)_/.test(k))){adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();}toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
 function renderAdmin(){
   const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
   const lock=v=>v.locked?'<p class="lock-note">🔒 '+esc(tl('Set by {key}. The environment wins on restart.',{key:v.key}))+'</p>':'';
@@ -1494,8 +1501,8 @@ function openNewTrip(){
     state.trip=trip;await loadTrips();toast('Trip created');
   },html);
   const getStart=bindPlacePicker('start',prefs.home||null),getEnd=bindPlacePicker('end');
-  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full"><button type="button" id="new-trip-ai" class="secondary-button">'+esc(tl('✦ Plan it with AI instead'))+'</button></div>');
-  $('new-trip-ai').addEventListener('click',()=>{const name=$('f-name').value.trim();closeEditor();openAi(true);if(name){$('ai-trip-prompt').value=name;}$('ai-trip-prompt').focus();});
+  if(featureOn('ai'))$('editor-fields').insertAdjacentHTML('beforeend','<div class="field full"><button type="button" id="new-trip-ai" class="secondary-button">'+esc(tl('✦ Plan it with AI instead'))+'</button></div>');
+  $('new-trip-ai')?.addEventListener('click',()=>{const name=$('f-name').value.trim();closeEditor();openAi(true);if(name){$('ai-trip-prompt').value=name;}$('ai-trip-prompt').focus();});
   $('f-name').focus();
 }
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
@@ -1616,7 +1623,17 @@ function openStopEditor(existing,dayId,coords){
 async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});await refreshLegs(dayId);await selectTrip(state.trip.id);toast('Stop removed');}
 async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)||[];const ids=entries.map(x=>x.stop.id);const index=ids.indexOf(id),next=index+direction;if(index<0||next<0||next>=ids.length)return;[ids[index],ids[next]]=[ids[next],ids[index]];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',json('PATCH',{orderedStopIds:ids}));await refreshLegs(dayId);await selectTrip(state.trip.id);}
 async function addDay(){if(!state.trip)return;const last=state.days[state.days.length-1],{day}=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:state.days.length+1,notes:''}));state.days.push(day);await refreshLegs((last||day).id);await selectTrip(state.trip.id);toast('Day added');}
-async function openHistory(){if(!state.trip)return;const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions');showDrawer('History', (data.revisions||[]).map(r=>'<div class="history-item"><strong>Revision '+r.revisionNumber+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||'Automatic snapshot')+'</p></div>').join('')||'<div class="empty-state">'+esc(tl('No saved revisions yet.'))+'</div>','<button id="snapshot-button" class="primary-button">＋ Save snapshot</button>');$('snapshot-button').addEventListener('click',async()=>{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions',json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');});}
+async function openHistory(){
+  if(!state.trip)return;
+  const trip=state.trip,ro=viewOnly(),base='/api/trips/'+encodeURIComponent(trip.id)+'/revisions',{revisions=[]}=await api(base);
+  showDrawer('History',revisions.map(r=>'<div class="history-item"><strong>'+esc(tl('Version {n}',{n:r.revisionNumber}))+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||tl('Automatic snapshot'))+'</p>'+(ro?'':'<div class="stop-actions"><button class="mini-button" data-restore="'+esc(r.id)+'">'+esc(tl('Restore'))+'</button></div>')+'</div>').join('')||'<div class="empty-state">'+esc(tl('No saved versions yet.'))+'</div>',ro?'':'<button id="snapshot-button" class="primary-button">'+esc(tl('＋ Save snapshot'))+'</button>');
+  $('snapshot-button')?.addEventListener('click',async()=>{try{await api(base,json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');}catch(err){toast(err.message);}});
+  document.querySelectorAll('[data-restore]').forEach(b=>b.addEventListener('click',async()=>{
+    const r=revisions.find(x=>x.id===b.dataset.restore);
+    if(!await askConfirm(tl('Restore version {n}?',{n:r.revisionNumber}),tl('The days, stops, visited marks, routes and trip settings go back to how they were on {date}. The trip as it is now is saved in History first, so you can undo this. Your checklist, journal, photos and costs are kept.',{date:new Date(r.createdAt).toLocaleString()}),'Restore',false))return;
+    try{await api(base+'/'+encodeURIComponent(r.id)+'/restore',{method:'POST'});await loadTrips();await openHistory();toast(tl('Version {n} restored.',{n:r.revisionNumber}));}catch(err){toast(err.message);}
+  }));
+}
 function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
 // Example requests, offered as one-tap chips. i18n: labels
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
@@ -1630,7 +1647,7 @@ function openAi(wholeTrip=false){
     +'<button id="ai-trip-go" class="primary-button" type="submit">'+esc(tl('Plan the trip'))+'</button><p id="ai-trip-error" class="form-error" role="alert"></p></form>';
   if(!state.trip||wholeTrip===true){showDrawer('AI ideas',planTrip);bindAiTrip();return;}
   showDrawer('AI ideas','<div class="ai-intro"><p>'+esc(tl('Ask for something on {trip}. The AI sees the trip, its days and stops, and real places nearby.',{trip:state.trip.name}))+'</p><p class="muted">'+esc(tl('Existing stops stay in their current day and order. You see a draft before anything changes.'))+'</p></div><form id="ai-suggest-form" class="ai-controls">'
-    +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Leave empty to fill the trip with good stops'))+'"></textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
+    +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Leave empty to fill the trip with good stops'))+'">'+esc(state.aiRequest?.tripId===state.trip.id?state.aiRequest.prompt:'')+'</textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
     +(state.days.length?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')
     +'<details><summary>'+esc(tl('Times and durations'))+'</summary><label>'+esc(tl('Day start time'))+'<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label><label>'+esc(tl('Default visit duration (minutes)'))+'<input id="ai-visit-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.visitMinutes)+'" required></label><label>'+esc(tl('Photography stop duration (minutes)'))+'<input id="ai-photo-duration" type="number" min="0" max="1440" step="5" value="'+esc(prefs.photoMinutes)+'" required></label></details>'
     +'<button id="ai-generate" class="primary-button" type="submit">'+esc(tl('Make a draft'))+'</button><p id="ai-error" class="form-error" role="alert"></p></form><hr class="ai-split">'+planTrip);
@@ -1645,7 +1662,9 @@ function openAi(wholeTrip=false){
     catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent=tl('Try again');}
   });
 }
+// The request is kept, so Regenerate can run it again and the form still has it.
 function aiDraft(tripId,prompt,near,params={}){
+  state.aiRequest={tripId,prompt,near,params};
   const query=new URLSearchParams({startTime:prefs.dayStart,visitDurationMinutes:String(prefs.visitMinutes),photographyVisitDurationMinutes:String(prefs.photoMinutes),...params});
   return api('/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+query.toString(),json('POST',{...(prompt?{prompt}:{}),...(near.length?{near}:{})}));
 }
@@ -1685,7 +1704,7 @@ function bindAiTrip(){
   });
 }
 function renderAiDraft(data){
-  state.aiDraft=data;
+  const request=state.aiRequest;state.aiDraft=data;
   const places=new Map((data.candidates||[]).map(place=>[place.id,place]));
   const scheduleDays=new Map((data.daySchedules?.days||[]).map(day=>[day.dayNumber,day.schedule]));
   const openingChecks=new Map((data.openingHoursChecks?.checks||[]).map(check=>[check.placeId,check]));
@@ -1718,8 +1737,15 @@ function renderAiDraft(data){
     (warnings?'<div class="ai-warning"><strong>Review these notes</strong><ul>'+warnings+'</ul></div>':'')+
     daysHtml+
     '<p class="ai-apply-note">'+esc(applyNote)+'</p>'+
-    '<div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">Regenerate</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
-  $('ai-regenerate').addEventListener('click',()=>{openAi();if(data.redoDay&&$('ai-redo-day'))$('ai-redo-day').value=String(data.redoDay);});
+    '<p id="ai-draft-error" class="form-error" role="alert"></p><div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">Regenerate</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
+  $('ai-regenerate').addEventListener('click',async()=>{
+    const button=$('ai-regenerate'),apply=$('ai-apply'),{tripId,prompt,near,params}=request;
+    button.disabled=apply.disabled=true;button.textContent=tl('Thinking…');$('ai-draft-error').textContent='';
+    // The person may have closed this draft or moved to another trip while waiting.
+    const here=()=>button.isConnected&&!$('drawer').classList.contains('hidden')&&state.trip?.id===tripId;
+    try{const next=await aiDraft(tripId,prompt,near,params);if(here())renderAiDraft(next);}
+    catch(error){if(!here())return;$('ai-draft-error').textContent=error.message;button.disabled=false;apply.disabled=!canApply;button.textContent=tl('Try again');}
+  });
   $('ai-apply').addEventListener('click',()=>applyAiDraft().catch(error=>toast(error.message)));
 }
 async function applyAiDraft(){
@@ -1739,12 +1765,13 @@ async function applyAiDraft(){
   if(!result.response.ok)throw new Error(result.payload.error||'Could not apply the itinerary suggestion.');
   const tripId=state.trip.id;
   await selectTrip(tripId);
+  state.aiRequest=null;
   $('drawer').classList.add('hidden');
   toast('AI itinerary applied');
 }
 // The trip's Garage car. Garage doesn't say which units it records in, so they are chosen with the car.
 const carBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/garage-vehicle';
-async function loadCar(){const id=state.trip?.id;const car=await api(carBase()).catch(()=>null);if(state.trip?.id===id){state.car=car;state.garage=null;render();if(car?.linked)await loadGarageList().catch(()=>{});}}
+async function loadCar(){const id=state.trip?.id;const car=featureOn('garage')?await api(carBase()).catch(()=>null):null;if(state.trip?.id===id){state.car=car;state.garage=null;render();if(car?.linked)await loadGarageList().catch(()=>{});}}
 // The car's Garage jobs and the reminders this trip runs into, read fresh from Garage each time.
 const garageList=()=>state.car?.linked&&state.garage?.tripId===state.trip?.id&&state.garage.garageCarId===state.car.carId?state.garage:null;
 async function loadGarageList(){
@@ -1868,7 +1895,7 @@ function exportTrip(){if(!state.trip)return;const day=state.days.find(d=>d.id===
 const PACKING={camping:()=>[tl('Camping'),tl('Tent and pegs'),tl('Sleeping bags'),tl('Camp stove and gas'),tl('Head torches'),tl('Water containers'),tl('First aid kit'),tl('Insect repellent')],photography:()=>[tl('Photography'),tl('Camera batteries, charged'),tl('Spare memory cards'),tl('Lens cloth'),tl('Tripod'),tl('Polarising filter'),tl('Power bank')],weekend:()=>[tl('A weekend away'),tl('Phone charger'),tl('Toiletries'),tl('Change of clothes'),tl('Snacks and water'),tl('Sunscreen'),tl('Driver\'s licence')]};
 function packingRow(items){
   const saved=Array.isArray(prefs.packingLists)?prefs.packingLists:[];
-  return '<form id="packing-form" class="search-row packing-form"><select id="packing-list" aria-label="'+esc(tl('Packing list'))+'">'+Object.keys(PACKING).map(k=>'<option value="'+k+'">'+esc(PACKING[k]()[0])+'</option>').join('')+saved.map((l,i)=>'<option value="saved:'+i+'">'+esc(l.name)+'</option>').join('')+'</select><button class="secondary-button">'+esc(tl('Add this list'))+'</button>'+(items.length?'<button type="button" id="packing-save" class="secondary-button">'+esc(tl('Save as a list'))+'</button>':'')+'</form>';
+  return '<form id="packing-form" class="search-row packing-form"><select id="packing-list" aria-label="'+esc(tl('Packing list'))+'">'+Object.keys(PACKING).map(k=>'<option value="'+k+'">'+esc(PACKING[k]()[0])+'</option>').join('')+saved.map((l,i)=>'<option value="saved:'+i+'">'+esc(l.name)+'</option>').join('')+'</select><button class="secondary-button">'+esc(tl('Add this list'))+'</button>'+(items.length?'<button type="button" id="packing-save" class="secondary-button">'+esc(tl('Save as a list'))+'</button>':'')+(saved.length?'<button type="button" id="packing-delete" class="mini-button danger hidden">⚠ '+esc(tl('Delete this list'))+'</button>':'')+'</form>';
 }
 async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div class="empty-state">'+esc(tl('Create a trip before adding a checklist.'))+'</div>');return;}const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/checklist';const [{items},garageDown]=await Promise.all([api(base),state.car?.linked?loadGarageList().then(()=>false,()=>true):false]);const done=items.filter(i=>i.completedAt).length;state.checklist={trip:state.trip.id,done,total:items.length};if(!$('get-ready').classList.contains('hidden'))renderReady();showDrawer('Checklist',(items.length?'<p class="muted">'+esc(tl('{done} of {total} done',{done,total:items.length}))+'</p>'+items.map(i=>'<div class="checklist-item"><label><input type="checkbox" data-check-id="'+esc(i.id)+'"'+(i.completedAt?' checked':'')+'> <span>'+esc(i.text)+'</span></label><button class="mini-button danger" data-remove-check="'+esc(i.id)+'" aria-label="'+esc(tl('Remove {item}',{item:i.text}))+'">⚠ '+esc(tl('Remove'))+'</button></div>').join(''):'<div class="empty-state">'+esc(tl('Nothing on the checklist yet.'))+'</div>')+garageChecklist(garageDown?null:garageList(),garageDown),'<form id="checklist-form" class="search-row checklist-form"><input id="checklist-text" maxlength="240" required placeholder="'+esc(tl('Add an item, such as Pack camera batteries'))+'" aria-label="'+esc(tl('New checklist item'))+'"><button class="primary-button">'+esc(tl('＋ Add'))+'</button></form>'+packingRow(items));
   $('checklist-form').addEventListener('submit',async e=>{e.preventDefault();try{await api(base,json('POST',{text:$('checklist-text').value}));await openChecklist();$('checklist-text').focus();}catch(err){toast(err.message);}});
@@ -1876,6 +1903,10 @@ async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div clas
   $('packing-form').addEventListener('submit',async e=>{e.preventDefault();const v=$('packing-list').value,list=v.startsWith('saved:')?prefs.packingLists[Number(v.slice(6))]?.items||[]:PACKING[v]?.().slice(1)||[];
     const have=new Set(items.map(i=>i.text.trim().toLowerCase()));let added=0;
     try{for(const text of list)if(!have.has(text.trim().toLowerCase())){await api(base,json('POST',{text}));have.add(text.trim().toLowerCase());added++;}toast(tl('{n} items added.',{n:added}));await openChecklist();}catch(err){toast(err.message);}});
+  // Only lists saved here can be deleted, not the built-in ones.
+  const picked=()=>$('packing-list').value.startsWith('saved:')?prefs.packingLists[Number($('packing-list').value.slice(6))]:null;
+  $('packing-list').addEventListener('change',()=>$('packing-delete')?.classList.toggle('hidden',!picked()));
+  $('packing-delete')?.addEventListener('click',async()=>{const list=picked();if(!list||!await askConfirm('Delete this packing list?',tl('{name} is deleted from your saved lists. Items already on a checklist stay. It can\'t be undone.',{name:list.name}),'Delete'))return;savePref('packingLists',prefs.packingLists.filter(l=>l!==list));toast(tl('Deleted {name}.',{name:list.name}));openChecklist().catch(err=>toast(err.message));});
   $('packing-save')?.addEventListener('click',()=>openEditor('Save as a packing list',[{name:'name',label:'List name',required:true,full:true,value:state.trip.name}],values=>{const name=String(values.name||'').trim().slice(0,80);if(!name)throw new Error(tl('Give the list a name.'));const lists=(Array.isArray(prefs.packingLists)?prefs.packingLists:[]).filter(l=>l.name!==name);lists.push({name,items:items.map(i=>i.text)});savePref('packingLists',lists);toast(tl('Saved {name}.',{name}));openChecklist();}));
   document.querySelectorAll('[data-remove-check]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove checklist item?',tl('This removes the item from the checklist. It can\'t be undone.'))))return;await api(base+'/'+encodeURIComponent(b.dataset.removeCheck),{method:'DELETE'});await openChecklist();}catch(err){toast(err.message);}}));
 }
