@@ -180,6 +180,19 @@ test('map settings take several servers, each checked, saved in order and each t
   } finally { done(); }
 });
 
+test('Test asks each map service a real question, so a working server answers 200', async () => {
+  const { service, done } = setup();
+  const asked: string[] = [];
+  const up = createServer((req, res) => { asked.push(req.url ?? ''); res.writeHead(200).end('{}'); }).listen(0, '127.0.0.1');
+  await new Promise<void>(r => up.once('listening', r));
+  const base = 'http://127.0.0.1:' + (up.address() as { port: number }).port;
+  try {
+    service.save({ WEATHER_BASE_URL: base, NOMINATIM_BASE_URL: base, OSRM_BASE_URL: base, OVERPASS_ENDPOINT: base + '/api/interpreter', PROVIDER_USER_AGENT: 'trip test' });
+    for (const key of ['WEATHER_BASE_URL', 'NOMINATIM_BASE_URL', 'OSRM_BASE_URL', 'OVERPASS_ENDPOINT']) assert.equal((await service.test(key)).status, 200, key);
+    assert.deepEqual(asked, ['/v1/forecast?latitude=0&longitude=0&current=temperature_2m', '/status?format=json', '/nearest/v1/driving/0,0', '/api/interpreter?data=%5Bout%3Ajson%5D%3Bout%3B']);
+  } finally { up.close(); done(); }
+});
+
 test('a saved address cannot point at a cloud metadata service or at Trip itself', () => {
   const { service, done } = setup();
   try {

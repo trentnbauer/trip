@@ -42,6 +42,12 @@ export const SETTINGS = [
 const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'] };
 const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 100000], BACKUP_INTERVAL_HOURS: [1, 8760], BACKUP_RETENTION_DAYS: [1, 3650] };
 /** Settings that take several servers, tried in order. */
+const PROBES: Record<string, string> = {
+  NOMINATIM_BASE_URL: 'status?format=json',
+  OVERPASS_ENDPOINT: '?data=' + encodeURIComponent('[out:json];out;'),
+  OSRM_BASE_URL: 'nearest/v1/driving/0,0',
+  WEATHER_BASE_URL: 'v1/forecast?latitude=0&longitude=0&current=temperature_2m',
+};
 export const MULTI_SERVER_KEYS: ReadonlySet<string> = new Set(['NOMINATIM_BASE_URL', 'OVERPASS_ENDPOINT', 'OSRM_BASE_URL', 'WEATHER_BASE_URL']);
 const MAX_SERVERS = 5;
 /** Stored next to the settings but never set from the environment or the settings form. */
@@ -228,7 +234,9 @@ export class SettingsService {
     const value = def?.url ? resolveSettings(this.env, this.store.listAppSettings(), this.box).effective[key] : undefined;
     if (!value) throw new RangeError(tx('{key} is not set.', { key }));
     if (!MULTI_SERVER_KEYS.has(key)) return this.testOne(value);
-    const servers = await Promise.all(splitServers(value).map(async url => ({ url, ...await this.testOne(url) })));
+    // Ask each service a real question, resolved the way its provider builds URLs, so a working server answers 200.
+    const probe = PROBES[key] ?? '';
+    const servers = await Promise.all(splitServers(value).map(async url => ({ url, ...await this.testOne(new URL(probe, url).href) })));
     const { url: _url, ...first } = servers[0];
     return { ...first, servers };
   }
