@@ -130,7 +130,7 @@ test('Cloudflare tunnel secrets are encrypted and environment settings take prec
   const { service, store, done } = setup({ TUNNEL_ENABLED: 'true' });
   try {
     const apiToken = fakeKey(), runToken = fakeKey();
-    service.save({ CLOUDFLARE_API_TOKEN: apiToken, TUNNEL_TOKEN: runToken, CLOUDFLARE_ACCOUNT_ID: 'account-123', APP_HOSTNAME: 'trip.example.com', ACCESS_EMAILS: 'trent@example.com\\n@family.example' });
+    service.save({ CLOUDFLARE_API_TOKEN: apiToken, TUNNEL_TOKEN: runToken, CLOUDFLARE_ACCOUNT_ID: 'account-123', APP_HOSTNAME: 'trip.example.com', ACCESS_ALLOW: 'users' });
     const saved = store.listAppSettings();
     assert.ok(!JSON.stringify(saved).includes(apiToken));
     assert.ok(!JSON.stringify(saved).includes(runToken));

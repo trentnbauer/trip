@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHandler } from './app.ts';
 import { Auth } from './auth.ts';
-import { allowListWith } from './tunnel.ts';
+import { accessList, TunnelManager } from './tunnel.ts';
 import { openTripStore } from './trips/store.ts';
 
 const pw = (tag: string) => [tag, 'words', 'for', 'testing'].join('-');
@@ -61,10 +61,14 @@ test('members set their own display name but not their email', async () => {
   } finally { done(); }
 });
 
-test('the Access list gains and loses people as Garage does', () => {
-  assert.equal(allowListWith('ada@example.com', 'bob@example.com'), 'ada@example.com\nbob@example.com');
-  assert.equal(allowListWith('ada@example.com\nbob@example.com', '', 'BOB@example.com'), 'ada@example.com');
-  assert.equal(allowListWith('@family.com', 'kid@family.com'), '@family.com', 'a domain entry already covers its people');
-  assert.equal(allowListWith('@family.com', '', 'kid@family.com'), '@family.com', 'and stays when someone leaves');
-  assert.equal(allowListWith('ada@example.com', 'ada@example.com'), 'ada@example.com');
+test('Cloudflare Access lets in Trip’s users, or is public', () => {
+  assert.equal(accessList('users', ['Ada@Example.com', undefined, 'bob@example.com', 'ada@example.com']), 'ada@example.com\nbob@example.com');
+  assert.equal(accessList('public', ['ada@example.com']), '');
+  assert.equal(accessList(undefined, ['ada@example.com']), '', 'public until an admin chooses users');
+});
+
+test('users mode with nobody to let in fails instead of going public', async () => {
+  const tunnel = new TunnelManager(() => ({ TUNNEL_ENABLED: 'true', CLOUDFLARE_API_TOKEN: 'x', CLOUDFLARE_ACCOUNT_ID: 'acct', APP_HOSTNAME: 'trip.example.com', ACCESS_ALLOW: 'users', ACCESS_EMAILS: '' }));
+  await tunnel.sync();
+  assert.match(String(tunnel.status().setupError), /nobody to let in/);
 });
