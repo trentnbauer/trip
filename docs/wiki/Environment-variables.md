@@ -47,6 +47,11 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `RATE_LIMIT_PER_MINUTE` | `600` | Requests one address may make a minute before it gets HTTP 429 "Too many requests". Signed-in admins, the server itself and `/healthz` are never limited. `0` turns it off. Works with or without CrowdSec or Fail2Ban. |
 | `FAIL2BAN_DISABLE` | `false` | Turns off Fail2Ban enforcement and event logging in the app. |
 | `FAIL2BAN_DIR` | empty | Shared volume path used for Fail2Ban auth.log and ban markers. CrowdSec takes precedence if both are configured. |
+| `OAUTH_ISSUER` | empty | Address of your OpenID Connect provider, for [single sign-on](Single-sign-on). It must be https. |
+| `OAUTH_CLIENT_ID` | empty | The client ID the provider gave Trip. |
+| `OAUTH_CLIENT_SECRET` | empty | The client secret the provider gave Trip. |
+| `OAUTH_NAME` | `SSO` | The provider's name on the "Continue with" button. |
+| `OAUTH_TRUST_EMAIL` | `false` | `true` accepts an email the provider doesn't say is verified. See [Single sign-on](Single-sign-on) first. |
 | `TURNSTILE_SITE_KEY` | empty | Cloudflare Turnstile public site key. Required with the secret to enable challenge fail-over. |
 | `TURNSTILE_SECRET_KEY` | empty | Cloudflare Turnstile secret key. Keep it in `.env`; never commit or expose it to the browser. |
 | `TURNSTILE_FAILURE_ACTION` | `pass` | When Cloudflare can't be reached: `pass` lets sign-in through, `block` refuses it. |

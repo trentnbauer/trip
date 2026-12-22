@@ -25,6 +25,7 @@ Plan a road trip on a map, drive it, then keep a record of it. **[Live demo](htt
 - [Self-hosting maps](Self-hosting-maps): run location search and places yourself, and the disk space each needs.
 - [Cloudflare Tunnel](Cloudflare-Tunnel): reach Trip from outside your network with no open ports.
 - [Turnstile](Turnstile): a challenge at sign-in.
+- [Single sign-on](Single-sign-on): sign in to Trip and Garage with the same identity provider.
 - [CrowdSec](CrowdSec): block addresses with a CrowdSec Security Engine.
 - [Fail2Ban](Fail2Ban): the alternative to CrowdSec.
 - [Database backup](Database-Backup): scheduled backups, and restoring one.

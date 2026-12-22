@@ -7,6 +7,7 @@ Only admins can open them. Keep sign-in on when Trip can be reached from beyond 
 ## Sections
 
 - **People & roles:** add people with a one-time setup code, change their role, name or email address, give them a new code, or remove them. You can't remove yourself or the last admin. See [Signing in](Signing-in).
+- **Sign-in:** [single sign-on](Single-sign-on) with your identity provider, and its last sign-in and last problem.
 - **Maps & places:** the location search (Nominatim), places (Overpass), routing (Valhalla and OSRM) and weather (Open-Meteo) servers, and the User-Agent that Nominatim and Overpass require.
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
 - **Security:** [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) status and blocklists, [Turnstile](Turnstile), and the request limit.

@@ -129,7 +129,8 @@ Trip works on its own, and Garage stays optional (§10). When an admin connects 
   - an API key that can only read, plus add odometer readings and fill-ups;
   - links for each job and reminder. Trip already makes the same ones.
   - Not built: a "changed since" query or a webhook. Trip reads Garage live each time the checklist opens, so nothing would use it.
-- [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
+- [x] **Single sign-on between the two.** Trip signs people in with an OpenID Connect provider, as Garage already does, so one provider covers both. Only people an admin has added get in, matched by verified email, and passwords keep working. A journal link from Garage goes straight to the provider.
+  - Not built: Garage as the provider itself, and skipping Garage's own sign-in button on links from Trip.
 
 - [x] **Security review: the link to Garage.** Before the Garage connection is on by default anywhere.
   - Garage API key: encrypted, write-only, never in responses, logs, backups or the env export; Trip asks Garage for the narrowest key that works (read plus odometer and fill-ups).
