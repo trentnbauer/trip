@@ -888,3 +888,35 @@ test('the next person to sign in on a browser never gets the last one\'s setting
   app.net.down = false; await app.sync();
   assert.deepEqual(mia, {}); assert.doesNotMatch(browser['trip-prefs']!, /Ada/);
 });
+
+test('planning a new trip with AI keeps what the New trip dialog had filled in', async () => {
+  const at = (label: string, latitude: number) => ({ label, latitude, longitude: 146 });
+  const run = async (given: unknown, brief: object, home: unknown = null) => {
+    const elements: Record<string, any> = {}, sent: any[] = [];
+    const $ = (id: string) => elements[id] ??= { value: 'three days of beaches', addEventListener(_: string, f: unknown) { this.submit = f; } };
+    const api = async (path: string, o: any) => {
+      if (path === '/api/ai/trip-brief') return { brief: { name: 'AI name', destination: '', days: 2, returnToStart: true, start: '', roads: 'any', ...brief } };
+      if (path === '/api/providers/geocode') return { data: o.body.query === 'Nowhere' ? [] : [at(o.body.query, 1)] };
+      sent.push(o.body); return { trip: { id: 't' } };
+    };
+    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', 'function renderAiDraft(', ['bindAiTrip'], {
+      $, api, json: (method: string, body: unknown) => ({ method, body }), document: { querySelectorAll: () => [] }, prefs: { home, vehicles: [] }, tl: (text: string) => text,
+      newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, aiDraft() {}, renderAiDraft() {}, encodeURIComponent,
+      samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, daySpan: (a: string, b: string) => a && b ? (Date.parse(b) - Date.parse(a)) / 864e5 + 1 : 0,
+    });
+    bindAiTrip(given);
+    await elements['ai-trip-form'].submit({ preventDefault() {} });
+    return { trip: plain(sent[0] ?? null), days: sent.length - 1, error: elements['ai-trip-error'].textContent };
+  };
+  const start = at('Mansfield', 5), end = at('Dargo', 6), given = { name: 'Bush run', startDate: '2027-01-01', endDate: '2027-01-04', start, end };
+  const kept = await run(given, { start: 'Elsewhere', destination: 'Nowhere' });
+  assert.equal(kept.error, '', 'no home needed, and an unknown place in the request does not stop it');
+  assert.deepEqual(kept.trip, { name: 'Bush run', startDate: '2027-01-01', endDate: '2027-01-04', startLocation: start, endLocation: end, preferences: {} });
+  assert.equal(kept.days, 4, 'a day for each date');
+  // Nothing filled in: the request and the saved home decide, as before.
+  const none = await run({ name: '', startDate: '', endDate: '', start: null, end: null }, { destination: 'Geelong', returnToStart: false }, at('Home', 9));
+  assert.deepEqual(none.trip, { name: 'AI name', startLocation: at('Home', 9), endLocation: at('Geelong', 1), preferences: {} });
+  assert.equal(none.days, 2);
+  assert.match((await run(undefined, {})).error, /Say where the trip starts/);
+  assert.match((await run(undefined, { start: 'Nowhere' })).error, /Couldn’t find/);
+});
