@@ -33,7 +33,7 @@ function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===d
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.photos=[];render();fitRoute();loadTracks().catch(()=>{});loadPhotos().catch(()=>{}); }
+async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.car=null;state.photos=[];render();fitRoute();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
@@ -229,7 +229,7 @@ function renderSidebar(){
   $('trip-heading').textContent=trip?.name||'Your trips';
   $('trip-subtitle').textContent=trip?(trip.startLocation?.label||'Trip itinerary')+' · '+state.days.length+' days':'Create a trip to start planning';
   document.body.classList.toggle('view-only',viewOnly());if(viewOnly())$('trip-subtitle').textContent+=' · '+tl('View only');
-  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(tl('{distance} estimated',{distance:fmtDist(stats.metres,0)}))+'</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+allEntries.length+' stops</span>'+(allEntries.length?'<span class="stat">'+visitedCount+'/'+allEntries.length+' visited</span>':''):'';
+  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(tl('{distance} estimated',{distance:fmtDist(stats.metres,0)}))+'</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+allEntries.length+' stops</span>'+(allEntries.length?'<span class="stat">'+visitedCount+'/'+allEntries.length+' visited</span>':'')+(state.car?.linked?'<button type="button" class="stat stat-button" id="car-stat" title="'+esc(tl('The Garage car this trip uses'))+'">🚗 '+esc(state.car.carLabel)+'</button>':''):'';$('car-stat')?.addEventListener('click',()=>openCar().catch(err=>toast(err.message)));
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'</div>';return;}
   const query=$('stop-search').value.trim().toLowerCase();
   const html=[];
@@ -1416,6 +1416,32 @@ async function applyAiDraft(){
   $('drawer').classList.add('hidden');
   toast('AI itinerary applied');
 }
+// The trip's Garage car. Garage doesn't say which units it records in, so they are chosen with the car.
+const carBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/garage-vehicle';
+async function loadCar(){const id=state.trip?.id;const car=await api(carBase()).catch(()=>null);if(state.trip?.id===id){state.car=car;render();}}
+async function openCar(){
+  if(!state.trip){showDrawer('Car','<div class="empty-state">'+esc(tl('Create a trip before choosing a car.'))+'</div>');return;}
+  const tripId=state.trip.id,car=state.car?.linked?state.car:null;
+  const units=car?car.distanceUnit+':'+car.volumeUnit:prefs.garageUnits||(prefs.distance==='mi'?'mi:us_gal':'km:L');
+  showDrawer('Car','<p class="muted">'+esc(tl('Loading cars from Garage…'))+'</p>');
+  let vehicles=[],error='';
+  try{({vehicles}=await api('/api/garage/vehicles?units=km&volume=L'));}catch(err){error=err.message;}
+  if(state.drawer!=='Car'||state.trip?.id!==tripId)return;
+  const unitOptions=[['km:L',tl('Kilometres and litres')],['mi:us_gal',tl('Miles and US gallons')],['mi:imp_gal',tl('Miles and UK gallons')]];
+  if(car&&!vehicles.some(v=>v.id===car.carId))vehicles.unshift({id:car.carId,label:car.carLabel});
+  showDrawer('Car',(car?'<p>'+esc(tl('This trip uses {car}.',{car:car.carLabel}))+'</p>'+(car.available?'':'<p class="muted">'+esc(tl('Garage can\'t be reached right now, so the car\'s details aren\'t shown.'))+'</p>'):'<p class="muted">'+esc(tl('Choose the Garage car you\'re taking.'))+'</p>')
+    +(error?'<p class="form-error">'+esc(error)+'</p>':'')
+    +(vehicles.length?'<form id="car-form" class="ai-controls"><label>'+esc(tl('Car'))+'<select id="car-id">'+vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v.id===car?.carId?' selected':'')+'>'+esc(v.label)+'</option>').join('')+'</select></label>'
+      +'<label>'+esc(tl('Garage records distance and fuel in'))+'<select id="car-units">'+unitOptions.map(([k,l])=>'<option value="'+k+'"'+(k===units?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>'
+      +'<p id="car-error" class="form-error" role="alert"></p><div class="person-actions"><button class="primary-button">'+esc(tl('Use this car'))+'</button>'+(car?'<button type="button" class="pill-button" id="car-remove">'+esc(tl('No car for this trip'))+'</button>':'')+'</div></form>'
+      :error?'':'<p class="muted">'+esc(tl('Garage has no cars yet.'))+'</p>'));
+  $('car-form')?.addEventListener('submit',async e=>{
+    e.preventDefault();const [distanceUnit,volumeUnit]=$('car-units').value.split(':');
+    try{state.car=await api(carBase(),json('PUT',{carId:$('car-id').value,distanceUnit,volumeUnit}));savePref('garageUnits',$('car-units').value);$('drawer').classList.add('hidden');render();toast(tl('This trip uses {car}.',{car:state.car.carLabel}));}
+    catch(err){$('car-error').textContent=err.message;}
+  });
+  $('car-remove')?.addEventListener('click',async()=>{try{state.car=await api(carBase(),{method:'DELETE'});$('drawer').classList.add('hidden');render();}catch(err){$('car-error').textContent=err.message;}});
+}
 function openFuelEstimate(){
   if(!state.trip){showDrawer('Fuel estimate','<div class="empty-state">'+esc(tl('Create a trip before estimating fuel.'))+'</div>');return;}
   const tripId=state.trip.id,key='trip-fuel:'+tripId;
@@ -1559,7 +1585,7 @@ $('trip-settings').addEventListener('click',openTripSettings);
 $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',openFuelEstimate);
 $('track-button').addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));
-$('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
+$('car-button').addEventListener('click',()=>openCar().catch(err=>toast(err.message)));$('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
 $('close-drawer').addEventListener('click',()=>{$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;});
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
 $('show-panel').addEventListener('click',()=>{$('itinerary').classList.remove('hidden');$('show-panel').classList.add('hidden');});

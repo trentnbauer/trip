@@ -511,3 +511,9 @@ test('town and highway economy weigh each leg by its average speed', async () =>
   // MPG is blended as fuel used, not as an average of MPG figures: 10% at 20 mpg and 90% at 40 mpg is about 36.4 mpg.
   assert.equal(econ({ townEconomy: 20, highwayEconomy: 40, unit: 'mpg_us' }, [town, road]), 36.4);
 });
+
+test('the Plan menu chooses the trip\'s Garage car through the trip link API', () => {
+  assert.match(html, /id="car-button"/);
+  assert.match(source, /\/garage-vehicle'/);
+  assert.match(source, /json\('PUT',\{carId:\$\('car-id'\)\.value,distanceUnit,volumeUnit\}\)/);
+});
