@@ -576,6 +576,12 @@ test('the phone layout switches at the same width in the script and the styleshe
   assert.match(source, /cache\.addAll\(\[[^\]]*'\/phone\.css'/);
 });
 
+test('photo pins fill their frame whatever the photo\'s shape', () => {
+  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  // Leaflet's ".leaflet-container .leaflet-marker-pane img{width:auto}" beats a shorter selector.
+  assert.match(css, /\.leaflet-container \.photo-pin \.photo-frame img\{width:100%;height:100%;[^}]*object-fit:cover/);
+});
+
 test('Leaflet tooltips, which are HTML, only get escaped names', () => {
   for (const [call] of source.matchAll(/\.bindTooltip\(.{0,12}/g)) assert.match(call, /bindTooltip\(esc\(/);
 });
