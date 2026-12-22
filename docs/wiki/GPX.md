@@ -18,7 +18,9 @@ This has been tested with a simulated GPS, not yet on a real phone.
 
 Open **Journal › Tracks** and choose a GPX file from your car, watch or phone. You can also download or remove a track there. A file can be up to 10 MiB with 100,000 points, and a trip can hold 50 tracks.
 
-When a trip has several tracks, **the most recent upload** gives the trip its distance and places its photos. Driving mode makes one track a day, so for a trip of several days that is only the last day's drive, and it is used ahead of odometer readings. To have the odometer used instead, download and then remove the tracks before you mark the trip done.
+When a trip has several tracks, such as one a day from driving mode, **their distances are added up** and all of them place photos. Where two tracks cover the same time, only the longer one counts, so a drive recorded twice isn't doubled. Tracks without times can't be compared: they are left out when others have times, and if none do, the most recent upload is used.
+
+Tracks are used ahead of odometer readings, even if some of the drive wasn't recorded. To have the odometer used instead, download and then remove the tracks before you mark the trip done.
 
 Distance is measured within each segment of the file, never across a gap between segments.
 

@@ -77,11 +77,7 @@ export async function handleTripExportApi(
 
   const exportDays = days.map(day => ({
     dayNumber: day.dayNumber,
-    date: day.date ?? (trip.startDate ? (() => {
-      const date = new Date(trip.startDate + 'T00:00:00.000Z');
-      date.setUTCDate(date.getUTCDate() + day.dayNumber - 1);
-      return date.toISOString().slice(0, 10);
-    })() : undefined),
+    date: day.date,
     stops: store.listDayStops(day.id).map(({ association, stop }) => ({ association, stop })),
     routeLegs: store.listRouteLegs(day.id),
   }));

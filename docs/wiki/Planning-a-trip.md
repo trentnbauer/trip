@@ -72,11 +72,13 @@ An unfinished checklist doesn't stop you starting.
 - **Keep offline:** see [On the road](On-the-road).
 - **Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.
 
-Trip settings are part of **Get ready**, so they can't be opened once a trip has started. Mark the trip done and then reopen it to get them back.
+Once a trip has started, **Get ready** is gone and **Trip settings** is a link next to **Mark trip done**. It stays there after the trip is done.
 
 ## Dates
 
-The dates in Trip settings put the trip in order in your list and say when it is over. **They don't date the individual days yet.** Only days dated through the [API](API) or made by a duplicate of a dated trip get the weather forecast, *Light*, and Today choosing the right day by itself.
+The dates in Trip settings put the trip in order in your list and say when it is over. The start date also dates each day: day 1 is the start date, day 2 the day after, and so on. Dated days get the weather forecast, *Light*, and Today choosing the right day by itself. Change the start date and the days move with it.
+
+A day given a different date through the [API](API) keeps it when the trip moves. So does a day that [AI ideas](AI-Suggestions) added before the start date was changed in an older version of Trip.
 
 ## Old versions
 

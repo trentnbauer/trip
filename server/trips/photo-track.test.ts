@@ -79,6 +79,8 @@ test('places timed photos without a position on the recorded track, once the tri
   const list = async () => new Map((await (await fetch(`http://127.0.0.1:${address.port}/api/trips/${trip.id}/photos`)).json() as Array<{ id: string; latitude?: number; placementMethod: string; stopId?: string }>).map(p => [p.id, p]));
 
   tracks.create(trip.id, Buffer.from(gpx), parseGpxTrack(gpx));
+  const nextDay = gpx.replaceAll('2027-01-10', '2027-01-11').replaceAll('2027-01-09', '2027-01-10');
+  tracks.create(trip.id, Buffer.from(nextDay), parseGpxTrack(nextDay));
   assert.equal((await list()).get(onRoad.id)?.placementMethod, 'unassigned', 'camera clock unread without a time zone');
 
   const lorne = trips.createStop({ name: 'Lorne', category: 'beach', durationMinutes: 30, location: { label: 'Lorne', latitude: -38.54, longitude: 143.97 }, notes: '', origin: 'manual' } as never);

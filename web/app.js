@@ -48,16 +48,18 @@ function renderLifecycle(){
   $('get-ready').classList.toggle('hidden',!trip||ro||!planned);
   if(trip&&planned)renderReady();
   const day=iso=>new Date(iso).toLocaleDateString();
+  // Get ready holds Trip settings until the trip starts; after that they're here.
+  const settings=trip&&!ro?button('lifecycle-settings','Trip settings','text-button'):'';
   let html='';
-  if(!trip||life?.phase==='archived'){html=life?'<p>'+esc(tl('This trip is archived.'))+'</p>':'';}
+  if(!trip||life?.phase==='archived'){html=life?'<p>'+esc(tl('This trip is archived.'))+'</p>'+settings:'';}
   else if(life?.phase==='completed'){
     const o=life.outcome,total=o?.stops?.length||0,visited=o?.stops?.filter(s=>s.outcome==='visited').length||0;
     html='<p><strong>'+esc(life.completedAt?tl('Trip done on {date}. It\'s in your journal.',{date:day(life.completedAt)}):tl('Trip done. It\'s in your journal.'))+'</strong>'
       +(o?.distanceMetres!==undefined&&distanceSources[o.distanceSource]?' '+esc(tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])})):'')
-      +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+(state.car?.linked&&!ro?button('garage-return','Send to Garage','secondary-button'):'')+button('lifecycle-reopen','Reopen trip','text-button');
+      +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+(state.car?.linked&&!ro?button('garage-return','Send to Garage','secondary-button'):'')+button('lifecycle-reopen','Reopen trip','text-button')+settings;
   }else if(life?.phase==='underway'||!life){
     html=button('lifecycle-drive','▲ Drive','primary-button drive-wide')
-      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' <span class="today-link">'+button('lifecycle-today','Today\'s plan','text-button')+' · </span>'+button('lifecycle-complete','Mark trip done','text-button')+'</p>':'');
+      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' <span class="today-link">'+button('lifecycle-today','Today\'s plan','text-button')+' · </span>'+button('lifecycle-complete','Mark trip done','text-button')+(settings&&' · '+settings)+'</p>':'');
   }else if(over)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','Mark trip done','primary-button');
   // A driving limit on one of the car's open Garage jobs, until the trip is done.
   renderPhoneView();
@@ -66,6 +68,7 @@ function renderLifecycle(){
   box.innerHTML=html;box.classList.toggle('hidden',!html);
   $('car-limit')?.addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
   $('lifecycle-start')?.addEventListener('click',startTrip);
+  $('lifecycle-settings')?.addEventListener('click',openTripSettings);
   $('maps-export')?.addEventListener('click',openGoogleMaps);
   $('lifecycle-complete')?.addEventListener('click',openCompleteTrip);
   $('garage-return')?.addEventListener('click',()=>openGarageReturn().catch(err=>toast(err.message)));

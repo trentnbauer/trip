@@ -31,10 +31,6 @@ You can set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `.env` instead. T
 
 If the widget is wrong and nobody can sign in, set `TURNSTILE_DISABLE=true` in `.env` and run `docker compose up -d`. Trip then acts as if no keys were set. Fix the keys and remove the line.
 
-## Known problem
-
-While the challenge is being asked for, **changing your password in Settings fails** with "That didn't check out. Try again.", because that form can't show the challenge. With Turnstile on and neither CrowdSec nor Fail2Ban, that is all the time. Until it's fixed, an admin can make the person a new setup code, or turn Turnstile off for a moment.
-
 ## What is tested
 
 Trip's CI signs in against Cloudflare's real verification service, using Cloudflare's published test keys that always pass or always fail. A real widget in a browser isn't part of that test.

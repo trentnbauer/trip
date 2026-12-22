@@ -4,7 +4,7 @@ A trip is **planned**, then **under way**, then **done**. You move it along your
 
 ## Before you leave: keep it offline
 
-**Trip settings › Keep offline** saves the trip and the map along its route on your phone, for places with no signal. Do it before you start the trip, because Trip settings can't be opened after that.
+**Trip settings › Keep offline** saves the trip and the map along its route on your phone, for places with no signal. Do it while you still have a signal.
 
 - One trip at a time, on that device only, and only when Trip is opened over HTTPS.
 - Changes made with no signal are not saved.
@@ -20,7 +20,7 @@ Press **▶ Start trip**. You can enter the odometer reading, which gives you th
 
 On a phone this is the **Drive** view of the trip, shown first once it's under way. **Plan** beside it shows every day.
 
-It opens the day dated today. If no day has that date, it opens the next day with stops left. See [Dates](Planning-a-trip#dates) for why that is the usual case.
+It opens the day dated today. If no day has that date, it opens the next day with stops left. Days get their dates from the trip's [start date](Planning-a-trip#dates).
 
 ## Driving mode
 
@@ -41,7 +41,7 @@ Driving mode has been tested with a simulated GPS, not yet on a real phone in a 
 **Mark trip done** when you get home. If you gave a starting odometer reading, it asks for the one at the end.
 
 - Stops you didn't mark visited are recorded as skipped.
-- The distance comes from the latest recorded track if there is one, then the odometer readings, then the planned route. Trip says which it used. On a trip of several days, a recorded track holds only one day; see [Recorded tracks](GPX).
+- The distance comes from the recorded tracks if there are any, added up over the days, then the odometer readings, then the planned route. Trip says which it used. See [Recorded tracks](GPX).
 - Your plan isn't changed.
 - With a [Garage](Garage) car on the trip, you're offered to send fill-ups and the odometer back to Garage.
 

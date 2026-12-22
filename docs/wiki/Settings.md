@@ -12,7 +12,7 @@ Open **Settings** (the sliders icon in the top bar). Changes save as you make th
 | Your vehicles | Each vehicle is edited in its own dialog: its economy (combined, or in town and on the highway: a trip then weighs each leg by its average speed, under 60 km/h counting as town), range when full, the roads it can use and whether it's off-road capable. A vehicle that needs sealed roads keeps the trips it's used on to them: choosing it in Trip settings raises the trip's road surface preference to match. A trip set to prefer unsealed roads with a vehicle not marked off-road capable gets a warning. The fuel estimate starts with the trip's vehicle; values entered on a trip are remembered for that trip and win. |
 | Show Garage reminders due within | How far past the end of a trip a Garage reminder can fall due and still be listed in the trip's checklist. |
 | Day starts, default visit, photography stop | The starting values in **Ask AI for ideas**. *Day starts* also sets the times in [Today's plan](On-the-road). |
-| Max driving per day, prefer sealed roads, meal windows | The preferences given to **new** trips. Existing trips keep theirs; change them in **Trip settings** before the trip starts. |
+| Max driving per day, prefer sealed roads, meal windows | The preferences given to **new** trips. Existing trips keep theirs; change them in **Trip settings**. |
 | Avoid tolls | Whether routes, and links to Google Maps, skip toll roads where the routing server can. A leg that still uses one says so. |
 | Theme | Dark, Light or System (follows the device). The half-circle button switches between dark and light. |
 | Driving mode | Auto turns dark from sunset to sunrise where you are. Or always Light or Dark. |
