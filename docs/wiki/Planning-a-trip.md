@@ -20,7 +20,7 @@ Choose **＋ New trip** from the list of trips. It needs a name and a starting p
 
 Changing stops recalculates the driving for that day and the next one with stops.
 
-The last day ends with the drive to the destination, or home on a loop, even when it has no stops yet. The map marks the start with ▶ and the destination with ⚑.
+The last day ends with the drive to the destination, or home on a loop, even when it has no stops yet. The map marks the start with ▶ and the destination with ⚑, or both on one pin for a loop.
 
 ## Stop details
 

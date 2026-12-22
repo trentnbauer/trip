@@ -79,14 +79,16 @@ test('AI ideas get places visited on another trip last and marked, unless the tr
   let asked: AiItineraryRequest | undefined;
   const metadata = { provider: 'test', retrievedAt: new Date().toISOString() };
   const origin = await serve(t, { tripStore: store, providers: {
-    places: { search: async () => ({ data: [place('p1', 'Seen'), place('p2', 'Seen but wanted'), place('p3', 'New')], metadata }) },
+    places: { search: async ({ query }) => ({ data: [place('p1', 'Seen'), place('p2', 'Seen but wanted'), place('p3', 'New')].filter(p => !query || p.name === query), metadata }) },
     itinerary: { suggest: async input => { asked = input; return { data: { days: [{ dayNumber: 1, placeIds: ['p2', 'p1'] }], warnings: [] }, metadata }; } },
   } });
   const response = await fetch(`${origin}/api/trips/${trip.id}/suggest-itinerary`, { method: 'POST' });
   assert.equal(response.status, 200);
-  assert.deepEqual(asked!.candidates.map(c => [c.placeId, c.visitedBefore]), [['p2', undefined], ['p3', undefined], ['p1', true]]);
+  assert.deepEqual(asked!.candidates.map(c => [c.placeId, c.visitedBefore]), [['p3', undefined], ['p2', undefined], ['p1', true]]);
   assert.equal(JSON.stringify(asked).includes('Trip A'), false, 'the AI service is not told which trip');
   const draft = await response.json() as { visitedBefore: Record<string, { tripName: string }> };
   assert.deepEqual(Object.keys(draft.visitedBefore).sort(), ['p1', 'p2'], 'the draft shows both');
   assert.equal(draft.visitedBefore.p1.tripName, 'Trip A');
+  await fetch(`${origin}/api/trips/${trip.id}/suggest-itinerary?candidateLimit=1`, { method: 'POST' });
+  assert.deepEqual(asked!.candidates.map(c => c.placeId), ['p3', 'p2'], 'and are the first to go from a full list');
 });
