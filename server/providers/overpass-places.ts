@@ -88,15 +88,19 @@ function buildQuery(input: PlacesSearch, limit: number): string {
 
   const nameFilter = input.query.trim()
     ? '["name"~"' + escapeRegex(input.query.trim()) + '",i]'
-    : '';
+    : '["name"]';
   const around = '(around:' + radius + ',' + latitude + ',' + longitude + ')';
-  const clauses = [...selectors.values()].map(selector => {
+  const clause = (selector: Selector) => {
     const tag = selector.value === undefined
       ? '["' + selector.key + '"]'
       : '["' + selector.key + '"="' + selector.value + '"]';
     return 'nwr' + around + tag + nameFilter + ';';
-  });
-  return '[out:json][timeout:15][maxsize:67108864];(' + clauses.join('') + ');out center tags ' + limit + ';';
+  };
+  // Places to eat are listed apart, or a town's restaurants use up the limit before anything else is reached.
+  const isFood = (selector: Selector) => ['restaurant', 'fast_food', 'cafe'].includes(selector.value ?? '');
+  const groups = [[...selectors.values()].filter(selector => !isFood(selector)), [...selectors.values()].filter(isFood)].filter(group => group.length);
+  return '[out:json][timeout:15][maxsize:67108864];' + groups.map((group, i) =>
+    '(' + group.map(clause).join('') + ');out center tags ' + (groups.length === 1 ? limit : i ? Math.floor(limit / 2) || 1 : Math.ceil(limit / 2)) + ';').join('');
 }
 
 function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = [], interests: string[] = []): StopCategory | undefined {

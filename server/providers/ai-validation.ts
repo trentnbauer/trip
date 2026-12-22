@@ -173,25 +173,39 @@ export function validateAiItinerarySuggestion(
   for (const placeId of required) {
     if (!seenPlaceIds.has(placeId)) issues.push({ path: 'days', message: `Required place ${placeId} is missing from the suggestion.` });
   }
-  const flexible = locked.filter(stop => stop.dayNumber === request.flexibleDay).sort((a, b) => a.order - b.order);
-  if (flexible.length) {
-    const placeIds = suggestedDays.get(request.flexibleDay!) ?? [];
-    const positions = flexible.map(stop => placeIds.indexOf(stop.placeId));
+  for (const dayNumber of new Set(locked.map(stop => stop.dayNumber))) {
+    const placeIds = suggestedDays.get(dayNumber) ?? [];
+    const positions = locked.filter(stop => stop.dayNumber === dayNumber).sort((a, b) => a.order - b.order).map(stop => placeIds.indexOf(stop.placeId));
     if (positions.some((position, index) => position < 0 || (index > 0 && position < positions[index - 1]))) {
-      issues.push({ path: 'days', message: `The kept places on day ${request.flexibleDay} must all stay, in the same order.` });
-    }
-  }
-  for (const stop of locked) {
-    if (stop.dayNumber === request.flexibleDay) continue;
-    const placeIds = suggestedDays.get(stop.dayNumber);
-    if (!placeIds || placeIds[stop.order - 1] !== stop.placeId) {
-      issues.push({
-        path: 'days',
-        message: `Locked place ${stop.placeId} must remain at day ${stop.dayNumber}, position ${stop.order}.`,
-      });
+      issues.push({ path: 'days', message: `The kept places on day ${dayNumber} must all stay, in the same order.` });
     }
   }
 
   if (issues.length) return { ok: false, issues };
   return { ok: true, value: input as unknown as AiItinerarySuggestion };
+}
+
+/**
+ * Puts back what the app already knows and models often drop: saved stops on their own day in their own order, and
+ * places that must be visited. Everything else is left for validation to judge.
+ */
+export function restoreKeptStops(request: AiItineraryRequest, input: unknown): unknown {
+  if (!isRecord(input) || !Array.isArray(input.days) || !input.days.every(day => isRecord(day) && Array.isArray(day.placeIds))) return input;
+  const days = (input.days as Array<Record<string, unknown> & { placeIds: unknown[] }>).map(day => ({ ...day }));
+  const dayFor = (dayNumber: number) => {
+    let day = days.find(item => (item as Record<string, unknown>).dayNumber === dayNumber);
+    if (!day) days.push(day = { dayNumber, placeIds: [] });
+    return day;
+  };
+  for (const dayNumber of new Set(request.lockedStops.map(stop => stop.dayNumber))) {
+    const kept = request.lockedStops.filter(stop => stop.dayNumber === dayNumber).sort((a, b) => a.order - b.order).map(stop => stop.placeId);
+    const day = dayFor(dayNumber);
+    if (day.placeIds.filter(id => kept.includes(id as string)).join('\n') === kept.join('\n')) continue;
+    for (const other of days) other.placeIds = other.placeIds.filter(id => !kept.includes(id as string));
+    day.placeIds = [...kept, ...day.placeIds];
+  }
+  const planned = new Set(days.flatMap(day => day.placeIds));
+  const missing = request.requiredPlaceIds.filter(id => !planned.has(id));
+  if (missing.length) { const day = dayFor(request.flexibleDay ?? 1); day.placeIds = [...day.placeIds, ...missing]; }
+  return { ...input, days };
 }

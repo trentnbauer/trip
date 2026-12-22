@@ -67,7 +67,7 @@ Most trip planners stop when you leave the driveway, and most travel journals st
 
 - **Built for driving:** Days are legs of a drive, with real routes, driving times, fuel and range, not a list of attractions.
 - **Plan, drive, remember:** The same trip goes from a plan, to Today and driving mode on the road, to a journal with your photos and costs.
-- **Places, not guesses:** Stops come from searches for real places, and AI ideas only suggest places it found nearby.
+- **Places, not guesses:** Stops come from searches for real places, and every place AI ideas suggests is found on the map first.
 - **Self-hosted:** Your trips, photos and location history stay on your server.
 
 ## Trip's gaps

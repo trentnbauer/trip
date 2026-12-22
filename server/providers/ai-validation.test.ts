@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_TRIP_PREFERENCES } from '../trips/model.ts';
 import type { AiItineraryRequest, AiItinerarySuggestion } from './contracts.ts';
-import { validateAiItinerarySuggestion } from './ai-validation.ts';
+import { restoreKeptStops, validateAiItinerarySuggestion } from './ai-validation.ts';
 
 const location = { label: 'Example', latitude: -37.8, longitude: 144.9 };
 const place = (id: string) => ({
@@ -84,13 +84,13 @@ test('rejects invented places, duplicate place use and duplicate day numbers', (
 
 test('rejects missing required places and moved locked stops', () => {
   const suggestion = validSuggestion();
-  suggestion.days[0].placeIds = [];
-  suggestion.days[1].placeIds = ['place-3', 'place-2'];
+  suggestion.days[0].placeIds = ['place-2'];
+  suggestion.days[1].placeIds = ['place-3'];
   const result = validateAiItinerarySuggestion(request(), suggestion);
   assert.equal(result.ok, false);
   if (!result.ok) {
     assert.ok(result.issues.some(issue => issue.message.includes('Required place place-1 is missing')));
-    assert.ok(result.issues.some(issue => issue.message.includes('Locked place place-2 must remain')));
+    assert.ok(result.issues.some(issue => issue.message.includes('kept places on day 2 must all stay')));
   }
 });
 
@@ -140,5 +140,8 @@ test('on the day being redone, kept places may move but must stay in order', () 
   assert.equal(validateAiItinerarySuggestion(redo(), day2(['place-3', 'place-2', 'place-1'])).ok, true, 'a new stop before them');
   assert.equal(validateAiItinerarySuggestion(redo(), day2(['place-2', 'place-3', 'place-1'])).ok, true, 'a new stop between them');
   assert.equal(validateAiItinerarySuggestion(redo(), day2(['place-1', 'place-2', 'place-3'])).ok, false, 'swapped');
-  assert.equal(validateAiItinerarySuggestion({ ...redo(), flexibleDay: undefined }, day2(['place-3', 'place-2', 'place-1'])).ok, false, 'exact positions otherwise');
+  assert.equal(validateAiItinerarySuggestion({ ...redo(), flexibleDay: undefined }, day2(['place-3', 'place-2', 'place-1'])).ok, true, 'on any other day too');
+  const fixed = restoreKeptStops(redo(), day2(['place-3', 'place-1'])) as AiItinerarySuggestion;
+  assert.deepEqual(fixed.days[1].placeIds, ['place-2', 'place-1', 'place-3'], 'a kept place the model dropped is put back');
+  assert.equal(validateAiItinerarySuggestion(redo(), fixed).ok, true);
 });

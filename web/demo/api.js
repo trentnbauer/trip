@@ -110,6 +110,10 @@
       days.push(day); fx[dayPath(t, day.id) + '/stops'] = { stops: [] }; fx[dayPath(t, day.id) + '/route-legs'] = { routeLegs: [] };
       return reply(201, { day });
     }
+    if (rest[0] === 'days' && rest.length === 2 && method === 'PATCH' && Object.keys(body).join() === 'startTime' && days.some(x => x.id === rest[1])) {
+      const day = days.find(x => x.id === rest[1]); day.startTime = body.startTime;
+      return reply(200, { day });
+    }
     if (rest[0] === 'days' && rest.length === 2 && method === 'DELETE' && days.some(x => x.id === rest[1])) {
       days.splice(days.findIndex(x => x.id === rest[1]), 1); days.forEach((x, i) => number(x, i + 1));
       return reply(204);

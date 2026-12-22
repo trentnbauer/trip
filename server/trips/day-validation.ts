@@ -14,6 +14,9 @@ const isDate = (value: unknown): value is string => typeof value === 'string'
   && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`))
   && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
 
+/** A 24-hour HH:mm time. */
+export const isTime = (value: unknown): value is string => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+
 function parseLocation(value: unknown, path: string, issues: ValidationIssue[]): Location | undefined {
   if (!isRecord(value)) {
     issues.push({ path, message: 'Must be an object containing a label and coordinates.' });
@@ -45,6 +48,8 @@ export function parseTripDayCreate(input: unknown): ValidationResult<TripDayCrea
     issues.push({ path: 'dayNumber', message: 'Must be a whole number between 1 and 366.' });
   if (input.date !== undefined && !isDate(input.date))
     issues.push({ path: 'date', message: 'Must be a real calendar date in YYYY-MM-DD format.' });
+  if (input.startTime !== undefined && !isTime(input.startTime))
+    issues.push({ path: 'startTime', message: 'Must be a 24-hour time in HH:mm format.' });
   const startLocation = input.startLocation === undefined ? undefined : parseLocation(input.startLocation, 'startLocation', issues);
   const endLocation = input.endLocation === undefined ? undefined : parseLocation(input.endLocation, 'endLocation', issues);
   const notes = input.notes === undefined ? '' : input.notes;
@@ -57,6 +62,7 @@ export function parseTripDayCreate(input: unknown): ValidationResult<TripDayCrea
     value: {
       dayNumber: input.dayNumber as number,
       ...(isDate(input.date) ? { date: input.date } : {}),
+      ...(isTime(input.startTime) ? { startTime: input.startTime } : {}),
       ...(startLocation ? { startLocation } : {}),
       ...(endLocation ? { endLocation } : {}),
       notes,

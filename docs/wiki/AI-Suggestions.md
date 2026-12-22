@@ -4,33 +4,37 @@
 
 **✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). The button is hidden until both are on. **Regenerate** on a draft runs the same request again; to change the request, open **Ask AI for ideas** again, which still has it. It can:
 
-- **Add to the open trip.** Say what you want, such as "A day trip to Bendigo with places to photograph, and a different way back" or "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Towns and landmarks you name (up to 3) are looked up on the map and the draft always goes there; one that can't be found is named in the draft's notes. This needs location search. Stops you already have stay on their day and in their order.
+- **Add to the open trip.** Say what you want, such as "A day trip to Bendigo with places to photograph, and a different way back" or "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Towns and landmarks you name (up to 3) are looked up on the map and the draft always goes there; one that can't be found is named in the draft's notes. This needs location search. Stops you already have stay on their day and in their order; new ones can go between them. Ask for stops "on the way there" or "on the way back" and they go only on that part of the drive.
 - **Redo one day**, once the trip has stops. This replaces the stops AI ideas added to that day. Stops you added or edited stay, and other days don't change.
 - **Plan a new trip** from a sentence: press **New trip**, then **✦ Plan it with AI instead**. It starts from your home unless you say where. This also needs location search. It creates the trip first, so an empty trip can be left behind if the draft then fails.
 
 Places you marked visited on another trip are suggested less often. They can still come up when you ask for them, when they are a required stop, or when little else fits, and the draft then marks them **Visited before**.
 
-You always see a **draft** first, with times, driving and any warnings. Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
+The AI suggests places it knows itself as well as places the map lists nearby. Each one it names is looked up on the map first, so this needs location search too. Ones that can't be found are named in the draft's notes and not used.
 
-Your request, the trip's places, dates and settings, the names of nearby places and which of those you have visited before (not when, or on which trip) are sent to the AI service your admin chose. Use a local one, such as Ollama, to keep them on your network.
+Trip then turns the choice into a day you could do: a sensible driving order, one lunch and one dinner at mealtimes, and an end by the end of your dinner time where it can. Stops that don't fit are left out and named in the notes. Each day begins at the start time shown beside it in the trip, or at the time in your request, such as "leaving at 7".
+
+You always see a **draft** first, with times, driving and any warnings. Press **Remove** on a new stop to take it out; the times and driving are worked out again. Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
+
+Your request, the trip's places, dates and settings, the names and details of nearby places and which of those you have visited before (not when, or on which trip) are sent to the AI service your admin chose. Use a local one, such as Ollama, to keep them on your network.
 
 The rest of this page is for developers.
 
 ## How suggestions are limited
 
-AI itinerary generation is constrained to places returned by the places provider. The model is not allowed to invent place IDs or treat generated place names as verified places.
+Every place in a draft exists on the map. Candidates come from the places provider, and from the model itself: it names up to 12 places it knows, with the nearest town, and the server looks each up with the geocoder. The position always comes from the geocoder, never from the model. A name that isn't found, or is found more than 100 km from every search area, is dropped with a warning. The model then plans from the combined list and can't invent place IDs.
 
 ## Request contract
 
 An AI suggestion request includes:
 
 - Trip dates, locations and planning preferences.
-- Real place candidates returned by the places provider.
+- Real place candidates returned by the places provider or found by the geocoder. `yourIdea: true` marks ones the model named itself, and the prompt asks it to prefer them.
 - `visitedBefore: true` on candidates marked visited on another trip the person can open. They are listed last, and the prompt asks for somewhere new where possible. Saved and required stops are not marked.
 - `requiredPlaceIds` that must appear in the suggestion.
 - `lockedStops` with each user-edited stop's `placeId`, `dayNumber` and `order`.
 
-Every existing saved stop is included as a locked stop and must remain at the same day and position. This gives the validator enough information to check placement rather than merely checking that a saved ID appears somewhere, and ensures applying a draft does not move manually arranged stops.
+Every existing saved stop is included as a locked stop and must remain on the same day and in the same order as the other saved stops. New stops may go between them. If the model leaves one out or swaps two, the server puts them back.
 
 ## Response validation
 
@@ -40,7 +44,7 @@ Every existing saved stop is included as a locked stop and must remain at the sa
 - A place can appear only once across the itinerary.
 - Day numbers must be unique and within the trip's date range.
 - Every required place must be included.
-- Every locked stop must remain at its specified day and position.
+- Locked stops must remain on their day, in their order.
 - Rationale and warning fields are bounded and unknown fields are rejected.
 
 This validation does not prove route feasibility, opening hours or provider freshness. Those checks remain the responsibility of the routing and places layers. AI output is a suggestion, not a source of factual place or route data.
@@ -59,21 +63,33 @@ An optional bounded in-memory provider cache can retain validated suggestions fo
 
 `POST /api/trips/:tripId/suggest-itinerary` is the server-side entry point for generating a draft from a saved trip.
 
-The server first reads the request with the AI (`visit`: up to 3 named places, and `kinds`: the kinds of stop asked for) and finds those places with the geocoder. Each becomes a required candidate, listed in `destinations`. If the request can't be read or a place isn't found, the draft carries a warning.
+The server first reads the request with the AI (`visit`: up to 3 named places, `kinds`: the kinds of stop asked for, `where`: the part of the drive they are for, `differentWayBack`, `stayMinutes` and `startTime`) and finds those places with the geocoder. Each becomes a required candidate, listed in `destinations`. If the request can't be read or a place isn't found, the draft carries a warning.
 
-The server then gathers candidates from the configured places provider around the trip's start, the named places, a point on each side of the straight line to the first of them (when it is 40 km away or more), and the day and trip ends: five areas at most. Candidates carry an `area` (`start`, `destination`, `way 1`, `way 2`) so the AI can go one way and come back the other. The two ways are a guess from the straight line, not from real roads. It filters configured exclusions, adds saved stops as required candidates, resolves named required stops where possible, and passes only provider-backed candidate IDs to the AI adapter. The response is validated again at the HTTP boundary.
+The server then gathers candidates from the configured places provider around the trip's start, the named places, a point on each side of the straight line to the first of them (when it is 40 km away or more), and the day and trip ends: six areas at most. For a trip that has stops, it searches along the trip's own roads instead, or only along the part before or after the place when `where` says so. At the same time it asks the model for places it knows; that call has 30 seconds, and the draft goes ahead without it if it fails. Candidates carry an `area` (`start`, `destination`, `way 1`, `way 2`) so the AI can go one way and come back the other. The two ways are a guess from the straight line, not from real roads. It filters configured exclusions, adds saved stops as required candidates, resolves named required stops where possible, and passes only provider-backed candidate IDs to the AI adapter. The response is validated again at the HTTP boundary.
 
 The endpoint returns the suggestion, candidate place records, `visitedBefore` (by place ID: the trip and date of the latest visit on another trip), source metadata and unresolved required stops. It does not persist changes. Existing stops are included as required candidates with saved-stop provenance; they are not represented as newly provider-verified places. Explicitly locked associations are also passed with their day and order position.
 
-If a routing provider is injected, the endpoint calculates route estimates between the suggested places and checks each day's estimated driving time against the trip's configured maximum. The estimates are returned in `routeVerification` with provider metadata and are not persisted. If the provider is missing or fails, the response reports `not_configured` or `partial` rather than fabricating results. A router that can't honour *Prefer sealed roads* plans on any road, as route legs do; *Sealed roads only* reports `unsupported`. When route estimates are complete, the API also returns clock-time day schedules. The caller can set `startTime` (default `09:00`) and `visitDurationMinutes` (default `45`). Existing saved stops keep their stored visit durations; new provider-backed candidates use the configured default. Driving legs include the last drive to the trip's destination, or back to the start when it has none. Schedules are omitted when route estimates are incomplete. Scheduled visits are also checked against the published `openingHours` data when available. The checker supports a limited weekly OSM syntax subset and returns `open`, `closed` or `unknown` for each scheduled place. Unsupported syntax, missing dates and missing hours remain unknown rather than being treated as open. This is a comparison with source-published hours, not live business-status verification.
+If a routing provider is injected, the endpoint calculates route estimates between the suggested places and checks each day's estimated driving time against the trip's configured maximum. The estimates are returned in `routeVerification` with provider metadata and are not persisted. If the provider is missing or fails, the response reports `not_configured` or `partial` rather than fabricating results. A router that can't honour *Prefer sealed roads* plans on any road, as route legs do; *Sealed roads only* reports `unsupported`. When route estimates are complete, the API also returns clock-time day schedules. The caller can set `startTime` (default `09:00`) and `visitDurationMinutes` (default `45`). A `startTime` in the request, then the day's own `startTime`, win over the parameter. Existing saved stops keep their stored visit durations; new provider-backed candidates use the configured default. Driving legs include the last drive to the trip's destination, or back to the start when it has none. Schedules are omitted when route estimates are incomplete. Scheduled visits are also checked against the published `openingHours` data when available. The checker supports a limited weekly OSM syntax subset and returns `open`, `closed` or `unknown` for each scheduled place. Unsupported syntax, missing dates and missing hours remain unknown rather than being treated as open. This is a comparison with source-published hours, not live business-status verification.
 
 The body is optional: `{ "prompt": "plan my lunch and dinner for each day", "near": [{ "latitude": …, "longitude": … }] }`. `prompt` (at most 500 characters) is passed to the AI as the traveller's request; it can't change the rules above. `near` adds up to 3 extra places to search for candidates around.
 
-`POST /api/ai/trip-brief` with `{ "prompt": "2 day road trip from home to Geelong and back" }` returns `{ brief: { name, destination, days, returnToStart, start, roads, visit, kinds } }`. `start` is where the prompt says the trip starts (empty for home); `roads` is `unsealed` when it asks for dirt, gravel, four-wheel driving or bush bashing, `sealed` when it asks to stay on sealed roads, otherwise `any`. The app uses it for **Plan a whole trip**: it creates the trip from that start (or the user's home), with *Prefer unsealed roads* or *Prefer sealed roads* when asked (never looser than the first vehicle's road needs), ends the middle day at the destination of an out-and-back trip, and asks `suggest-itinerary` for the stops, passing the whole prompt on (for example "camping along the way").
+`POST /api/ai/trip-brief` with `{ "prompt": "2 day road trip from home to Geelong and back" }` returns `{ brief: { name, destination, days, returnToStart, start, roads, visit, kinds, differentWayBack, where, stayMinutes, startTime } }`. `start` is where the prompt says the trip starts (empty for home); `roads` is `unsealed` when it asks for dirt, gravel, four-wheel driving or bush bashing, `sealed` when it asks to stay on sealed roads, otherwise `any`. The app uses it for **Plan a whole trip**: it creates the trip from that start (or the user's home), with *Prefer unsealed roads* or *Prefer sealed roads* when asked (never looser than the first vehicle's road needs), ends the middle day at the destination of an out-and-back trip, and asks `suggest-itinerary` for the stops, passing the whole prompt on (for example "camping along the way").
+
+## Making the days fit
+
+Models choose good places but are poor at order, clock and distance, so `fitDays()` settles those after the model answers:
+
+- Stops go in a short driving order. The model's own order stands when it is no more than about 10% longer.
+- A day has at most one lunch and one dinner, each reached within its window and at most 25 minutes out of the way.
+- A different way back uses stops found along one way before the destination and along the other way after it.
+- If the model gives none of the kinds asked for, the nearest suitable candidates are added, the model's own ideas first.
+- Stops are left out until driving is within the daily maximum and the day ends by the end of the dinner window. When the saved and named stops alone are already longer, new stops may add up to an hour of driving and two hours in all.
+
+`POST /api/trips/:tripId/suggest-itinerary/remove-stop` with `{ "draftId", "placeId" }` takes a new stop out and answers with a new draft, routed and timed again.
 
 ## Applying a suggestion
 
-The apply endpoint requires the draft ID returned by generation. Drafts are held in memory for 15 minutes and are invalidated by a server restart or any intervening trip revision. Every existing stop is held at its current day and order, so applying a draft does not silently move a user's saved stops. New places become generated stops. When the draft has complete route estimates and day schedules, applying stores those route legs and planned arrival/departure times in the same transaction as the stop changes, with a revision snapshot taken first.
+The apply endpoint requires the draft ID returned by generation. Drafts are held in memory for 15 minutes and are invalidated by a server restart or any intervening trip revision. Every existing stop is held on its current day, in its current order, so applying a draft does not silently move a user's saved stops. New places become generated stops. When the draft has complete route estimates and day schedules, applying stores those route legs and planned arrival/departure times in the same transaction as the stop changes, with a revision snapshot taken first.
 
 An unresolved required stop, incomplete routing or unavailable day schedule blocks application. A daily-driving maximum breach or a planned visit outside published opening hours requires an explicit `confirmWarnings: true` on the apply request.
 
@@ -82,7 +98,7 @@ An unresolved required stop, incomplete routing or unavailable day schedule bloc
 
 The AI prompt asks the model to keep each day geographically coherent, use only day numbers within the trip dates, respect the configured daily driving target and maximum, and place available lunch/dinner candidates within their configured windows. Coordinates are only a rough proximity signal to the model; server-calculated route estimates and schedules remain authoritative.
 
-The schedule preview reports when a day overlaps a lunch or dinner window but has no stop of the corresponding category and no café visit during the window, when a meal stop arrives outside its configured window, and when driving exceeds the daily target. The server does not invent or automatically insert meal places. If no suitable candidate was found, the warning is shown for the user to resolve.
+The schedule preview reports when a day overlaps a lunch or dinner window but has no stop of the corresponding category and no café visit during the window, when a meal stop arrives outside its configured window, and when driving exceeds the daily target. A meal place is always one of the real candidates. If no suitable one was found, the warning is shown for the user to resolve.
 
 
 ## Applying schedule warnings
