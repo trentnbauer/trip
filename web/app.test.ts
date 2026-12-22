@@ -486,7 +486,7 @@ test('recording the drive thins straight roads, keeps corners, splits at a gap, 
 
 test('driving mode takes the screen lock back when the app is shown again', async () => {
   const { runInNewContext } = await import('node:vm');
-  const line = source.split('\n').find(l => l.startsWith("document.addEventListener('visibilitychange',async()=>"))!;
+  const from = source.indexOf("document.addEventListener('visibilitychange',async()=>"), line = source.slice(from, source.indexOf('}});', from) + 4);
   let handler: () => Promise<void> = async () => {}, locks = 0;
   const doc = { hidden: false, addEventListener: (_: string, f: () => Promise<void>) => { handler = f; } };
   const drive = { watch: 1 as number | null, wake: { released: true } as { released: boolean } | null };
