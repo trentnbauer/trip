@@ -260,7 +260,7 @@ test('sunrise, sunset and golden hour are worked out locally for a date and plac
 });
 
 test('a recorded GPX track can be uploaded, drawn on the map and removed', () => {
-  assert.match(html, /id="track-button"/);
+  assert.match(source, /id="track-button"/);
   assert.match(source, /method:'POST',body:file,headers:\{'content-type':'application\/gpx\+xml'\}/);
   assert.match(source, /getElementsByTagName\('trkpt'\)/);
   assert.match(source, /className:'track-line'/);
@@ -528,4 +528,18 @@ test('the Plan menu chooses the trip\'s Garage car through the trip link API', (
   assert.match(html, /id="car-button"/);
   assert.match(source, /\/garage-vehicle'/);
   assert.match(source, /json\('PUT',\{carId:\$\('car-id'\)\.value,distanceUnit,volumeUnit\}\)/);
+});
+
+test('the left panel plans and drives the trip, and the right toolbar keeps the journal, sharing and settings', () => {
+  const panel = html.slice(html.indexOf('<aside id="itinerary"'), html.indexOf('</aside>', html.indexOf('<aside id="itinerary"')));
+  for (const id of ['get-ready', 'car-button', 'checklist-button', 'fuel-button', 'trip-settings', 'trip-lifecycle', 'day-filters', 'ai-button']) assert.match(panel, new RegExp('id="' + id + '"'), id);
+  const bar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf('</header>'));
+  for (const id of ['journal-button', 'share-button', 'export-button', 'theme-button', 'settings-button']) assert.match(bar, new RegExp('id="' + id + '"'), id);
+  for (const gone of ['today-button', 'drive-button', 'new-trip"', 'gmaps-button']) assert.ok(!html.includes('id="' + gone), gone);
+  // Get ready shows only before the trip starts; Drive only once it is under way.
+  assert.match(source, /\$\('get-ready'\)\.classList\.toggle\('hidden',!trip\|\|ro\|\|!planned\)/);
+  assert.match(source, /life\?\.phase==='underway'\|\|!life\)\{\s*html=button\('lifecycle-drive'/);
+  // Driving mode records without a button.
+  assert.match(source, /startRec\(\);renderRec\(\);/);
+  assert.doesNotMatch(source, /drive-record'\)\.addEventListener/);
 });

@@ -26,7 +26,7 @@ Trip sends the key only as `Authorization: Bearer` to the configured Garage addr
 
 ## Trip-specific car links
 
-In the planner, **Plan ▾ → 🚗 Car** chooses the Garage car a trip uses, and the units Garage records in (Garage doesn't say). The chosen car shows with the trip's distance and stops; click it to change it or choose **No car for this trip**.
+In the planner, **Get ready → 🚗 Car** in the left panel (shown until the trip starts) chooses the Garage car a trip uses, and the units Garage records in (Garage doesn't say). The chosen car shows with the trip's distance and stops; click it to change it or choose **No car for this trip**.
 
 A trip can store a reference to one Garage car with an explicit distance unit through `GET`, `PUT` and `DELETE /api/trips/:id/garage-vehicle`. The API verifies the car against the connected Garage instance, stores only its ID, a display-label snapshot and explicit distance/volume units (`km` + litres, or `mi` + US/Imperial gallons), and reads current car details from Garage on demand. `GET /api/trips/:id/garage-vehicle/fuel-summary` uses that selected car and unit and returns metric estimate inputs. The trip fuel-estimate endpoint can fill missing manual values from the selected car's full-tank economy and latest price for its usual grade; callers can override either value individually. Mile-based links must explicitly select US or Imperial gallons because Garage's API labels the volume only as `gal`. If Garage is unavailable, the stored link remains available and the trip itself continues to work.
 

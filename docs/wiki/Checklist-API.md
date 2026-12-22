@@ -2,7 +2,7 @@
 
 A trip can have a simple preparation or packing checklist. Checklist items are independent of itinerary stops and are not included in trip revision snapshots.
 
-In the planner, open **Checklist** in the toolbar to add, tick off and remove items. Reordering is available through the API only.
+In the planner, open **Checklist** under **Get ready** in the left panel to add, tick off and remove items. Reordering is available through the API only.
 
 ## List items
 

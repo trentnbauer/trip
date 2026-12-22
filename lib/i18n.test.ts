@@ -52,7 +52,7 @@ test('the page\'s fixed words and the label tables reach the catalogue', () => {
   const html = '<html><head><title>x</title></head><body><button aria-label="Close panel">✕</button> <p title="A hint">Plan your <b>trip</b> &amp; go</p><script>"No"</script><input placeholder="Search…"></body>';
   assert.deepEqual(pageTexts(html).sort(), ['A hint', 'Close panel', 'Plan your', 'Search…', 'trip', '& go'].sort());
   const en = JSON.parse(readFileSync(join(root, 'lib/locales/en.json'), 'utf8'));
-  for (const k of ['Search stops…', 'Zoom in', 'Scenic lookout', 'Maps & places', 'Not dated yet', 'Odometer now (optional)']) assert.ok(k in en, k);
+  for (const k of ['Find a stop in this trip…', 'Zoom in', 'Scenic lookout', 'Maps & places', 'Not dated yet', 'Odometer now (optional)']) assert.ok(k in en, k);
   for (const k of ['NOMINATIM_BASE_URL', 'geocoding', 'scenic_lookout']) assert.ok(!(k in en), k);
 });
 
