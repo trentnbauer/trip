@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createHandler } from './app.ts';
 import { Auth } from './auth.ts';
-import { envLine } from './env-export.ts';
-import { createSecretBox, SettingsService } from './settings.ts';
+import { envLine, envVariables } from './env-export.ts';
+import { createSecretBox, SETTINGS, SettingsService } from './settings.ts';
 import { openTripStore } from './trips/store.ts';
 
 // Built at run time so nothing credential-shaped sits in the source (GitGuardian).
@@ -45,6 +45,19 @@ async function setup(env: Record<string, string> = {}, authOptions: { disabled?:
   };
   return { settings, call, quiet, admin, age, done: () => { server.close(); store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
+
+test('every setting saved in the app goes in the file, so a lost data volume can be rebuilt from it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-env-all-'));
+  const store = openTripStore(join(dir, 'trips.sqlite'));
+  try {
+    const settings = new SettingsService(store, {}, createSecretBox({ APP_SECRET_KEY: 'k'.repeat(32) }, dir));
+    const sample = (key: string, url: boolean) => url ? 'https://example.org' : key === 'APP_HOSTNAME' ? 'trip.example.com' : key === 'ACCESS_ALLOW' ? 'users' : key === 'TUNNEL_ENABLED' ? 'true' : 'value-' + key.length;
+    settings.save(Object.fromEntries(SETTINGS.map(s => [s.key, sample(s.key, s.url)])));
+    const exported = new Set(envVariables(settings).map(v => v.key));
+    // APP_HOSTNAME_PREVIOUS is Trip's own record of the last hostname it set up, not a setting.
+    assert.deepEqual(SETTINGS.map(s => s.key).filter(k => !exported.has(k)), ['APP_HOSTNAME_PREVIOUS']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('values that could be misread are quoted', () => {
   assert.equal(envLine('A', 'plain-value'), 'A=plain-value');
