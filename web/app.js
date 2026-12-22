@@ -32,7 +32,7 @@ function activeDays(){ return state.filter==='all' ? state.days : state.days.fil
 function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===day.id))%colours.length]; }
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.car=null;state.photos=[];render();fitRoute();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
@@ -608,7 +608,7 @@ async function submitAuth(e){
   e.preventDefault();const form=$('auth-form');
   if(!form.checkValidity()){form.reportValidity();return;}
   const body=Object.fromEntries(new FormData(form));if(turnstileToken)body.turnstileToken=turnstileToken;const button=$('auth-submit');button.disabled=true;
-  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await loadTrips();}
+  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await loadTrips();await openAddress();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
@@ -743,12 +743,16 @@ function toggleEverywhere(past){
   const wide=innerWidth>900;
   state.map.fitBounds(places.map(s=>[s.location.latitude,s.location.longitude]),{paddingTopLeft:wide?[400,100]:[30,90],paddingBottomRight:wide?[380,40]:[30,30],maxZoom:11});
 }
-async function openJournal(){
-  const done=state.trips.filter(t=>tripGroup(t)==='done'&&t.id!==state.trip?.id).sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
-  const current=state.trip?await journalTimeline():'';
+const wholeJournal=()=>'<button type="button" class="mini-button" id="whole-journal">'+esc(tl('Show the whole journal'))+'</button>';
+const bindWholeJournal=()=>$('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
+// carId: only the finished trips made with that Garage car, as opened from the car's page in Garage.
+async function openJournal(carId=''){
+  const done=state.trips.filter(t=>tripGroup(t)==='done'&&(carId?state.garageCars?.[t.id]?.id===carId:t.id!==state.trip?.id)).sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
+  const current=carId?'':state.trip?await journalTimeline():'';
+  if(carId&&!done.length){showDrawer('Journal','<div class="empty-state">'+esc(tl('No finished trips with this car yet. Choose it under Get ready › Car on a trip, and mark the trip done when you get home.'))+'</div>'+wholeJournal());bindWholeJournal();return;}
   // This trip's photos, recorded tracks and saved versions live with its journal.
-  const tools=state.trip?'<div class="journal-tools"><button id="photos-button" class="pill-button">'+esc(tl('📷 Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+esc(tl('⤳ Tracks'))+'</button><button id="history-button" class="pill-button">'+esc(tl('◷ History'))+'</button></div>':'';
-  const bindTools=()=>{$('photos-button')?.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));$('track-button')?.addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));$('history-button')?.addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));};
+  const tools=carId?'<p class="eyebrow">'+esc(tl('Trips with {car}',{car:state.garageCars[done[0].id].label}))+'</p>'+wholeJournal():state.trip?'<div class="journal-tools"><button id="photos-button" class="pill-button">'+esc(tl('📷 Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+esc(tl('⤳ Tracks'))+'</button><button id="history-button" class="pill-button">'+esc(tl('◷ History'))+'</button></div>':'';
+  const bindTools=()=>{bindWholeJournal();$('photos-button')?.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));$('track-button')?.addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));$('history-button')?.addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));};
   if(!done.length&&!current){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>',tools);bindTools();return;}
   const past=await Promise.all(done.map(pastTrip));
   showDrawer('Journal',current+(past.length?lookingBack(past):'')+past.map(({trip:t,photos:list})=>{
@@ -784,6 +788,14 @@ async function boot(){
   document.body.classList.remove('signed-out');
   loadAppInfo();
   await loadTrips();
+  await openAddress();
+}
+// /journal?car=<id>, as a car's page in Garage links to it. The address goes back to / so a reload later doesn't reopen it.
+async function openAddress(){
+  if(location.pathname!=='/journal')return;
+  const car=new URLSearchParams(location.search).get('car')||'';
+  history.replaceState(null,'','/');
+  await openJournal(car);
 }
 // TEMPLATE.md §5: the version and What's new, and one reload when the server is updated under an open page.
 let appInfo=null,appInfoAt=0;
