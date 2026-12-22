@@ -45,9 +45,9 @@
 .lifecycle{font-size:var(--text-md)}.lifecycle .drive-wide{height:56px;font-size:18px}
 
 /* Targets of at least 44 px. Text of 16 px in fields stops iPhones zooming the page in. */
-.itinerary-panel :is(.primary-button,.secondary-button,.text-button,.dashed-button,.day-filter,.ai-bar,.get-ready-head,.ready-note,.maps-link,.alt-button){min-height:44px}
+.itinerary-panel :is(.primary-button,.secondary-button,.text-button,.dashed-button,.day-filter,.ai-bar,.get-ready-head,.ready-note,.maps-link,.alt-button,[data-remove-day]){min-height:44px}
 .itinerary-panel :is(.text-button,.maps-link){display:inline-flex;align-items:center;font-size:var(--text-md)}
-.day-heading .maps-links{flex:1 0 100%;margin:0;justify-content:space-between}.itinerary-panel .maps-link{font-size:var(--text-sm)}
+.day-heading .maps-links{flex:1 0 100%;margin:0;justify-content:space-between}.itinerary-panel :is(.maps-link,[data-remove-day]){font-size:var(--text-sm)}
 .panel :is(input:not([type=checkbox],[type=radio]),select,textarea){font-size:var(--text-lg)}
 .search-row input{height:44px}.day-filter{font-size:var(--text-md)}
 .ready-tile{min-height:64px}.ready-tile small,.stay-row,.day-weather,.leg-warn{font-size:var(--text-sm)}

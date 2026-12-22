@@ -1,4 +1,4 @@
-import { isProviderResponse, UnsupportedProviderCapabilityError, type RouteOptions, type RoutingProvider } from '../providers/contracts.ts';
+import { isProviderResponse, routeAsNearAsPossible, type RoutingProvider } from '../providers/contracts.ts';
 import type { Location, TripDayRouteLeg } from './model.ts';
 import type { TripStore } from './store.ts';
 
@@ -47,14 +47,7 @@ export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayI
     let route: { distanceMetres: number; durationSeconds: number; provider: string; calculatedAt: string; geometry?: string; tollMetres?: number } | undefined;
     if (routing) {
       try {
-        // A road route that breaks a preference beats a straight line, so drop the rules the server can't promise,
-        // the road surface first (OSRM can't follow it), then tolls (only some OSRM profiles can leave them out).
-        const tries: RouteOptions[] = [{ avoidTolls, roadSurface: trip.preferences.roadSurface }, { avoidTolls, roadSurface: 'any' }, { avoidTolls: false, roadSurface: 'any' }];
-        let response: unknown;
-        for (const options of tries.filter((t, i) => !tries.slice(0, i).some(u => u.avoidTolls === t.avoidTolls && u.roadSurface === t.roadSurface))) {
-          try { response = await routing.route(from.location, to.location, options); break; }
-          catch (error) { if (!(error instanceof UnsupportedProviderCapabilityError)) throw error; }
-        }
+        const response: unknown = await routeAsNearAsPossible(routing, from.location, to.location, { avoidTolls, roadSurface: trip.preferences.roadSurface });
         const r = isProviderResponse(response) ? response.data : undefined;
         if (r && Number.isFinite(r.distanceMetres) && r.distanceMetres >= 0 && Number.isFinite(r.durationSeconds) && r.durationSeconds >= 0 && r.provider && !Number.isNaN(Date.parse(r.calculatedAt))) route = r;
       } catch { /* falls back to a straight line below */ }

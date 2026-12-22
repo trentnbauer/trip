@@ -6,7 +6,7 @@ const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key]
   for(const a of ['placeholder','aria-label','title'])document.querySelectorAll('body ['+a+']').forEach(el=>{const t=el.getAttribute(a).trim();if(/\p{L}/u.test(t))el.setAttribute(a,tl(t));});
 })();
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), fuel: new Map(), unsealed: new Map(), photos: [], addPin: false, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), fuel: new Map(), unsealed: new Map(), photos: [], addPin: false /* or the day the next map click adds a stop to */, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' }; // i18n: labels
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
@@ -14,7 +14,7 @@ const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:
 const icon = name => '<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
 const esc = (s='') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // What the server found wrong with a form, by the last part of each problem's path.
-const FIELD_LABELS = { name:'Name', category:'Category', durationMinutes:'Visit duration (minutes)', label:'Address', latitude:'Latitude', longitude:'Longitude', notes:'Notes', description:'About', website:'Website', openingHours:'Opening hours', startDate:'Start date', endDate:'End date', date:'Date', startLocation:'Starting place', endLocation:'Destination', location:'Place', dailyDrivingTargetMinutes:'Daily driving target (minutes)', dailyDrivingMaxMinutes:'Daily driving maximum (minutes)', roadSurface:'Road surface preference', timeZone:'Time zone', interests:'Interests', exclusions:'Exclude', requiredStops:'Required stops', lunchWindow:'Lunch window', dinnerWindow:'Dinner window' }; // i18n: labels
+const FIELD_LABELS = { name:'Name', category:'Category', durationMinutes:'Visit duration (minutes)', label:'Address', dayId:'Day', latitude:'Latitude', longitude:'Longitude', notes:'Notes', description:'About', website:'Website', openingHours:'Opening hours', startDate:'Start date', endDate:'End date', date:'Date', startLocation:'Starting place', endLocation:'Destination', location:'Place', dailyDrivingTargetMinutes:'Daily driving target (minutes)', dailyDrivingMaxMinutes:'Daily driving maximum (minutes)', roadSurface:'Road surface preference', timeZone:'Time zone', interests:'Interests', exclusions:'Exclude', requiredStops:'Required stops', lunchWindow:'Lunch window', dinnerWindow:'Dinner window' }; // i18n: labels
 const problemText = body => Array.isArray(body.issues) && body.issues.length ? body.issues.map(({ path, message }) => { const key = String(path).replace(/\[\d+\]$/, '').split('.').pop(); return key ? tl('{field}: {problem}', { field: tl(FIELD_LABELS[key] || key), problem: tl(message) }) : tl(message); }).join(' ') : body.error;
 // A service this server doesn't have, or that can't do this, is left out quietly; one that only failed just now says so.
 const featureOff = err => err.notConfigured || [403,422].includes(err.status);
@@ -309,13 +309,15 @@ function renderSidebar(){
   $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+'</span>':'';
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'<p><button id="empty-new-trip" class="primary-button">'+esc(tl('＋ New trip'))+'</button></p></div>';$('empty-new-trip').addEventListener('click',openNewTrip);return;}
   const query=$('stop-search').value.trim().toLowerCase();
-  const html=[];
+  const html=[],span=daySpan(trip.startDate,trip.endDate);
+  if(state.filter==='all'&&span&&state.days.length&&span!==state.days.length&&!viewOnly()&&!state.lifecycle?.outcome)html.push('<div class="leg-warn day-count" role="note">'+esc(tl('Days in this trip: {days}. Days its dates cover: {span}.',{days:state.days.length,span}))+' '+(span>state.days.length?'<button class="text-button" id="add-missing-days">'+esc(tl('Add the missing days'))+'</button>':'<button class="text-button" id="change-dates">'+esc(tl('Change the dates'))+'</button>')+'</div>');
   for(const day of days){
     const idx=state.days.indexOf(day);
     const entries=state.stops.get(day.id)||[];
     const legs=state.legs.get(day.id)||[];
     const routeUrls=googleMapsRouteUrls(day);
-    const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('');
+    const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('')
+      +(state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'');
     html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
     entries.forEach((entry,i)=>{
       const s=entry.stop;
@@ -338,6 +340,9 @@ function renderSidebar(){
     +'<div class="list-adds"><button id="add-stop" class="dashed-button">'+esc(tl('＋ Add stop'))+'</button><button id="add-day" class="dashed-button">'+esc(tl('＋ Add day'))+'</button></div>';
   $('add-stop').addEventListener('click',()=>openStopEditor());
   $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
+  $('add-missing-days')?.addEventListener('click',async()=>{try{checkSpan(trip.startDate,trip.endDate);await growDays(span);await loadTrips();toast('Days added');}catch(err){toast(err.message);}});
+  $('change-dates')?.addEventListener('click',openTripSettings);
+  $('stop-list').querySelectorAll('[data-remove-day]').forEach(b=>b.addEventListener('click',()=>removeDay(b.dataset.removeDay).catch(err=>toast(err.message))));
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
   $('stop-list').querySelectorAll('[data-open-photos]').forEach(b=>b.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message))));
   $('stop-list').querySelectorAll('[data-retry-check]').forEach(b=>b.addEventListener('click',()=>{state[b.dataset.retryCheck].delete(b.dataset.key);renderSidebar();}));
@@ -1406,7 +1411,7 @@ function openTripSettings(){
     {name:'dinnerEnd',label:'Dinner window ends',type:'time',required:true,value:p.dinnerWindow.end}
   ],async v=>{
     const interests=INTERESTS.map(([value])=>value).filter(value=>v['interests-'+value]);
-    if(v.startDate&&v.endDate&&v.endDate<v.startDate)throw new Error('End date must not be before start date.');
+    if(v.startDate!==(trip.startDate||'')||v.endDate!==(trip.endDate||''))checkSpan(v.startDate,v.endDate);
     const startLocation=getStart(),endLocation=getEnd();
     if(!startLocation)throw new Error(tl('Choose the starting place from the search results, or enter its coordinates.'));
     if(endLocation===undefined)throw new Error(tl('Choose the destination from the search results, or clear it.'));
@@ -1432,6 +1437,8 @@ function openTripSettings(){
     const vehicle=prefs.vehicles.find(x=>x.id===v.vehicleId),raised=strictestSurface(v.roadSurface,vehicle);
     body.preferences.roadSurface=raised;
     await api('/api/trips/'+encodeURIComponent(trip.id),json('PATCH',body));
+    const span=daySpan(v.startDate,v.endDate),dated=v.startDate!==(trip.startDate||'')||v.endDate!==(trip.endDate||'');
+    if(dated&&span>state.days.length)await growDays(span);
     if(!samePlace(startLocation,trip.startLocation)&&state.days.length)await refreshLegs(state.days[0].id);
     if(state.days.length&&!samePlace(endLocation||startLocation,trip.endLocation||trip.startLocation))await refreshLegs(state.days[state.days.length-1].id);
     if(vehicle&&vehicle.id!==tripVehicle()?.id){const key='trip-fuel:'+trip.id;try{localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)||'{}'),vehicleId:vehicle.id}));}catch{}}
@@ -1490,14 +1497,15 @@ function bindPlacePicker(key,initial=null){
   };
 }
 function openNewTrip(){
-  const html=fields([{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend',full:true}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
+  const html=fields([{name:'name',label:'Trip name',required:true,placeholder:'Coastal weekend',full:true},{name:'startDate',label:'Start date (optional)',type:'date'},{name:'endDate',label:'End date (optional)',type:'date'}])+placePickerHtml('start','Starting place',true)+placePickerHtml('end','Destination (optional, leave empty for a loop)',false);
   openEditor('New trip',[],async v=>{
+    const days=checkSpan(v.startDate,v.endDate)||1;
     const startLocation=getStart(),endLocation=getEnd();
     if(!startLocation)throw new Error(tl('Choose the starting place from the search results, or enter its coordinates.'));
     if(endLocation===undefined)throw new Error(tl('Choose the destination from the search results, or clear it.'));
-    // No dates here: a new trip starts with one undated day; dates are added by editing the trip.
-    const {trip}=await api('/api/trips',json('POST',{name:v.name,startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
-    await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:1,notes:''}));
+    const {trip}=await api('/api/trips',json('POST',{name:v.name,...(v.startDate?{startDate:v.startDate}:{}),...(v.endDate?{endDate:v.endDate}:{}),startLocation,...(endLocation?{endLocation}:{}),preferences:newTripPreferences()}));
+    // One day for each date, or a single undated one.
+    for(let n=1;n<=days;n++)await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:n,notes:''}));
     state.trip=trip;await loadTrips();toast('Trip created');
   },html);
   const getStart=bindPlacePicker('start',prefs.home||null),getEnd=bindPlacePicker('end');
@@ -1505,6 +1513,16 @@ function openNewTrip(){
   $('new-trip-ai')?.addEventListener('click',()=>{const name=$('f-name').value.trim();closeEditor();openAi(true);if(name){$('ai-trip-prompt').value=name;}$('ai-trip-prompt').focus();});
   $('f-name').focus();
 }
+// How many days two dates cover, both included; 0 unless both are set.
+const daySpan=(start,end)=>start&&end?Math.round((Date.parse(end)-Date.parse(start))/864e5)+1:0;
+function checkSpan(start,end){
+  const span=daySpan(start,end);
+  if(start&&end&&span<1)throw new Error(tl('End date must not be before start date.'));
+  // shortcut: each day is its own request, so a mistyped year must not make hundreds; raise it if the API learns to add days in one go.
+  if(span>100)throw new Error(tl('These dates cover {n} days. Trip can make up to 100 at once, so check the dates.',{n:span}));
+  return span;
+}
+const dayLabel=(d,i)=>tl('Day {n}',{n:i+1})+(d.date?' · '+fmtDate(d.date):'');
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
 function findStop(id){for(const day of state.days){const entry=(state.stops.get(day.id)||[]).find(x=>x.stop.id===id);if(entry)return {day,entry};}return null;}
 function editStop(id){const found=findStop(id);if(found)openStopEditor(found.entry,found.day.id);}
@@ -1566,6 +1584,7 @@ function openStopEditor(existing,dayId,coords){
   const html='<div class="place-search"><label for="place-search-query">'+esc(tl('Find a place or an address'))+'</label><div class="place-search-row"><input id="place-search-query" type="search" placeholder="'+esc(tl('Shop, café, lookout, street or town'))+'" autocomplete="off"><button id="place-search-button" type="button" class="secondary-button">'+esc(tl('Search'))+'</button></div>'+(s?'':'<button type="button" id="pick-on-map" class="text-button">'+esc(tl('Pick the place on the map instead'))+'</button>')+'<div id="place-search-results" class="place-search-results"></div><p id="stop-where" class="pick-chosen">'+esc(where)+'</p></div>'
     +fields([
       {name:'name',label:'Stop name',required:true,value:s?.name||''},
+      {name:'dayId',label:'Day',type:'select',value:day.id,options:state.days.map((d,i)=>({value:d.id,label:dayLabel(d,i)}))},
       {name:'category',label:'Category',type:'select',value:s?.category||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},
       {name:'durationMinutes',label:'Visit duration (minutes)',type:'number',required:true,value:s?.durationMinutes??defaultVisit()},
       {name:'label',label:'Address',value:s?.location.label||'',placeholder:tl('Street address or a short description')},
@@ -1583,9 +1602,11 @@ function openStopEditor(existing,dayId,coords){
       notes:v.notes||'',
       ...(details?{details}:s?.details?{details:null}:{})
     };
-    if(s){await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops/'+encodeURIComponent(s.id),json('PATCH',body));}
-    else{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops',json('POST',body));}
-    await refreshLegs(day.id);await selectTrip(state.trip.id);toast(s?'Stop updated':'Stop added');
+    const moved=s&&v.dayId!==day.id;
+    if(s){await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(day.id)+'/stops/'+encodeURIComponent(s.id),json('PATCH',{...body,...(moved?{dayId:v.dayId}:{})}));}
+    else{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(v.dayId)+'/stops',json('POST',body));}
+    if(moved)await refreshLegs(day.id);
+    await refreshLegs(v.dayId);await selectTrip(state.trip.id);toast(moved?tl('Stop moved to day {n}',{n:state.days.findIndex(d=>d.id===v.dayId)+1}):s?'Stop updated':'Stop added');
   },html);
   const results=$('place-search-results');
   // The visit follows the category's default until a length is typed.
@@ -1593,7 +1614,7 @@ function openStopEditor(existing,dayId,coords){
   const suggestVisit=()=>{const input=$('f-durationMinutes');if(s||input.value!==String(suggested))return;suggested=defaultVisit($('f-category').value);input.value=suggested;};
   $('f-category').addEventListener('change',suggestVisit);
   if(!s&&!coords)$('place-search-query').focus();
-  $('pick-on-map')?.addEventListener('click',()=>{closeEditor();state.addPin=true;showMap();toast('Click the map to place the stop');});
+  $('pick-on-map')?.addEventListener('click',()=>{closeEditor();state.addPin=$('f-dayId').value;showMap();toast('Click the map to place the stop');});
   const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;details=null;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
   for(const id of ['f-latitude','f-longitude'])$(id).addEventListener('input',moved);
   const choose=(location,label)=>{$('f-latitude').value=location.latitude;$('f-longitude').value=location.longitude;$('f-label').value=label;providerPlaceId=location.providerPlaceId;$('stop-where').textContent='📍 '+label;results.innerHTML='';$('editor-error').textContent='';};
@@ -1622,7 +1643,31 @@ function openStopEditor(existing,dayId,coords){
 }
 async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});await refreshLegs(dayId);await selectTrip(state.trip.id);toast('Stop removed');}
 async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)||[];const ids=entries.map(x=>x.stop.id);const index=ids.indexOf(id),next=index+direction;if(index<0||next<0||next>=ids.length)return;[ids[index],ids[next]]=[ids[next],ids[index]];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',json('PATCH',{orderedStopIds:ids}));await refreshLegs(dayId);await selectTrip(state.trip.id);}
-async function addDay(){if(!state.trip)return;const last=state.days[state.days.length-1],{day}=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:state.days.length+1,notes:''}));state.days.push(day);await refreshLegs((last||day).id);await selectTrip(state.trip.id);toast('Day added');}
+// Adds empty days at the end until there are this many. The day that was last no longer ends the trip, so its drive is worked out again.
+async function growDays(total){
+  const last=state.days[state.days.length-1];
+  while(state.days.length<total)state.days.push((await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:(state.days[state.days.length-1]?.dayNumber||0)+1,notes:''}))).day);
+  await refreshLegs((last||state.days[0]).id);
+}
+// Dates that matched the days before one was added or removed still do afterwards. Returns the new end date, or '' when it stays.
+async function moveEndDate(before){
+  const {id,startDate,endDate}=state.trip;if(daySpan(startDate,endDate)!==before)return '';
+  const end=new Date(Date.parse(startDate)+(state.days.length-1)*864e5).toISOString().slice(0,10);
+  await api('/api/trips/'+encodeURIComponent(id),json('PATCH',{endDate:end}));return end;
+}
+async function addDay(){
+  if(!state.trip)return;const before=state.days.length;
+  await growDays(before+1);const end=await moveEndDate(before);await loadTrips();
+  toast(end?tl('Day added. The trip now ends {date}.',{date:fmtDate(end)}):'Day added');
+}
+async function removeDay(id){
+  const i=state.days.findIndex(d=>d.id===id),before=state.days.length,n=state.stops.get(id)?.length||0;if(i<0||before<2)return;
+  if(!await askConfirm(tl('Remove day {n}?',{n:i+1}),(n?tl('Its stops are removed too: {n}.',{n})+' ':'')+tl('Later days move up by one. Photos, journal notes and costs from this day stay with the trip. The plan as it was is kept in the trip\'s history.'),'Remove day'))return;
+  await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(id),{method:'DELETE'});
+  state.days.splice(i,1);await refreshLegs((state.days[i]||state.days[i-1]).id);
+  const end=await moveEndDate(before);await loadTrips();
+  toast(end?tl('Day removed. The trip now ends {date}.',{date:fmtDate(end)}):'Day removed');
+}
 async function openHistory(){
   if(!state.trip)return;
   const trip=state.trip,ro=viewOnly(),base='/api/trips/'+encodeURIComponent(trip.id)+'/revisions',{revisions=[]}=await api(base);
@@ -1821,25 +1866,46 @@ async function openCar(){
   if(!state.trip){showDrawer('Car','<div class="empty-state">'+esc(tl('Create a trip before choosing a car.'))+'</div>');return;}
   const tripId=state.trip.id,car=state.car?.linked?state.car:null;
   showDrawer('Car','<p class="muted">'+esc(tl('Loading cars from Garage…'))+'</p>');
-  let vehicles=[],error='';
-  const [units]=await Promise.all([garageUnits(car?car.distanceUnit+':'+car.volumeUnit:''),api('/api/garage/vehicles?units=km&volume=L').then(r=>{vehicles=r.vehicles;},err=>{error=err.message;})]);
+  let cars=[],error='';
+  const [units]=featureOn('garage')?await Promise.all([garageUnits(car?car.distanceUnit+':'+car.volumeUnit:''),api('/api/garage/vehicles?units=km&volume=L').then(r=>{cars=r.vehicles;},err=>{error=err.message;})]):[{options:[],value:''}];
   if(state.drawer!=='Car'||state.trip?.id!==tripId)return;
-  if(car&&!vehicles.some(v=>v.id===car.carId))vehicles.unshift({id:car.carId,label:car.carLabel});
-  showDrawer('Car',(car?'<p>'+esc(tl('This trip uses {car}.',{car:car.carLabel}))+'</p>'+(car.available?'':'<p class="muted">'+esc(tl('Garage can\'t be reached right now, so the car\'s details aren\'t shown.'))+'</p>'):'<p class="muted">'+esc(tl('Choose the Garage car you\'re taking.'))+'</p>')
-    +(error?'<p class="form-error">'+esc(error)+'</p>':'')
-    +(vehicles.length?'<form id="car-form" class="ai-controls"><label>'+esc(tl('Car'))+'<select id="car-id">'+vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v.id===car?.carId?' selected':'')+'>'+esc(v.label)+'</option>').join('')+'</select></label>'
-      +'<label>'+esc(tl('Garage records distance and fuel in'))+'<select id="car-units">'+units.options.map(o=>'<option value="'+o.value+'"'+(o.value===units.value?' selected':'')+'>'+esc(tl(o.label))+'</option>').join('')+'</select></label>'
-      +'<p id="car-error" class="form-error" role="alert"></p><div class="person-actions"><button class="primary-button">'+esc(tl('Use this car'))+'</button>'+(car?'<button type="button" class="pill-button" id="car-remove">'+esc(tl('No car for this trip'))+'</button>':'')+'</div></form>'
-      :error?'':'<p class="muted">'+esc(tl('Garage has no cars yet.'))+'</p>'));
+  if(car&&!cars.some(v=>v.id===car.carId))cars.unshift({id:car.carId,label:car.carLabel});
+  // A vehicle imported from Garage is listed once, as the Garage car it came from.
+  const own=prefs.vehicles.filter(v=>!cars.some(c=>c.id===v.garageId)),using=tripVehicle();
+  const chosen=car?'garage:'+car.carId:using&&(own.includes(using)?'own:'+using.id:'garage:'+using.garageId);
+  const group=(label,options)=>options.length?'<optgroup label="'+esc(tl(label))+'">'+options.map(([value,name])=>'<option value="'+esc(value)+'"'+(value===chosen?' selected':'')+'>'+esc(name)+'</option>').join('')+'</optgroup>':'';
+  showDrawer('Car','<p class="muted">'+esc(car||using?tl('This trip uses {car}.',{car:car?car.carLabel:using.name}):tl('Choose the car you\'re taking.'))+'</p>'
+    +(car&&!car.available?'<p class="muted">'+esc(tl('Garage can\'t be reached right now, so the car\'s details aren\'t shown.'))+'</p>':'')
+    +(own.length||cars.length?'<form id="car-form" class="ai-controls"><label>'+esc(tl('Car'))+'<select id="car-id">'+group('Your vehicles',own.map(v=>['own:'+v.id,v.name]))+group('Garage cars',cars.map(v=>['garage:'+v.id,v.label]))+'</select></label>'
+      +'<label id="car-units-field">'+esc(tl('Garage records distance and fuel in'))+'<select id="car-units">'+units.options.map(o=>'<option value="'+o.value+'"'+(o.value===units.value?' selected':'')+'>'+esc(tl(o.label))+'</option>').join('')+'</select></label>'
+      +'<p id="car-error" class="form-error" role="alert"></p><div class="person-actions"><button class="primary-button">'+esc(tl('Use this car'))+'</button>'+(car?'<button type="button" class="pill-button" id="car-remove">'+esc(tl('No car for this trip'))+'</button>':'')+'</div></form>':'')
+    +(error?'<p class="muted">'+esc(tl('Garage cars aren\'t listed: {reason}',{reason:error}))+'</p>':'')
+    +'<button type="button" class="text-button" id="car-settings">'+esc(tl('Add or change your vehicles'))+'</button>');
+  $('car-settings').addEventListener('click',()=>{$('drawer').classList.add('hidden');openSettings();});
+  const showUnits=()=>$('car-units-field').classList.toggle('hidden',!$('car-id').value.startsWith('garage:'));
+  if($('car-form')){showUnits();$('car-id').addEventListener('change',showUnits);}
   $('car-form')?.addEventListener('submit',async e=>{
-    e.preventDefault();const [distanceUnit,volumeUnit]=$('car-units').value.split(':');
-    try{state.car=await api(carBase(),json('PUT',{carId:$('car-id').value,distanceUnit,volumeUnit}));savePref('garageUnits',$('car-units').value);
+    e.preventDefault();const [distanceUnit,volumeUnit]=$('car-units').value.split(':'),picked=$('car-id').value,id=picked.slice(picked.indexOf(':')+1);
+    try{
+      if(picked.startsWith('own:')){await useOwnVehicle(own.find(v=>v.id===id),Boolean(car));return;}
+      state.car=await api(carBase(),json('PUT',{carId:id,distanceUnit,volumeUnit}));savePref('garageUnits',$('car-units').value);
       // A newly chosen car starts from its own economy and price, not what was typed for the last one.
       if(state.car.carId!==car?.carId)try{localStorage.removeItem('trip-fuel:'+tripId);}catch{}
       $('drawer').classList.add('hidden');render();loadGarageList().catch(()=>{});toast(tl('This trip uses {car}.',{car:state.car.carLabel}));}
     catch(err){$('car-error').textContent=err.message;}
   });
   $('car-remove')?.addEventListener('click',async()=>{try{state.car=await api(carBase(),{method:'DELETE'});$('drawer').classList.add('hidden');render();}catch(err){$('car-error').textContent=err.message;}});
+}
+// One of the person's own vehicles instead of a Garage car. Its road needs raise the trip's road setting, as in Trip settings.
+async function useOwnVehicle(vehicle,linked){
+  const key='trip-fuel:'+state.trip.id,surface=state.trip.preferences.roadSurface,raised=strictestSurface(surface,vehicle);
+  if(linked)state.car=await api(carBase(),{method:'DELETE'});
+  if(raised!==surface)Object.assign(state.trip,(await api('/api/trips/'+encodeURIComponent(state.trip.id),json('PATCH',{preferences:{roadSurface:raised}}))).trip);
+  // Figures typed for another car don't carry over.
+  let saved={};try{saved=JSON.parse(localStorage.getItem(key)||'{}');}catch{}
+  if(saved?.vehicleId!==vehicle.id)try{localStorage.setItem(key,JSON.stringify({vehicleId:vehicle.id}));}catch{}
+  $('drawer').classList.add('hidden');render();
+  toast(raised!==surface?tl('{vehicle} needs sealed roads, so this trip keeps to them.',{vehicle:vehicle.name}):tl('This trip uses {car}.',{car:vehicle.name}));
 }
 async function openFuelEstimate(){
   if(!state.trip){showDrawer('Fuel estimate','<div class="empty-state">'+esc(tl('Create a trip before estimating fuel.'))+'</div>');return;}
@@ -2052,7 +2118,7 @@ function renderPhoneView(){
 $('phone-views').addEventListener('click',e=>{const b=e.target.closest('button');if(b){state.phoneView=b.dataset.view;renderPhoneView();}});
 // "Leave by" and late times are worked out from the clock, so bring them up to date when the phone is picked up again.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderPhoneView();});
-function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
+function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin)return;const dayId=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.latlng);});}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
 // Plan, Memories and Share: one open at a time; a pick, a click elsewhere or Escape closes it.
@@ -2228,7 +2294,7 @@ async function ensureDriveRoute(pos,stop,day){
   drive.route={stopId:stop.id,at:now,points:r?.stopId===stop.id?r.points:[],source:r?.stopId===stop.id?r.source:'none'};
   if(!r||r.stopId!==stop.id){const leg=(state.legs.get(day.id)||[]).find(l=>l.toStopId===stop.id);const shape=leg?.geometry&&window.decodeTripPolyline?decodeTripPolyline(leg.geometry):[];if(shape.length>1)Object.assign(drive.route,{points:shape,source:'planned'});}
   try{
-    const res=await api('/api/providers/route',json('POST',{from:{label:tl('You'),latitude:pos.latitude,longitude:pos.longitude},to:stop.location,options:{avoidTolls:false,roadSurface:'any'}}));
+    const res=await api('/api/providers/route',json('POST',{from:{label:tl('You'),latitude:pos.latitude,longitude:pos.longitude},to:stop.location,options:{avoidTolls:Boolean(prefs.avoidTolls),roadSurface:state.trip.preferences.roadSurface},relax:true}));
     const shape=res?.data?.geometry&&window.decodeTripPolyline?decodeTripPolyline(res.data.geometry):[];
     if(shape.length>1&&drive.route.stopId===stop.id)Object.assign(drive.route,{points:shape,source:'live',metres:res.data.distanceMetres,seconds:res.data.durationSeconds,steps:stepsOnRoute(res.data.steps,shape)});
   }catch{/* no routing server: keep the planned shape or a straight line */}

@@ -4,7 +4,7 @@
 
 ## Start a trip
 
-Choose **＋ New trip** from the list of trips. It needs a name and a starting place, which is your home if you saved one in [Settings](Settings). Leave the destination empty for a trip that ends where it started. The trip begins with one empty day.
+Choose **＋ New trip** from the list of trips. It needs a name and a starting place, which is your home if you saved one in [Settings](Settings). Leave the destination empty for a trip that ends where it started. Dates are optional: with a start and an end date the trip gets a day for each, up to 100, and without them it begins with one empty day.
 
 **✦ Plan it with AI instead** builds the whole trip from a sentence, such as "2 day road trip from home to Geelong and back". See [AI suggestions](AI-Suggestions).
 
@@ -13,8 +13,9 @@ Choose **＋ New trip** from the list of trips. It needs a name and a starting p
 ## Days and stops
 
 - **＋ Add day** adds a day at the end. A day starts where the one before it ended.
-- **＋ Add stop** opens the stop's form with the search ready: look for a place or an address, or choose **Pick the place on the map instead** and click the spot.
-- The arrows on a stop move it up or down within its day.
+- **Remove day**, beside the day's name, removes it with its stops, and later days move up by one. Photos, journal notes and costs from that day stay with the trip.
+- **＋ Add stop** opens the stop's form with the search ready: look for a place or an address, or choose **Pick the place on the map instead** and click the spot. **Day** says which day it goes on: the one you're looking at, or day 1 when all days are shown.
+- The arrows on a stop move it up or down within its day. To put it on another day, choose **Edit** and change **Day**; it goes to the end of that day.
 - Choosing a day shows only that day in the list and on the map. **Find a stop in this trip** searches stop names and notes.
 
 Changing stops recalculates the driving for that day and the next one with stops.
@@ -36,7 +37,7 @@ Open a stop from the list to see:
 
 From here you can edit it, open it in Google Maps, mark it visited or remove it.
 
-**Edit** changes the name, category, visit length, address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
+**Edit** changes the name, day, category, visit length, address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
 
 ## Routes and warnings
 
@@ -57,7 +58,7 @@ These need a places, routing or weather server, set by an admin in [Admin settin
 
 Until a trip starts, **Get ready** holds:
 
-- **Car:** the [Garage](Garage) car you're taking.
+- **Car:** the car you're taking: one of your vehicles from [Settings](Settings), or a [Garage](Garage) car. A vehicle that needs sealed roads raises the trip's road setting to match.
 - **Checklist:** things to pack and do. Add a built-in list (camping, photography, a weekend away), or save the current one as your own list. Jobs and reminders from Garage show here too.
 - **Fuel:** a [fuel estimate](Fuel-Estimates).
 - **Settings:** the trip's settings, below.
@@ -79,6 +80,8 @@ Once a trip has started, **Get ready** is gone and **Trip settings** is a link n
 ## Dates
 
 The dates in Trip settings put the trip in order in your list and say when it is over. The start date also dates each day: day 1 is the start date, day 2 the day after, and so on. Dated days get the weather forecast, *Light*, and Today choosing the right day by itself. Change the start date and the days move with it.
+
+When new dates cover more days than the trip has, Trip adds the missing days. It never removes days by itself: when the dates cover fewer, the list says so. If the dates match the days, adding or removing a day moves the end date too.
 
 A day given a different date through the [API](API) keeps it when the trip moves. So does a day that [AI ideas](AI-Suggestions) added before the start date was changed in an older version of Trip.
 

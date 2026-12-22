@@ -68,6 +68,20 @@ export interface RoutingProvider {
   ): Promise<ProviderResponse<Array<Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>>>>;
 }
 
+/**
+ * A road route that breaks a preference beats a straight line, so this drops the rules the server can't promise,
+ * the road surface first (OSRM can't follow it), then tolls (only some OSRM profiles can leave them out).
+ */
+export async function routeAsNearAsPossible(routing: RoutingProvider, from: Location, to: Location, options: RouteOptions): ReturnType<RoutingProvider['route']> {
+  const tries: RouteOptions[] = [options, { ...options, roadSurface: 'any' }, { avoidTolls: false, roadSurface: 'any' }]
+    .filter((t, i, all) => all.findIndex(u => u.avoidTolls === t.avoidTolls && u.roadSurface === t.roadSurface) === i) as RouteOptions[];
+  for (const attempt of tries.slice(0, -1)) {
+    try { return await routing.route(from, to, attempt); }
+    catch (error) { if (!(error instanceof UnsupportedProviderCapabilityError)) throw error; }
+  }
+  return routing.route(from, to, tries.at(-1)!);
+}
+
 /** One day's forecast at a place. Temperatures in °C, rain in mm, wind in km/h; any may be missing. */
 export interface DayWeather {
   date: string;

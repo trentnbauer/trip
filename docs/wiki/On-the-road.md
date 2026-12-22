@@ -28,6 +28,7 @@ It opens the day dated today. If no day has that date, it opens the next day wit
 
 - **Navigation** turns the map to face the way you're going, with the next turn and the time left. The place names are part of the map, so they turn with it. **N** keeps north at the top and the names upright, and the arrow turns instead. Your choice is remembered.
 - **Compass** points along the road to the stop, not straight at it, and shows a rough map. Unsealed roads nearby are marked.
+- The route from where you are follows the trip's road setting and **Avoid tolls** in [Settings](Settings), as the plan does. If the routing server can't leave out unsealed or toll roads, you get the nearest route it can give.
 - **✓ Visited** marks the stop and moves to the next. **Skip** passes over it until you reload the page, without changing the plan.
 - **↗ Navigate** opens Google Maps instead.
 - The screen stays on while driving mode is open. It turns dark from sunset to sunrise; choose Auto, Light or Dark in [Settings](Settings).

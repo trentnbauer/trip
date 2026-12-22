@@ -145,3 +145,17 @@ test('days take their dates from the trip and follow when it moves, unless they 
   await patch(trip, { startDate: null, endDate: null });
   assert.deepEqual(await dates(), [undefined, undefined, undefined, undefined]);
 });
+
+test('removing a day moves the later ones up, with the dates they take from the trip', async t => {
+  const base = await startApi(t);
+  const tripId = await createTrip(base), url = `${base}/api/trips/${tripId}/days`;
+  await fetch(`${base}/api/trips/${tripId}`, json({ startDate: '2027-01-10' }, 'PATCH'));
+  const ids: string[] = [];
+  for (const day of [{ dayNumber: 1 }, { dayNumber: 2 }, { dayNumber: 3 }, { dayNumber: 4, date: '2027-02-01' }]) {
+    ids.push((await (await fetch(url, json(day))).json() as { day: { id: string } }).day.id);
+  }
+  assert.equal((await fetch(`${url}/${ids[1]}`, { method: 'DELETE' })).status, 204);
+  const { days } = await (await fetch(url)).json() as { days: Array<{ id: string; dayNumber: number; date: string }> };
+  assert.deepEqual(days.map(d => [d.id, d.dayNumber, d.date]), [[ids[0], 1, '2027-01-10'], [ids[2], 2, '2027-01-11'], [ids[3], 3, '2027-02-01']]);
+  assert.equal((await fetch(url, json({ dayNumber: 4 }))).status, 201, 'the next number is free again');
+});

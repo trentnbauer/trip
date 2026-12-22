@@ -177,7 +177,20 @@ export async function handleTripStopApi(
         sendJson(res, 404, { error: tl('Not found') });
         return true;
       }
-      const parsed = parseStopUpdate(await readJsonBody(req), entry.stop);
+      const body = await readJsonBody(req);
+      // dayId moves the stop to the end of another day; everything else in the body is the stop itself.
+      const { dayId: toDayId = dayId, ...changes } = isRecord(body) ? body : {};
+      if (toDayId !== dayId) {
+        if (typeof toDayId !== 'string' || !store.getDay(tripId, toDayId)) {
+          sendJson(res, 400, { error: tl('Validation failed'), issues: [{ path: 'dayId', message: 'Choose a day of this trip.' }] });
+          return true;
+        }
+        if (store.listDayStops(toDayId).some(item => item.stop.id === stopId)) {
+          sendJson(res, 409, { error: tl('This stop is already on that day') });
+          return true;
+        }
+      }
+      const parsed = parseStopUpdate(isRecord(body) ? changes : body, entry.stop);
       if (!parsed.ok) {
         sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
         return true;
@@ -187,7 +200,8 @@ export async function handleTripStopApi(
         sendJson(res, 404, { error: tl('Not found') });
         return true;
       }
-      const updated = store.listDayStops(dayId).find(item => item.stop.id === stopId);
+      if (toDayId !== dayId) store.moveStopToDay(dayId, stopId!, toDayId as string);
+      const updated = store.listDayStops(toDayId as string).find(item => item.stop.id === stopId);
       sendJson(res, 200, updated);
       return true;
     }

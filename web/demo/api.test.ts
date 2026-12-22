@@ -103,6 +103,19 @@ test('stops, visits, routes, the checklist and finishing a trip change in memory
   assert.equal((await call(base + '/reopen', 'POST', {})).body.phase, 'planned');
 });
 
+test('days are added and removed, and a stop moves between them, in memory', async () => {
+  const trip = fixtures['/api/trips'].trips.find((t: any) => t.name === 'Coast and hills weekend');
+  const base = '/api/trips/' + encodeURIComponent(trip.id) + '/days', count = (await call(base)).body.days.length;
+  const { day } = (await call(base, 'POST', { dayNumber: count + 1, notes: '' })).body;
+  const [first] = (await call(base)).body.days, from = base + '/' + encodeURIComponent(first.id) + '/stops', to = base + '/' + encodeURIComponent(day.id) + '/stops';
+  const id = (await call(from)).body.stops[0].stop.id;
+  assert.equal((await call(from + '/' + encodeURIComponent(id), 'PATCH', { dayId: day.id })).status, 200);
+  assert.ok((await call(from)).body.stops.every((s: any) => s.stop.id !== id));
+  assert.deepEqual((await call(to)).body.stops.map((s: any) => s.stop.id), [id]);
+  assert.equal((await call(base + '/' + encodeURIComponent(day.id), 'DELETE')).status, 204);
+  assert.deepEqual((await call(base)).body.days.map((d: any) => d.dayNumber), Array.from({ length: count }, (_, i) => i + 1));
+});
+
 test('Share with people opens in the demo', async () => {
   const id = (await call('/api/trips')).body.trips[0].id;
   const answer = await call('/api/trips/' + encodeURIComponent(id) + '/sharing');

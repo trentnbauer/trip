@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
-import { isProviderResponse, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
+import { isProviderResponse, routeAsNearAsPossible, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
 
 export interface ProviderApiOptions {
   geocoding?: GeocodingProvider;
@@ -202,7 +202,9 @@ export async function handleProviderApi(
     }
     else if (operation === 'route') {
       const input = parseRouteInput(body);
-      result = await providers.routing!.route(input.from, input.to, input.options);
+      result = isRecord(body) && body.relax === true
+        ? await routeAsNearAsPossible(providers.routing!, input.from, input.to, input.options)
+        : await providers.routing!.route(input.from, input.to, input.options);
     } else {
       const input = parseRouteInput(body);
       const maxAlternatives = isRecord(body) && body.maxAlternatives !== undefined ? body.maxAlternatives : 3;
