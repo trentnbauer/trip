@@ -6,7 +6,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 |---|---|---|
 | `TRIP_VER` | `latest` | The version to run. Pin a release (`1.2.3`) to choose when you upgrade. |
 | `TRIP_PORT` | `3000` | The port on this machine. Other devices on your network can reach it. |
-| `OSRM_VER` | `v6.0.0` | The routing service's version. |
+| `OSRM_VER` | `v26.11.0-debian` | The routing service's version: a `-debian` tag from v26.7 on. |
 | `TZ` | `Etc/UTC` | Time zone, for times in logs and schedules. |
 | `APP_SECRET_KEY` | empty | Encrypts every API key, secret and token the app stores. Generate one with `openssl rand -hex 32` and keep it here, **outside the data volume**, so a copy of the data alone cannot read the secrets. Empty: a random key is made on first start and kept as `secret.key` in the data volume, with a warning in the log. Never in the env export, a backup or a log. |
 | `TRUST_PROXY` | `false` | Trusts `X-Forwarded-Proto` for secure-cookie handling behind a proxy. For client IPs, use the exact `CROWDSEC_TRUSTED_PROXIES` list. |

@@ -16,7 +16,7 @@ Admin settings requires an administrator session. Keep sign-in enabled when expo
 - **Env file:** enable and download a generated `trip.env` containing the current configuration. The switch requires a recent sign-in, is unavailable while `AUTH_DISABLE` is on, and can be locked off with `ALLOW_ENV_EXPORT=false`. Treat the downloaded file as a secret.
 ## Filling in Maps & places
 
-Each card lists servers that are tried in order: if one doesn't answer, the next is used. Press **+ Add server**, paste an address, then **Test**. A card shows **On** once it has a working server. Set **Identify this app** first, because location search and places stay off without it.
+Each card lists servers that are tried in order: if one doesn't answer, the next is used. Press **+ Add server**, paste an address, then **Test**: it asks the server a real question, so a working one shows *Answering* with HTTP 200. A card shows **On** once it has a working server. Set **Identify this app** first, because location search and places stay off without it.
 
 | Card | What to enter | Example |
 |---|---|---|
@@ -27,8 +27,8 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 | **Weather** | An Open-Meteo server, for a forecast on each dated day. No key is needed. | `https://api.open-meteo.com` |
 
 - The public Nominatim and Overpass servers are free for light use: about one request a second, with a real contact in *Identify this app*. Read their usage policies, or run your own for heavy use.
+- `compose.yaml` already sets Routing to its own OSRM container, so that card shows locked. That container downloads the roads for `OSRM_REGION` (Australia by default) on first start, which can take a while. A separate `osrm-fetch` container downloads them first, retrying if Geofabrik doesn't answer.
 - **Public routing instead of the container:** `https://router.project-osrm.org` and `https://routing.openstreetmap.de/routed-car` answer like the bundled one, with no download and no disk space. They are shared demo services: fine for planning a few trips, not for heavy use, and they can be slow or down. They can't avoid toll roads, so routes may use them. To switch, delete the `OSRM_BASE_URL` line and the `osrm-fetch` and `osrm` services from your compose file (or set `OSRM_REGION=off`), restart, then add the server here.
-- `compose.yaml` already sets Routing to its own OSRM container, so that card shows locked. That container downloads the roads for `OSRM_REGION` (Australia by default) on first start, which can take a while. Its **Test** can show *Answering (HTTP 400)*, which is normal: the address works, it just has no route to give for a test.
 - Saving *Identify this app* fills in the public servers above for any card that is empty and not set by the environment. To run your own instead, see [Self-hosting maps](Self-hosting-maps), which also lists the disk space each needs.
 - When everything works, export the env file (**Env file** section) so these settings can be restored. See [Environment variables](Environment-variables).
 
