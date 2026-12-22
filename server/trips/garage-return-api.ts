@@ -62,7 +62,7 @@ export async function handleTripGarageReturnApi(
       const result = await garage.car(link.carId), car = (result.car && typeof result.car === 'object' ? result.car : result) as Record<string, unknown>;
       current = Number(car.odometer) || null;
       for (const fill of fillUps) if (!fill.sent && inGarage(result.history, fill)) { costs.markSent(tripId, fill.id, link.carId); fill.sent = true; }
-    } catch (error) { send(res, 502, { error: message(error) }); return true; }
+    } catch (error) { send(res, 503, { error: message(error) }); return true; }
     send(res, 200, { carId: link.carId, carLabel: link.carLabel, distanceUnit: link.distanceUnit, volumeUnit: link.volumeUnit, currentOdometer: current,
       endOdometer: outcome?.endOdometer !== undefined ? inUnit(outcome.endOdometer, outcome.odometerUnit ?? 'km', link.distanceUnit) : null, fillUps });
     return true;
@@ -99,6 +99,6 @@ export async function handleTripGarageReturnApi(
   } catch (cause) { error = message(cause); }
   finally { sending.delete(tripId); }
   if (done.length || odometerSent) onSent?.({ fillUps: done.length, ...(odometerSent ? { odometer: odometer as number } : {}), carLabel: link.carLabel, tripId });
-  send(res, error ? 502 : 200, { sentFillUps: done.length, odometerSent, ...(error ? { error } : {}) });
+  send(res, error ? 503 : 200, { sentFillUps: done.length, odometerSent, ...(error ? { error } : {}) });
   return true;
 }

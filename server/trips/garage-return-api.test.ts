@@ -102,7 +102,7 @@ test('a lost answer or a double click never makes a second fill-up', async t => 
   await call('/complete', {});
   const body = { carId: 'car-1', fillUpIds: [one.id] };
   g.loseAnswer = true;
-  assert.equal((await call('/garage-return', body)).status, 502);
+  assert.equal((await call('/garage-return', body)).status, 503);
   await Promise.all([call('/garage-return', body), call('/garage-return', body)]);
   assert.equal(g.history.length, 1);
   assert.equal((await call('/garage-return')).body.fillUps[0].sent, true);
@@ -114,7 +114,7 @@ test('stops at the first fill-up Garage refuses, and says why', async t => {
   const low = (await call('/costs', { category: 'fuel', amount: 1, fillUp: fillUp(900, 40) })).body, next = (await call('/costs', { category: 'fuel', amount: 1, fillUp: fillUp(1200, 40) })).body;
   await call('/complete', {});
   const result = await call('/garage-return', { carId: 'car-1', fillUpIds: [low.id, next.id], odometer: 1300 });
-  assert.equal(result.status, 502);
+  assert.equal(result.status, 503);
   assert.match(result.body.error, /too low/);
   assert.deepEqual([g.odometer, g.history.length], [1000, 0]);
 });

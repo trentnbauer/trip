@@ -132,7 +132,7 @@ test('a provider that names another issuer is not used, and passwords keep worki
   try {
     await t.post('/api/auth/setup', admin);
     t.provider.issuer = 'https://other.example.com';
-    assert.equal((await t.post('/api/auth/sso', {}, { origin: 'https://trip.example.com' })).status, 502);
+    assert.equal((await t.post('/api/auth/sso', {}, { origin: 'https://trip.example.com' })).status, 503);
     assert.match(t.oidc.lastError!.message, /different issuer/);
     assert.equal((await t.post('/api/auth/login', { name: admin.name, password: admin.newPassword })).status, 200);
     assert.equal((await t.post('/api/auth/sso', {})).status, 400, 'no Origin header: not a browser on this page');
