@@ -2,7 +2,7 @@
 
 ## Using it
 
-**✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). It can:
+**✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). The button is hidden until both are on. **Regenerate** on a draft runs the same request again; to change the request, open **Ask AI for ideas** again, which still has it. It can:
 
 - **Add to the open trip.** Say what you want, such as "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Stops you already have stay on their day and in their order.
 - **Redo one day.** This replaces the stops AI ideas added to that day. Stops you added or edited stay, and other days don't change.

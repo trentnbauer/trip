@@ -36,10 +36,11 @@ The app creates a backup when it starts (by default), then repeats at the config
 
 | Variable | Default | Meaning |
 | --- | ---: | --- |
+| `BACKUP_DISABLE` | `false` | `true` turns scheduled backups off, including the one at start. |
 | `BACKUP_INTERVAL_HOURS` | `24` | Hours between backups (1–8760). |
 | `BACKUP_RETENTION_DAYS` | `30` | Remove Trip's backup files older than this many days (1–3650). |
 | `BACKUP_RUN_ON_START` | `true` | Create a backup when the app starts. |
 
-Backups are written to the `backups` volume as timestamped `trip-*.sqlite` files. Retention only deletes regular files matching that naming; other files are left alone. A new backup is integrity-checked before old backups are removed. *Admin settings › Backups* lists them and can make one now.
+Backups are written to the `backups` volume as timestamped `trip-*.sqlite` files. Retention only deletes regular files matching that naming; other files are left alone. A new backup is integrity-checked before old backups are removed. *Admin settings › Backups* lists them, can make one now, and has a switch that turns the schedule off or on at once. While it is off, no old backups are removed either, unless you make one by hand.
 
 To keep backups in a folder on the host (for example one your own backup tool copies off the machine), replace `backups:/backups` in the compose file with a path such as `./backups:/backups`. The folder must be writable by the container's `node` user (UID 1000).

@@ -73,3 +73,16 @@ test('the page asks for each local script and stylesheet by its contents, so an 
   }
   assert.doesNotMatch(html, /(?:src|href)="\/[^"?]+\.(?:js|css)"/);
 });
+
+test('says which optional parts are on, so the page can leave out their buttons', async t => {
+  let options: Parameters<typeof createHandler>[0] = {};
+  const server = createServer((req, res) => createHandler(options)(req, res)).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const features = async () => ((await (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/releases`)).json()) as { features: unknown }).features;
+  assert.deepEqual(await features(), { ai: false, garage: false });
+  options = { providers: { itinerary: {} }, garageAdmin: { status: () => ({ enabled: true }) } } as unknown as typeof options;
+  assert.deepEqual(await features(), { ai: false, garage: true }, 'AI ideas need places too');
+  options = { providers: { itinerary: {}, places: {} } } as unknown as typeof options;
+  assert.deepEqual(await features(), { ai: true, garage: false });
+});

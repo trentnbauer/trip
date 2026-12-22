@@ -525,7 +525,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     WHERE d.trip_id = ? AND d.date = (SELECT ${tripDate} FROM trips t WHERE t.id = d.trip_id)`);
   const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ? WHERE trip_id = ? AND id = ?');
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
-  const deleteDaysForTrip = db.prepare('DELETE FROM trip_days WHERE trip_id = ?');
+  const setDayNumber = db.prepare('UPDATE trip_days SET day_number = ? WHERE id = ?');
+  const deleteStopsForTrip = db.prepare('DELETE FROM trip_day_stops WHERE trip_day_id IN (SELECT id FROM trip_days WHERE trip_id = ?)');
+  const deleteLegsForTrip = db.prepare('DELETE FROM trip_day_route_legs WHERE trip_day_id IN (SELECT id FROM trip_days WHERE trip_id = ?)');
 
   const insertStop = db.prepare('INSERT INTO stops (id, place_id, name, category, location, description, duration_minutes, notes, origin, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const selectStop = db.prepare('SELECT * FROM stops WHERE id = ?');
@@ -1149,19 +1151,35 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         const backupNumber = (maximum.max_revision ?? 0) + 1;
         const backupId = randomUUID();
         const backupCreatedAt = new Date().toISOString();
-        const backupReason = `Before restoring revision ${revisionRow.revision_number}`;
+        const backupReason = `Before restoring version ${revisionRow.revision_number}`;
         insertRevision.run(backupId, tripId, backupNumber, backupCreatedAt, backupReason, JSON.stringify(currentSnapshot));
 
         const now = new Date().toISOString();
         const restoredTrip = target.trip;
         const updateResult = updateTrip.run(
-          restoredTrip.name, restoredTrip.status, restoredTrip.startDate ?? null, restoredTrip.endDate ?? null,
+          // The plan goes back, not whether the trip has been driven: that is kept with its lifecycle, not in the version.
+          restoredTrip.name, currentSnapshot.trip.status, restoredTrip.startDate ?? null, restoredTrip.endDate ?? null,
           JSON.stringify(restoredTrip.startLocation), restoredTrip.endLocation ? JSON.stringify(restoredTrip.endLocation) : null,
           JSON.stringify(restoredTrip.preferences), now, tripId,
         );
         if (Number(updateResult.changes) === 0) throw new RangeError('Trip does not exist.');
 
-        deleteDaysForTrip.run(tripId);
+        // Days in both versions are changed in place: deleting one would take its notes, photos and costs off that day.
+        deleteStopsForTrip.run(tripId);
+        deleteLegsForTrip.run(tripId);
+        const targetNumbers = new Map(target.days.map(item => [item.day.id, item.day.dayNumber]));
+        const kept = new Set<string>();
+        for (const { day } of currentSnapshot.days) {
+          if (targetNumbers.has(day.id)) kept.add(day.id); else deleteDay.run(tripId, day.id);
+        }
+        // Day numbers are unique and at most 366, so renumbered days wait on unused numbers first.
+        const used = new Set([...targetNumbers.values(), ...currentSnapshot.days.map(item => item.day.dayNumber)]);
+        let spare = 366;
+        for (const { day } of currentSnapshot.days) {
+          if (!kept.has(day.id) || targetNumbers.get(day.id) === day.dayNumber) continue;
+          while (used.has(spare)) spare--;
+          setDayNumber.run(spare--, day.id);
+        }
         const stops = new Map<string, Stop>();
         for (const item of target.days) {
           for (const entry of item.stops) stops.set(entry.stop.id, entry.stop);
@@ -1179,9 +1197,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
 
         for (const item of target.days) {
           const day = item.day;
-          insertDay.run(day.id, tripId, day.dayNumber, day.date ?? null,
+          const values = [day.dayNumber, day.date ?? null,
             day.startLocation ? JSON.stringify(day.startLocation) : null,
-            day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes);
+            day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes] as const;
+          if (kept.has(day.id)) updateDay.run(...values, tripId, day.id); else insertDay.run(day.id, tripId, ...values);
           const dayStopIds = new Set(item.stops.map(entry => entry.stop.id));
           for (const entry of item.stops) {
             const association = entry.association;
@@ -1206,7 +1225,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           }
         }
         db.exec('COMMIT');
-        return { ...restoredTrip, updatedAt: now };
+        return { ...restoredTrip, status: currentSnapshot.trip.status, updatedAt: now };
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;

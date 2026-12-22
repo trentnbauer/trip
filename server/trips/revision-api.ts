@@ -49,7 +49,7 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-/** Handles explicit trip revision snapshot creation and retrieval. */
+/** Handles explicit trip revision snapshot creation, retrieval and restoring. */
 export async function handleTripRevisionApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -58,7 +58,8 @@ export async function handleTripRevisionApi(
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
-  if ((parts.length !== 2 && parts.length !== 3) || parts[1] !== 'revisions') return false;
+  const restoring = parts.length === 4 && parts[3] === 'restore';
+  if ((parts.length !== 2 && parts.length !== 3 && !restoring) || parts[1] !== 'revisions') return false;
 
   if (!store) {
     sendJson(res, 503, { error: tl('Trip storage is unavailable') });
@@ -68,7 +69,7 @@ export async function handleTripRevisionApi(
   let tripId: string, revisionId: string | undefined;
   try {
     tripId = decodeURIComponent(parts[0]);
-    revisionId = parts.length === 3 ? decodeURIComponent(parts[2]) : undefined;
+    revisionId = parts.length >= 3 ? decodeURIComponent(parts[2]) : undefined;
   } catch {
     sendJson(res, 400, { error: tl('Invalid trip ID') });
     return true;
@@ -98,6 +99,13 @@ export async function handleTripRevisionApi(
         return true;
       }
       methodNotAllowed(res, ['GET', 'POST']);
+      return true;
+    }
+
+    if (restoring) {
+      if (req.method !== 'POST') methodNotAllowed(res, ['POST']);
+      else if (!store.getRevision(tripId, revisionId)) sendJson(res, 404, { error: tl('Not found') });
+      else sendJson(res, 200, { trip: store.restoreRevision(tripId, revisionId) });
       return true;
     }
 

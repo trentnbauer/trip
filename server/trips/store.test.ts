@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { openTripCostStore } from './costs.ts';
 import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
 
@@ -470,7 +471,7 @@ test('restores trip, days, stops and route legs from a revision and snapshots th
   const revisions = store.listRevisions(trip.id);
   assert.equal(revisions.length, 11);
   assert.equal(revisions[0].revisionNumber, 11);
-  assert.equal(revisions[0].reason, 'Before restoring revision 4');
+  assert.equal(revisions[0].reason, 'Before restoring version 4');
   const backup = store.getRevision(trip.id, revisions[0].id);
   assert.equal(backup?.snapshot.trip.name, 'Changed trip');
   assert.equal(backup?.snapshot.days.length, 2);
@@ -783,4 +784,28 @@ test('trip summaries total days, stops, visits and route legs per trip', () => {
     assert.deepEqual(Object.keys(summaries), [trip.id]);
     assert.deepEqual(summaries[trip.id], { days: 2, stops: 2, visited: 1, distanceMetres: 1500, durationSeconds: 90 });
   } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('restoring a version keeps notes, photos and costs on their days, renumbered days and whether the trip is done', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-restore-links-'));
+  const databasePath = join(directory, 'trips.sqlite');
+  const store = openTripStore(databasePath), costs = openTripCostStore(databasePath);
+  t.after(() => { costs.close(); store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const trip = store.create(validInput());
+  const first = store.createDay(trip.id, { dayNumber: 1, notes: 'first' }), second = store.createDay(trip.id, { dayNumber: 2, notes: 'second' });
+  const cost = costs.create(trip.id, { category: 'food', amount: 10, dayId: first.id });
+  const revision = store.createRevision(trip.id);
+
+  store.updateDay({ ...first, dayNumber: 3 });
+  store.updateDay({ ...second, dayNumber: 1 });
+  store.updateDay({ ...first, dayNumber: 2 });
+  const added = store.createDay(trip.id, { dayNumber: 3, notes: '' });
+  const later = costs.create(trip.id, { category: 'food', amount: 20, dayId: added.id });
+  store.update({ ...store.get(trip.id)!, status: 'completed' });
+
+  assert.equal(store.restoreRevision(trip.id, revision.id).status, 'completed');
+  assert.equal(store.get(trip.id)?.status, 'completed');
+  assert.deepEqual(store.listDays(trip.id).map(day => [day.id, day.dayNumber, day.notes]), [[first.id, 1, 'first'], [second.id, 2, 'second']]);
+  const after = Object.fromEntries(costs.list(trip.id).map(item => [item.id, item.dayId]));
+  assert.deepEqual(after, { [cost.id]: first.id, [later.id]: undefined });
 });

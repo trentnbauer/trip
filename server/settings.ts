@@ -45,6 +45,7 @@ export const SETTINGS = [
   { key: 'BACKUP_INTERVAL_HOURS', section: 'backups', url: false, secret: false },
   { key: 'BACKUP_RETENTION_DAYS', section: 'backups', url: false, secret: false },
   { key: 'BACKUP_RUN_ON_START', section: 'backups', url: false, secret: false },
+  { key: 'BACKUP_DISABLE', section: 'backups', url: false, secret: false },
   { key: 'NOMINATIM_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'OVERPASS_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'VALHALLA_DISABLE', section: 'maps', url: false, secret: false },
@@ -63,7 +64,7 @@ const SWITCHES: Record<string, string[]> = {
   NOMINATIM_DISABLE: ['NOMINATIM_BASE_URL'], OVERPASS_DISABLE: ['OVERPASS_ENDPOINT'], VALHALLA_DISABLE: ['VALHALLA_BASE_URL'], OSRM_DISABLE: ['OSRM_BASE_URL'],
   WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
-  CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [],
+  CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
 };
 /** Settings that take one of a few words, and whole numbers with their limits. */
 const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
