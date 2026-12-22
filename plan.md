@@ -132,13 +132,26 @@ Trip works on its own, and Garage stays optional (§10). When an admin connects 
   - a way to ask whose key it is (`GET /api/v1/me`), so Admin can show it.
 - [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
 
-- [ ] **Security review: the link to Garage.** Before the Garage connection is on by default anywhere.
+- [x] **Security review: the link to Garage.** Before the Garage connection is on by default anywhere.
   - Garage API key: encrypted, write-only, never in responses, logs, backups or the env export; Trip asks Garage for the narrowest key that works (read plus odometer and fill-ups).
   - The Garage address: admin-only, can't be pointed at internal addresses, TLS certificate checked, timeouts and size limits on every response.
   - Everything Garage returns is treated as untrusted input: validated, escaped in the page, and never used to build a URL or a query without checking.
   - Writes back to Garage (odometer, fill-ups) only after the person confirms, only for the linked car, and never repeated by a retry.
   - Webhooks or "changed since" from Garage, if built: signed, checked, and limited so they can't be used to flood Trip.
   - Garage being down or returning nonsense leaves Trip fully usable.
+  - **Outcome (Dec 2026), as tests in `server/garage-security.test.ts` unless noted:**
+    - Fixed: everyone a trip was shared with could read the car's whole Garage record through the trip's API (VIN, plate, insurance, prices). They now get only its name, year, make, model and odometer.
+    - Fixed: an endless answer from Garage was read into memory before its size was checked, and could stop Trip. It is now cut off at 2 MB.
+    - Fixed: a car ID of `..` reached a different Garage route. It is refused.
+    - Fixed: a metadata or own address written as IPv6 (`::ffff:169.254.169.254`) or with a trailing dot got past the check on saved addresses, for every service and not only Garage (`server/settings.test.ts`).
+    - Checked: empty, wrong, junk, failing and redirecting answers never cause a 500, never show the key, and leave the rest of the trip working.
+    - Checked earlier and still true: the key is encrypted, write-only and cleared when the address changes; redirects aren't followed; certificates are checked; calls stop after 8 seconds. As for every secret, the env file an admin downloads does contain the key.
+    - Checked: nothing is sent to Garage without a press of Send, only to the car that was shown, and never twice (`server/trips/garage-return-api.test.ts`).
+    - Accepted, with the reason:
+      - A Garage key can do everything its owner can, because Garage has no narrower keys yet (see *Changes on Garage's side*). Trip itself only ever adds a fill-up or an odometer reading.
+      - Anyone signed in can choose any Garage car for a trip they can edit, and send to it. People are added by an admin, and each send is in the activity log.
+      - Private network addresses are allowed, because Garage usually runs beside Trip. An `http://` address sends the key unencrypted, so use it only on a network you trust.
+    - Not built: webhooks from Garage, so there is nothing to check yet.
 
 ### Phase 5 — Better plans
 

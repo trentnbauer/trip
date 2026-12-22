@@ -21,6 +21,12 @@ These routes are admin-only through the normal app authentication and role check
 
 The client uses bounded request timeouts, rejects redirects, validates JSON responses and limits response size. Garage errors are returned as gateway errors without exposing the bearer key.
 
+## What Trip shares and protects
+
+- People on a trip see the car's name, year, make, model and odometer, and its open jobs and due reminders. Its VIN, plate, insurance and prices stay in Garage.
+- An `http://` address sends the key unencrypted. Use `https://` unless Garage is on the same private network.
+- A Garage key can do everything its owner can. Remove it in Garage to cut Trip off.
+
 ## Scope and verification status
 
 Trip writes two things to Garage: a fill-up and an odometer reading, both only when someone sends them from a finished trip (see [Garage](Garage)). It never changes maintenance jobs, reminders or existing records.
