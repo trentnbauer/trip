@@ -1,4 +1,20 @@
-# AI itinerary suggestions
+# AI suggestions
+
+## Using it
+
+**✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). It can:
+
+- **Add to the open trip.** Say what you want, such as "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Stops you already have stay on their day and in their order.
+- **Redo one day.** This replaces the stops AI ideas added to that day. Stops you added or edited stay, and other days don't change.
+- **Plan a whole trip** from a sentence, starting from your home unless you say where. This also needs location search. It creates the trip first, so an empty trip can be left behind if the draft then fails.
+
+You always see a **draft** first, with times, driving and any warnings. Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
+
+Your request, the trip's places, dates and settings, and the names of nearby places are sent to the AI service your admin chose. Use a local one, such as Ollama, to keep them on your network.
+
+The rest of this page is for developers.
+
+## How suggestions are limited
 
 AI itinerary generation is constrained to places returned by the places provider. The model is not allowed to invent place IDs or treat generated place names as verified places.
 

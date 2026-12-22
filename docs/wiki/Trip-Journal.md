@@ -1,40 +1,50 @@
-# Trip journal
+# Journal
 
-Trip journal entries are user-authored notes stored in Trip's SQLite database. Entries can belong to a trip as a whole or to one of its existing days.
+**Journal** tells the story of a trip, during it or afterwards.
 
-## Entry fields
+## The open trip
 
-- `id`, `tripId`, `createdAt` and `updatedAt` are assigned by the server.
-- `dayId` is optional and must identify a day belonging to the same trip.
-- `title` is optional and limited to 120 characters.
-- `body` is required, trimmed and limited to 20,000 characters.
-- `occurredAt` is an ISO 8601 timestamp with an explicit timezone. If omitted on create, the server time is used.
+Each day shows its driving, its stops and when you visited them, your photos, notes and costs.
 
-The entry body remains the canonical user-authored text. Search results are derived at read time; generated summaries are not stored as journal content.
+- **＋ Write a note** adds a note to a day, or to the trip as a whole under *Other notes*. A note can be up to 20,000 characters.
+- **＋ Add a cost** records fuel, food, accommodation, entry fees or anything else. Trip totals them by type. Amounts show your currency symbol from [Settings](Settings); nothing is converted.
+- With a [Garage](Garage) car on the trip, a fuel cost can also log a fill-up to send to Garage later.
+- **📷 Photos**, **⤳ Tracks** and **◷ History** open the trip's [photos](Photos), [recorded tracks](GPX) and old versions.
+
+People who can only view a trip can read its journal but not add to it.
+
+## Keep or send a copy
+
+**Download a copy** saves the journal as one web page with small versions of the photos. Print it to make a PDF. It leaves out where the trip starts and ends, and any stop within 300 m of them, as those are often home; **Download with them** includes them. Photo locations and costs are never in the file, but your notes are included as you wrote them.
+
+A [read-only link](Sharing-trips) never shows the journal.
+
+## Looking back
+
+Below the open trip are your finished trips, newest first, with:
+
+- totals for distance, days, places and money spent;
+- **Show everywhere you've been on the map**;
+- *On this day*, for days that carry a date from an earlier year;
+- a search across the notes of all finished trips.
+
+A trip appears here once it is [marked done](On-the-road).
 
 ## API
 
-All routes run after normal sign-in middleware.
+These need a sign-in session, or an [API key](API) under `/api/v1`.
 
-| Method | Route | Behaviour |
+| Method | Route | What it does |
 |---|---|---|
-| GET | `/api/trips/:id/journal` | Lists entries for the trip. |
-| GET | `/api/trips/:id/journal?q=...` | Searches title and body; all terms must match. |
-| POST | `/api/trips/:id/journal` | Creates an entry. |
-| PATCH | `/api/trips/:id/journal/:entryId` | Updates an existing entry. |
-| DELETE | `/api/trips/:id/journal/:entryId` | Deletes an entry. |
+| GET | `/api/trips/:id/journal` | Lists notes, oldest first. |
+| GET | `/api/trips/:id/journal?q=...` | Searches title and body; every word must match. Newest first, at most 100. |
+| POST | `/api/trips/:id/journal` | Creates a note: `body` (required), `title` (up to 120 characters), `dayId`, `occurredAt`. |
+| PATCH, DELETE | `/api/trips/:id/journal/:entryId` | Changes or deletes a note. |
+| GET | `/api/trips/:id/journal/timeline` | A day-by-day view of notes, stops, photos and route totals. Notes and photos with no day are listed separately. |
+| GET | `/api/trips/:id/journal/export.html` | The downloaded copy. `?home=hide` leaves out the start and end. |
+| GET, POST | `/api/trips/:id/costs` | Lists or adds costs: `category` (`fuel`, `food`, `accommodation`, `entry` or `other`), `amount`, and optional `dayId`, `note` and `fillUp`. |
+| DELETE | `/api/trips/:id/costs/:costId` | Removes a cost. |
 
-The API verifies that the trip exists and that any supplied day belongs to it. Entry reads, updates and deletes are scoped by both trip ID and entry ID. A missing trip or entry returns HTTP 404; invalid input or a day from another trip returns HTTP 400.
+`occurredAt` is an ISO 8601 time with a time zone, and defaults to the server's time. A trip or note that doesn't exist answers 404; invalid input, or a day from another trip, answers 400.
 
-List results are chronological (oldest first), suitable for a journal timeline. Search results are newest first and bounded to 100 entries.
-
-## Persistence and tests
-
-The journal store creates its table and index in the existing Trip database, so the database backup contains journal entries. Tests cover validation, persistence, API behaviour, day association and search ordering.
-
-There is no journal UI in this backend-only scope.
-
-
-## Day-by-day timeline API
-
-`GET /api/trips/:id/journal/timeline` returns a read-only day-by-day projection combining journal entries, visited/planned stops, photo metadata and route distance/driving-time totals. Entries and photos without a day association are returned separately. EXIF capture times remain in their original timezone-unspecified form; this endpoint does not invent an ordering between local camera times and timezone-aware events. Weather aggregation and the user interface remain follow-up work.
+Notes, costs, photos and tracks are kept in Trip's database, so backups include them.
