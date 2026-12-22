@@ -122,7 +122,7 @@ Trip days belong to a trip and have a unique `dayNumber` within that trip.
 - `GET /api/trips/{tripId}/days` returns `{ "days": [...] }`.
 - `POST /api/trips/{tripId}/days` creates a day and returns `201 Created`, a `Location` header and `{ "day": ... }`.
 
-A day can include `dayNumber`, an optional `date` (without one, the day answers with the trip's `startDate` plus its place in the trip), optional `startLocation` and `endLocation`, and `notes`. The owning `tripId` is taken from the URL, not the request body.
+A day can include `dayNumber`, an optional `date` (without one, the day answers with the trip's `startDate` plus its place in the trip), optional `startLocation` and `endLocation`, an optional `startTime` (`HH:mm`, when the day sets off), and `notes`. Changing `startTime` moves the planned times of stops scheduled by AI ideas. The owning `tripId` is taken from the URL, not the request body.
 
 ### Retrieve, update and delete a trip day
 
@@ -244,18 +244,29 @@ The endpoint does not recalculate routes, alter the itinerary or persist schedul
 
 This endpoint uses the trip's saved preferences and locations to gather place candidates, then asks the configured itinerary provider for an editable suggestion. It does not accept candidate places from the client.
 
-- Searches around the trip start, places named in the request and two ways to the first of them, configured day start/end locations and trip end location (up to five unique search areas).
+- Searches around the trip start, places named in the request and two ways to the first of them, or along the trip's own roads when it has stops, then configured day start/end locations and trip end location (up to six search areas).
+- Asks the AI for places it knows itself and looks each up with the geocoder; ones not found are returned as a warning.
 - Includes places named in the request as required candidates; one that can't be found is returned as a warning.
 - Applies the trip's exclusions to provider-sourced candidates.
 - Includes saved stops as required candidates so a suggestion does not silently drop existing itinerary entries.
 - Resolves required-stop names to real candidate IDs where possible; unresolved names are returned as warnings.
-- Validates the AI response against the exact candidate IDs, required places and locked positions before returning it.
+- Validates the AI response against the exact candidate IDs, required places and the day and order of saved stops, then puts the days in a driving order that fits the clock, meals and daily driving maximum.
 - Returns the candidate data and provider metadata used to create the suggestion.
 
-The response is a draft only. It is not saved to the trip and does not change day-stop order. It includes a short-lived `draftId` that can be passed to `POST /api/trips/{tripId}/apply-suggestion` to explicitly apply the result. Drafts expire after 15 minutes, are held in process memory, and are lost if the server restarts. Applying a draft is rejected if the trip has changed since generation. Existing saved stops are held at their current day and order; new stops are added as generated stops, scheduled times and complete route estimates are persisted, and a pre-apply revision snapshot is created. Applying requires complete route estimates and day schedules. An itinerary exceeding the daily driving maximum or containing a visit outside published opening hours requires `confirmWarnings: true`. If a routing provider is configured, the response includes per-day route estimates, distance/driving totals and a check against the trip's daily driving maximum. When every route estimate is available, it also returns clock-time day schedules using the requested `startTime` (default `09:00`) and `visitDurationMinutes` (default `45`). Existing saved stops retain their stored durations; new candidate stops use the explicit default duration and the response warns about that assumption. The schedule includes the last drive to the trip's destination, or back to the start when it has none. If routing is not configured or cannot honour the road-surface preference, day schedules are omitted rather than inventing times. The response also includes `openingHoursChecks` for scheduled stops when day schedules are available. The checker supports a deliberately limited weekly subset of OSM `opening_hours` syntax: day names/ranges, `off`, `open`, `24/7` and simple time ranges (including split shifts). It checks the full planned visit, not just arrival. Unsupported formats, missing dates or missing source hours are returned as `unknown`; they are never treated as confirmed open. These are source-published hours, not a live confirmation that a venue is operating.
+The response is a draft only. It is not saved to the trip and does not change day-stop order. It includes a short-lived `draftId` that can be passed to `POST /api/trips/{tripId}/apply-suggestion` to explicitly apply the result. Drafts expire after 15 minutes, are held in process memory, and are lost if the server restarts. Applying a draft is rejected if the trip has changed since generation. Existing saved stops are held on their current day, in their current order; new stops are added as generated stops, scheduled times and complete route estimates are persisted, and a pre-apply revision snapshot is created. Applying requires complete route estimates and day schedules. An itinerary exceeding the daily driving maximum or containing a visit outside published opening hours requires `confirmWarnings: true`. If a routing provider is configured, the response includes per-day route estimates, distance/driving totals and a check against the trip's daily driving maximum. When every route estimate is available, it also returns clock-time day schedules using the requested `startTime` (default `09:00`) and `visitDurationMinutes` (default `45`). Existing saved stops retain their stored durations; new candidate stops use the explicit default duration and the response warns about that assumption. The schedule includes the last drive to the trip's destination, or back to the start when it has none. If routing is not configured or cannot honour the road-surface preference, day schedules are omitted rather than inventing times. The response also includes `openingHoursChecks` for scheduled stops when day schedules are available. The checker supports a deliberately limited weekly subset of OSM `opening_hours` syntax: day names/ranges, `off`, `open`, `24/7` and simple time ranges (including split shifts). It checks the full planned visit, not just arrival. Unsupported formats, missing dates or missing source hours are returned as `unknown`; they are never treated as confirmed open. These are source-published hours, not a live confirmation that a venue is operating.
 
 Both a places server and an AI service must be set up; until then it returns `503`. Radius is limited to 100–20,000 metres; candidate limit is 1–50.
 
+
+### Remove a stop from an AI draft
+
+`POST /api/trips/{tripId}/suggest-itinerary/remove-stop`
+
+```json
+{ "draftId": "the-draft-id", "placeId": "osm:node:1" }
+```
+
+Answers like the suggestion endpoint, with a new `draftId` and new times. It returns `410` when the draft has expired, `409` when the trip has changed since, and `422` for a saved or required stop, or the last one. The response's `savedPlaceIds` lists the stops that were already on the trip.
 
 ### Apply an AI itinerary suggestion
 
@@ -267,9 +278,9 @@ Request body:
 { "draftId": "the-draft-id", "confirmWarnings": false }
 ```
 
-The draft ID is returned by the suggestion endpoint. The server checks that the draft belongs to the trip, has not expired, and was generated against the trip's current revision. It then applies the ordered stops, planned arrival/departure times and verified route legs in one SQLite transaction. Existing stops remain in their original day and position. A revision snapshot is stored before the change.
+The draft ID is returned by the suggestion endpoint. The server checks that the draft belongs to the trip, has not expired, and was generated against the trip's current revision. It then applies the ordered stops, planned arrival/departure times and verified route legs in one SQLite transaction. Existing stops remain on their day, in their order; new ones may go between them. A revision snapshot is stored before the change.
 
 If the draft exceeds the configured daily driving maximum or includes a visit outside published opening hours, the first request returns `409 Conflict` with `confirmationRequired: true`. Resubmit with `confirmWarnings: true` only after reviewing those warnings. Suggestions without complete route estimates or day schedules, or with unresolved required stops, cannot be applied.
 
 
-AI suggestion schedule warnings include meal-window misses, missing lunch/dinner stops when the day overlaps a configured meal window, and daily driving target breaches. These are preview warnings; the API does not fabricate meal places or silently insert stops.
+AI suggestion schedule warnings include meal-window misses, missing lunch/dinner stops when the day overlaps a configured meal window, and daily driving target breaches. These are preview warnings; the API never makes up meal places.

@@ -1,0 +1,252 @@
+import type { AiItineraryRequest, AiItinerarySuggestion, AiStopCandidate } from '../providers/contracts.ts';
+import type { Location, Place, StopCategory, Trip, TripDay } from './model.ts';
+import { straightLineMetres } from './route-refresh.ts';
+import type { SuggestionRouteVerification } from './route-verification.ts';
+
+export interface DayFitOptions {
+  trip: Trip;
+  tripDays: TripDay[];
+  /** Places by id. A restaurant's category is set here to the meal it is planned for. */
+  candidates: Map<string, AiStopCandidate>;
+  requiredPlaceIds: string[];
+  lockedStops: AiItineraryRequest['lockedStops'];
+  /** Only this day is planned; the others stay as they are. */
+  redoDay?: number;
+  /** When each day starts, by day number, as HH:mm. */
+  startTime: (dayNumber: number) => string;
+  visitMinutes: (place: Place) => number;
+  /** The kinds of stop asked for; others are the first to go. */
+  kinds: StopCategory[];
+  /** The place to go to, when the traveller asked to come back from it a different way. */
+  differentWayBackFrom?: string;
+  /** New stops go only on the way to this place, or only on the way back from it. */
+  newStops?: { place: string; side: 'there' | 'back' };
+  /** False when stops are being added to a trip and nothing to eat was asked for. */
+  addMeals: boolean;
+  routes: (suggestion: AiItinerarySuggestion) => Promise<SuggestionRouteVerification>;
+}
+export interface DayFit { suggestion: AiItinerarySuggestion; routes: SuggestionRouteVerification; leftOut: string[]; noOtherWay: boolean }
+
+const SIGHTS: StopCategory[] = ['attraction', 'scenic_lookout', 'beach', 'photography'];
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const isMeal = (place: Place) => place.category === 'lunch' || place.category === 'dinner';
+/** A rough drive in minutes, before the router is asked: roads a third longer than the straight line, at 70 km/h. */
+const roughDrive = (a: Location, b: Location) => straightLineMetres(a, b) / 1000 * 1.3 / 70 * 60;
+const pathDrive = (points: Location[]) => points.slice(1).reduce((sum, point, i) => sum + roughDrive(points[i], point), 0);
+
+/**
+ * Turns the AI's choice of stops into days a person could do. Models pick good places but are poor at order, clock and
+ * distance, so those are settled here: stops go in a short driving order, a day has one lunch and one dinner at
+ * mealtimes, and stops are left out until the driving is within the daily maximum and the day ends by the end of dinner time.
+ * Stops of the kinds asked for are added when the AI gives none. Required and saved stops are never left out, and saved
+ * ones keep their order.
+ */
+export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFitOptions): Promise<DayFit> {
+  const { trip, candidates, lockedStops, redoDay } = options;
+  const { dailyDrivingMaxMinutes, lunchWindow, dinnerWindow } = trip.preferences;
+  const startOf = (dayNumber: number) => minutesOf(options.startTime(dayNumber));
+  // A day that starts late still gets some hours.
+  const finishBy = (start: number) => Math.min(1439, Math.max(minutesOf(dinnerWindow.end), start + 360));
+  const fixed = new Set([...options.requiredPlaceIds, ...lockedStops.map(stop => stop.placeId)]);
+  const savedDays = new Map(options.tripDays.map(day => [day.dayNumber, day]));
+  const lastDay = Math.max(...suggestion.days.map(day => day.dayNumber), ...savedDays.keys());
+  const placeOf = (id: string) => candidates.get(id)!.place;
+  const picks = new Map(suggestion.days.map(day => [day.dayNumber, day.placeIds.map(placeOf)]));
+  const mealPicks = new Map([...picks].map(([day, places]) => [day, options.addMeals ? places.filter(place => isMeal(place) && !fixed.has(place.id)) : []]));
+  const optional = (place: Place) => !fixed.has(place.id) && !isMeal(place) && place.category !== 'accommodation';
+  const asked = (place: Place) => options.kinds.includes(place.category) || (SIGHTS.includes(place.category) && options.kinds.some(kind => SIGHTS.includes(kind)));
+  // Only what was asked for: a café is not a lookout, and lunch is not a reason to add sights to a trip that has stops.
+  if (options.kinds.length) for (const [day, places] of picks) {
+    picks.set(day, places.filter(place => !optional(place) || asked(place) || (!lockedStops.length && SIGHTS.includes(place.category))));
+  }
+  const turningDay = options.newStops && [...picks].find(([, places]) => places.some(place => place.id === options.newStops!.place))?.[0];
+  if (turningDay !== undefined && redoDay === undefined) for (const [day, places] of picks) {
+    if (options.newStops!.side === 'back' ? day >= turningDay : day <= turningDay) continue;
+    picks.get(turningDay)!.push(...places.filter(optional));
+    picks.set(day, places.filter(place => !optional(place)));
+  }
+  const used = new Set([...picks.values()].flat().map(place => place.id));
+  const leftOut: string[] = [];
+  let noOtherWay = false;
+
+  // One stop each way is what makes the roads out and back differ.
+  if (options.differentWayBackFrom && !options.newStops && lastDay === 1 && picks.has(1)) {
+    for (const area of ['way 1', 'way 2'] as const) {
+      if (picks.get(1)!.some(place => candidates.get(place.id)!.area === area && !isMeal(place))) continue;
+      const along = [...candidates.values()].filter(candidate => candidate.area === area && SIGHTS.includes(candidate.place.category));
+      const extra = along.find(({ place }) => options.kinds.includes(place.category)) ?? along[0];
+      if (extra) { picks.get(1)!.push(extra.place); used.add(extra.placeId); } else noOtherWay = true;
+    }
+  }
+
+  /** How much slower the roads are than the rough guess; learnt from the router's answer. */
+  let pace = 1;
+  const askedStopsMissing = () => options.kinds.some(kind => !['lunch', 'dinner', 'accommodation'].includes(kind)) && ![...picks.values()].flat().some(optional);
+  let filling = askedStopsMissing();
+  let refilled = filling;
+  const arrange = (): AiItinerarySuggestion => {
+    let from = trip.startLocation;
+    const mealsTaken = new Set<string>();
+    return { ...suggestion, days: [...suggestion.days].sort((a, b) => a.dayNumber - b.dayNumber).map(day => {
+      const saved = savedDays.get(day.dayNumber);
+      const begin = saved?.startLocation ?? from;
+      const end = saved?.endLocation ?? (day.dayNumber === lastDay ? trip.endLocation ?? trip.startLocation : undefined);
+      const order = redoDay !== undefined && day.dayNumber !== redoDay ? day.placeIds.map(placeOf) : arrangeDay(day.dayNumber, begin, end, mealsTaken);
+      from = end ?? order.at(-1)?.location ?? begin;
+      return { ...day, placeIds: order.map(place => place.id) };
+    }) };
+  };
+  const arrangeDay = (dayNumber: number, begin: Location, end: Location | undefined, mealsTaken: Set<string>): Place[] => {
+    const start = startOf(dayNumber);
+    const drive = (places: Place[]) => pathDrive([begin, ...places.map(place => place.location), ...(end ? [end] : [])]);
+    const locked = lockedStops.filter(stop => stop.dayNumber === dayNumber).sort((a, b) => a.order - b.order).map(stop => placeOf(stop.placeId));
+    const free = picks.get(dayNumber)!.filter(place => !locked.includes(place) && (fixed.has(place.id) || !isMeal(place)));
+    const night = free.find(place => place.category === 'accommodation');
+    const stops = free.filter(place => place.category !== 'accommodation' || (fixed.has(place.id) && place !== night));
+    let order = [...locked];
+    const insertAt = (places: Place[], place: Place, i: number) => [...places.slice(0, i), place, ...places.slice(i)];
+    for (const place of [...stops].sort((a, b) => Number(fixed.has(b.id)) - Number(fixed.has(a.id)))) {
+      const all = Array.from({ length: order.length + 1 }, (_, i) => insertAt(order, place, i));
+      const slots = all.some(allowed) ? all.filter(allowed) : all;
+      order = slots.reduce((best, slot) => drive(withNight(slot)) < drive(withNight(best)) - 0.01 ? slot : best);
+    }
+    // Turning a stretch around undoes the crossings that adding one stop at a time leaves behind.
+    for (let shorter = true; shorter;) {
+      shorter = false;
+      for (let i = 0; i < order.length - 1; i++) for (let j = i + 2; j <= order.length; j++) {
+        const turned = [...order.slice(0, i), ...order.slice(i, j).reverse(), ...order.slice(j)];
+        if (allowed(turned) && drive(withNight(turned)) < drive(withNight(order)) - 0.01) { order = turned; shorter = true; }
+      }
+    }
+    /** Saved stops in their own order, new ones on the part of the drive asked for, and one way there, the other way back when that was asked for. */
+    function allowed(places: Place[]): boolean {
+      const there = places.findIndex(place => place.id === options.differentWayBackFrom);
+      const kept = places.filter(place => locked.includes(place));
+      if (options.newStops) {
+        const turn = places.findIndex(place => place.id === options.newStops!.place);
+        if (turn >= 0 && places.some((place, i) => optional(place) && (options.newStops!.side === 'back' ? i < turn : i > turn))) return false;
+        return kept.every((place, i) => place === locked[i]);
+      }
+      return kept.every((place, i) => place === locked[i])
+        && (there < 0 || places.every((place, i) => { const area = candidates.get(place.id)!.area; return area === 'way 1' ? i < there : area !== 'way 2' || i > there; }));
+    }
+    function withNight(places: Place[]) { return night ? [...places, night] : places; }
+    // The AI gave none of the stops asked for, so the ones least out of the way are used: three on one day, or one on each.
+    if (filling && (redoDay !== undefined || turningDay === undefined || dayNumber === turningDay)) {
+      const wanted = [...candidates.values()].map(candidate => candidate.place).filter(place => optional(place) && asked(place) && !used.has(place.id));
+      for (let room = turningDay !== undefined || redoDay !== undefined || picks.size === 1 ? 3 : 1; room > 0; room--) {
+        let best: { cost: number; order: Place[]; place: Place } | undefined;
+        for (const place of wanted) {
+          // Not two in the same town.
+          if (order.some(other => optional(other) && straightLineMetres(other.location, place.location) < 5000)) continue;
+          for (let i = 0; i <= order.length; i++) {
+            const next = insertAt(order, place, i);
+            if (!allowed(next)) continue;
+            // The very kind asked for goes before other sights, and places the AI knows before ones that are only on the map.
+            const cost = drive(withNight(next)) + (options.kinds.includes(place.category) ? 0 : 10) - (candidates.get(place.id)!.yourIdea ? 20 : 0);
+            if (!best || cost < best.cost) best = { cost, order: next, place };
+          }
+        }
+        if (!best) break;
+        order = best.order;
+        used.add(best.place.id);
+      }
+      picks.set(dayNumber, [...order, ...picks.get(dayNumber)!.filter(place => !order.includes(place))]);
+    }
+    // The AI may have had a reason for its order, so it stands when it is not much longer.
+    const asGiven = picks.get(dayNumber)!.filter(place => order.includes(place));
+    if (allowed(asGiven) && drive(withNight(asGiven)) <= Math.max(drive(withNight(order)) * 1.1, drive(withNight(order)) + 5)) order = asGiven;
+
+    for (const [meal, window] of [['lunch', lunchWindow], ['dinner', dinnerWindow]] as const) {
+      if (!(mealPicks.get(dayNumber)?.length || options.kinds.includes(meal)) || order.some(place => place.category === meal)) continue;
+      const opens = minutesOf(window.start), closes = minutesOf(window.end);
+      const visits = withNight(order).reduce((sum, place) => sum + options.visitMinutes(place), 0);
+      if (start >= closes || start + drive(withNight(order)) * pace + visits <= opens) continue;
+      const place = placeMeal(mealPicks.get(dayNumber) ?? []) ?? placeMeal([...candidates.values()].map(candidate => candidate.place).filter(place => isMeal(place) && !used.has(place.id)));
+      if (!place) continue;
+      mealsTaken.add(place.id);
+      const planned = { ...place, category: meal };
+      candidates.set(place.id, { ...candidates.get(place.id)!, place: planned });
+      order = order.map(item => item.id === place.id ? planned : item);
+
+      /** Puts the restaurant that costs the least extra driving where the day reaches it at mealtime. */
+      function placeMeal(pool: Place[]): Place | undefined {
+        let best: { cost: number; order: Place[]; place: Place } | undefined;
+        for (const place of pool) {
+          if (mealsTaken.has(place.id)) continue;
+          for (let i = 0; i <= order.length; i++) {
+            const before = order.slice(0, i);
+            const arrival = start + pathDrive([begin, ...before.map(item => item.location), place.location]) * pace + before.reduce((sum, item) => sum + options.visitMinutes(item), 0);
+            // A little inside the window, since the guess is rough.
+            if (arrival < opens + 5 || arrival > closes - 5) continue;
+            const next = insertAt(order, place, i), cost = drive(withNight(next));
+            // Nobody drives far just to eat; without a meal the draft says one is missing.
+            if ((cost - drive(withNight(order))) * pace > 25) continue;
+            if (!best || cost < best.cost) best = { cost, order: next, place };
+          }
+        }
+        if (best) order = best.order;
+        return best?.place;
+      }
+    }
+    return withNight(order);
+  };
+
+  /** Whether a day has too much in it. One that is long already with the stops that must stay may still get an hour more driving and two hours in all. */
+  const tooLong = (start: number, begin: Location, order: Place[], end: Location, driving: number, minutes: number) => {
+    const must = order.filter(place => fixed.has(place.id));
+    const mustDrive = pathDrive([begin, ...must.map(place => place.location), end]) * pace;
+    const mustTake = mustDrive + must.reduce((sum, place) => sum + options.visitMinutes(place), 0);
+    return driving > Math.max(dailyDrivingMaxMinutes, mustDrive + 60) || start + minutes > Math.min(1439, Math.max(finishBy(start), start + mustTake + 120));
+  };
+  let retimed = false;
+  for (;;) {
+    const planned = arrange();
+    filling = false;
+    const routes = await options.routes(planned);
+    const done = { suggestion: planned, routes, leftOut, noOtherWay };
+    if (routes.status !== 'complete') return done;
+    let guess = 0, real = 0;
+    let long: { day: number; order: Place[]; begin: Location; end?: Location; minutes: number } | undefined;
+    let mealMissed = false;
+    for (const day of routes.days) {
+      if (redoDay !== undefined && day.dayNumber !== redoDay) continue;
+      const start = startOf(day.dayNumber);
+      const order = planned.days.find(item => item.dayNumber === day.dayNumber)!.placeIds.map(placeOf);
+      guess += day.segments.reduce((sum, leg) => sum + roughDrive(leg.from, leg.to), 0);
+      real += day.totalDrivingSeconds / 60;
+      const minutes = day.totalDrivingSeconds / 60 + order.reduce((sum, place) => sum + options.visitMinutes(place), 0);
+      if (!long && day.segments.length && tooLong(start, day.segments[0].from, order, day.segments.at(-1)!.to, day.totalDrivingSeconds / 60, minutes)) {
+        long = { day: day.dayNumber, order, minutes: start + minutes, begin: day.segments[0].from, end: day.segments.at(-1)!.to };
+      }
+      let clock = start;
+      for (const place of order) {
+        clock += day.segments.filter(leg => leg.toPlaceId === place.id).reduce((sum, leg) => sum + leg.durationSeconds / 60, 0);
+        const window = place.category === 'lunch' ? lunchWindow : place.category === 'dinner' ? dinnerWindow : undefined;
+        if (window && !fixed.has(place.id) && (clock < minutesOf(window.start) || clock > minutesOf(window.end))) mealMissed = true;
+        clock += options.visitMinutes(place);
+      }
+    }
+    if (guess > 1) pace = real / guess;
+    const drop = long && leastUseful(long);
+    if (drop) {
+      picks.set(long!.day, picks.get(long!.day)!.filter(place => place.id !== drop.id));
+      leftOut.push(drop.name);
+      // The AI's own picks were all too far; nearer ones get one try.
+      if (!refilled && askedStopsMissing()) filling = refilled = true;
+    } else if (mealMissed && !retimed) retimed = true;
+    else return done;
+  }
+
+  /** The stop to leave out: one of a kind nobody asked for, else the one that takes the most time. */
+  function leastUseful({ order, begin, end, minutes }: { order: Place[]; begin: Location; end?: Location; minutes: number }): Place | undefined {
+    const drive = (places: Place[]) => pathDrive([begin, ...places.map(place => place.location), ...(end ? [end] : [])]);
+    const area = (place: Place) => candidates.get(place.id)!.area;
+    const score = (place: Place) => (drive(order) - drive(order.filter(item => item !== place))) * pace + options.visitMinutes(place)
+      + (options.kinds.length && !options.kinds.includes(place.category) ? 1000 : 0);
+    // Coming back a different way was asked for, so its last stop each way stays, even over the driving maximum, while the day can still end by midnight.
+    const keepsWay = (place: Place) => options.differentWayBackFrom && area(place)?.startsWith('way') && !order.some(item => item !== place && !isMeal(item) && area(item) === area(place));
+    const choices = order.filter(optional).sort((a, b) => score(b) - score(a));
+    return choices.find(place => !keepsWay(place)) ?? (minutes >= 1440 ? choices[0] : undefined);
+  }
+}

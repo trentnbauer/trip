@@ -52,7 +52,7 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 1. Pick a **Provider**. *OpenAI-compatible* fills in `https://api.openai.com/v1` and model `gpt-4o-mini`; change the address for OpenRouter, Groq, LM Studio and similar. *Ollama (local)* fills in `http://localhost:11434/v1` and `llama3.1`. In Docker, use the address of the machine running Ollama instead of `localhost`.
 2. Check the **Model** is one your service offers. **Shown as** is only the name Trip shows.
 3. Paste the **API key** (not needed for Ollama). If you paste the key first, the provider's address and model are filled in for you.
-4. Press **Test**. The switch comes on once the address and model are set. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip* needs **Location search**.
+4. Press **Test**. The switch comes on once the address and model are set. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip*, and places the AI knows itself, need **Location search**.
 
 ## Filling in Security
 

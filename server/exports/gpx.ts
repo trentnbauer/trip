@@ -34,7 +34,7 @@ function validate(stop: GpxExportStop['stop']): void {
 }
 
 /** Decode an encoded-polyline (precision 5) geometry as latitude/longitude pairs. */
-function decodePolyline(encoded: string): Array<{ latitude: number; longitude: number }> {
+export function decodePolyline(encoded: string): Array<{ latitude: number; longitude: number }> {
   if (encoded.length > 2_000_000) throw new RangeError('Route geometry is too large to export.');
   const points: Array<{ latitude: number; longitude: number }> = [];
   let index = 0;

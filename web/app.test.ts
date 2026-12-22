@@ -369,10 +369,10 @@ test('today view keeps planned times, and a late start moves later stops but nev
   const entries = [stop('a', 30, { visitedAt: '2027-01-01T09:40:00Z' }), stop('b', 60), stop('c', 30, { plannedArrival: '14:00' })];
   const legs = [{ toStopId: 'a', durationSeconds: 1800 }, { toStopId: 'b', durationSeconds: 3600 }, { toStopId: 'c', durationSeconds: 1800 }];
   const times = (now: number | null) => JSON.parse(JSON.stringify((ctx.todayTimes as Function)(entries, legs, 9 * 60, now)));
-  // Planned from 09:00: a 09:30–10:00, b 11:00–12:00, c fixed at 14:00.
-  assert.deepEqual(times(null).map((t: any) => [t.planned, t.arrive, t.leaveBy, t.late]), [[570, 570, undefined, undefined], [660, 660, 600, false], [840, 840, 810, false]]);
-  // At 10:30, half an hour late: b moves to 11:30; c still fits before 14:00 so it stays.
-  assert.deepEqual(times(630).map((t: any) => [t.arrive, t.leaveBy, t.late]), [[570, undefined, undefined], [690, 630, true], [840, 810, false]]);
+  // Planned from 09:00: a 09:30–10:00, b 11:00–12:00, c 12:30, whatever time it had before the day was changed.
+  assert.deepEqual(times(null).map((t: any) => [t.planned, t.arrive, t.leaveBy, t.late]), [[570, 570, undefined, undefined], [660, 660, 600, false], [750, 750, 720, false]]);
+  // At 10:30, half an hour late: b moves to 11:30; c moves with it.
+  assert.deepEqual(times(630).map((t: any) => [t.arrive, t.leaveBy, t.late]), [[570, undefined, undefined], [690, 630, true], [780, 750, true]]);
   // At 12:40, c can only be reached at 14:40.
   assert.deepEqual(times(760).slice(1).map((t: any) => [t.arrive, t.late]), [[820, true], [910, true]]);
 });

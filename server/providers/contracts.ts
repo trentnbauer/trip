@@ -105,6 +105,8 @@ export interface AiStopCandidate {
   place: Place;
   /** The traveller already went there on another trip, so somewhere new is preferred. */
   visitedBefore?: true;
+  /** The AI named it from its own knowledge, and it was then found on the map. */
+  yourIdea?: true;
   /** Where it was found, when the traveller named somewhere to go: around the start, around that place, or along one of two ways between them. */
   area?: 'start' | 'destination' | 'way 1' | 'way 2';
   /** Route estimate from the preceding itinerary location, when available. */
@@ -116,11 +118,11 @@ export interface AiItineraryRequest {
   candidates: AiStopCandidate[];
   /** Existing stops that must remain in the itinerary. */
   requiredPlaceIds: string[];
-  /** Existing saved stops that regeneration must retain at the same day and position. */
+  /** Existing saved stops that regeneration must keep on the same day, in the same order; new stops may go between them. */
   lockedStops: Array<{ placeId: string; dayNumber: number; order: number }>;
   /** Candidates for the places the traveller asked to go to by name. They are in requiredPlaceIds too. */
   destinations?: string[];
-  /** The one day being redone: its lockedStops keep their order, but stops may go before, between and after them. */
+  /** The one day being redone; the others stay as they are. */
   flexibleDay?: number;
   /** How many days the trip has, for trips without dates. */
   dayCount?: number;
@@ -144,7 +146,33 @@ export interface TripBrief {
   visit: string[];
   /** The kinds of stop asked for, such as photography; empty when not said. */
   kinds: StopCategory[];
+  /** True when the user asks to come back a different way. */
+  differentWayBack: boolean;
+  /** How long to stay at the destination, guessed from the reason for going; absent when the model gives none. */
+  stayMinutes?: number;
+  /** Which part of the drive new stops are for: on the way to the place named, on the way back from it, or both; empty when not said. */
+  where: '' | 'there' | 'back' | 'both';
+  /** When the user says they set off, as HH:mm; absent when not said. */
+  startTime?: string;
 }
+
+/** What the AI is told when asked for places it knows itself. */
+export interface AiPlaceIdeasRequest {
+  request?: string;
+  start: Location;
+  end: Location;
+  /** Names of the places the trip goes to, and of the stops it has. */
+  goingTo: string[];
+  alreadyOnTrip: string[];
+  /** Points the new stops should be near. */
+  near: Array<{ latitude: number; longitude: number }>;
+  kinds: StopCategory[];
+  interests: string[];
+  exclusions: string[];
+  days: number;
+}
+/** A place the AI knows. Its position is never taken from the AI: the name is looked up on the map. */
+export interface AiPlaceIdea { name: string; town: string; category: StopCategory }
 
 export interface AiSuggestedDay {
   dayNumber: number;
@@ -162,6 +190,8 @@ export interface AiItinerarySuggestion {
 export interface ItinerarySuggestionProvider {
   suggest(input: AiItineraryRequest): Promise<ProviderResponse<AiItinerarySuggestion>>;
   brief?(prompt: string): Promise<TripBrief>;
+  /** Real places the model knows, for the server to look up. */
+  ideas?(input: AiPlaceIdeasRequest): Promise<AiPlaceIdea[]>;
 }
 
 /** Minimal runtime check for provider envelopes before their metadata is persisted or exposed. */

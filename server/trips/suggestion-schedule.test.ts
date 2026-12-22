@@ -67,7 +67,7 @@ test('allocates a separate default visit duration to photography stops', () => {
     totalDistanceMetres: 11_000,
     totalDrivingSeconds: 180 * 60 + 300,
   };
-  const result = buildSuggestionSchedules('08:00', 45, trip, suggestion, [photo, lookout], verification, new Map(), 90);
+  const result = buildSuggestionSchedules(() => '08:00', 45, trip, suggestion, [photo, lookout], verification, new Map(), 90);
   assert.equal(result.status, 'complete');
   assert.deepEqual(result.days[0].schedule.stops.map(stop => stop.visitDurationMinutes), [90, 45]);
   assert.ok(result.warnings.some(warning => warning.includes('Photography stops use a default visit duration of 90 minutes')));
@@ -75,21 +75,21 @@ test('allocates a separate default visit duration to photography stops', () => {
 
 test('preserves saved photography stop durations over the photography default', () => {
   const photo = place('photo', 'photography');
-  const result = buildSuggestionSchedules('08:00', 45, trip, suggestion(photo.id), [photo], routeFor(photo), new Map([[photo.id, 35]]), 90);
+  const result = buildSuggestionSchedules(() => '08:00', 45, trip, suggestion(photo.id), [photo], routeFor(photo), new Map([[photo.id, 35]]), 90);
   assert.equal(result.status, 'complete');
   assert.equal(result.days[0].schedule.stops[0].visitDurationMinutes, 35);
 });
 
 test('surfaces missing meal stops in the AI suggestion warnings', () => {
   const lookout = place('lookout', 'scenic_lookout');
-  const schedules = buildSuggestionSchedules('08:00', 45, trip, suggestion(lookout.id), [lookout], routeFor(lookout));
+  const schedules = buildSuggestionSchedules(() => '08:00', 45, trip, suggestion(lookout.id), [lookout], routeFor(lookout));
   assert.equal(schedules.status, 'complete');
   assert.ok(schedules.warnings.some(warning => warning.includes('No lunch stop was included for day 1')));
 });
 
 test('does not warn for a lunch candidate scheduled inside the lunch window', () => {
   const lunch = place('lunch', 'lunch');
-  const schedules = buildSuggestionSchedules('08:00', 45, trip, suggestion(lunch.id), [lunch], routeFor(lunch));
+  const schedules = buildSuggestionSchedules(() => '08:00', 45, trip, suggestion(lunch.id), [lunch], routeFor(lunch));
   assert.equal(schedules.status, 'complete');
   assert.ok(!schedules.warnings.some(warning => warning.includes('No lunch stop')));
   assert.ok(!schedules.warnings.some(warning => warning.includes('outside the')));

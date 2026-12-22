@@ -649,7 +649,7 @@ test('a trip brief turns one sentence into a name, destination and number of day
 
 const bendigo = { label: 'Bendigo, City of Greater Bendigo, Victoria, Australia', latitude: -36.7588, longitude: 144.2826, providerPlaceId: 'relation:1' };
 /** An undated trip from Ballarat, with places found wherever they are looked for. */
-async function startBallaratTrip(t: { after(fn: () => void | Promise<void>): void }, brief: ItinerarySuggestionProvider['brief'], geocoding: GeocodingProvider) {
+async function startBallaratTrip(t: { after(fn: () => void | Promise<void>): void }, brief: ItinerarySuggestionProvider['brief'], geocoding: GeocodingProvider, pick?: (input: AiItineraryRequest) => string[]) {
   const searches: PlacesSearch[] = [];
   let asked: AiItineraryRequest | undefined;
   const api = await startSuggestionApi(t, {
@@ -665,7 +665,7 @@ async function startBallaratTrip(t: { after(fn: () => void | Promise<void>): voi
     }) },
     itinerary: { brief, suggest: async input => {
       asked = input;
-      return { data: { days: [{ dayNumber: 1, placeIds: input.requiredPlaceIds.length ? input.requiredPlaceIds : [input.candidates[0].placeId] }], warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } };
+      return { data: { days: [{ dayNumber: 1, placeIds: pick ? pick(input) : input.requiredPlaceIds.length ? input.requiredPlaceIds : [input.candidates[0].placeId] }], warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } };
     } },
   });
   const parsed = parseTripCreate({ name: 'Bendigo Day Trip', startLocation: { label: 'Ballarat', latitude: -37.5623, longitude: 143.8605 } });
@@ -680,21 +680,24 @@ test('a plan goes to the place named in the request, looks along two ways there,
   const { ask, searches, asked, store, tripId, origin } = await startBallaratTrip(t, briefFor(['Bendigo'], ['photography']), { search: async () => ({ data: [bendigo], metadata: providerMetadata }) });
   const response = await ask('I want to do a day trip to Bendigo to visit family. I want to take a different route back. For stops, find places that would be nice to photograph');
   assert.equal(response.status, 200);
-  const draft = await response.json() as { draftId: string; routeVerification: { days: Array<{ segments: Array<{ from: { label: string }; to: { label: string } }> }> } };
+  const draft = await response.json() as { draftId: string; routeVerification: { days: Array<{ segments: Array<{ from: { label: string }; to: { label: string; latitude: number } }> }> } };
   const id = 'geocoded:relation:1';
   assert.deepEqual(asked()?.requiredPlaceIds, [id], 'the draft is refused unless it goes there');
   assert.deepEqual(asked()?.destinations, [id]);
   assert.equal(asked()?.candidates.find(c => c.placeId === id)?.place.name, 'Bendigo');
   assert.deepEqual([...new Set(asked()?.candidates.map(c => c.area))].sort(), ['destination', 'start', 'way 1', 'way 2']);
   assert.equal(asked()?.candidates.filter(c => c.place.category === 'photography').length, 4, 'restaurants never crowd out the photo spots');
-  assert.deepEqual(searches[0].categories, ['photography', 'lunch', 'dinner']);
+  assert.deepEqual(searches[0].categories, ['photography', 'scenic_lookout', 'lunch', 'dinner']);
   const [, , east, west] = searches.map(s => s.near!);
   assert.ok(east.longitude > 144.2 && west.longitude < 144, 'one way each side of the straight line');
-  assert.deepEqual(draft.routeVerification.days[0].segments.map(s => [s.from.label, s.to.label]), [['Ballarat', bendigo.label], [bendigo.label, 'Ballarat']]);
+  const drives = draft.routeVerification.days[0].segments;
+  assert.equal(drives.at(-1)!.to.label, 'Ballarat');
+  assert.ok(drives.some(s => s.to.latitude === bendigo.latitude));
+  assert.ok(drives.length > 2, 'photo spots were asked for, so some are added though the AI gave none');
 
   const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draftId: draft.draftId, confirmWarnings: true }) });
   assert.equal(applied.status, 200);
-  assert.deepEqual(store.listDayStops(store.listDays(tripId)[0].id).map(item => item.stop.name), ['Bendigo']);
+  assert.equal(store.listDayStops(store.listDays(tripId)[0].id).filter(item => item.stop.name === 'Bendigo').length, 1);
   assert.equal((await ask('More photo spots around Bendigo')).status, 200);
   assert.equal(asked()?.destinations, undefined, 'a place the trip already goes to is not added twice');
 });
@@ -707,4 +710,95 @@ test('a plan says so when a place in the request can’t be found, or the reques
   assert.match(await warnings(await down.ask('Go to Bendigo')), /Couldn’t find Bendigo on the map/);
   const unread = await startBallaratTrip(t, async () => { throw new Error('bad answer'); }, { search: async () => ({ data: [bendigo], metadata: providerMetadata }) });
   assert.match(await warnings(await unread.ask('Go to Bendigo')), /couldn’t pick out the places/);
+});
+
+test('a stop can be taken out of a draft, which is worked out again, and the day keeps its start time', async t => {
+  const { ask, origin, tripId, store } = await startBallaratTrip(t, async () => ({ ...await briefFor(['Bendigo'], ['photography'])() as object, differentWayBack: true, stayMinutes: 150, startTime: '07:30' }) as never, { search: async () => ({ data: [bendigo], metadata: providerMetadata }) });
+  type Draft = { draftId: string; suggestion: { days: Array<{ placeIds: string[] }> }; daySchedules: { days: Array<{ schedule: { startTime: string; stops: Array<{ stopId: string; arrivalTime: string; visitDurationMinutes: number }> } }> } };
+  const draft = await (await ask('Bendigo and back a different way, leaving at 7:30')).json() as Draft;
+  const planned = draft.suggestion.days[0].placeIds;
+  assert.equal(planned.length, 3, 'a stop each way is added when the AI gives none: ' + planned.join());
+  assert.equal(planned[1], 'geocoded:relation:1');
+  assert.deepEqual([draft.daySchedules.days[0].schedule.startTime, draft.daySchedules.days[0].schedule.stops[1].visitDurationMinutes], ['07:30', 150]);
+
+  const post = (path: string, body: unknown) => fetch(origin + '/api/trips/' + tripId + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const remove = (draftId: string, placeId: string) => post('/suggest-itinerary/remove-stop', { draftId, placeId });
+  assert.equal((await remove(draft.draftId, 'nothing')).status, 422);
+  const next = await (await remove(draft.draftId, planned[0])).json() as Draft;
+  assert.deepEqual(next.suggestion.days[0].placeIds, planned.slice(1));
+  assert.equal(next.daySchedules.days[0].schedule.stops[0].arrivalTime, '07:50', 'times move up');
+  assert.equal((await remove(draft.draftId, planned[1])).status, 410, 'the earlier draft is gone');
+  const one = await (await remove(next.draftId, planned[2])).json() as Draft;
+  assert.equal((await remove(one.draftId, planned[1])).status, 422, 'a draft keeps one stop');
+
+  assert.equal((await post('/apply-suggestion', { draftId: one.draftId, confirmWarnings: true })).status, 200);
+  const [day] = store.listDays(tripId);
+  assert.equal(day.startTime, '07:30');
+  assert.equal(store.listDayStops(day.id)[0].association.plannedArrival, '07:50');
+  const patch = (startTime: unknown) => fetch(origin + '/api/trips/' + tripId + '/days/' + day.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ startTime }) });
+  assert.equal((await patch('25:00')).status, 400);
+  assert.equal(((await (await patch('10:15')).json()) as { day: { startTime: string } }).day.startTime, '10:15');
+  assert.deepEqual([store.listDayStops(day.id)[0].association.plannedArrival, store.listDayStops(day.id)[0].association.plannedDeparture], ['10:35', '13:05'], 'exports follow the new start');
+  assert.equal((await patch('23:50')).status, 200);
+  assert.equal(store.listDayStops(day.id)[0].association.plannedArrival, undefined, 'no time is given past midnight');
+});
+
+test('stops asked for on the way back from a stop already on the trip are looked for along that drive', async t => {
+  let asked: string[] = [];
+  const back = async () => ({ ...await briefFor(['Bendigo'], ['scenic_lookout'])() as object, where: 'back' }) as never;
+  const { origin, tripId, store, searches, ask } = await startBallaratTrip(t, back, { search: async () => ({ data: [bendigo], metadata: providerMetadata }) }, input => {
+    asked = input.candidates.map(candidate => candidate.placeId);
+    return [];
+  });
+  const day = store.createDay(tripId, { dayNumber: 1, notes: '' });
+  for (const [name, latitude, longitude] of [['Lal Lal Falls', -37.65, 144.03], ['Bendigo', -36.7588, 144.2826]] as const) {
+    const stop = store.createStop({ name, category: 'attraction', location: { label: name, latitude, longitude }, durationMinutes: 15, origin: 'manual' });
+    store.addStopToDay(day.id, stop.id, store.listDayStops(day.id).length + 1);
+  }
+  const response = await ask('add scenic stops on the way back from Bendigo');
+  assert.equal(response.status, 200);
+  const draft = await response.json() as { draftId: string; candidates: Place[]; suggestion: { days: Array<{ placeIds: string[] }>; warnings: string[] } };
+  assert.equal(searches.length, 3, 'one search for every 35 km of the 97 km home');
+  assert.ok(searches.every(search => !search.categories?.includes('lunch') && search.near!.latitude < -36.8 && search.near!.latitude > -37.5));
+  assert.ok(asked.length > 2);
+  const names = draft.suggestion.days[0].placeIds.map(id => draft.candidates.find(place => place.id === id)!.name);
+  assert.deepEqual(names.slice(0, 2), ['Lal Lal Falls', 'Bendigo']);
+  assert.ok(names.length > 2, 'stops are added even though the AI gave none');
+  const applied = await fetch(origin + '/api/trips/' + tripId + '/apply-suggestion', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draftId: draft.draftId, confirmWarnings: true }) });
+  assert.equal(applied.status, 200);
+  assert.deepEqual(store.listDayStops(day.id).map(item => item.stop.name), names);
+});
+
+test('a draft that adds nothing says so', async t => {
+  const { ask, store, tripId } = await startBallaratTrip(t, briefFor([]), { search: async () => ({ data: [], metadata: providerMetadata }) }, () => []);
+  const day = store.createDay(tripId, { dayNumber: 1, notes: '' });
+  const stop = store.createStop({ name: 'Falls', category: 'attraction', location: { label: 'Falls', latitude: -37.65, longitude: 144.03 }, durationMinutes: 15, origin: 'manual' });
+  store.addStopToDay(day.id, stop.id, 1);
+  const draft = await (await ask('Keep each day under 3 hours of driving')).json() as { suggestion: { warnings: string[] } };
+  assert.match(draft.suggestion.warnings[0], /adds nothing/);
+});
+
+test('places the AI knows itself are looked up on the map before they can be used', async t => {
+  let asked: AiItineraryRequest | undefined;
+  const queries: string[] = [];
+  const at = (label: string, latitude: number, id: string) => ({ label, latitude, longitude: 144.9, providerPlaceId: id });
+  const { origin, tripId } = await startSuggestionApi(t, {
+    requiredStops: [],
+    geocoding: { search: async ({ query }) => {
+      queries.push(query);
+      return { data: query.startsWith('Hidden Falls') ? [at('Hidden Falls, Track Road', -37.8, 'way:7')] : query.startsWith('Far Away') ? [at('Far Away, Queensland', -20, 'way:8')] : [], metadata: providerMetadata };
+    } },
+    itinerary: {
+      ideas: async () => [{ name: 'Hidden Falls', town: 'Example, Victoria', category: 'scenic_lookout' }, { name: 'Far Away', town: '', category: 'attraction' }, { name: 'Made Up', town: '', category: 'attraction' }],
+      suggest: async input => { asked = input; return { data: { days: [{ dayNumber: 1, placeIds: [...input.requiredPlaceIds, 'geocoded:way:7'] }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } }; },
+    },
+  });
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
+  assert.equal(response.status, 200);
+  const draft = await response.json() as { suggestion: { days: Array<{ placeIds: string[] }>; warnings: string[] } };
+  assert.deepEqual(queries, ['Hidden Falls, Example, Victoria', 'Far Away', 'Made Up']);
+  const own = asked!.candidates.filter(candidate => candidate.yourIdea);
+  assert.deepEqual(own.map(candidate => [candidate.place.name, candidate.place.location.latitude]), [['Hidden Falls', -37.8]]);
+  assert.ok(draft.suggestion.days[0].placeIds.includes('geocoded:way:7'));
+  assert.ok(draft.suggestion.warnings.some(warning => warning.includes('Far Away, Made Up')), 'the ones not found are named');
 });

@@ -234,12 +234,28 @@ test('requires a cache when a cache TTL is configured', () => {
 
 test('a trip brief is checked before it is used', async () => {
   const { parseTripBrief } = await import('./openai-compatible.ts');
-  assert.deepEqual(parseTripBrief({ name: ' Coast ', destination: 'Lorne', days: 3, returnToStart: false }), { name: 'Coast', destination: 'Lorne', days: 3, returnToStart: false, start: '', roads: 'any', visit: ['Lorne'], kinds: [] });
+  assert.deepEqual(parseTripBrief({ name: ' Coast ', destination: 'Lorne', days: 3, returnToStart: false }), { name: 'Coast', destination: 'Lorne', days: 3, returnToStart: false, start: '', roads: 'any', visit: ['Lorne'], kinds: [], differentWayBack: false, where: '' });
   assert.deepEqual(parseTripBrief({ name: 'High Country', destination: 'Dargo VIC', days: 4, returnToStart: false, start: ' Mansfield VIC ', roads: 'unsealed' }),
-    { name: 'High Country', destination: 'Dargo VIC', days: 4, returnToStart: false, start: 'Mansfield VIC', roads: 'unsealed', visit: ['Dargo VIC'], kinds: [] });
-  const asked = parseTripBrief({ name: 'a', destination: 'Bendigo', days: 1, returnToStart: true, visit: ['Bendigo', 7, ' Maldon ', 'Castlemaine', 'Kyneton'], kinds: ['photography', 'castles'] });
-  assert.deepEqual([asked.visit, asked.kinds], [['Bendigo', 'Maldon', 'Castlemaine'], ['photography']]);
+    { name: 'High Country', destination: 'Dargo VIC', days: 4, returnToStart: false, start: 'Mansfield VIC', roads: 'unsealed', visit: ['Dargo VIC'], kinds: [], differentWayBack: false, where: '' });
+  const asked = parseTripBrief({ name: 'a', destination: 'Bendigo', days: 1, returnToStart: true, visit: ['Bendigo', 7, ' Maldon ', 'Castlemaine', 'Kyneton'], kinds: ['photography', 'castles'], differentWayBack: true, stayMinutes: 150, where: 'back' });
+  assert.deepEqual([asked.visit, asked.kinds, asked.differentWayBack, asked.stayMinutes, asked.where], [['Bendigo', 'Maldon', 'Castlemaine'], ['photography'], true, 150, 'back']);
+  assert.equal('stayMinutes' in parseTripBrief({ name: 'a', destination: 'b', days: 1, returnToStart: true, stayMinutes: 5000 }), false);
   assert.equal(parseTripBrief({ name: 'a', destination: '', days: 1, returnToStart: true, roads: 'mud' }).roads, 'any');
   for (const bad of [null, { name: '', destination: '', days: 1, returnToStart: true }, { name: 'a', destination: '', days: 0, returnToStart: true }, { name: 'a', destination: '', days: 31, returnToStart: true }, { name: 'a', destination: '', days: 1.5, returnToStart: true }, { name: 'a', destination: '', days: 2, returnToStart: 'yes' }])
     assert.throws(() => parseTripBrief(bad));
+});
+
+test('the AI is asked for places it knows itself, and only usable ones are kept', async () => {
+  let sent: { messages: Array<{ content: string }> } | undefined;
+  const provider = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'm', fetchImpl: async (_url, init) => {
+    sent = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ places: [
+      { name: ' Mount Alexander Lookout ', town: 'Harcourt, Victoria', category: 'scenic_lookout', latitude: 1 },
+      { name: '', town: 'Nowhere', category: 'photography' }, { name: 'Odd kind', town: '', category: 'castle' }, 'text',
+    ] }) } }] }));
+  } });
+  const here = { label: 'Ballarat', latitude: -37.5, longitude: 143.8 };
+  const ideas = await provider.ideas({ request: 'scenic stops', start: here, end: here, goingTo: ['Bendigo'], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 });
+  assert.deepEqual(ideas, [{ name: 'Mount Alexander Lookout', town: 'Harcourt, Victoria', category: 'scenic_lookout' }]);
+  assert.match(sent!.messages[1].content, /scenic stops/);
 });

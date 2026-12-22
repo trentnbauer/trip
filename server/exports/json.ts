@@ -21,6 +21,7 @@ export function exportTripJson(trip: Trip, days: readonly JsonExportDay[], optio
     .map(({ day, stops, routeLegs }) => ({
       dayNumber: day.dayNumber,
       ...(day.date ? { date: day.date } : {}),
+      ...(day.startTime ? { startTime: day.startTime } : {}),
       ...(day.startLocation ? { startLocation: day.startLocation } : {}),
       ...(day.endLocation ? { endLocation: day.endLocation } : {}),
       notes: day.notes,

@@ -8,7 +8,7 @@ export interface SuggestedDaySchedule { dayNumber: number; schedule: DaySchedule
 export interface SuggestionSchedules { days: SuggestedDaySchedule[]; status: 'complete' | 'unavailable'; warnings: string[] }
 
 export function buildSuggestionSchedules(
-  startTime: string,
+  startTime: (dayNumber: number) => string,
   defaultVisitDurationMinutes: number,
   trip: Trip,
   suggestion: AiItinerarySuggestion,
@@ -49,7 +49,7 @@ export function buildSuggestionSchedules(
     const drivingLegs = resolvedPlaces.map(place => ({ toStopId: place.id, durationSeconds: incomingDurations.get(place.id) ?? 0 }));
     let schedule: DaySchedule;
     try {
-      schedule = buildDaySchedule(startTime, stops, drivingLegs, trip.preferences, finalDrivingSeconds);
+      schedule = buildDaySchedule(startTime(suggestedDay.dayNumber), stops, drivingLegs, trip.preferences, finalDrivingSeconds);
     } catch (error) {
       if (error instanceof RangeError && error.message.includes('extends beyond midnight')) {
         return { status: 'unavailable', days: [], warnings: [tl('The suggested day schedule extends past midnight and needs a later start or shorter itinerary.')] };

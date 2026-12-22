@@ -93,7 +93,7 @@ test('validates checklist input, caps list size and handles missing trips', asyn
   assert.equal((await fetch(endpoint, { method: 'DELETE' })).status, 405);
 
   const database = new DatabaseSync(databasePath);
-  assert.equal((database.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 17);
+  assert.equal((database.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 18);
   assert.equal((database.prepare('SELECT COUNT(*) AS count FROM trip_checklist_items WHERE trip_id = ?').get(tripId) as { count: number }).count, 200);
   database.close();
 });

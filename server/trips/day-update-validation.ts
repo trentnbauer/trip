@@ -3,7 +3,7 @@ import { parseTripDayCreate, type ValidationIssue, type ValidationResult } from 
 
 export type TripDayUpdateInput = Omit<TripDay, 'id' | 'tripId'>;
 
-const ALLOWED_KEYS = new Set(['dayNumber', 'date', 'startLocation', 'endLocation', 'notes']);
+const ALLOWED_KEYS = new Set(['dayNumber', 'date', 'startTime', 'startLocation', 'endLocation', 'notes']);
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -23,6 +23,7 @@ export function parseTripDayUpdate(input: unknown, existing: TripDay): Validatio
   const parsed = parseTripDayCreate({
     dayNumber: has('dayNumber') ? input.dayNumber : existing.dayNumber,
     date: has('date') ? (input.date === null ? undefined : input.date) : existing.date,
+    startTime: has('startTime') ? (input.startTime === null ? undefined : input.startTime) : existing.startTime,
     startLocation: has('startLocation') ? (input.startLocation === null ? undefined : input.startLocation) : existing.startLocation,
     endLocation: has('endLocation') ? (input.endLocation === null ? undefined : input.endLocation) : existing.endLocation,
     notes: has('notes') ? input.notes : existing.notes,
@@ -31,6 +32,7 @@ export function parseTripDayUpdate(input: unknown, existing: TripDay): Validatio
   if (issues.length || !parsed.ok) return { ok: false, issues };
   const value: TripDayUpdateInput = { ...parsed.value };
   if (has('date') && input.date === null) value.date = undefined;
+  if (has('startTime') && input.startTime === null) value.startTime = undefined;
   if (has('startLocation') && input.startLocation === null) value.startLocation = undefined;
   if (has('endLocation') && input.endLocation === null) value.endLocation = undefined;
   return { ok: true, value };

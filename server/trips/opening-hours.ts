@@ -134,6 +134,7 @@ export function assessSuggestionOpeningHours(
   const scheduleByDay = new Map(schedules.map(day => [day.dayNumber, day.schedule]));
   const checks: OpeningHoursCheck[] = [];
   const warnings: string[] = [];
+  let undated = false;
   for (const day of suggestion.days) {
     const schedule = scheduleByDay.get(day.dayNumber);
     if (!schedule) continue;
@@ -161,10 +162,12 @@ export function assessSuggestionOpeningHours(
         ...(openingHours ? { openingHours } : {}),
       });
       if (status === 'closed') warnings.push(tl('The planned visit to {placeName} on day {dayNumber} falls outside its published opening hours.', { placeName: place.name, dayNumber: day.dayNumber }));
+      else if (reason === 'missing_date') undated = true;
       else if (status === 'unknown') warnings.push(tl('Opening hours for {placeName} could not be checked ({reason}).', {
-        placeName: place.name, reason: reason === 'missing_date' ? 'trip date is not set' : reason === 'missing_hours' ? 'no hours supplied' : 'unsupported hours format',
+        placeName: place.name, reason: reason === 'missing_hours' ? 'no hours supplied' : 'unsupported hours format',
       }));
     }
   }
+  if (undated) warnings.push(tl('Opening hours weren’t checked, because the trip has no dates.'));
   return { status: 'complete', checks, warnings };
 }

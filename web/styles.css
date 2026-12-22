@@ -267,3 +267,4 @@ input[type=checkbox]:not(.switch){width:18px;height:18px;accent-color:var(--acce
 /* The trip's start and destination: neutral, so the coloured, numbered pins stay the stops. */
 .end-pin{background:var(--text);color:var(--surface-solid);border-color:var(--surface-solid);font-size:var(--text-sm)}
 .end-pin.loop-pin{width:max-content;padding:0 8px;border-radius:var(--r-full);transform:translateX(-25%)}
+.day-start{display:inline-flex;align-items:center;gap:8px;margin-left:8px;font-size:var(--text-xs);letter-spacing:0;text-transform:none}.day-start input{width:auto;min-height:0;padding:4px 8px;font:var(--text-sm) var(--font);background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text)}.stop-time{color:var(--text)}
