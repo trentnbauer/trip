@@ -33,7 +33,7 @@ function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===d
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.car=null;state.photos=[];render();fitRoute();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
+async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.car=null;state.photos=[];render();fitRoute();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
@@ -55,9 +55,10 @@ function renderLifecycle(){
       +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+(state.car?.linked&&!ro?button('garage-return','Send to Garage','secondary-button'):'')+button('lifecycle-reopen','Reopen trip','text-button');
   }else if(life?.phase==='underway'||!life){
     html=button('lifecycle-drive','▲ Drive','primary-button drive-wide')
-      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' '+button('lifecycle-today','Today\'s plan','text-button')+' · '+button('lifecycle-complete','Mark trip done','text-button')+'</p>':'');
+      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' <span class="today-link">'+button('lifecycle-today','Today\'s plan','text-button')+' · </span>'+button('lifecycle-complete','Mark trip done','text-button')+'</p>':'');
   }else if(over)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','Mark trip done','primary-button');
   // A driving limit on one of the car's open Garage jobs, until the trip is done.
+  renderPhoneView();
   const limits=trip&&!['completed','archived'].includes(life?.phase)?garageList()?.drivingWarnings||[]:[];
   if(limits.length)html+='<button id="car-limit" class="ready-note"'+(ro?' disabled':'')+'>'+limits.map(t=>esc(tl('⚠ {car}: {limit}. Open job in Garage: {job}',{car:state.car.carLabel,limit:driveLimit(t.drivingRestriction),job:t.title}))).join('<br>')+'</button>';
   box.innerHTML=html;box.classList.toggle('hidden',!html);
@@ -148,7 +149,7 @@ async function saveOffline(progress){
   await clearOffline();
   await navigator.serviceWorker.register('/sw.js');
   const cache=await caches.open(OFFLINE);
-  await cache.addAll(['/','/app.js','/polyline.js','/styles.css','/admin-panels.js','/admin-panels.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','/api/auth/me','/api/trips',base+'/days',...state.days.flatMap(d=>[base+'/days/'+encodeURIComponent(d.id)+'/stops',base+'/days/'+encodeURIComponent(d.id)+'/route-legs'])]);
+  await cache.addAll(['/','/app.js','/polyline.js','/styles.css','/phone.css','/admin-panels.js','/admin-panels.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','/api/auth/me','/api/trips',base+'/days',...state.days.flatMap(d=>[base+'/days/'+encodeURIComponent(d.id)+'/stops',base+'/days/'+encodeURIComponent(d.id)+'/route-legs'])]);
   await cache.add(base+'/lifecycle').catch(()=>{});
   let done=0,saved=0;const queue=[...tiles];
   await Promise.all([1,2,3,4].map(async()=>{while(queue.length){const t=queue.shift();if(await cache.add('https://tile.openstreetmap.org/'+t+'.png').then(()=>true,()=>false))saved++;progress(++done,tiles.length);}}));
@@ -184,7 +185,7 @@ async function openAlternatives(dayId,legId){
   showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p><div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
   if(state.map&&window.decodeTripPolyline){
     state.alt=L.layerGroup(routes.map((r,i)=>L.polyline(decodeTripPolyline(r.geometry),{color:ALT_COLOURS[i%3],weight:6,opacity:.8,className:'alt-line'}))).addTo(state.map);
-    state.map.fitBounds(L.featureGroup(state.alt.getLayers()).getBounds().pad(.15));
+    state.map.fitBounds(L.featureGroup(state.alt.getLayers()).getBounds().pad(.15),phone.matches?mapPadding():{});
   }
   document.querySelectorAll('[data-alt-use]').forEach(b=>b.addEventListener('click',async()=>{
     const r=routes[Number(b.dataset.altUse)],keep=({id,dayId:_d,tripDayId:_t,...rest})=>rest;
@@ -245,7 +246,7 @@ function renderSidebar(){
   const stats=totalStats(days);
   const allEntries=state.days.flatMap(day=>state.stops.get(day.id)||[]);
   const visitedCount=allEntries.filter(entry=>Boolean(entry.association.visitedAt)).length;
-  $('duplicate-trip').disabled=!trip;
+  $('duplicate-trip').disabled=!trip;renderPhoneView();
   $('trip-heading').textContent=trip?.name||'Your trips';
   document.body.classList.toggle('view-only',viewOnly());
   $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+'</span>':'';
@@ -277,7 +278,7 @@ function renderSidebar(){
   }
   $('stop-list').innerHTML=(html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>')
     +'<div class="list-adds"><button id="add-stop" class="dashed-button">'+esc(tl('＋ Add stop'))+'</button><button id="add-day" class="dashed-button">'+esc(tl('＋ Add day'))+'</button></div>';
-  $('add-stop').addEventListener('click',()=>{state.addPin=true;toast('Click the map to place the stop');});
+  $('add-stop').addEventListener('click',()=>{state.addPin=true;showMap();toast('Click the map to place the stop');});
   $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
   $('stop-list').querySelectorAll('[data-open-photos]').forEach(b=>b.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message))));
@@ -320,7 +321,7 @@ async function openPhotos(){
   });
   $('drawer-content').querySelectorAll('[data-pin-photo]').forEach(b=>b.addEventListener('click',()=>{
     const id=b.dataset.pinPhoto;
-    $('drawer').classList.add('hidden');toast(tl('Click the map where this photo was taken.'));
+    $('drawer').classList.add('hidden');showMap();toast(tl('Click the map where this photo was taken.'));
     state.map.getContainer().classList.add('picking');
     state.map.once('click',async e=>{
       state.map.getContainer().classList.remove('picking');
@@ -572,8 +573,8 @@ function renderMap(){
     }
   }
 }
-function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){state.map.flyTo(marker.getLatLng(),Math.max(11,state.map.getZoom()),{duration:.5});marker.openPopup();}}
-function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDays())for(const x of state.stops.get(d.id)||[])points.push([x.stop.location.latitude,x.stop.location.longitude]);if(points.length===1)state.map.setView(points[0],11);else if(points.length>1)state.map.fitBounds(points,{padding:[70,70],maxZoom:11});}
+function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){const z=Math.max(11,state.map.getZoom()),at=state.map.project(marker.getLatLng(),z).add([0,phone.matches?(drawerSheet.height('half')-SHEET_TOP)/2:0]);state.map.flyTo(state.map.unproject(at,z),z,{duration:.5});marker.openPopup();}}
+function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDays())for(const x of state.stops.get(d.id)||[])points.push([x.stop.location.latitude,x.stop.location.longitude]);if(points.length===1)state.map.setView(points[0],11);else if(points.length>1)state.map.fitBounds(points,{...mapPadding(),maxZoom:11});}
 function fields(items){return items.map(f=>'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
 function openEditor(title,items,onSave,extraHtml=''){$('editor-title').textContent=tl(title);$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();$('editor-form').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget).entries());try{await onSave(values);$('editor').close();}catch(error){$('editor-error').textContent=error.message;}};}
 // accept is the confirm button's label; danger styles it red with the warning icon (DESIGN.md: Removing data).
@@ -659,7 +660,9 @@ function renderTrips(){
   groups.get('upcoming').sort(by);groups.get('now').sort(by);groups.get('undated').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   for(const k of ['past','done'])groups.get(k).sort((a,b)=>by(b,a));
   $('trip-menu').innerHTML=(state.trips.length?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(tl('No trips yet.'))+'</p>')
-    +'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-new">'+esc(tl('＋ New trip'))+'</button>';
+    +'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-new">'+esc(tl('＋ New trip'))+'</button>'
+    +(state.trip&&!viewOnly()?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+esc(tl('⧉ Duplicate this trip'))+'</button>':'');
+  $('trip-menu-duplicate')?.addEventListener('click',()=>{closeTrips();duplicateTrip().catch(err=>toast(err.message));});
   $('trip-menu-new').addEventListener('click',()=>{closeTrips();openNewTrip();});
   $('trip-menu').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
 }
@@ -1394,7 +1397,7 @@ async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('Thi
 async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)||[];const ids=entries.map(x=>x.stop.id);const index=ids.indexOf(id),next=index+direction;if(index<0||next<0||next>=ids.length)return;[ids[index],ids[next]]=[ids[next],ids[index]];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',json('PATCH',{orderedStopIds:ids}));await refreshLegs(dayId);await selectTrip(state.trip.id);}
 async function addDay(){if(!state.trip)return;const last=state.days[state.days.length-1];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days',json('POST',{dayNumber:state.days.length+1,notes:''}));await selectTrip(state.trip.id);if(last){await refreshLegs(last.id);await selectTrip(state.trip.id);}toast('Day added');}
 async function openHistory(){if(!state.trip)return;const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions');showDrawer('History', (data.revisions||[]).map(r=>'<div class="history-item"><strong>Revision '+r.revisionNumber+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||'Automatic snapshot')+'</p></div>').join('')||'<div class="empty-state">'+esc(tl('No saved revisions yet.'))+'</div>','<button id="snapshot-button" class="primary-button">＋ Save snapshot</button>');$('snapshot-button').addEventListener('click',async()=>{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/revisions',json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');});}
-function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;$('drawer').classList.remove('hidden');}
+function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
 // Example requests, offered as one-tap chips. i18n: labels
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
 const AI_TRIP_EXAMPLES=['2 day road trip from home to Geelong and back','3 days from Mansfield to Dargo, camping along the way on dirt tracks','A day trip to the coast with a good lunch stop','A 4 day loop through the mountains, staying 2 nights in one town']; // i18n: labels
@@ -1728,6 +1731,73 @@ async function openTracks(){
   $('track-form').addEventListener('submit',async e=>{e.preventDefault();const file=$('track-file').files[0];if(!file)return;try{await api(trackBase(),{method:'POST',body:file,headers:{'content-type':'application/gpx+xml'}});toast(tl('Track uploaded.'));await loadTracks();await openTracks();}catch(err){toast(err.message);}});
   document.querySelectorAll('[data-remove-track]').forEach(b=>b.addEventListener('click',async()=>{try{if(!(await askConfirm('Remove track?',tl('This removes the uploaded GPX file from the trip. It can\'t be undone.'))))return;await api(trackBase()+'/'+encodeURIComponent(b.dataset.removeTrack),{method:'DELETE'});await loadTracks();await openTracks();}catch(err){toast(err.message);}}));
 }
+// Phone layout (web/phone.css): the trip panel and the drawer are sheets over the map, dragged by their heading.
+const phone=matchMedia('(max-width:600px)'),SHEET_TOP=68; // room for the top bar above a full sheet
+// Where a drag ends: the stop nearest to where the sheet is heading. height in px, speed in px/ms (up is positive).
+function nearestSnap(height,speed,stops){
+  const aim=height+speed*150;
+  return Object.keys(stops).reduce((a,b)=>Math.abs(stops[b]-aim)<Math.abs(stops[a]-aim)?b:a);
+}
+function makeSheet(el,prop,low){
+  const shell=document.querySelector('.app-shell'),head=el.querySelector('.panel-heading,.drawer-heading'),handle=el.querySelector('.sheet-handle');
+  const stops=()=>{const h=shell.clientHeight,full=h-SHEET_TOP;return low==='closed'?{closed:0,half:Math.round(h*.62),full}:{peek:head.offsetHeight,half:Math.round(h/2),full};};
+  let at='half',drag=null;
+  const set=px=>shell.style.setProperty(prop,px+'px');
+  const snap=to=>{
+    if(to==='closed'){$('close-drawer').click();return;}
+    at=to;set(stops()[to]);handle.setAttribute('aria-expanded',String(to==='full'));
+  };
+  const step=()=>snap(at==='full'?(low==='closed'?'half':'peek'):at==='half'?'full':'half');
+  head.addEventListener('pointerdown',e=>{
+    if(!phone.matches||!e.isPrimary||e.target.closest('button:not(.sheet-handle),a'))return;
+    drag={y:e.clientY,height:el.offsetHeight,last:e.clientY,time:e.timeStamp,speed:0,moved:false};head.setPointerCapture(e.pointerId);
+  });
+  head.addEventListener('pointermove',e=>{
+    if(!drag)return;
+    if(Math.abs(e.clientY-drag.y)>6&&!drag.moved){drag.moved=true;shell.classList.add('dragging');}
+    if(e.timeStamp>drag.time)drag.speed=(drag.last-e.clientY)/(e.timeStamp-drag.time);
+    drag.last=e.clientY;drag.time=e.timeStamp;
+    if(drag.moved)set(Math.max(0,Math.min(stops().full,drag.height+drag.y-e.clientY)));
+  });
+  const end=e=>{
+    if(!drag)return;
+    const d=drag;drag=null;shell.classList.remove('dragging');
+    if(e.type==='pointercancel')snap(at);
+    else if(d.moved)snap(nearestSnap(d.height+d.y-e.clientY,e.timeStamp-d.time>80?0:d.speed,stops()));
+    else step();
+  };
+  head.addEventListener('pointerup',end);head.addEventListener('pointercancel',end);
+  // A tap is handled above; detail is 0 when the handle is pressed from a keyboard or a screen reader.
+  handle.addEventListener('click',e=>{if(e.detail===0)step();});
+  // Typing needs the room above the on-screen keyboard.
+  el.addEventListener('focusin',e=>{if(phone.matches&&e.target.matches('textarea,input:not([type=checkbox],[type=radio],[type=file])'))snap('full');});
+  const refresh=()=>{if(phone.matches&&!drag)set(stops()[at]);};
+  window.addEventListener('resize',refresh);new ResizeObserver(refresh).observe(head);
+  return {snap,height:to=>stops()[to]};
+}
+const tripSheet=makeSheet($('itinerary'),'--sheet-h','peek'),drawerSheet=makeSheet($('drawer'),'--drawer-h','closed');
+// Lowers the trip sheet so the map can be tapped.
+function showMap(){if(phone.matches)tripSheet.snap('peek');}
+// Keeps what is fitted on the map clear of the top bar and, on a phone, of the sheets.
+function mapPadding(){
+  if(!phone.matches)return {padding:[70,70]};
+  const h=$('map').clientHeight,sheet=$('drawer').classList.contains('hidden')?$('itinerary'):$('drawer');
+  return {paddingTopLeft:[40,SHEET_TOP+40],paddingBottomRight:[60,Math.min(sheet.offsetHeight,h*.62)+10]};
+}
+// While a trip is under way the phone's sheet has two views: Drive (what's next) and Plan (every day). It opens on Drive.
+function renderPhoneView(){
+  const underway=Boolean(state.trip)&&state.lifecycle?.phase==='underway',view=underway?state.phoneView||'drive':'plan';
+  if($('itinerary').dataset.view!==view)$('itinerary').scrollTop=0;
+  $('itinerary').dataset.view=view;$('itinerary').classList.toggle('two-views',underway);
+  $('phone-views').classList.toggle('hidden',!underway);
+  $('phone-views').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.view===view)));
+  const plan=view==='drive'?todayPlan():null;
+  $('phone-drive').innerHTML=view!=='drive'?'':plan?'<h2>'+esc(plan.title)+'</h2>'+plan.html:'<p class="muted">'+esc(tl('This trip has no days yet.'))+'</p>';
+  bindTodayVisited($('phone-drive'),()=>{});
+}
+$('phone-views').addEventListener('click',e=>{const b=e.target.closest('button');if(b){state.phoneView=b.dataset.view;renderPhoneView();}});
+// "Leave by" and late times are worked out from the clock, so bring them up to date when the phone is picked up again.
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderPhoneView();});
 function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin)return;state.addPin=false;openStopEditor(null,dayForNewStop()?.id,e.latlng);});}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
@@ -1835,20 +1905,27 @@ function todayTimes(entries,legs,startMin,nowMin){
     return {stopId:stop.id,planned,arrive,leaveBy:arrive-drive,late:arrive-planned>=5};
   });
 }
-function openToday(){
-  if(!state.trip){toast(tl('Create a trip first.'));return;}
+// The day to drive now: its stops with their times, and the next one with Navigate and Mark visited. Used by the Today drawer and the phone's Drive view.
+function todayPlan(){
   const t=localToday(),day=state.days.find(d=>d.date===t)||driveTarget()?.day||state.days[0];
-  if(!day){toast(tl('This trip has no days yet.'));return;}
+  if(!day)return null;
   const isToday=day.date===t,now=new Date(),nowMin=isToday?now.getHours()*60+now.getMinutes():null;
   const entries=state.stops.get(day.id)||[],times=todayTimes(entries,state.legs.get(day.id)||[],hm(prefs.dayStart)??540,nowMin),next=times.find(x=>!x.visited);
   const rows=entries.map((e,i)=>{
     const x=times[i],when=x.visited?tl('Visited'):x.late?tl('{time}, planned {planned}',{time:fmtHm(x.arrive),planned:fmtHm(x.planned)}):fmtHm(x.arrive);
-    const nextHtml=x!==next?'':'<div class="today-next"><strong>'+esc(nowMin!=null&&x.leaveBy<=nowMin?tl('Leave now'):tl('Leave by {time}',{time:fmtHm(x.leaveBy)}))+'</strong><div class="today-actions"><a class="primary-button" href="'+esc(googleNavUrl(e.stop.location))+'" target="_blank" rel="noopener noreferrer">↗ '+esc(tl('Navigate'))+'</a><button class="secondary-button" id="today-visited">✓ '+esc(tl('Mark visited'))+'</button></div></div>';
+    const nextHtml=x!==next?'':'<div class="today-next"><strong>'+esc(nowMin!=null&&x.leaveBy<=nowMin?tl('Leave now'):tl('Leave by {time}',{time:fmtHm(x.leaveBy)}))+'</strong><div class="today-actions"><a class="primary-button" href="'+esc(googleNavUrl(e.stop.location))+'" target="_blank" rel="noopener noreferrer">↗ '+esc(tl('Navigate'))+'</a><button class="secondary-button" data-today-visited="'+esc(e.stop.id)+'" data-day-id="'+esc(day.id)+'">✓ '+esc(tl('Mark visited'))+'</button></div></div>';
     return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+'</span>'+nextHtml+'</li>';
   }).join('');
   const note=isToday?'':'<p class="muted">'+esc(tl('No day of this trip is today, so this is the next day with stops left.'))+'</p>';
-  showDrawer(isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),note+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':''));
-  $('today-visited')?.addEventListener('click',()=>toggleStopVisited(day.id,next.stopId).then(openToday).catch(err=>toast(err.message)));
+  return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':'')};
+}
+function bindTodayVisited(box,after){box.querySelector('[data-today-visited]')?.addEventListener('click',e=>toggleStopVisited(e.currentTarget.dataset.dayId,e.currentTarget.dataset.todayVisited).then(after).catch(err=>toast(err.message)));}
+function openToday(){
+  if(!state.trip){toast(tl('Create a trip first.'));return;}
+  const plan=todayPlan();
+  if(!plan){toast(tl('This trip has no days yet.'));return;}
+  showDrawer(plan.title,plan.html);
+  bindTodayVisited($('drawer-content'),openToday);
 }
 // Today's day first (or the first day), then the stops in order; the next one is the first not visited or skipped.
 function driveTarget(){

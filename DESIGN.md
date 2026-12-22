@@ -52,4 +52,9 @@ Check visible changes in the real app, in both themes, with long names and on a 
   - **Left panel: plan, then drive.** The trip name with ▶ Start trip and ↗ Export (the day's route in Google Maps), the trip's totals, then **Get ready** (car, checklist, fuel, trip settings; foldable, shown only before the trip starts). Once under way, a full-width ▲ Drive with Today's plan and Mark trip done. Then stop search, day pills, the stops with Add stop and Add day at the bottom, and one Ask AI for ideas bar as the footer.
   - **Top bar, right: what's kept and shared.** ▤ Journal (with the trip's photos, tracks and history), ↗ Share ▾ (people, export files), theme and settings. Rarely used trip actions (import places, keep offline, delete trip) are in Trip settings.
   - **Driving mode records the drive** with no button; the line at the top says it is recording, or why it isn't.
+- **Phone (600 px and narrower, `web/phone.css`):** the map fills the screen under a one-row top bar, and the trip panel and tool drawers are sheets along the bottom.
+  - A sheet is dragged by its heading and rests low, at half or full height. A tap on the grab bar or heading steps through them. Dragging a drawer down closes it. Use `makeSheet` in `web/app.js` rather than writing another one.
+  - Under way, the trip sheet has **Drive** (what's next, shown first) and **Plan** (every day).
+  - Touch targets are at least 44 px, and text in fields is 16 px so iPhones don't zoom in.
+  - A list row shows one thing to tap; its other actions are in the drawer it opens. Anything that needs a tap on the map lowers the sheet first (`showMap`).
 - **Settings:** a full-screen page in Garage's layout: title with a back button, "Saved automatically" label, two columns of cards with segmented controls, switches and labelled fields. One column on a phone.
