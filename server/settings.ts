@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import { tl, tlog, tx } from '../lib/i18n.ts';
 import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
@@ -27,7 +28,19 @@ export const SETTINGS = [
   { key: 'TUNNEL_TOKEN', section: 'tunnel', url: false, secret: true },
   { key: 'GARAGE_BASE_URL', section: 'garage', url: true, secret: false },
   { key: 'GARAGE_API_KEY', section: 'garage', url: false, secret: true },
+  { key: 'TURNSTILE_SITE_KEY', section: 'security', url: false, secret: false },
+  { key: 'TURNSTILE_SECRET_KEY', section: 'security', url: false, secret: true },
+  { key: 'TURNSTILE_FAILURE_ACTION', section: 'security', url: false, secret: false },
+  { key: 'CROWDSEC_TRUSTED_PROXIES', section: 'security', url: false, secret: false },
+  { key: 'CROWDSEC_FAILURE_ACTION', section: 'security', url: false, secret: false },
+  { key: 'RATE_LIMIT_PER_MINUTE', section: 'security', url: false, secret: false },
+  { key: 'BACKUP_INTERVAL_HOURS', section: 'backups', url: false, secret: false },
+  { key: 'BACKUP_RETENTION_DAYS', section: 'backups', url: false, secret: false },
+  { key: 'BACKUP_RUN_ON_START', section: 'backups', url: false, secret: false },
 ] as const;
+/** Settings that take one of a few words, and whole numbers with their limits. */
+const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'] };
+const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 100000], BACKUP_INTERVAL_HOURS: [1, 8760], BACKUP_RETENTION_DAYS: [1, 3650] };
 /** Settings that take several servers, tried in order. */
 export const MULTI_SERVER_KEYS: ReadonlySet<string> = new Set(['NOMINATIM_BASE_URL', 'OVERPASS_ENDPOINT', 'OSRM_BASE_URL', 'WEATHER_BASE_URL']);
 const MAX_SERVERS = 5;
@@ -163,7 +176,13 @@ export class SettingsService {
       }
       const max = key === 'TUNNEL_TOKEN' || key === 'CLOUDFLARE_API_TOKEN' ? 4096 : 500;
       if (value.length > max) throw new RangeError(tx('{key} is too long.', { key }));
-      if (value && key === 'ACCESS_ALLOW' && value !== 'users' && value !== 'public') throw new RangeError(tx('ACCESS_ALLOW must be users or public.'));
+      if (value && CHOICES[key] && !CHOICES[key].includes(value)) throw new RangeError(tx('{key} must be one of: {choices}.', { key, choices: CHOICES[key].join(', ') }));
+      if (value && NUMBERS[key] && !(/^\d+$/.test(value) && +value >= NUMBERS[key][0] && +value <= NUMBERS[key][1])) {
+        throw new RangeError(tx('{key} must be a whole number from {min} to {max}.', { key, min: NUMBERS[key][0], max: NUMBERS[key][1] }));
+      }
+      if (value && key === 'CROWDSEC_TRUSTED_PROXIES' && value.split(/[\s,]+/).some(p => p && !isIP(p))) {
+        throw new RangeError(tx('CROWDSEC_TRUSTED_PROXIES must be exact IP addresses, separated by commas.'));
+      }
       if (value && key === 'APP_HOSTNAME') {
         const labels = value.toLowerCase().split('.');
         const validLabel = (label: string) => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);

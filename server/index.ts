@@ -11,7 +11,7 @@ import { openTripGarageVehicleStore } from './trips/garage-vehicle-store.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
 import { Auth } from './auth.ts';
 import { envBool, securityIntegrations } from './env.ts';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { crowdsec, shareConfig } from './crowdsec.ts';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
@@ -36,17 +36,17 @@ const completionStore = openTripCompletionStore(databasePath);
 const photoStore = openTripPhotoStore(databasePath);
 const trackStore = openTripTrackStore(databasePath);
 const garageVehicleStore = openTripGarageVehicleStore(databasePath);
+const settings = new SettingsService(tripStore, process.env, createSecretBox());
 const backupConfig = parseBackupSchedulerConfig([
-  '--interval-hours=' + (process.env.BACKUP_INTERVAL_HOURS || '24'),
-  '--retention-days=' + (process.env.BACKUP_RETENTION_DAYS || '30'),
-  '--run-on-start=' + (process.env.BACKUP_RUN_ON_START || 'true'),
+  '--interval-hours=' + (settings.effective().BACKUP_INTERVAL_HOURS || '24'),
+  '--retention-days=' + (settings.effective().BACKUP_RETENTION_DAYS || '30'),
+  '--run-on-start=' + (settings.effective().BACKUP_RUN_ON_START || 'true'),
 ], process.env);
 const backupAdmin = createBackupAdminService({ databasePath, backupDirectory: backupConfig.backupDirectory,
   intervalHours: backupConfig.intervalHours, retentionDays: backupConfig.retentionDays });
 // Scheduled backups run in the app itself; each cycle catches its own errors.
 void runBackupScheduler(backupConfig, backupPath => activityLog.record({ type: 'scheduled_backup_created', actorName: 'System',
   summary: 'Scheduled backup created', metadata: { name: basename(backupPath), source: 'scheduled' } }));
-const settings = new SettingsService(tripStore, process.env, createSecretBox());
 const tunnel = new TunnelManager(() => { const e = settings.effective(); return { ...e, ACCESS_EMAILS: accessList(e.ACCESS_ALLOW, e.ACCESS_ALLOW === 'users' ? tripStore.listUsers().map(u => u.email) : []) }; }, host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
 const garage = new GarageClient(() => ({ baseUrl: settings.effective().GARAGE_BASE_URL, apiKey: settings.effective().GARAGE_API_KEY }));
 const garageAdmin = {
@@ -71,12 +71,15 @@ const fail2banEnabled = integrations.fail2ban;
 if (crowdsecEnabled && fail2banEnabled) console.warn('Trip: CrowdSec and Fail2Ban are both configured; CrowdSec takes precedence.');
 const crowdsecLogFile = process.env.CROWDSEC_LOG_FILE || '';
 if (crowdsecLogFile) shareConfig(resolve('docker/crowdsec'), join(dirname(crowdsecLogFile), 'config'));
+// The log is written on failed sign-ins; made empty now so CrowdSec has a file to read and Admin doesn't call it missing.
+if (crowdsecEnabled && crowdsecLogFile) try { mkdirSync(dirname(crowdsecLogFile), { recursive: true }); appendFileSync(crowdsecLogFile, '', { mode: 0o644 }); }
+catch (error) { console.warn('Trip CrowdSec event log:', (error as Error).message); }
 const cs = crowdsec(() => {
   let machineId = process.env.CROWDSEC_MACHINE_ID || '', machinePass = process.env.CROWDSEC_MACHINE_PASSWORD || '';
   const file = process.env.CROWDSEC_MACHINE_FILE;
   if (file && existsSync(file)) try { const saved = JSON.parse(readFileSync(file, 'utf8')); machineId ||= saved.id || ''; machinePass ||= saved.password || ''; } catch { /* sidecar may be writing its first-run file */ }
   return { enabled: crowdsecEnabled, lapiUrl: process.env.CROWDSEC_LAPI_URL || '', key: process.env.BOUNCER_KEY_trip || '', machineId, machinePass,
-    trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', logFile: process.env.CROWDSEC_LOG_FILE || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION === 'ban' ? 'ban' : 'pass', tunnel: tunnel.running() };
+    trustedProxies: settings.effective().CROWDSEC_TRUSTED_PROXIES || '', logFile: process.env.CROWDSEC_LOG_FILE || '', failureAction: settings.effective().CROWDSEC_FAILURE_ACTION === 'ban' ? 'ban' : 'pass', tunnel: tunnel.running() };
 });
 const f2b = fail2ban(process.env.FAIL2BAN_DIR || '');
 const securitySignals = crowdsecEnabled ? new SecuritySignals() : undefined;
@@ -87,7 +90,8 @@ const security = {
   signal: (ip: string, type: 'trip_http_flood' | 'trip_http_probe') => { if (crowdsecEnabled) cs.event(ip, type); },
 };
 // TURNSTILE_DISABLE=true is the way back in: as if no keys were set.
-const { turnstileSiteKey, turnstileSecret } = integrations;
+const turnstileKeys = () => { const i = securityIntegrations({ ...process.env, ...settings.effective() }); return { site: i.turnstileSiteKey, secret: i.turnstileSecret }; };
+const turnstileOn = () => { const k = turnstileKeys(); return !!(k.site && k.secret); };
 const securityAdmin = {
   async status(): Promise<Record<string, unknown>> {
     if (crowdsecEnabled) {
@@ -100,18 +104,18 @@ const securityAdmin = {
       let lastBan: { at: string; ip: string } | null = null;
       if (!machineError) try { lastBan = await cs.lastAlert(); } catch { /* machine status is already reported separately */ }
       const decisions = !engineError ? await cs.list().catch(() => []) : [];
-      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), lastEvent, lastBan, decisions, trustedProxies: process.env.CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass', turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
+      return { provider: 'crowdsec', enabled: true, engineError, machineError, logExists: !!crowdsecLogFile && existsSync(crowdsecLogFile), logSet: !!crowdsecLogFile, lastEvent, lastBan, decisions, trustedProxies: settings.effective().CROWDSEC_TRUSTED_PROXIES || '', failureAction: process.env.CROWDSEC_FAILURE_ACTION || 'pass', turnstileConfigured: turnstileOn(), turnstileFallbackActive: await turnstileRequired() };
     }
     if (fail2banEnabled) {
       const [bans, activity, lastEvent] = await Promise.all([f2b.list(), f2b.activity(), f2b.lastEvent()]);
-      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity, lastEvent, turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
+      return { provider: 'fail2ban', enabled: true, logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans, activity, lastEvent, turnstileConfigured: turnstileOn(), turnstileFallbackActive: await turnstileRequired() };
     }
-    return { provider: 'off', enabled: false, turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
+    return { provider: 'off', enabled: false, turnstileConfigured: turnstileOn(), turnstileFallbackActive: await turnstileRequired() };
   },
   async test(): Promise<Record<string, unknown>> {
-    if (crowdsecEnabled) return { provider: 'crowdsec', engineError: await cs.check(), machineError: await cs.machineCheck(), turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
-    if (fail2banEnabled) return { provider: 'fail2ban', logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans: await f2b.list(), turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
-    return { provider: 'off', error: 'Neither CrowdSec nor Fail2Ban is enabled.', turnstileConfigured: !!(turnstileSiteKey && turnstileSecret), turnstileFallbackActive: await turnstileRequired() };
+    if (crowdsecEnabled) return { provider: 'crowdsec', engineError: await cs.check(), machineError: await cs.machineCheck(), turnstileConfigured: turnstileOn(), turnstileFallbackActive: await turnstileRequired() };
+    if (fail2banEnabled) return { provider: 'fail2ban', logExists: existsSync(join(process.env.FAIL2BAN_DIR!, 'log', 'auth.log')), bans: await f2b.list(), turnstileConfigured: turnstileOn(), turnstileFallbackActive: await turnstileRequired() };
+    return { provider: 'off', error: 'Neither CrowdSec nor Fail2Ban is enabled.', turnstileConfigured: turnstileOn(), turnstileFallbackActive: await turnstileRequired() };
   },
   decisions: async () => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); return cs.list(); },
   add: async (ip: string, duration: string, reason: string) => { if (!crowdsecEnabled) throw new Error('The CrowdSec bouncer is not enabled.'); await cs.add(ip, duration, reason); },
@@ -123,7 +127,7 @@ const securityAdmin = {
 };
 let failoverCheckedAt = 0, failoverRequired = false;
 async function turnstileRequired(): Promise<boolean> {
-  if (!turnstileSiteKey || !turnstileSecret) return false;
+  if (!turnstileOn()) return false;
   if (Date.now() - failoverCheckedAt < 5000) return failoverRequired;
   let required: boolean;
   if (crowdsecEnabled) required = !!(await cs.check());
@@ -145,7 +149,9 @@ const auth = new Auth({ onEmailChange: accessFollowsPeople, store: tripStore, di
       summary: event === 'sign_in' ? user.name + ' signed in' : event === 'account_created' ? user.name + ' created the admin account' : user.name + ' claimed their account' }); }
     catch (error) { console.warn('Could not write sign-in activity event:', error); }
   },
-  turnstile: turnstileSiteKey && turnstileSecret ? { siteKey: turnstileSiteKey, secret: turnstileSecret, required: turnstileRequired, blockWhenUnavailable: process.env.TURNSTILE_FAILURE_ACTION === 'block' } : undefined });
+  // Read on every sign-in, so keys saved in Admin apply at once.
+  turnstile: { get siteKey() { return turnstileKeys().site; }, get secret() { return turnstileKeys().secret; }, required: turnstileRequired,
+    get blockWhenUnavailable() { return settings.effective().TURNSTILE_FAILURE_ACTION === 'block'; } } });
 const logKey = (req: import('node:http').IncomingMessage, type: 'api_key_created' | 'api_key_removed' | 'api_key_used', key: { id: string; name: string }) => {
   const user = auth.userFor(req);
   try { activityLog.record({ type, actorId: user?.id, actorName: user?.name, ip: auth.clientAddress(req), metadata: { keyId: key.id },
@@ -155,7 +161,7 @@ const logKey = (req: import('node:http').IncomingMessage, type: 'api_key_created
 auth.onApiKeyChange = logKey;
 auth.onApiKeyWrite = (req, key) => logKey(req, 'api_key_used', key);
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, rateLimit: rateLimiter(Number.parseInt(process.env.RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, releases: createReleases(version), activityLog, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, securitySignals, securityAdmin, rateLimit: rateLimiter(() => Number.parseInt(settings.effective().RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, releases: createReleases(version), activityLog, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),

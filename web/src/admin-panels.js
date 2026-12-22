@@ -74,7 +74,8 @@
     const sequence = ++renderSequence;
     body.innerHTML = '<section class="set-card"><p class="hint">' + escapeHtml(tl('Loading backups…')) + '</p></section>';
     try {
-      const status = await api('/api/admin/backups');
+      const [status, saved] = await Promise.all([api('/api/admin/backups'), api('/api/admin/settings')]);
+      const s = Object.fromEntries(saved.settings.map(v => [v.key, v]));
       if (sequence !== renderSequence || activeSection !== 'backups') return;
       const latest = status.latestBackup;
       setDot('backups', !!latest);
@@ -82,7 +83,7 @@
       body.innerHTML =
         '<section class="set-card">' +
           '<div class="card-top"><h3>' + escapeHtml(tl('Backups')) + '</h3></div>' +
-          '<p class="hint">' + escapeHtml(tl('Create and inspect local database backups. The scheduler and retention policy are configured through environment variables.')) + '</p>' +
+          '<p class="hint">' + escapeHtml(tl('Create and inspect local database backups.')) + '</p>' +
           (notice ? '<p class="hint activity-notice" role="status">' + escapeHtml(notice) + '</p>' : '') +
           '<div class="admin-extra-grid">' +
             '<div class="admin-extra-stat"><span class="label">' + escapeHtml(tl('Latest backup')) + '</span><strong>' +
@@ -99,6 +100,16 @@
             '</button><button type="button" class="pill-button" id="backup-refresh">' + escapeHtml(tl('Refresh')) + '</button></div>' +
           '<p class="form-error" id="backup-error" role="alert"></p>' +
         '</section>' +
+        '<section class="set-card"><h3>' + escapeHtml(tl('Schedule')) + '</h3><p class="hint">' + escapeHtml(tl('Changes apply when Trip restarts.')) + '</p>' +
+          [['BACKUP_INTERVAL_HOURS', tl('Hours between backups'), '24'], ['BACKUP_RETENTION_DAYS', tl('Days to keep backups'), '30']].map(([key, label, ph]) =>
+            '<label class="admin-field"><span class="label">' + escapeHtml(label) + '</span><input class="set-field mono" inputmode="numeric" data-backup-setting="' + key + '" value="' +
+            escapeHtml(s[key]?.value || '') + '" placeholder="' + ph + '"' + (s[key]?.locked ? ' disabled' : '') + '></label>').join('') +
+          '<label class="admin-field"><span class="label">' + escapeHtml(tl('Back up when Trip starts')) + '</span><select class="set-field" data-backup-setting="BACKUP_RUN_ON_START"' +
+            (s.BACKUP_RUN_ON_START?.locked ? ' disabled' : '') + '>' + [['true', tl('Yes')], ['false', tl('No')]].map(([value, text]) =>
+            '<option value="' + value + '"' + ((s.BACKUP_RUN_ON_START?.value || 'true') === value ? ' selected' : '') + '>' + escapeHtml(text) + '</option>').join('') + '</select></label>' +
+          (['BACKUP_INTERVAL_HOURS', 'BACKUP_RETENTION_DAYS', 'BACKUP_RUN_ON_START'].some(k => s[k]?.locked) ? '<p class="lock-note">🔒 ' + escapeHtml(tl('Some of these are set in the environment, which wins on restart.')) + '</p>' : '') +
+          '<p class="form-error" id="backup-setting-error" role="alert"></p>' +
+        '</section>' +
         '<section class="set-card"><div class="card-top"><h3>' + escapeHtml(tl('Recent backups')) + '</h3><span class="hint">' +
           escapeHtml(tl('{count} total', { count: backups.length })) + '</span></div>' +
           (backups.length ? backups.map(item => '<div class="set-row"><div><strong class="mono">' + escapeHtml(item.name) +
@@ -108,6 +119,14 @@
         '</section>';
 
       body.querySelector('#backup-refresh')?.addEventListener('click', () => renderBackups());
+      body.querySelectorAll('[data-backup-setting]').forEach(field => field.addEventListener('change', async () => {
+        const error = body.querySelector('#backup-setting-error');
+        error.textContent = '';
+        try {
+          await api('/api/admin/settings', json('PATCH', { values: { [field.dataset.backupSetting]: field.value.trim() || null } }));
+          if (typeof toast === 'function') toast(tl('Saved'));
+        } catch (err) { error.textContent = err.message; }
+      }));
       body.querySelector('#backup-run')?.addEventListener('click', async event => {
         const button = event.currentTarget;
         const error = body.querySelector('#backup-error');

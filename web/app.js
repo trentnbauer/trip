@@ -891,8 +891,9 @@ function renderAdmin(){
       +(v.locked?'':'<button type="button" class="pill-button" data-server-add="'+v.key+'">'+esc(tl('＋ Add server'))+'</button>')+lock(v)+'<p class="form-error" data-error="'+v.key+'"></p>';};
   const testButton=v=>v.set?'<button type="button" class="pill-button" data-test="'+v.key+'">'+esc(tl('Test connection'))+'</button>':'';
   const card=(title,hint,on,body)=>'<section class="set-card"><div class="card-top"><h3>'+esc(tl(title))+'</h3>'+status(on)+'</div><p class="hint">'+esc(tl(hint))+'</p>'+body+'</section>';
-  const keyCard=(v,hint)=>{const note=v.locked?lock(v):v.unreadable?'<p class="lock-note">'+esc(tl('The saved key could not be read with the current APP_SECRET_KEY. Enter it again.'))+'</p>':'';
-    return '<section class="set-card"><div class="card-top"><h3>'+esc(tl('API key'))+'</h3><span class="status-pill '+(v.set?'on':'off')+'">'+esc(v.set?tl('Saved'):tl('Not set'))+'</span></div><p class="hint">'+esc(tl(hint))+'</p>'
+  const pick=(v,label,options)=>'<label class="admin-field"><span class="label">'+esc(tl(label))+'</span><select class="set-field" data-admin="'+v.key+'"'+(v.locked?' disabled':'')+'>'+options.map(([value,text])=>'<option value="'+value+'"'+((v.value||options[0][0])===value?' selected':'')+'>'+esc(tl(text))+'</option>').join('')+'</select></label>'+lock(v)+'<p class="form-error" data-error="'+v.key+'"></p>';
+  const keyCard=(v,hint,title='API key')=>{const note=v.locked?lock(v):v.unreadable?'<p class="lock-note">'+esc(tl('The saved key could not be read with the current APP_SECRET_KEY. Enter it again.'))+'</p>':'';
+    return '<section class="set-card"><div class="card-top"><h3>'+esc(tl(title))+'</h3><span class="status-pill '+(v.set?'on':'off')+'">'+esc(v.set?tl('Saved'):tl('Not set'))+'</span></div><p class="hint">'+esc(tl(hint))+'</p>'
       +'<div class="secret-row"><input class="set-field mono" data-key-input="'+v.key+'" type="password" autocomplete="new-password" placeholder="'+esc(v.set?tl('Saved. Type a new one to change it'):tl('Paste the key'))+'"'+(v.locked?' disabled':'')+' aria-label="'+esc(tl('API key'))+'"><button type="button" class="primary-button" data-key-save="'+v.key+'"'+(v.locked?' disabled':'')+'>'+esc(tl('Save'))+'</button></div>'+note
       +(v.set&&!v.locked?'<button type="button" class="mini-button danger" data-key-remove="'+v.key+'"><span aria-label="'+esc(tl('Warning'))+'">⚠</span> '+esc(tl('Remove key'))+'</button>':'')+'<p class="form-error" data-error="'+v.key+'"></p></section>';};
   let html='';
@@ -914,9 +915,8 @@ function renderAdmin(){
      }else if(crowd){
        html+='<div class="set-row"><div><strong>CrowdSec LAPI</strong><div class="hint">'+esc(sec.engineError||tl('The bouncer can reach the engine.'))+'</div></div>'+status(!sec.engineError)+'</div>';
        html+='<div class="set-row"><div><strong>'+esc(tl('Machine login'))+'</strong><div class="hint">'+esc(sec.machineError||tl('The machine login is accepted.'))+'</div></div>'+status(!sec.machineError)+'</div>';
-       html+='<div class="set-row"><div><strong>'+esc(tl('Auth event log'))+'</strong><div class="hint">'+esc(sec.lastEvent?tl('Last event: {time}',{time:when(sec.lastEvent.timestamp)}):sec.logExists?tl('No failed sign-in has been logged yet.'):tl('The shared log file is missing.'))+'</div></div>'+status(!!sec.logExists)+'</div>';
+       html+='<div class="set-row"><div><strong>'+esc(tl('Auth event log'))+'</strong><div class="hint">'+esc(sec.lastEvent?tl('Last event: {time}',{time:when(sec.lastEvent.timestamp)}):sec.logExists?tl('No failed sign-in has been logged yet.'):sec.logSet===false?tl('CROWDSEC_LOG_FILE is not set. Use the latest compose-crowdsec.yaml, which sets it.'):tl('The shared log file is missing. Restart Trip to create it.'))+'</div></div>'+status(!!sec.logExists)+'</div>';
        html+='<div class="set-row"><div><strong>'+esc(tl('Last CrowdSec ban'))+'</strong><div class="hint">'+esc(sec.lastBan?sec.lastBan.ip+' · '+when(sec.lastBan.at):tl('No ban alert is available yet.'))+'</div></div></div>';
-       html+='<p class="hint">'+esc(tl('Trusted proxies: {value}',{value:sec.trustedProxies||tl('None configured')}))+' · '+esc(tl('Outage behaviour: {value}',{value:sec.failureAction||'pass'}))+'</p>';
        html+='<div class="person-actions"><button type="button" class="pill-button" id="security-test">'+esc(tl('Test connection'))+'</button><button type="button" class="pill-button" id="security-refresh">'+esc(tl('Refresh'))+'</button></div>';
        if(adminState.securityTest)html+='<p class="hint test-result">'+esc(adminState.securityTest.engineError||adminState.securityTest.machineError||tl('CrowdSec connection and machine login are working.'))+'</p>';
        const decisions=sec.decisions||[];
@@ -934,8 +934,14 @@ function renderAdmin(){
        html+=activity.length?activity.slice(0,20).map(a=>'<div class="set-row"><div><strong class="mono">'+esc(a.ip)+'</strong><div class="hint">'+esc(a.action)+' · '+esc(when(a.at))+'</div></div></div>').join(''):'<p class="hint">'+esc(tl('No activity recorded yet.'))+'</p>';
        html+='</section>';
      }
-     html+='<div class="set-row"><div><strong>Cloudflare Turnstile fallback</strong><div class="hint">'+(sec.turnstileConfigured?(sec.turnstileFallbackActive?'Active — sign-in challenges are being required.':'Configured — used when CrowdSec or Fail2Ban is unavailable.'):'Not configured. Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY in .env.')+'</div></div>'+status(!!sec.turnstileConfigured)+'</div>';
      html+='</section>';
+     const ts=sec.turnstileConfigured?(sec.turnstileFallbackActive?'Active: sign-in asks for the challenge now.':'Ready: asked for when CrowdSec or Fail2Ban can\'t be reached.'):'Paste both keys to turn it on.';
+     html+=card('Cloudflare Turnstile','A sign-in challenge for when CrowdSec or Fail2Ban can\'t be reached, or always when neither is set up. Make a widget in the Cloudflare dashboard under Turnstile and paste its keys here.',!!sec.turnstileConfigured, // i18n: labels
+       '<p class="hint">'+esc(tl(ts))+'</p>'+input(s.TURNSTILE_SITE_KEY,'Site key','')+pick(s.TURNSTILE_FAILURE_ACTION,'When Cloudflare can\'t be reached',[['pass','Let sign-in through'],['block','Block sign-in']])); // i18n: labels
+     html+=keyCard(s.TURNSTILE_SECRET_KEY,'The widget\'s secret key. Encrypted, never shown again.','Turnstile secret key');
+     html+=card('Limits','Requests one address can make in a minute before Trip answers “too many”. Admins are never limited. 0 turns it off.',true,input(s.RATE_LIMIT_PER_MINUTE,'Requests per minute','600')); // i18n: labels
+     if(crowd)html+=card('CrowdSec settings','Exact addresses of the proxies in front of Trip, such as your reverse proxy, separated by commas. CrowdSec then sees the visitor and not the proxy.',true, // i18n: labels
+       input(s.CROWDSEC_TRUSTED_PROXIES,'Trusted proxies','172.18.0.2')+pick(s.CROWDSEC_FAILURE_ACTION,'When CrowdSec can\'t be reached',[['pass','Let visitors through'],['ban','Block visitors']])); // i18n: labels
    }else if(adminState.section==='tunnel'){
      // Laid out like Garage's Cloudflare tunnel tab: 1 · the account, 2 · the addresses, 3 · what Trip sets up.
      const t=adminState.tunnel||{}, enabled=String(s.TUNNEL_ENABLED?.value||'false').toLowerCase()==='true', ready=!!t.accountId&&t.hasApiToken;

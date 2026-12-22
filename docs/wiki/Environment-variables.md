@@ -44,7 +44,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 
 ## External providers
 
-The provider variables can also be set in [Admin settings](Admin-settings) instead. A variable set here wins and shows as locked there.
+The provider, Turnstile, `CROWDSEC_TRUSTED_PROXIES`, `CROWDSEC_FAILURE_ACTION`, `RATE_LIMIT_PER_MINUTE` and backup variables can also be set in [Admin settings](Admin-settings) instead. A variable set here wins and shows as locked there.
 
 
 All provider integrations are disabled by default. Set only the endpoints you operate or have permission to use; the app does not select public Nominatim, Overpass or OSRM services automatically.

@@ -51,7 +51,9 @@ test('every setting saved in the app goes in the file, so a lost data volume can
   const store = openTripStore(join(dir, 'trips.sqlite'));
   try {
     const settings = new SettingsService(store, {}, createSecretBox({ APP_SECRET_KEY: 'k'.repeat(32) }, dir));
-    const sample = (key: string, url: boolean) => url ? 'https://example.org' : key === 'APP_HOSTNAME' ? 'trip.example.com' : key === 'ACCESS_ALLOW' ? 'users' : key === 'TUNNEL_ENABLED' ? 'true' : 'value-' + key.length;
+    const valid: Record<string, string> = { APP_HOSTNAME: 'trip.example.com', ACCESS_ALLOW: 'users', TUNNEL_ENABLED: 'true', TURNSTILE_FAILURE_ACTION: 'block',
+      CROWDSEC_FAILURE_ACTION: 'ban', CROWDSEC_TRUSTED_PROXIES: '172.18.0.2', RATE_LIMIT_PER_MINUTE: '120', BACKUP_INTERVAL_HOURS: '12', BACKUP_RETENTION_DAYS: '7', BACKUP_RUN_ON_START: 'false' };
+    const sample = (key: string, url: boolean) => url ? 'https://example.org' : valid[key] ?? 'value-' + key.length;
     settings.save(Object.fromEntries(SETTINGS.map(s => [s.key, sample(s.key, s.url)])));
     const exported = new Set(envVariables(settings).map(v => v.key));
     // APP_HOSTNAME_PREVIOUS is Trip's own record of the last hostname it set up, not a setting.
