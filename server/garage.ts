@@ -1,10 +1,12 @@
 export interface GarageConfig { baseUrl?: string; apiKey?: string }
+/** A fill-up in Garage's own units: km and litres, or miles and gallons. */
+export interface GarageFuelInput { odometer: number; date: string; volume: number; cost: number; fill: 'full' | 'partial'; notes?: string }
 export class GarageError extends Error {
   readonly status?: number;
   constructor(message: string, status?: number) { super(message); this.name = 'GarageError'; this.status = status; }
 }
 
-/** Read-only Garage API client. It never exposes or logs the bearer key, and has no write methods. */
+/** Garage API client. It never exposes or logs the bearer key. Its only writes are a fill-up and an odometer reading, each sent once and never retried here. */
 export class GarageClient {
   private readonly config: () => GarageConfig;
   private readonly request: typeof fetch;
@@ -28,9 +30,9 @@ export class GarageClient {
     return { url: base.toString(), key: apiKey };
   }
 
-  private async get(path: string): Promise<Record<string, unknown>> {
+  private async call(path: string, body?: unknown): Promise<Record<string, unknown>> {
     try {
-      const value = await this.fetchJson(path);
+      const value = await this.fetchJson(path, body);
       this.lastOkAt = new Date().toISOString();
       return value;
     } catch (error) {
@@ -39,13 +41,14 @@ export class GarageClient {
     }
   }
 
-  private async fetchJson(path: string): Promise<Record<string, unknown>> {
+  private async fetchJson(path: string, body?: unknown): Promise<Record<string, unknown>> {
     const { url, key } = this.endpoint(path);
     let response: Response;
     try {
       response = await this.request(url, {
-        method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000),
-        headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
+        method: body === undefined ? 'GET' : 'POST', redirect: 'manual', signal: AbortSignal.timeout(8000),
+        headers: { authorization: `Bearer ${key}`, accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch (error) {
       throw new GarageError(error instanceof Error && error.name === 'TimeoutError' ? 'Garage did not respond within 8 seconds.' : 'Could not connect to Garage.');
@@ -55,6 +58,13 @@ export class GarageClient {
       throw new GarageError('Garage redirected the API request; redirects are not followed.', response.status);
     }
     if (!response.ok) {
+      // A refused write says why (such as an odometer lower than Garage's), which the person needs to see.
+      if (body !== undefined && response.status === 400) {
+        let reason: unknown;
+        try { reason = (JSON.parse((await response.text()).slice(0, 4096)) as { error?: unknown } | null)?.error; } catch { /* not JSON: the status says enough */ }
+        if (typeof reason === 'string' && reason) throw new GarageError(`Garage said: ${reason.slice(0, 300)}`, 400);
+        throw new GarageError('Garage returned HTTP 400.', 400);
+      }
       await response.body?.cancel();
       throw new GarageError(response.status === 401 || response.status === 403
         ? 'Garage rejected the API key.' : `Garage returned HTTP ${response.status}.`, response.status);
@@ -68,14 +78,23 @@ export class GarageClient {
   }
 
   async cars(): Promise<unknown[]> {
-    const result = await this.get('/api/v1/cars');
+    const result = await this.call('/api/v1/cars');
     if (!Array.isArray(result.cars)) throw new GarageError('Garage did not return a cars list.');
     return result.cars;
   }
 
   async car(id: string): Promise<Record<string, unknown>> {
     if (!id || id.length > 200 || /[\u0000-\u001f]/.test(id)) throw new GarageError('Garage car ID is invalid.');
-    return this.get(`/api/v1/cars/${encodeURIComponent(id)}`);
+    return this.call(`/api/v1/cars/${encodeURIComponent(id)}`);
+  }
+
+  async addFuel(id: string, fill: GarageFuelInput): Promise<Record<string, unknown>> {
+    return this.call(`/api/v1/cars/${encodeURIComponent(id)}/fuel`, fill);
+  }
+
+  /** Garage's odometer only goes up: a reading at or below its own answers updated: false. */
+  async addOdometer(id: string, odometer: number): Promise<Record<string, unknown>> {
+    return this.call(`/api/v1/cars/${encodeURIComponent(id)}/odometer`, { odometer });
   }
 
   async test(): Promise<{ ok: boolean; cars: number; ms: number; error?: string }> {

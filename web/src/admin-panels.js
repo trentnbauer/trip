@@ -160,7 +160,7 @@
       setDot('activity', events.length > 0);
       const labels = {
         sign_in: tl('Sign-in'), account_created: tl('Account created'), account_claimed: tl('Account claimed'),
-        settings_changed: tl('Settings changed'), ban_added: tl('IP ban added'), ban_removed: tl('IP ban removed'),
+        settings_changed: tl('Settings changed'), garage_updated: tl('Sent to Garage'), ban_added: tl('IP ban added'), ban_removed: tl('IP ban removed'),
         backup_created: tl('Manual backup'), scheduled_backup_created: tl('Scheduled backup'),
       };
       body.innerHTML =

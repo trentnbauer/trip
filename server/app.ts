@@ -22,6 +22,7 @@ import { handleTripPhotoApi } from './trips/photo-api.ts';
 import { handleTripTrackApi } from './trips/track-api.ts';
 import { handleTripGarageVehicleApi } from './trips/garage-vehicle-api.ts';
 import { handleTripGarageChecklistApi } from './trips/garage-checklist-api.ts';
+import { handleTripGarageReturnApi } from './trips/garage-return-api.ts';
 import type { TripGarageVehicleStore } from './trips/garage-vehicle-store.ts';
 import type { TripTrackStore } from './trips/track-store.ts';
 import type { TripPhotoStore } from './trips/photo-store.ts';
@@ -230,6 +231,9 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleTripPhotoApi(req, res, options.photoStore, tripStore, options.trackStore)) return;
   if (await handleTripTrackApi(req, res, options.trackStore, tripStore)) return;
   if (await handleTripGarageVehicleApi(req, res, options.garageVehicleStore, tripStore, options.garageAdmin)) return;
+  if (await handleTripGarageReturnApi(req, res, options.garageVehicleStore, tripStore, options.costStore, options.completionStore, options.garageAdmin, sent => logActivity(req, {
+    type: 'garage_updated', summary: `Sent to Garage for ${sent.carLabel.slice(0, 100)}: ${[...(sent.fillUps ? ['fill-ups: ' + sent.fillUps] : []), ...(sent.odometer ? ['odometer ' + sent.odometer] : [])].join(', ')}`, metadata: sent,
+  }))) return;
   if (await handleTripGarageChecklistApi(req, res, options.garageVehicleStore, tripStore, options.garageAdmin)) return;
   if (await handleTripExportApi(req, res, tripStore)) return;
   if (await handleTripStopApi(req, res, tripStore)) return;

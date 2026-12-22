@@ -52,7 +52,7 @@ function renderLifecycle(){
     const o=life.outcome,total=o?.stops?.length||0,visited=o?.stops?.filter(s=>s.outcome==='visited').length||0;
     html='<p><strong>'+esc(life.completedAt?tl('Trip done on {date}. It\'s in your journal.',{date:day(life.completedAt)}):tl('Trip done. It\'s in your journal.'))+'</strong>'
       +(o?.distanceMetres!==undefined&&distanceSources[o.distanceSource]?' '+esc(tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])})):'')
-      +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+button('lifecycle-reopen','Reopen trip','text-button');
+      +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+(state.car?.linked&&!ro?button('garage-return','Send to Garage','secondary-button'):'')+button('lifecycle-reopen','Reopen trip','text-button');
   }else if(life?.phase==='underway'||!life){
     html=button('lifecycle-drive','▲ Drive','primary-button drive-wide')
       +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' '+button('lifecycle-today','Today\'s plan','text-button')+' · '+button('lifecycle-complete','Mark trip done','text-button')+'</p>':'');
@@ -65,6 +65,7 @@ function renderLifecycle(){
   $('lifecycle-start')?.addEventListener('click',startTrip);
   $('maps-export')?.addEventListener('click',openGoogleMaps);
   $('lifecycle-complete')?.addEventListener('click',openCompleteTrip);
+  $('garage-return')?.addEventListener('click',()=>openGarageReturn().catch(err=>toast(err.message)));
   $('lifecycle-today')?.addEventListener('click',openToday);
   $('lifecycle-drive')?.addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
   $('lifecycle-reopen')?.addEventListener('click',()=>reopenTrip().catch(err=>toast(err.message)));
@@ -102,7 +103,7 @@ function openCompleteTrip(){
   async v=>{
     if(hasStart&&v.endOdometer!==''&&Number(v.endOdometer)<life.startOdometer)throw new Error(tl('The reading is lower than the {start} it showed at the start.',{start:life.startOdometer}));
     const body=hasStart&&v.endOdometer!==''?{endOdometer:Number(v.endOdometer)}:{};
-    await api(lifecycleUrl('complete'),json('POST',body));await loadTrips();toast('Trip marked done.');
+    await api(lifecycleUrl('complete'),json('POST',body));const hadCar=state.car?.linked;await loadTrips();toast('Trip marked done.');if(hadCar)openGarageReturn().catch(err=>toast(err.message));
   },'<p class="field full muted">'+esc(tl('Stops you did not mark visited are recorded as skipped. The distance comes from a recorded track if there is one, then the odometer readings, then the planned route. Your plan is not changed.'))+'</p>');
 }
 async function reopenTrip(){if(!(await askConfirm('Reopen this trip?',tl('It goes back to planned so you can change it. The record of the finished drive is kept in its history.'),tl('Reopen'),false)))return;await api(lifecycleUrl('reopen'),json('POST',{}));await loadTrips();toast('Trip reopened.');}
@@ -676,7 +677,7 @@ const COST_LABELS={fuel:'Fuel',food:'Food',accommodation:'Accommodation',entry:'
 const money=n=>prefs.currency+Number(n).toFixed(2);
 function costLines(list){
   if(!list.length)return '';
-  return '<ul class="jt-costs">'+list.map(c=>'<li><span>'+esc(tl(COST_LABELS[c.category]))+(c.note?' <span class="muted">'+esc(c.note)+'</span>':'')+'</span><span>'+esc(money(c.amount))+(viewOnly()?'':' <button class="mini-button danger" data-cost-remove="'+esc(c.id)+'" aria-label="'+esc(tl('Remove cost'))+'">×</button>')+'</span></li>').join('')+'</ul>';
+  return '<ul class="jt-costs">'+list.map(c=>'<li><span>'+esc(tl(COST_LABELS[c.category]))+(c.note?' <span class="muted">'+esc(c.note)+'</span>':'')+(c.fillUp?' <span class="muted">'+esc(fillText(c.fillUp.volume,c.fillUp.odometer,...c.fillUp.units.split(':').reverse()))+'</span>':'')+'</span><span>'+esc(money(c.amount))+(viewOnly()?'':' <button class="mini-button danger" data-cost-remove="'+esc(c.id)+'" aria-label="'+esc(tl('Remove cost'))+'">×</button>')+'</span></li>').join('')+'</ul>';
 }
 const addCost=dayId=>viewOnly()?'':'<button class="text-button" data-cost-add="'+esc(dayId||'')+'">'+esc(tl('＋ Add a cost'))+'</button>';
 function costTotals(list,heading=total=>tl('Spent on this trip: {total}',{total})){
@@ -684,13 +685,23 @@ function costTotals(list,heading=total=>tl('Spent on this trip: {total}',{total}
   const by=Object.keys(COST_LABELS).map(k=>[k,list.filter(c=>c.category===k).reduce((n,c)=>n+c.amount,0)]).filter(([,n])=>n>0);
   return '<p class="muted jt-spent"><strong>'+esc(heading(money(list.reduce((n,c)=>n+c.amount,0))))+'</strong><br>'+esc(by.map(([k,n])=>tl('{category} {amount}',{category:tl(COST_LABELS[k]),amount:money(n)})).join(' · '))+'</p>';
 }
+const volumeName=unit=>unit==='L'?tl('L'):tl('gal');
+const fillText=(volume,odometer,volumeUnit,distanceUnit)=>tl('{volume} at {odometer}',{volume:Number(volume).toLocaleString()+' '+volumeName(volumeUnit),odometer:Number(odometer).toLocaleString()+' '+distanceUnit});
+// With a Garage car on the trip, a fuel cost can also be logged as a fill-up, to send to Garage when the trip is done.
 function costEditor(dayId){
-  openEditor('Add a cost',[{name:'category',label:'What for',type:'select',value:'fuel',options:Object.entries(COST_LABELS).map(([value,label])=>({value,label}))},{name:'amount',label:'Amount',type:'number',step:'0.01',required:true},{name:'note',label:'Note (optional)',full:true,placeholder:'Shell, Torquay'}],async v=>{
+  const car=state.car?.linked&&state.car.volumeUnit?state.car:null,planned=state.days.find(d=>d.id===dayId)?.date,now=localToday();
+  const fill=car?[{name:'volume',label:tl('Fuel added, {unit} (optional)',{unit:volumeName(car.volumeUnit)}),type:'number',step:'any'},{name:'odometer',label:tl('Odometer at the pump, {unit}',{unit:car.distanceUnit}),type:'number',step:'1'},{name:'fillDate',label:'Filled on',type:'date',value:planned&&planned<now?planned:now},{name:'full',label:'Filled to the top',type:'select',value:'yes',options:[{value:'yes',label:'Yes'},{value:'no',label:'No, only part'}]}]:[];
+  openEditor('Add a cost',[{name:'category',label:'What for',type:'select',value:'fuel',options:Object.entries(COST_LABELS).map(([value,label])=>({value,label}))},{name:'amount',label:'Amount',type:'number',step:'0.01',required:true},{name:'note',label:'Note (optional)',full:true,placeholder:'Shell, Torquay'},...fill],async v=>{
     const amount=Number(v.amount);
     if(!(amount>=0))throw new Error(tl('Enter an amount of 0 or more.'));
-    await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs',json('POST',{category:v.category,amount,...(dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}));
+    const isFill=car&&v.category==='fuel'&&(v.volume!==''||v.odometer!=='');
+    if(isFill&&!(Number(v.volume)>0&&Number(v.odometer)>0))throw new Error(tl('Enter both the fuel added and the odometer, or neither.'));
+    if(isFill&&(!v.fillDate||v.fillDate>localToday()))throw new Error(tl('Enter the day you filled up, not one in the future.'));
+    await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs',json('POST',{category:v.category,amount,...(isFill?{fillUp:{date:v.fillDate,odometer:Number(v.odometer),volume:Number(v.volume),units:car.distanceUnit+':'+car.volumeUnit,full:v.full==='yes'}}:{}),...(dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}));
     await openJournal();
-  });
+  },fill.length?'<p class="field full muted">'+esc(tl('Add the fuel and odometer to log a fill-up you can send to Garage when the trip is done.'))+'</p>':'');
+  const show=()=>fill.forEach(f=>$('f-'+f.name).closest('.field').classList.toggle('hidden',$('f-category').value!=='fuel'));
+  $('f-category').addEventListener('change',show);show();
 }
 function noteEditor(existing,dayId){
   const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal';
@@ -1476,6 +1487,30 @@ function dueText(r,unit){
   const say={overdue_date:()=>tl('Due {date}, before this trip',{date}),due_during_trip:()=>tl('Due {date}, during this trip',{date}),due_soon:()=>tl('Due {date}, soon after this trip',{date}),
     overdue_odometer:()=>tl('Overdue, was due at {distance}',{distance:at}),due_by_odometer:()=>tl('Due at {distance}, during this trip',{distance:at}),due_within_margin:()=>tl('Due at {distance}, soon after this trip',{distance:at})};
   return r.reasons.map(k=>say[k]?.()).filter(Boolean).join(' · ');
+}
+// After the trip: what Trip can add to the car in Garage, shown first. Nothing is sent until the button is pressed.
+async function openGarageReturn(failed=''){
+  const id=state.trip.id,base='/api/trips/'+encodeURIComponent(id)+'/garage-return';
+  showDrawer('Send to Garage','<p class="muted">'+esc(tl('Reading the car from Garage…'))+'</p>');
+  let r;try{r=await api(base);}catch(err){if(state.drawer==='Send to Garage')showDrawer('Send to Garage','<p class="form-error" role="alert">'+esc(failed||err.message)+'</p>');return;}
+  if(state.drawer!=='Send to Garage'||state.trip?.id!==id)return;
+  const ahead=r.endOdometer&&r.endOdometer>(r.currentOdometer||0);
+  showDrawer('Send to Garage','<p class="muted">'+esc(tl('Check what goes to {car}. Nothing is sent until you press Send.',{car:r.carLabel}))+'</p><form id="garage-return-form" class="ai-controls">'
+    +(r.fillUps.length?r.fillUps.map(f=>{const what=fillText(f.volume,f.odometer,r.volumeUnit,r.distanceUnit),more=[new Date(f.date+'T12:00').toLocaleDateString(),money(f.cost),f.full?tl('full tank'):tl('part tank'),f.note].filter(Boolean).join(' · ');
+      return f.sent?'<div class="checklist-item"><span>✓ '+esc(what)+'<small class="garage-note">'+esc(more)+' · '+esc(tl('already in Garage'))+'</small></span></div>':'<div class="checklist-item"><label class="fill-row"><input type="checkbox" data-fill="'+esc(f.id)+'" checked> <span>'+esc(what)+'<small class="garage-note">'+esc(more)+'</small></span></label></div>';}).join('')
+      :'<p class="muted">'+esc(tl('No fill-ups were logged on this trip. Add one as a fuel cost in the journal.'))+'</p>')
+    +'<label>'+esc(tl('Odometer after the trip, {unit}',{unit:r.distanceUnit}))+'<input id="garage-return-odo" type="number" min="1" step="1" value="'+(ahead?r.endOdometer:'')+'"></label><small class="muted">'+esc(r.currentOdometer?tl('Garage has {distance} now. Leave empty to send no reading.',{distance:r.currentOdometer.toLocaleString()+' '+r.distanceUnit}):tl('Leave empty to send no reading.'))+'</small>'
+    +'<p id="garage-return-error" class="form-error" role="alert">'+esc(failed)+'</p><button class="primary-button" id="garage-return-send">'+esc(tl('Send'))+'</button></form>');
+  $('garage-return-form').addEventListener('submit',async e=>{
+    e.preventDefault();const fillUpIds=[...document.querySelectorAll('[data-fill]:checked')].map(b=>b.dataset.fill),odo=$('garage-return-odo').value;
+    if(!fillUpIds.length&&!odo){$('garage-return-error').textContent=tl('Choose something to send.');return;}
+    $('garage-return-send').disabled=true;
+    try{
+      const done=await api(base,json('POST',{carId:r.carId,fillUpIds,...(odo?{odometer:Number(odo)}:{})}));
+      if(odo&&!done.odometerSent&&!done.sentFillUps){await openGarageReturn(tl('Nothing changed: Garage already has this reading or a higher one.'));return;}
+      $('drawer').classList.add('hidden');toast(tl('Sent to {car} in Garage.',{car:r.carLabel}));
+    }catch(err){await openGarageReturn(err.message);}
+  });
 }
 function garageChecklist(list,error){
   if(!state.car?.linked)return '';

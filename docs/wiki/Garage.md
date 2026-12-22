@@ -11,9 +11,9 @@ Set these in the environment or in **Admin → Settings**:
 
 The API key is write-only in Admin settings and is encrypted at rest using Trip's application secret. Changing the Garage address clears a saved key so it is not accidentally sent to a different server. Environment values take precedence and are locked in the settings editor.
 
-## Read-only API
+## Admin API
 
-The initial integration exposes admin-only proxy endpoints:
+These admin-only routes read from Garage:
 
 - `GET /api/admin/garage/status`: configuration state and address, never the key.
 - `POST /api/admin/garage/test`: tests the key against Garage's car-list endpoint.
@@ -21,7 +21,7 @@ The initial integration exposes admin-only proxy endpoints:
 - `GET /api/admin/garage/cars/:id`: reads one car and its associated records.
 - `GET /api/admin/garage/cars/:id/fuel-summary?units=km|mi`: calculates weighted fuel economy from consecutive full-tank fills and the last price paid per grade. Pass the Garage distance unit explicitly; the response includes the exact fill-up record IDs used.
 
-Trip sends the key only as `Authorization: Bearer` to the configured Garage address. Redirects are not followed. The client has an eight-second timeout and bounded response size. This first slice is read-only; it does not send odometer readings, fill-ups, or other changes back to Garage.
+Trip sends the key only as `Authorization: Bearer` to the configured Garage address. Redirects are not followed. The client has an eight-second timeout and bounded response size.
 
 
 ## Trip-specific car links
@@ -42,9 +42,21 @@ A trip can store a reference to one Garage car with an explicit distance unit th
 - **Open jobs**, each with a link to it in Garage. Close a job in Garage and it's ticked the next time you open the checklist. Only jobs finished since the car was chosen for the trip are shown.
 - **What falls due on the trip**: reminders due by date before the trip ends or within 14 days after it, and reminders due by distance within the trip's route plus a margin. Set the margin in **Settings › Your vehicles** (100 km or miles by default).
 
-A reminder that Garage has already turned into a job is listed once, as that job. A job marked **Around town** or **Not road-safe** in Garage also shows as a warning in the left panel until the trip is done. Trip only reads these; nothing is changed in Garage.
+A reminder that Garage has already turned into a job is listed once, as that job. A job marked **Around town** or **Not road-safe** in Garage also shows as a warning in the left panel until the trip is done. Trip only reads these; it never changes a job or reminder.
 
 The links use the **Garage address** from Admin settings, so if that is an address only the server can reach (such as `http://garage:3000`), they won't open in your browser.
+
+## Sending the trip back to Garage
+
+While a trip has a Garage car, **＋ Add a cost** in the journal has extra fields for **Fuel**: fuel added, the odometer at the pump, the day and whether the tank was filled to the top. Fill them in to log a fill-up.
+
+When you mark the trip done, **Send to Garage** opens with the fill-ups and the odometer reading. Untick or change what you like; nothing is sent until you press **Send**. You can open it again from the left panel of a finished trip.
+
+- Trip checks Garage for each fill-up first, so one that is already there isn't added again.
+- Garage's odometer only goes up. If it refuses a fill-up because its reading is lower, Trip stops there and shows Garage's reason.
+- Anyone who can edit the trip can send. Garage records it as the person whose API key Trip uses; Trip's **Activity log** says who sent it.
+
+API: `GET /api/trips/:id/garage-return` lists what can be sent, in Garage's units. `POST` with `{ "carId", "fillUpIds", "odometer" }` sends it (`odometer` is optional). Both answer 409 until the trip is done. A fill-up is logged with `fillUp` (`date`, `odometer`, `volume`, `units` as `km:L`, `mi:us_gal` or `mi:imp_gal`, and `full`) on a fuel cost.
 
 ## Pre-trip checklist data
 
