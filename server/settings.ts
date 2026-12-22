@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import { tl, tlog, tx } from '../lib/i18n.ts';
 import { envBool } from './env.ts';
+import { audienceTag, teamDomain } from './access.ts';
 import { safeIssuer } from './oidc.ts';
 import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
@@ -36,6 +37,8 @@ export const SETTINGS = [
   { key: 'OAUTH_CLIENT_SECRET', section: 'signin', url: false, secret: true },
   { key: 'OAUTH_NAME', section: 'signin', url: false, secret: false },
   { key: 'OAUTH_TRUST_EMAIL', section: 'signin', url: false, secret: false },
+  { key: 'ACCESS_TEAM_DOMAIN', section: 'signin', url: false, secret: false },
+  { key: 'ACCESS_AUD', section: 'signin', url: false, secret: false },
   { key: 'TURNSTILE_SITE_KEY', section: 'security', url: false, secret: false },
   { key: 'TURNSTILE_SECRET_KEY', section: 'security', url: false, secret: true },
   { key: 'TURNSTILE_FAILURE_ACTION', section: 'security', url: false, secret: false },
@@ -54,6 +57,7 @@ export const SETTINGS = [
   { key: 'AI_DISABLE', section: 'ai', url: false, secret: false },
   { key: 'GARAGE_DISABLE', section: 'garage', url: false, secret: false },
   { key: 'OAUTH_DISABLE', section: 'signin', url: false, secret: false },
+  { key: 'ACCESS_SIGNIN_DISABLE', section: 'signin', url: false, secret: false },
   { key: 'TURNSTILE_DISABLE', section: 'security', url: false, secret: false },
   { key: 'CROWDSEC_DISABLE', section: 'security', url: false, secret: false },
   { key: 'FAIL2BAN_DISABLE', section: 'security', url: false, secret: false },
@@ -64,7 +68,7 @@ const SWITCHES: Record<string, string[]> = {
   NOMINATIM_DISABLE: ['NOMINATIM_BASE_URL'], OVERPASS_DISABLE: ['OVERPASS_ENDPOINT'], VALHALLA_DISABLE: ['VALHALLA_BASE_URL'], OSRM_DISABLE: ['OSRM_BASE_URL'],
   WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
-  CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
+  ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
 };
 /** Settings that take one of a few words, and whole numbers with their limits. */
 const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
@@ -226,6 +230,12 @@ export class SettingsService {
       if (value && key === 'CROWDSEC_TRUSTED_PROXIES' && value.split(/[\s,]+/).some(p => p && !isIP(p))) {
         throw new RangeError(tx('CROWDSEC_TRUSTED_PROXIES must be exact IP addresses, separated by commas.'));
       }
+      if (value && key === 'ACCESS_TEAM_DOMAIN') {
+        const team = teamDomain(value);
+        if (!team) throw new RangeError(tx('{key} must be your team’s address, such as team.cloudflareaccess.com.', { key }));
+        value = team;
+      }
+      if (value && key === 'ACCESS_AUD' && !audienceTag(value)) throw new RangeError(tx('{key} must be the 64 letters and numbers Cloudflare shows for the application.', { key }));
       if (value && key === 'APP_HOSTNAME') {
         const labels = value.toLowerCase().split('.');
         const validLabel = (label: string) => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);

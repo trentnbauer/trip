@@ -663,7 +663,7 @@ const AUTH_MODES={
   login:{title:'Sign in',hint:'',submit:'Sign in',fields:[['name','Email address','text','username'],['password','Password','password','current-password']],other:['claim','I have a setup code']},
   claim:{title:'Set up your account',hint:'Use your email address and the setup code an admin gave you, then choose your password.',submit:'Set password and sign in',fields:[['name','Email address','text','username'],['setupCode','Setup code','text','one-time-code'],['newPassword','New password (at least 10 characters)','password','new-password']],other:['login','I already have a password']},
 };
-let authMode='login',ssoName='',turnstileSiteKey='',turnstileToken='',turnstileWidget=null,turnstileScriptPromise=null;
+let authMode='login',ssoName='',accessEmail='',turnstileSiteKey='',turnstileToken='',turnstileWidget=null,turnstileScriptPromise=null;
 function loadTurnstile(){if(window.turnstile)return Promise.resolve();if(!turnstileScriptPromise)turnstileScriptPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.defer=true;s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Cloudflare Turnstile.'));document.head.appendChild(s);});return turnstileScriptPromise;}
 async function renderTurnstile(siteKey){turnstileSiteKey=siteKey;turnstileToken='';const box=$('turnstile-widget');box.classList.remove('hidden');box.innerHTML='';try{await loadTurnstile();turnstileWidget=window.turnstile.render(box,{sitekey:siteKey,callback:token=>{turnstileToken=token;},'expired-callback':()=>{turnstileToken='';},'error-callback':()=>{turnstileToken='';$('auth-error').textContent=tl('Cloudflare could not complete the check. Try again.');}});}catch(error){$('auth-error').textContent=error.message;}}
 function clearTurnstile(){turnstileToken='';if(turnstileWidget!==null&&window.turnstile)window.turnstile.remove(turnstileWidget);turnstileWidget=null;$('turnstile-widget').classList.add('hidden');$('turnstile-widget').innerHTML='';}
@@ -673,6 +673,7 @@ function showAuth(mode){
   $('auth-fields').innerHTML=m.fields.map(([k,l,t,ac,optional])=>'<label><span class="label">'+esc(tl(l))+'</span><input class="set-field'+(k==='setupCode'?' mono':'')+'" name="'+k+'" type="'+t+'" autocomplete="'+ac+'"'+(optional?'':' required')+(t==='password'&&k==='newPassword'?' minlength="10"':'')+' spellcheck="false"></label>').join('');
   $('auth-switch').classList.toggle('hidden',!m.other);if(m.other)$('auth-switch').textContent=tl(m.other[1]);
   $('auth-sso').classList.toggle('hidden',!ssoName||mode!=='login');$('auth-sso').disabled=false;$('auth-sso').textContent=tl('Continue with {name}',{name:ssoName});
+  $('auth-access').classList.toggle('hidden',!accessEmail||mode!=='login');$('auth-access').disabled=false;$('auth-access').textContent=tl('Continue as {email}',{email:accessEmail});
   document.body.classList.add('signed-out');$('auth-view').classList.remove('hidden');$('auth-fields').querySelector('input').focus();
 }
 // Sign-in through the provider Garage uses too. The codes come from server/oidc.ts.
@@ -682,11 +683,19 @@ async function startSso(){
   try{location.assign((await api('/api/auth/sso',json('POST',{to:location.pathname+location.search}))).url);}
   catch(err){$('auth-error').textContent=err.message;button.disabled=false;}
 }
+// Cloudflare Access already asked who this is, and the server has checked its word for it (server/access.ts).
+async function startAccess(){
+  const button=$('auth-access');button.disabled=true;
+  try{await api('/api/auth/access',json('POST',{}));$('auth-view').classList.add('hidden');await boot();}
+  catch(err){$('auth-error').textContent=err.message;button.disabled=false;}
+}
 // Signed out: say why the provider's sign-in failed, or, on a link from Garage, go straight to it, once.
 function signedOut(){
   const query=new URLSearchParams(location.search),failed=query.get('sso');
   showAuth('login');
   if(failed){query.delete('sso');history.replaceState(null,'',location.pathname+(query.size?'?'+query:''));$('auth-error').textContent=tl(Object.hasOwn(SSO_FAILED,failed)?SSO_FAILED[failed]:SSO_FAILED.failed);return;}
+  // Someone Cloudflare let in goes straight through, once: after signing out, or a refusal, the button is there instead.
+  if(accessEmail){try{if(!sessionStorage.getItem('trip-access')){sessionStorage.setItem('trip-access','1');startAccess();return;}}catch{}}
   if(!ssoName||location.pathname!=='/journal')return;
   try{if(sessionStorage.getItem('trip-sso'))return;sessionStorage.setItem('trip-sso','1');}catch{return;}
   startSso();
@@ -699,7 +708,7 @@ async function submitAuth(e){
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
+async function signOut(){await api('/api/auth/logout',{method:'POST'});try{sessionStorage.setItem('trip-access','1');}catch{}await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
 // Trips dashboard: the home screen. Trips are grouped by where they sit in time; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(!t.startDate)return 'undated';if(t.startDate>now)return 'upcoming';if(end>=now)return 'now';return 'past';}
@@ -884,7 +893,7 @@ async function openJournal(carId=''){
   }));
 }
 async function boot(){
-  const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';ssoName=r.sso||'';applyMe();
+  const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';ssoName=r.sso||'';accessEmail=r.access||'';applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
   if(!r.user){if(r.needsSetup)showAuth('setup');else signedOut();return;}
   try{sessionStorage.removeItem('trip-sso');}catch{}
@@ -1101,7 +1110,7 @@ async function loadGarage(){try{adminState.garage=await api('/api/admin/garage/s
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
 async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security,adminState.tunnel,adminState.env]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status'),api('/api/admin/tunnel'),api('/api/admin/env')]);[adminState.garage,adminState.sso]=await Promise.all([api('/api/admin/garage/status').catch(()=>null),api('/api/admin/sso').catch(()=>null)]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
-async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>/^(TURNSTILE|CROWDSEC|FAIL2BAN)_/.test(k))){adminState.security=await api('/api/admin/security/status');renderAdmin();}if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();if(Object.keys(values).some(k=>/^(AI|GARAGE|OVERPASS)_|^PROVIDER_/.test(k)))loadAppInfo();if(Object.keys(values).some(k=>k.startsWith('OAUTH_'))){adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();}toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
+async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>/^(TURNSTILE|CROWDSEC|FAIL2BAN)_/.test(k))){adminState.security=await api('/api/admin/security/status');renderAdmin();}if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();if(Object.keys(values).some(k=>/^(AI|GARAGE|OVERPASS)_|^PROVIDER_/.test(k)))loadAppInfo();if(Object.keys(values).some(k=>/^(OAUTH|ACCESS)_/.test(k))){adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();}toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
 function renderAdmin(){
   const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
   const lock=v=>v.locked?'<p class="lock-note">🔒 '+esc(tl('Set by {key}. The environment wins on restart.',{key:v.key}))+'</p>':'';
@@ -1144,6 +1153,15 @@ function renderAdmin(){
       +'<label class="admin-field"><span class="label">'+esc(tl('Redirect address, to register with the provider'))+'</span><input class="set-field mono" readonly value="'+esc(location.origin+'/api/auth/sso/callback')+'"></label>'
       +(g.enabled?'<div class="set-row"><div><strong>'+esc(tl('Last sign-in'))+'</strong><div class="hint">'+esc(g.lastOkAt?when(g.lastOkAt):tl('Not since Trip started'))+'</div></div></div>':'')
       +(g.lastError?'<div class="set-row"><div><strong>'+esc(tl('Last problem'))+'</strong><div class="hint">'+esc(tl('The provider {problem} ({date})',{problem:g.lastError.message.replace(/\.$/,''),date:when(g.lastError.at)}))+'</div></div></div>':''));
+    // Trip knows the audience tag of an Access application it made itself, so it only asks for one it didn't.
+    const a=g.access||{},managed=adminState.tunnel?.mode==='api'&&adminState.tunnel.enabled,missing={public:'Cloudflare isn\'t asking anyone who they are. Under Cloudflare Tunnel, set Allowed users to Trip\'s users.',tunnel:'The tunnel isn\'t set up in Cloudflare yet. See Cloudflare Tunnel.'}[a.problem]; // i18n: labels
+    html+=card('Cloudflare sign-in','Optional. People who signed in to Cloudflare Access to reach Trip are signed in to Trip too, without a password. Only people added under People & roles get in, matched by email, and passwords keep working.','ACCESS_SIGNIN_DISABLE',!!g.access&&!a.problem, // i18n: labels
+      (missing?'<p class="hint">'+esc(tl(missing))+'</p>':'')
+      +input(s.ACCESS_TEAM_DOMAIN,'Team domain','team.cloudflareaccess.com')+'<p class="hint">'+esc(tl('The address of the Cloudflare page that asks people to sign in.'))+'</p>' // i18n: labels
+      +(managed?'':input(s.ACCESS_AUD,'Application audience (AUD) tag','')+'<p class="hint">'+esc(tl('In Cloudflare, open the Access application in front of Trip and copy it from Additional settings. Not needed when Trip sets up the tunnel with an API token.'))+'</p>') // i18n: labels
+      +(a.enabled?'<div class="set-row"><div><strong>'+esc(tl('Your visit now'))+'</strong><div class="hint">'+esc(a.visitor?tl('Cloudflare says you are {email}.',{email:a.visitor}):tl('Didn\'t come through Cloudflare Access. Open this page at Trip\'s public address to check it.'))+'</div></div>'+status(!!a.visitor)+'</div>'
+        +'<div class="set-row"><div><strong>'+esc(tl('Last sign-in'))+'</strong><div class="hint">'+esc(a.lastOkAt?when(a.lastOkAt):tl('Not since Trip started'))+'</div></div></div>'
+        +(a.lastError?'<div class="set-row"><div><strong>'+esc(tl('Last problem'))+'</strong><div class="hint">'+esc(tl('{message} ({date})',{message:a.lastError.message,date:when(a.lastError.at)}))+'</div></div></div>':''):''));
   }else if(adminState.section==='maps'){
     html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,key.split('_')[0]+'_DISABLE',s[key].set&&(!['geocoding','places'].includes(provider)||s.PROVIDER_USER_AGENT.set),serverList(s[key]))).join('');
     html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places. Saving it fills in the public servers for any card that is empty.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
@@ -1241,7 +1259,7 @@ function renderAdmin(){
       +input(s.AI_BASE_URL,'Server address',preset.base)+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model',preset.model)+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as',preset.name)+'</div></div>'
       +keyField(s.AI_API_KEY,'Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.')); // i18n: labels
   }
-  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='signin'?!!adminState.sso?.enabled:k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:k==='security'?adminState.security?.provider!=='off':k==='env'?!!adminState.env?.enabled:k==='garage'?!!adminState.garage?.enabled:!!adminState.tunnel?.enabled);
+  $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='signin'?!!(adminState.sso?.enabled||adminState.sso?.access?.enabled):k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:k==='security'?adminState.security?.provider!=='off':k==='env'?!!adminState.env?.enabled:k==='garage'?!!adminState.garage?.enabled:!!adminState.tunnel?.enabled);
     // A tunnel switched on but not connected is broken, not on.
     const broken=k==='tunnel'&&on&&(adminState.tunnel.status!=='connected'||!!adminState.tunnel.setupError);
     return '<button type="button" role="tab" aria-selected="'+(adminState.section===k)+'" data-section="'+k+'">'+esc(tl(l))+'<i class="'+(broken?'dot-warn':on?'dot-on':'dot-off')+'" aria-label="'+esc(broken?tl('Not working'):on?tl('On'):tl('Off'))+'"></i></button>';}).join('');
@@ -1251,7 +1269,7 @@ function renderAdmin(){
   $('admin-nav').querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>{adminState.section=b.dataset.section;adminState.newCode=null;renderAdmin();}));
   $('admin-body').querySelectorAll('[data-admin]').forEach(i=>i.addEventListener('change',()=>saveAdmin({[i.dataset.admin]:i.value.trim()||null,...(i.dataset.admin==='PROVIDER_USER_AGENT'&&i.value.trim()?mapDefaults():{})},$('admin-body').querySelector('[data-error="'+i.dataset.admin+'"]'))));
   // The switch saves what is typed in the form too, so nothing is lost when the page is drawn again.
-  const saveTunnel=async(extra={})=>{const values={...Object.fromEntries(new FormData($('tunnel-form'))),...extra};for(const key of ['CLOUDFLARE_API_TOKEN','TUNNEL_TOKEN'])if(!values[key])delete values[key];try{adminState.tunnel=await api('/api/admin/tunnel',json('PUT',values));adminState.data=await api('/api/admin/settings');renderAdmin();toast(adminState.tunnel.setupError||'Cloudflare Tunnel settings saved');}catch(err){$('tunnel-error').textContent=err.message;}};
+  const saveTunnel=async(extra={})=>{const values={...Object.fromEntries(new FormData($('tunnel-form'))),...extra};for(const key of ['CLOUDFLARE_API_TOKEN','TUNNEL_TOKEN'])if(!values[key])delete values[key];try{adminState.tunnel=await api('/api/admin/tunnel',json('PUT',values));adminState.data=await api('/api/admin/settings');adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();toast(adminState.tunnel.setupError||'Cloudflare Tunnel settings saved');}catch(err){$('tunnel-error').textContent=err.message;}};
   $('tunnel-form')?.addEventListener('submit',e=>{e.preventDefault();saveTunnel();});
   $('tunnel-switch')?.addEventListener('click',async e=>{const on=e.currentTarget.getAttribute('aria-checked')!=='true';if(!on&&!await askConfirm('Turn the tunnel off?',tl('Trip can no longer be reached through Cloudflare. If you opened it that way, you can only turn the tunnel back on from your own network.'),'Turn off'))return;saveTunnel({TUNNEL_ENABLED:String(on)});});
   // A key typed but not saved yet goes along, so drawing the page again doesn't lose it.
@@ -1987,7 +2005,7 @@ $('security-refresh')?.addEventListener('click',async()=>{try{adminState.securit
    $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
    $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
    $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
-$('auth-sso').addEventListener('click',startSso);
+$('auth-sso').addEventListener('click',startSso);$('auth-access').addEventListener('click',startAccess);
 document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){document.body.classList.remove('signed-out');$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('Could not load trips: {error}',{error:error.message}))+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
 function openGoogleMaps(){
   if(!state.trip){showDrawer('Google Maps','<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}

@@ -28,6 +28,8 @@ Signing out also removes any trip you kept offline on that device, and any recor
 
 If an admin has set up [single sign-on](Single-sign-on), the sign-in screen has a "Continue with" button too. An admin still adds each person first.
 
+With [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in) on, people who came through Cloudflare Access are signed in without a password.
+
 ## Forgotten passwords
 
 Ask an admin for a new setup code. It ends the old password, signs the person out everywhere and removes their API keys. Their trips stay.
@@ -49,4 +51,4 @@ Ask an admin for a new setup code. It ends the old password, signs the person ou
 
 ## Not supported yet
 
-Two-factor sign-in and passkeys. The [Cloudflare Tunnel](Cloudflare-Tunnel) can put Cloudflare's own login in front of Trip, but people still sign in to Trip after it.
+Two-factor sign-in and passkeys. The [Cloudflare Tunnel](Cloudflare-Tunnel) can put Cloudflare's own login in front of Trip.

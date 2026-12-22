@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tlog, tx } from '../lib/i18n.ts';
 import type { ApiKey, ApiKeyScope, AppUser, TripStore, UserRole } from './trips/store.ts';
 import { rateLimiter } from './rate-limit.ts';
+import type { Access } from './access.ts';
 import { landing, OidcError, type Oidc } from './oidc.ts';
 import { TURNSTILE_UNAVAILABLE, verifyTurnstile } from './turnstile.ts';
 
@@ -40,7 +41,7 @@ export function newSetupCode(): string {
 }
 const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-export interface AuthOptions { store: UserStore; /** Sign-in through an identity provider. */ oidc?: Oidc; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed') => void; /** An admin gave someone an email (add), changed it or removed them (drop). Never throws. */ onEmailChange?: (add: string, drop: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
+export interface AuthOptions { store: UserStore; /** Sign-in through an identity provider. */ oidc?: Oidc; /** Sign-in through Cloudflare Access. */ access?: Access; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed') => void; /** An admin gave someone an email (add), changed it or removed them (drop). Never throws. */ onEmailChange?: (add: string, drop: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
@@ -51,6 +52,7 @@ export class Auth {
   private onEmailChange?: AuthOptions['onEmailChange'];
   private turnstile?: AuthOptions['turnstile'];
   private oidc?: Oidc;
+  private access?: Access;
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   /** No account exists yet: the first person to open trip creates the admin account. */
   needsFirstAdmin = false;
@@ -62,7 +64,7 @@ export class Auth {
   onApiKeyWrite?: (req: IncomingMessage, key: ApiKey) => void;
   constructor(options: AuthOptions) {
     this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
-    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.onEmailChange = options.onEmailChange; this.turnstile = options.turnstile; this.oidc = options.oidc;
+    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.onEmailChange = options.onEmailChange; this.turnstile = options.turnstile; this.oidc = options.oidc; this.access = options.access;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
       this.needsFirstAdmin = true;
@@ -151,7 +153,7 @@ export class Auth {
       const user = this.userFor(req);
       if (!user) { send(res, 401, { error: tl('Sign in first.'), signIn: true }); return true; }
       if (path.startsWith('/api/admin/') && user.role !== 'admin') { send(res, 403, { error: tl('Only admins can do this.') }); return true; }
-      if (path === '/api/admin/sso' && req.method === 'GET') { send(res, 200, { enabled: !!this.oidc?.name(), lastOkAt: this.oidc?.lastOkAt ?? null, lastError: this.oidc?.lastError ?? null }); return true; }
+      if (path === '/api/admin/sso' && req.method === 'GET') { send(res, 200, { enabled: !!this.oidc?.name(), lastOkAt: this.oidc?.lastOkAt ?? null, lastError: this.oidc?.lastError ?? null, access: await this.accessStatus(req) }); return true; }
       if (path === '/api/admin/users' || path.startsWith('/api/admin/users/')) { await this.usersRoute(req, res, path, user); return true; }
       if (path === '/api/me/api-keys' || path.startsWith('/api/me/api-keys/')) { await this.apiKeysRoute(req, res, path, user); return true; }
       if (path === '/api/me/profile' && req.method === 'PATCH') {
@@ -200,7 +202,7 @@ export class Auth {
 
   private async authRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (path === '/api/auth/me' && req.method === 'GET') {
-      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: this.needsFirstAdmin, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '', sso: this.ssoName() });
+      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: this.needsFirstAdmin, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '', sso: this.ssoName(), access: await this.accessEmail(req) });
       return;
     }
     if (path === '/api/auth/sso/callback' && req.method === 'GET') { await this.ssoCallback(req, res); return; }
@@ -215,6 +217,7 @@ export class Auth {
     if (this.disabled) throw new HttpError(400, tx('Sign-in is turned off on this server (AUTH_DISABLE).'));
     const body = await readBody(req);
     if (path === '/api/auth/sso') { await this.ssoStart(req, res, body); return; }
+    if (path === '/api/auth/access') { await this.accessSignIn(req, res); return; }
     // The challenge guards signing in. Someone signed in needs none, and the change-password form can't show another.
     const me = path === '/api/auth/password' ? this.userFor(req) : undefined;
     const name = me?.name ?? field(body, 'name', 254), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
@@ -270,6 +273,31 @@ export class Auth {
       return;
     }
     throw new HttpError(404, tx('Not found'));
+  }
+
+  /** Who Cloudflare Access says is visiting. Off until the first admin exists, as for the provider below. */
+  private async accessEmail(req: IncomingMessage): Promise<string | null> { return this.disabled || this.needsFirstAdmin ? null : await this.access?.email(req) ?? null; }
+
+  /** Only people an admin has added get in, matched by email. */
+  private async accessSignIn(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (this.needsFirstAdmin || !this.access?.enabled()) throw new HttpError(409, tx('That way of signing in is off.'));
+    const email = await this.accessEmail(req);
+    if (!email) throw new HttpError(401, tx('Cloudflare didn’t say who you are. Reload the page, or sign in with your password.'));
+    const user = this.store.listUsers().find(u => u.email?.toLowerCase() === email);
+    if (!user) {
+      this.access.problem(tx('Cloudflare let in someone no Trip account has the email of.'));
+      throw new HttpError(403, tx('Nobody in Trip has that email address. Ask an admin to add you.'));
+    }
+    this.startSession(req, res, user);
+    this.access.lastOkAt = new Date().toISOString();
+    this.onAuthenticated?.(user, this.clientAddress(req), 'sign_in');
+    send(res, 200, { user });
+  }
+
+  /** For Admin: ready or what is missing, and who Cloudflare says this very visit is. */
+  private async accessStatus(req: IncomingMessage) {
+    const setup = this.access?.setup(), visitor = await this.accessEmail(req), last = this.access?.lastError;
+    return { enabled: !!this.access?.enabled(), problem: setup?.problem ?? null, visitor, lastOkAt: this.access?.lastOkAt ?? null, lastError: last ? { ...last, message: tlog(last.message) } : null };
   }
 
   /** The provider's name for the button. Off until the first admin exists, who always has a password to get back in with. */
