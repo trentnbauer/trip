@@ -32,6 +32,12 @@ export function accessPolicy(allow: string) {
   };
 }
 
+/** Who Cloudflare Access lets through: ACCESS_ALLOW=users means everyone with a Trip account and an email;
+ * anything else means public (bypass). */
+export function accessList(mode: string | undefined, emails: (string | undefined)[]): string {
+  return mode === 'users' ? [...new Set(emails.filter(Boolean).map(e => e!.toLowerCase()))].join('\n') : '';
+}
+
 export function cf(token: string, doFetch: typeof fetch = fetch) {
   return async (method: string, path: string, body?: unknown) => {
     let response: Response, data: any;
@@ -192,7 +198,7 @@ export function runner(
 
 export interface TunnelSettings {
   TUNNEL_ENABLED?: string; TUNNEL_TOKEN?: string; TUNNEL_NAME?: string; APP_HOSTNAME_PREVIOUS?: string;
-  CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string; APP_HOSTNAME?: string; ACCESS_EMAILS?: string;
+  CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string; APP_HOSTNAME?: string; ACCESS_EMAILS?: string; ACCESS_ALLOW?: string;
 }
 export class TunnelManager {
   private read: () => TunnelSettings;
@@ -214,6 +220,8 @@ export class TunnelManager {
         const apiToken = c.CLOUDFLARE_API_TOKEN?.trim() || '', accountId = c.CLOUDFLARE_ACCOUNT_ID?.trim() || '';
         if (apiToken || accountId) {
           if (!apiToken || !accountId || !c.APP_HOSTNAME?.trim()) throw new Error('API mode needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and APP_HOSTNAME.');
+          // Users mode with nobody listed would leave the app public, the opposite of what the admin chose.
+          if (c.ACCESS_ALLOW === 'users' && !c.ACCESS_EMAILS?.trim()) throw new Error('No Trip account has an email yet, so Cloudflare Access would have nobody to let in.');
           const applied = await applyTunnel({
             accountId, appUrl: c.APP_HOSTNAME, prevUrl: c.APP_HOSTNAME_PREVIOUS || '', allow: c.ACCESS_EMAILS || '',
             service: `http://127.0.0.1:${process.env.PORT || 3000}`, name: c.TUNNEL_NAME,
@@ -248,7 +256,7 @@ export class TunnelManager {
     const apiMode = !!(c.CLOUDFLARE_API_TOKEN || c.CLOUDFLARE_ACCOUNT_ID);
     return {
       enabled: this.enabled(), mode: apiMode ? 'api' : c.TUNNEL_TOKEN ? 'token' : 'off',
-      accountId: c.CLOUDFLARE_ACCOUNT_ID || '', hostname: c.APP_HOSTNAME || '', allow: c.ACCESS_EMAILS || '',
+      accountId: c.CLOUDFLARE_ACCOUNT_ID || '', hostname: c.APP_HOSTNAME || '', allow: c.ACCESS_EMAILS || '', allowMode: c.ACCESS_ALLOW === 'users' ? 'users' : 'public',
       name: c.TUNNEL_NAME || TUNNEL_NAME, hasApiToken: !!c.CLOUDFLARE_API_TOKEN, hasRunToken: !!c.TUNNEL_TOKEN,
       appliedAt: this.appliedAt, applyLog: [...this.lastConfigLog], setupError: this.error,
       status: r.status, since: r.since, runError: r.error, logs: r.logs,

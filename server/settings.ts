@@ -23,7 +23,7 @@ export const SETTINGS = [
   { key: 'CLOUDFLARE_API_TOKEN', section: 'tunnel', url: false, secret: true },
   { key: 'APP_HOSTNAME', section: 'tunnel', url: false, secret: false },
   { key: 'APP_HOSTNAME_PREVIOUS', section: 'tunnel', url: false, secret: false },
-  { key: 'ACCESS_EMAILS', section: 'tunnel', url: false, secret: false },
+  { key: 'ACCESS_ALLOW', section: 'tunnel', url: false, secret: false },
   { key: 'TUNNEL_TOKEN', section: 'tunnel', url: false, secret: true },
   { key: 'GARAGE_BASE_URL', section: 'garage', url: true, secret: false },
   { key: 'GARAGE_API_KEY', section: 'garage', url: false, secret: true },
@@ -161,8 +161,9 @@ export class SettingsService {
         if (servers.length > MAX_SERVERS) throw new RangeError(tx('{key} takes up to {max} servers.', { key, max: MAX_SERVERS }));
         value = servers.join(',');
       }
-      const max = key === 'TUNNEL_TOKEN' || key === 'CLOUDFLARE_API_TOKEN' ? 4096 : key === 'ACCESS_EMAILS' ? 2048 : 500;
+      const max = key === 'TUNNEL_TOKEN' || key === 'CLOUDFLARE_API_TOKEN' ? 4096 : 500;
       if (value.length > max) throw new RangeError(tx('{key} is too long.', { key }));
+      if (value && key === 'ACCESS_ALLOW' && value !== 'users' && value !== 'public') throw new RangeError(tx('ACCESS_ALLOW must be users or public.'));
       if (value && key === 'APP_HOSTNAME') {
         const labels = value.toLowerCase().split('.');
         const validLabel = (label: string) => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);

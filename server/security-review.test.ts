@@ -34,9 +34,9 @@ async function setup() {
   };
   const cookieOf = (res: Response) => res.headers.get('set-cookie')?.split(';')[0] ?? '';
   const json = (body: unknown) => JSON.stringify(body);
-  const admin = cookieOf(await call('/api/auth/setup', { method: 'POST', body: json({ name: 'Ada', newPassword: pw('a') }) }));
-  const made = await fetch(base + '/api/admin/users', { method: 'POST', headers: { 'content-type': 'application/json', cookie: admin }, body: json({ name: 'Bob', role: 'member' }) }).then(r => r.json());
-  const member = cookieOf(await call('/api/auth/claim', { method: 'POST', body: json({ name: 'Bob', setupCode: made.setupCode, newPassword: pw('b') }) }));
+  const admin = cookieOf(await call('/api/auth/setup', { method: 'POST', body: json({ name: 'ada@example.com', newPassword: pw('a') }) }));
+  const made = await fetch(base + '/api/admin/users', { method: 'POST', headers: { 'content-type': 'application/json', cookie: admin }, body: json({ name: 'bob@example.com', role: 'member' }) }).then(r => r.json());
+  const member = cookieOf(await call('/api/auth/claim', { method: 'POST', body: json({ name: 'bob@example.com', setupCode: made.setupCode, newPassword: pw('b') }) }));
   return { call, admin, member, done: () => { server.close(); store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 

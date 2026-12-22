@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { crowdsec, shareConfig } from './crowdsec.ts';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
-import { TunnelManager } from './tunnel.ts';
+import { TunnelManager, accessList } from './tunnel.ts';
 import { GarageClient } from './garage.ts';
 import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
@@ -47,7 +47,7 @@ const backupAdmin = createBackupAdminService({ databasePath, backupDirectory: ba
 void runBackupScheduler(backupConfig, backupPath => activityLog.record({ type: 'scheduled_backup_created', actorName: 'System',
   summary: 'Scheduled backup created', metadata: { name: basename(backupPath), source: 'scheduled' } }));
 const settings = new SettingsService(tripStore, process.env, createSecretBox());
-const tunnel = new TunnelManager(() => settings.effective(), host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
+const tunnel = new TunnelManager(() => { const e = settings.effective(); return { ...e, ACCESS_EMAILS: accessList(e.ACCESS_ALLOW, e.ACCESS_ALLOW === 'users' ? tripStore.listUsers().map(u => u.email) : []) }; }, host => settings.save({ APP_HOSTNAME_PREVIOUS: host }));
 const garage = new GarageClient(() => ({ baseUrl: settings.effective().GARAGE_BASE_URL, apiKey: settings.effective().GARAGE_API_KEY }));
 const garageAdmin = {
   status: () => {
@@ -133,7 +133,12 @@ async function turnstileRequired(): Promise<boolean> {
   failoverCheckedAt = Date.now();
   return failoverRequired;
 }
-const auth = new Auth({ store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
+// With ACCESS_ALLOW=users, Cloudflare Access lets in everyone with a Trip account, so an email change re-applies it.
+const accessFollowsPeople = () => {
+  if (!tunnel.enabled() || settings.effective().ACCESS_ALLOW !== 'users') return;
+  void tunnel.sync(); // a Cloudflare failure shows on the tunnel page, as for any change there
+};
+const auth = new Auth({ onEmailChange: accessFollowsPeople, store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
   clientAddress: security.ipOf, onFailure: security.failure,
   onAuthenticated: (user, ip, event) => {
     try { activityLog.record({ type: event, actorId: user.id, actorName: user.name, ip,
