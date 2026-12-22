@@ -9,6 +9,10 @@ export interface BackupSchedulerConfig {
   intervalHours: number;
   retentionDays: number;
   runOnStart: boolean;
+  /** Asked before each scheduled backup, so the switch in Admin applies at once. */
+  enabled?: () => boolean;
+  /** When the next scheduled backup is due, kept up to date by the scheduler. */
+  nextRunAt?: number;
 }
 
 function positiveInteger(value: string | undefined, fallback: number, name: string, maximum: number): number {
@@ -97,6 +101,7 @@ export async function delay(milliseconds: number): Promise<void> {
 /** Runs an initial backup (by default), then repeats at the configured interval. */
 export async function runBackupScheduler(config = parseBackupSchedulerConfig(), onBackup?: (backupPath: string) => void): Promise<never> {
   const run = () => {
+    if (config.enabled && !config.enabled()) return;
     try {
       const result = runBackupCycle(config);
       console.log('Backup created: ' + result.backupPath);
@@ -108,7 +113,9 @@ export async function runBackupScheduler(config = parseBackupSchedulerConfig(), 
   };
   if (config.runOnStart) run();
   while (true) {
-    await delay(config.intervalHours * 60 * 60 * 1000);
+    const wait = config.intervalHours * 60 * 60 * 1000;
+    config.nextRunAt = Date.now() + wait;
+    await delay(wait);
     run();
   }
 }

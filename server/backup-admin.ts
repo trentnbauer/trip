@@ -9,6 +9,8 @@ const BACKUP_FILE = /^trip-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite$/;
 export interface BackupAdminStatus {
   backups: Array<{ name: string; sizeBytes: number; createdAt: string }>;
   latestBackup: { name: string; sizeBytes: number; createdAt: string } | null;
+  /** Whether scheduled backups are switched on. */
+  enabled: boolean;
   nextRunAt: string | null;
   intervalHours: number;
   retentionDays: number;
@@ -22,6 +24,8 @@ export interface BackupAdminConfig {
   backupDirectory: string;
   intervalHours: number;
   retentionDays: number;
+  enabled?: () => boolean;
+  nextRunAt?: number;
 }
 
 export function createBackupAdminService(config: BackupAdminConfig): BackupAdminService {
@@ -40,9 +44,10 @@ export function createBackupAdminService(config: BackupAdminConfig): BackupAdmin
     }
     backups.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const latestBackup = backups[0] ?? null;
+    const enabled = config.enabled?.() ?? true;
     return {
-      backups, latestBackup,
-      nextRunAt: latestBackup ? new Date(Date.parse(latestBackup.createdAt) + config.intervalHours * 60 * 60 * 1000).toISOString() : null,
+      backups, latestBackup, enabled,
+      nextRunAt: enabled && config.nextRunAt ? new Date(config.nextRunAt).toISOString() : null,
       intervalHours: config.intervalHours, retentionDays: config.retentionDays,
     };
   };

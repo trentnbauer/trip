@@ -25,12 +25,8 @@
       '</h3></div><p class="form-error">' + escapeHtml(message) + '</p><button type="button" class="pill-button" id="' +
       escapeHtml(retryId) + '">' + escapeHtml(tl('Try again')) + '</button></section>';
   };
-  const dotStatus = { backups: false, activity: false };
-  const setDot = (section, on) => {
-    dotStatus[section] = on;
-    const dot = nav.querySelector('[data-extra-section="' + section + '"] i');
-    if (dot) { dot.className = on ? 'dot-on' : 'dot-off'; dot.setAttribute('aria-label', tl(on ? 'On' : 'Off')); }
-  };
+  // Read from the settings, so the dots are right before a section is opened. The activity log has no off switch.
+  const sectionOn = id => id !== 'backups' || !adminState.data?.settings.some(v => v.key === 'BACKUP_DISABLE' && v.value?.toLowerCase() === 'true');
   const updateTabs = () => {
     nav.querySelectorAll('button[role="tab"]').forEach(button => {
       const selected = button.dataset.extraSection === activeSection ||
@@ -47,7 +43,7 @@
       button.setAttribute('role', 'tab');
       button.setAttribute('aria-selected', 'false');
       button.dataset.extraSection = section.id;
-      button.innerHTML = escapeHtml(tl(section.label)) + '<i class="' + (dotStatus[section.id] ? 'dot-on' : 'dot-off') + '" aria-hidden="true"></i>';
+      button.innerHTML = escapeHtml(tl(section.label)) + '<i class="' + (sectionOn(section.id) ? 'dot-on' : 'dot-off') + '" aria-label="' + escapeHtml(sectionOn(section.id) ? tl('On') : tl('Off')) + '"></i>';
       button.addEventListener('click', () => {
         activeSection = section.id;
         updateTabs();
@@ -78,7 +74,6 @@
       const s = Object.fromEntries(saved.settings.map(v => [v.key, v]));
       if (sequence !== renderSequence || activeSection !== 'backups') return;
       const latest = status.latestBackup;
-      setDot('backups', !!latest);
       const backups = Array.isArray(status.backups) ? status.backups : [];
       body.innerHTML =
         '<section class="set-card">' +
@@ -90,8 +85,8 @@
               escapeHtml(latest?.name || tl('No backup yet')) + '</strong><span class="hint">' +
               escapeHtml(latest ? dateLabel(latest.createdAt) + ' · ' + byteLabel(latest.sizeBytes) : tl('The first backup has not run yet.')) + '</span></div>' +
             '<div class="admin-extra-stat"><span class="label">' + escapeHtml(tl('Next scheduled backup')) + '</span><strong>' +
-              escapeHtml(status.nextRunAt ? dateLabel(status.nextRunAt) : tl('Not scheduled yet')) + '</strong><span class="hint">' +
-              escapeHtml(tl('Every {hours} hours', { hours: status.intervalHours })) + '</span></div>' +
+              escapeHtml(!status.enabled ? tl('Off') : status.nextRunAt ? dateLabel(status.nextRunAt) : tl('Not scheduled yet')) + '</strong><span class="hint">' +
+              escapeHtml(status.enabled ? tl('Every {hours} hours', { hours: status.intervalHours }) : tl('Only when you make one here.')) + '</span></div>' +
             '<div class="admin-extra-stat"><span class="label">' + escapeHtml(tl('Retention')) + '</span><strong>' +
               escapeHtml(tl('{days} days', { days: status.retentionDays })) + '</strong><span class="hint">' +
               escapeHtml(tl('Older backups are removed automatically.')) + '</span></div>' +
@@ -100,13 +95,14 @@
             '</button><button type="button" class="pill-button" id="backup-refresh">' + escapeHtml(tl('Refresh')) + '</button></div>' +
           '<p class="form-error" id="backup-error" role="alert"></p>' +
         '</section>' +
-        '<section class="set-card"><h3>' + escapeHtml(tl('Schedule')) + '</h3><p class="hint">' + escapeHtml(tl('Changes apply when Trip restarts.')) + '</p>' +
+        '<section class="set-card"><div class="card-top"><h3>' + escapeHtml(tl('Scheduled backups')) + '</h3><button type="button" class="switch" role="switch" id="backup-switch" aria-checked="' + status.enabled +
+          '" aria-label="' + escapeHtml(tl('Scheduled backups')) + '"' + (s.BACKUP_DISABLE?.locked ? ' disabled' : '') + '></button></div><p class="hint">' + escapeHtml(tl('The switch works at once. Changes to the schedule below apply when Trip restarts.')) + '</p>' +
           [['BACKUP_INTERVAL_HOURS', tl('Hours between backups'), '24'], ['BACKUP_RETENTION_DAYS', tl('Days to keep backups'), '30']].map(([key, label, ph]) =>
             '<label class="admin-field"><span class="label">' + escapeHtml(label) + '</span><input class="set-field mono" inputmode="numeric" data-backup-setting="' + key + '" value="' +
             escapeHtml(s[key]?.value || '') + '" placeholder="' + ph + '"' + (s[key]?.locked ? ' disabled' : '') + '></label>').join('') +
           '<div class="set-row"><div>' + escapeHtml(tl('Back up when Trip starts')) + '</div><button type="button" class="switch" role="switch" id="backup-on-start" aria-checked="' +
             (s.BACKUP_RUN_ON_START?.value !== 'false') + '" aria-label="' + escapeHtml(tl('Back up when Trip starts')) + '"' + (s.BACKUP_RUN_ON_START?.locked ? ' disabled' : '') + '></button></div>' +
-          (['BACKUP_INTERVAL_HOURS', 'BACKUP_RETENTION_DAYS', 'BACKUP_RUN_ON_START'].some(k => s[k]?.locked) ? '<p class="lock-note">🔒 ' + escapeHtml(tl('Some of these are set in the environment, which wins on restart.')) + '</p>' : '') +
+          (['BACKUP_DISABLE', 'BACKUP_INTERVAL_HOURS', 'BACKUP_RETENTION_DAYS', 'BACKUP_RUN_ON_START'].some(k => s[k]?.locked) ? '<p class="lock-note">🔒 ' + escapeHtml(tl('Some of these are set in the environment, which wins on restart.')) + '</p>' : '') +
           '<p class="form-error" id="backup-setting-error" role="alert"></p>' +
         '</section>' +
         '<section class="set-card"><div class="card-top"><h3>' + escapeHtml(tl('Recent backups')) + '</h3><span class="hint">' +
@@ -122,12 +118,17 @@
         const error = body.querySelector('#backup-setting-error');
         error.textContent = '';
         try {
-          await api('/api/admin/settings', json('PATCH', { values: { [key]: value } }));
+          adminState.data = await api('/api/admin/settings', json('PATCH', { values: { [key]: value } }));
           if (typeof toast === 'function') toast(tl('Saved'));
           return true;
         } catch (err) { error.textContent = err.message; return false; }
       };
       body.querySelectorAll('[data-backup-setting]').forEach(field => field.addEventListener('change', () => save(field.dataset.backupSetting, field.value.trim() || null)));
+      body.querySelector('#backup-switch')?.addEventListener('click', async () => {
+        if (status.enabled && !await askConfirm('Turn scheduled backups off?', tl('Trip stops making backups by itself, so changes made from now on are lost if its database is damaged. Backups you already have are kept, and you can still make one here.'), 'Turn off')) return;
+        // Drawing the sections again corrects the dot, and this section with it.
+        if (await save('BACKUP_DISABLE', status.enabled ? 'true' : null)) renderAdmin();
+      });
       body.querySelector('#backup-on-start')?.addEventListener('click', async event => {
         const button = event.currentTarget, on = button.getAttribute('aria-checked') !== 'true';
         if (await save('BACKUP_RUN_ON_START', String(on))) button.setAttribute('aria-checked', String(on));
@@ -162,7 +163,6 @@
       const result = await api('/api/admin/activity?limit=100');
       if (sequence !== renderSequence || activeSection !== 'activity') return;
       const events = Array.isArray(result.events) ? result.events : [];
-      setDot('activity', events.length > 0);
       const labels = {
         sign_in: tl('Sign-in'), account_created: tl('Account created'), account_claimed: tl('Account claimed'),
         settings_changed: tl('Settings changed'), garage_updated: tl('Sent to Garage'), ban_added: tl('IP ban added'), ban_removed: tl('IP ban removed'),

@@ -101,6 +101,7 @@ try {
   const releases = await keep('/api/releases');
   releases.current = version.replace(/^v/, '');
   releases.releases = [];
+  delete releases.features; // the demo shows every button and says what it can't do (DESIGN.md: Demo)
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'demo'), { recursive: true });

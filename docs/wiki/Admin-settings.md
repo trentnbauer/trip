@@ -25,7 +25,7 @@ Every feature has a switch at the top of its card. It works at once, and turning
 - A greyed-out switch with a lock note is set by an environment variable (see [Environment variables](Environment-variables)).
 - The CrowdSec or Fail2Ban switch works once one of their compose files is in use.
 - Turning the tunnel off asks first, because you may be using it to reach Trip.
-- Scheduled backups can't be switched off, only the one made when Trip starts.
+- Turning scheduled backups off asks first, because nothing is backed up by itself after that.
 
 ## Filling in Maps & places
 
@@ -68,7 +68,9 @@ Optional. Enter **Garage address** (such as `https://garage.example.com`). Then,
 
 ## Filling in Backups
 
-The **Schedule** card sets **Hours between backups** (default 24), **Days to keep backups** (default 30) and **Back up when Trip starts**. A new schedule applies from the next start of Trip. See [Database backup](Database-Backup).
+The switch on the **Scheduled backups** card turns them on or off at once. With them off, Trip makes a backup only when you press **Create backup now**, and backups you already have are kept.
+
+The same card sets **Hours between backups** (default 24), **Days to keep backups** (default 30) and **Back up when Trip starts**. A new schedule applies from the next start of Trip. See [Database backup](Database-Backup).
 
 ## The environment wins
 
