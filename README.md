@@ -75,4 +75,4 @@ Most trip planners stop when you leave the driveway, and most travel journals st
 - A native phone app: Trip is a web app with a phone layout.
 - Languages: translation-ready, but only English so far.
 - Single sign-on: people need adding in Trip first, and links from Trip to Garage still take one press of Garage's sign-in button.
-- Garage: fill-ups and odometer readings go back only when you send them, after the trip is done.
+- Garage: fill-ups and odometer readings go back only when you agree to it, at the start and end of the trip.

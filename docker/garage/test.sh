@@ -57,6 +57,12 @@ echo "$list" | grep -q '"dueReminders":\[\]' || fail "the reminder is listed twi
 curl -fs -X PATCH "$garage/api/v1/cars/cicar/tasks/cijob" -H "authorization: Bearer $key" -H "$json" -d '{"column":"done"}' >/dev/null || fail "could not close the job"
 curl -fs "$trip/api/trips/$trip_id/garage-checklist" | grep -q '"closedTasks":\[{"id":"cijob"' || fail "a job closed in Garage was not ticked"
 
+# Starting the trip: its odometer reading goes to Garage.
+curl -fs "$trip/api/trips/$trip_id/start" -H "$json" -d '{"startOdometer":10510,"odometerUnit":"km"}' >/dev/null || fail "could not start the trip"
+sent="$(curl -s "$trip/api/trips/$trip_id/garage-return" -H "$json" -d '{"carId":"cicar","fillUpIds":[],"odometer":10510}')"
+[ "$sent" = '{"sentFillUps":0,"odometerSent":true}' ] || fail "Garage did not take the start reading: $sent"
+curl -fs "$garage/api/v1/cars/cicar" -H "authorization: Bearer $key" | grep -q '"odometer":10510' || fail "Garage's odometer did not move at the start"
+
 # After the trip: a fill-up and the odometer reading go to Garage, once.
 cost="$(curl -fs "$trip/api/trips/$trip_id/costs" -H "$json" -d '{"category":"fuel","amount":50,"fillUp":{"date":"2026-11-10","odometer":10700,"volume":20.5,"units":"km:L","full":true}}' | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')"
 [ -n "$cost" ] || fail "could not log a fill-up on the trip"

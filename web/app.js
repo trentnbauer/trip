@@ -95,13 +95,24 @@ function renderReady(){
 const lifecycleUrl=action=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/'+action;
 // The odometer is read when it's in front of you: the start reading when the trip starts, the end reading when it's done.
 function startTrip(){
+  const car=state.car?.linked?state.car:null;
   openEditor('Start trip',[
     {name:'startOdometer',label:'Odometer now (optional)',type:'number',step:'any'},
-    {name:'odometerUnit',label:'Odometer unit',type:'select',value:'km',options:[{value:'km',label:'Kilometres'},{value:'mi',label:'Miles'}]}],
+    {name:'odometerUnit',label:'Odometer unit',type:'select',value:car?.distanceUnit||'km',options:[{value:'km',label:'Kilometres'},{value:'mi',label:'Miles'}]}],
   async v=>{
     const body=v.startOdometer===''?{}:{startOdometer:Number(v.startOdometer),odometerUnit:v.odometerUnit};
-    await api(lifecycleUrl('start'),json('POST',body));await loadTrips();toast('Trip started. Have a good drive.');
+    await api(lifecycleUrl('start'),json('POST',body));
+    let said='Trip started. Have a good drive.'; // i18n: labels
+    if(car&&v.toGarage&&Number(v.startOdometer)>0){
+      const km=Number(v.startOdometer)*(v.odometerUnit==='mi'?1.609344:1),odometer=Math.round(v.odometerUnit===car.distanceUnit?v.startOdometer:car.distanceUnit==='mi'?km/1.609344:km);
+      // The trip has started either way: a reading Garage doesn't take can still go when the trip is done.
+      try{const {odometerSent}=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/garage-return',json('POST',{carId:car.carId,fillUpIds:[],odometer}));
+        said=odometerSent?tl('Trip started. {car} in Garage now shows {distance}.',{car:car.carLabel,distance:odometer.toLocaleString()+' '+car.distanceUnit}):tl('Trip started. Garage already has this reading or a higher one.');}
+      catch(err){said=tl('Trip started, but Garage wasn\'t updated: {reason}',{reason:err.message});}
+    }
+    await loadTrips();toast(said);
   },'<p class="field full muted">'+esc(tl('Add the odometer reading if you want the distance you actually drove. You\'ll be asked for the end reading when you finish.'))+'</p>');
+  if(car)$('editor-fields').insertAdjacentHTML('beforeend','<label class="field full fill-row"><input type="checkbox" name="toGarage" checked> <span>'+esc(tl('Also update {car} in Garage with this reading',{car:car.carLabel}))+'</span></label>');
 }
 function openCompleteTrip(){
   const life=state.lifecycle,hasStart=life?.startOdometer!==undefined;
