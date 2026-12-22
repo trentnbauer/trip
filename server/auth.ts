@@ -92,7 +92,9 @@ export class Auth {
   }
 
   private secure(req: IncomingMessage): boolean {
-    return 'encrypted' in req.socket || (this.trustProxy && req.headers['x-forwarded-proto'] === 'https');
+    // Trip's own Cloudflare tunnel arrives from this machine and names the visitor.
+    const tunnel = /^(::1|(::ffff:)?127\.0\.0\.1)$/.test(req.socket.remoteAddress ?? '') && !!req.headers['cf-connecting-ip'];
+    return 'encrypted' in req.socket || ((this.trustProxy || tunnel) && req.headers['x-forwarded-proto'] === 'https');
   }
 
   private startSession(req: IncomingMessage, res: ServerResponse, user: AppUser): void {
@@ -253,7 +255,7 @@ export class Auth {
     if (path === '/api/auth/password') {
       const me = this.userFor(req);
       if (!me) throw new HttpError(401, tx('Sign in first.'));
-      const found = this.store.getUserSecrets(me.name);
+      const found = this.store.getUserSecrets(me.email ?? me.name);
       if (!found || !verifySecret(field(body, 'currentPassword', 200), found.passwordHash)) { this.fail(keys); throw new HttpError(401, tx('Your current password doesn’t match.')); }
       this.store.updateUser(me.id, { passwordHash: hashSecret(password(body)) });
       const token = this.token(req);
@@ -309,8 +311,9 @@ export class Auth {
       if (user.id === me.id) throw new HttpError(400, tx('Change your own password in Settings.'));
       const { code: fresh, ...hashes } = setup();
       code = fresh;
-      this.store.updateUser(user.id, hashes);
+      this.store.updateUser(user.id, { ...hashes, passwordHash: null });
       this.store.deleteUserSessions(user.id);
+      for (const key of this.store.listApiKeys(user.id)) this.store.deleteApiKey(user.id, key.id);
     } else if (body.newSetupCode !== undefined) throw new HttpError(400, tx('Validation failed'));
     this.saveProfile(user, details);
     const updated = this.store.updateUser(user.id, body.role ? { role: body.role as UserRole } : {});

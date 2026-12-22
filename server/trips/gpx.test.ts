@@ -48,3 +48,11 @@ test('rejects non-chronological timestamps within a segment', () => {
   const input = '<gpx><trk><trkseg><trkpt lat="1" lon="2"><time>2026-12-21T10:00:00Z</time></trkpt><trkpt lat="1.1" lon="2.1"><time>2026-12-21T09:00:00Z</time></trkpt></trkseg></trk></gpx>';
   assert.throws(() => parseGpxTrack(input), /chronological/);
 });
+
+test('a file full of unclosed tags is refused quickly', () => {
+  const files = ['<gpx><trkseg>' + '<trkpt lat="1" lon="1">'.repeat(50_000) + '</trkseg></gpx>', '<gpx>' + '<trkseg>'.repeat(100_000),
+    '<gpx><trkseg><trkpt lat="1" lon="1"><time>' + ' '.repeat(20_000) + 'x</trkpt></trkseg></gpx>'];
+  const started = performance.now();
+  for (const file of files) assert.throws(() => parseGpxTrack(file), /at least two points/);
+  assert.ok(performance.now() - started < 2000);
+});

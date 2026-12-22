@@ -556,3 +556,7 @@ test('the left panel plans and drives the trip, and the right toolbar keeps the 
   assert.match(source, /startRec\(\);renderRec\(\);/);
   assert.doesNotMatch(source, /drive-record'\)\.addEventListener/);
 });
+
+test('Leaflet tooltips, which are HTML, only get escaped names', () => {
+  for (const [call] of source.matchAll(/\.bindTooltip\(.{0,12}/g)) assert.match(call, /bindTooltip\(esc\(/);
+});

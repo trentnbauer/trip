@@ -87,8 +87,9 @@ export function openActivityLogStore(databasePath: string): ActivityLogStore {
   return {
     record(event) {
       if (!EVENT_TYPES.has(event.type)) throw new TypeError('Activity event type is invalid.');
-      const summary = event.summary.trim();
-      if (!summary || summary.length > 240) throw new RangeError('Activity summary must be between 1 and 240 characters.');
+      const text = event.summary.trim();
+      if (!text) throw new RangeError('Activity summary must be between 1 and 240 characters.');
+      const summary = text.length > 240 ? text.slice(0, 239) + '…' : text; // a long summary is cut, never a reason to lose the event
       const metadata = event.metadata === undefined ? null : JSON.stringify(event.metadata);
       if (metadata && metadata.length > 8192) throw new RangeError('Activity metadata is too large.');
       const createdAt = event.createdAt ?? new Date().toISOString();

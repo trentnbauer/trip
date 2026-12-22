@@ -66,3 +66,18 @@ test('validates manual CrowdSec bans and supports removal by decision ID', async
     { type: 'ban_removed', decisionId: '12' },
   ]);
 });
+
+test('an admin cannot block their own address, however it is written', async t => {
+  const added: string[] = [];
+  const service = { add: async (ip: string) => { added.push(ip); } } as unknown as SecurityAdminService;
+  const server = createServer((req, res) => { void handleSecurityAdminApi(req, res, service, undefined, String(req.headers['x-own'])); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const ban = async (ip: string, own: string) => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/admin/security/decisions`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-own': own }, body: JSON.stringify({ ip, duration: '4h' }) })).status;
+  assert.equal(await ban('203.0.113.7', '203.0.113.7'), 400);
+  assert.equal(await ban('::ffff:203.0.113.7', '203.0.113.7'), 400);
+  assert.equal(await ban('2001:DB8:0:0::1', '2001:db8::1'), 400);
+  assert.equal(await ban('203.0.113.8', '203.0.113.7'), 201);
+  assert.deepEqual(added, ['203.0.113.8']);
+});
