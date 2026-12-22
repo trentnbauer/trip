@@ -68,9 +68,11 @@ export async function verifySuggestionRoutes(
     toPlaceId?: string,
   ): Promise<RouteSegmentEstimate | undefined> => {
     if (sameLocation(from, to)) return undefined;
-    const response = await provider.route(from, to, {
-      avoidTolls: true,
-      roadSurface: trip.preferences.roadSurface,
+    const options = { avoidTolls: true, roadSurface: trip.preferences.roadSurface };
+    // A preference, unlike "sealed only", isn't worth failing the whole draft over: plain routing, as route legs do.
+    const response = await provider.route(from, to, options).catch(error => {
+      if (!(error instanceof UnsupportedProviderCapabilityError) || options.roadSurface === 'sealed_only') throw error;
+      return provider.route(from, to, { ...options, roadSurface: 'any' });
     });
     if (!isProviderResponse(response)) throw new Error('Routing provider returned an invalid response envelope.');
     const route = response.data;

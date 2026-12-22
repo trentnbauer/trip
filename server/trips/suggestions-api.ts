@@ -125,6 +125,34 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
+const MAX_PROMPT = 500;
+type Point = { latitude: number; longitude: number };
+const isPoint = (value: unknown): value is Point => isRecord(value) && Object.keys(value).every(key => key === 'latitude' || key === 'longitude')
+  && typeof value.latitude === 'number' && Math.abs(value.latitude) <= 90 && typeof value.longitude === 'number' && Math.abs(value.longitude) <= 180;
+/** The traveller's own words and up to 3 extra places to look for stops around (such as a day trip's destination),
+ * from an optional JSON body {"prompt": "…", "near": [{latitude, longitude}]}. The prompt is required for a trip brief. */
+async function readPrompt(req: IncomingMessage, required: boolean): Promise<{ prompt: string; near: Point[] }> {
+  if (!required && !req.headers['content-type']) return { prompt: '', near: [] };
+  const body = await readApplyBody(req);
+  if (Object.keys(body).some(key => key !== 'prompt' && (required || key !== 'near')) || (body.prompt !== undefined && typeof body.prompt !== 'string')
+    || (body.near !== undefined && !(Array.isArray(body.near) && body.near.length <= 3 && body.near.every(isPoint)))) throw new RequestError(tl('Validation failed'));
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  if (prompt.length > MAX_PROMPT) throw new RequestError(tl('Keep the request under {max} characters.', { max: MAX_PROMPT }));
+  if (required && !prompt) throw new RequestError(tl('Describe the trip you want.'));
+  return { prompt, near: (body.near as Point[] | undefined) ?? [] };
+}
+async function handleTripBrief(req: IncomingMessage, res: ServerResponse, providers: ItinerarySuggestionProviders): Promise<void> {
+  if (req.method !== 'POST') { sendJson(res, 405, { error: tl('Method not allowed') }); return; }
+  if (!providers.itinerary?.brief) { sendJson(res, 503, { error: tl('AI itinerary providers are not configured on this server.') }); return; }
+  try {
+    const { prompt } = await readPrompt(req, true);
+    sendJson(res, 200, { brief: await providers.itinerary.brief(prompt) });
+  } catch (error) {
+    if (error instanceof RequestError) sendJson(res, error.status, { error: error.message });
+    else sendJson(res, 502, { error: tl('The AI service didn’t answer with a usable trip. Try saying where to go and for how many days.') });
+  }
+}
+
 async function readApplyBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const contentType = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
   if (contentType !== 'application/json') throw new RequestError(tl('Content-Type must be application/json'), 415);
@@ -274,6 +302,7 @@ export async function handleItinerarySuggestionApi(
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   const applyMatch = pathname.match(/^\/api\/trips\/([^/]+)\/apply-suggestion$/);
   const match = pathname.match(/^\/api\/trips\/([^/]+)\/suggest-itinerary$/);
+  if (pathname === '/api/ai/trip-brief') { await handleTripBrief(req, res, providers); return true; }
   if (!match && !applyMatch) return false;
   if (req.method !== 'POST') {
     res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
@@ -313,6 +342,7 @@ export async function handleItinerarySuggestionApi(
     const defaultVisitDurationMinutes = parseIntegerParameter(url, 'visitDurationMinutes', 45, 0, 1440);
     const photographyVisitDurationMinutes = parseIntegerParameter(url, 'photographyVisitDurationMinutes', 60, 0, 1440);
     const redoDay = url.searchParams.has('redoDay') ? parseIntegerParameter(url, 'redoDay', 1, 1, 366) : undefined;
+    const { prompt, near } = await readPrompt(req, false);
     const days = store.listDays(tripId);
     if (redoDay !== undefined && !days.some(day => day.dayNumber === redoDay)) throw new RequestError('Invalid redoDay query parameter.');
     const centers = new Map<string, { latitude: number; longitude: number }>();
@@ -326,6 +356,7 @@ export async function handleItinerarySuggestionApi(
       addCenter(day.endLocation);
     }
     addCenter(trip.endLocation);
+    for (const point of near) centers.set(point.latitude + ',' + point.longitude, point);
     const searchCenters = [...centers.values()].slice(0, 5);
     const candidates = new Map<string, AiStopCandidate>();
     const candidateSources: ProviderMetadata[] = [];
@@ -333,10 +364,10 @@ export async function handleItinerarySuggestionApi(
     const exclusions = trip.preferences.exclusions;
     const isMultiDay = days.length > 1 || Boolean(trip.startDate && trip.endDate && trip.startDate !== trip.endDate);
     const searchCategories: StopCategory[] = trip.preferences.interests.length
-      ? (isMultiDay ? ['accommodation', 'lunch'] : ['lunch'])
+      ? (isMultiDay ? ['accommodation', 'lunch', 'dinner'] : ['lunch', 'dinner'])
       : (isMultiDay
-        ? ['accommodation', 'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch']
-        : ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch']);
+        ? ['accommodation', 'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner']
+        : ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner']);
 
     for (const near of searchCenters) {
       const response = await providers.places.search({
@@ -422,6 +453,8 @@ export async function handleItinerarySuggestionApi(
       requiredPlaceIds,
       lockedStops,
       ...(redoDay !== undefined ? { flexibleDay: redoDay } : {}),
+      ...(!trip.startDate && days.length ? { dayCount: days.length } : {}),
+      ...(prompt ? { request: prompt } : {}),
     };
     const response = await providers.itinerary.suggest(input);
     if (!isProviderResponse(response)) throw new Error('AI provider returned an invalid response envelope.');
