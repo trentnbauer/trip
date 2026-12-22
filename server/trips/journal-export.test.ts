@@ -73,6 +73,7 @@ test('the page shows photos that fit no day, and a finished trip\'s real dates a
   await add({ takenAt: '2020-05-01T12:00:00' }); // not one of the trip's days
   await add({ takenAt: '2027-01-10T12:00:00' }); // day 1
   await add({ takenAt: '2020-05-01T12:00:00', latitude: -37.8, longitude: 144.9 }); // at home
+  await add({ takenAt: '2027-03-02T12:00:00' }); // the date day 1 is really driven
   const server = createServer(createHandler({ tripStore: trips, journalStore: journals, photoStore: photos, completionStore: completions })).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => { completions.close(); photos.close(); journals.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
@@ -80,16 +81,19 @@ test('the page shows photos that fit no day, and a finished trip\'s real dates a
   const count = (html: string) => html.split('data:image/webp').length - 1;
 
   const planned = await get();
-  assert.equal(count(planned), 4, 'no photo is left out');
-  assert.equal(count(planned.slice(planned.indexOf('Other photos'))), 3);
+  assert.equal(count(planned), 5, 'no photo is left out');
+  assert.equal(count(planned.slice(planned.indexOf('Other photos'))), 4);
   assert.match(planned, /2027-01-10 – 2027-01-11/);
-  assert.equal(count(await get('?home=hide')), 3, 'a copy without home leaves out the loose photo taken there');
+  assert.equal(count(await get('?home=hide')), 4, 'a copy without home leaves out the loose photo taken there');
 
   // Driven later than planned: 20:00 UTC on 1 March is already 2 March in Melbourne.
   completions.complete(trip.id, { tripId: trip.id, completedAt: '2027-03-03T03:00:00Z', actualStartedAt: '2027-03-01T20:00:00Z', actualEndedAt: '2027-03-03T03:00:00Z', distanceMetres: 200_000, distanceSource: 'odometer', stops: [] });
   const done = await get();
   assert.match(done, /2027-03-02 – 2027-03-03 · 200 km driven, from odometer readings/);
   assert.match(done, /Day 1<\/h2><p class="muted">2027-03-02</);
+  const day1 = done.slice(done.indexOf('Day 1<'), done.indexOf('Day 2<'));
+  assert.match(day1, /Photo taken 2027-03-02/, 'photos go by the dates really driven');
+  assert.doesNotMatch(day1, /Photo taken 2027-01-10/);
   assert.match(done, /Day 2<\/h2><p class="muted">2027-03-03</);
   assert.doesNotMatch(done, /muted">[^<]*2027-01-1/, 'the planned dates are gone');
 });

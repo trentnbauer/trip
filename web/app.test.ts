@@ -411,13 +411,19 @@ test('electric economy units become kWh per 100 km, the same way MPG becomes lit
 test('a photo belongs to the day it was added to, else the day it was taken on', async () => {
   const { runInNewContext } = await import('node:vm');
   const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));
-  const ctx: Record<string, unknown> = { state: { days: [{ id: 'd1', date: '2027-01-10' }, { id: 'd2', date: '2027-01-11' }] } };
-  runInNewContext(line('function photoDay(') + ';this.photoDay=photoDay;', ctx);
-  const photoDay = ctx.photoDay as Function;
+  const state = { days: [{ id: 'd1', date: '2027-01-10' }, { id: 'd2', date: '2027-01-11' }], stops: new Map(), lifecycle: null as unknown };
+  const ctx: Record<string, unknown> = { state };
+  runInNewContext(source.slice(source.indexOf('const localDay='), source.indexOf('const dateRange=')) + line('function dayDates(') + '\n' + line('function photoDay(') + ';this.dayOf=p=>photoDay(p,dayDates());', ctx);
+  const photoDay = ctx.dayOf as Function;
   assert.equal(photoDay({ dayId: 'd1', takenAt: '2027-01-11T09:00:00' }), 'd1');
   assert.equal(photoDay({ takenAt: '2027-01-11T09:00:00' }), 'd2');
   assert.equal(photoDay({ takenAt: '2027-02-01T09:00:00' }), undefined);
   assert.equal(photoDay({}), undefined);
+  // Driven in March instead: the real dates count, not the planned ones.
+  state.lifecycle = { outcome: { actualStartedAt: '2027-03-02T09:00:00', actualEndedAt: '2027-03-03T17:00:00' } };
+  assert.equal(photoDay({ takenAt: '2027-03-03T12:00:00' }), 'd2');
+  assert.equal(photoDay({ takenAt: '2027-01-11T09:00:00' }), undefined);
+  assert.equal(photoDay({ dayId: 'd1', takenAt: '2027-03-03T12:00:00' }), 'd1');
 });
 
 test('looking back maps the stops marked visited, or every stop when none were', async () => {
@@ -497,6 +503,37 @@ test('recording the drive thins straight roads, keeps corners, splits at a gap, 
   assert.match(html, /id="drive-record"/);
 });
 
+test('driving mode asks once per trip before it records, and the button changes the answer', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const saved = new Map<string, string>(), asked: string[] = [];
+  let answer = false, sent = 0;
+  const rec = { textContent: '', disabled: false, classList: { toggle() {}, contains: () => false } };
+  const ctx: Record<string, unknown> = {
+    drive: { rec: null }, state: { trip: { id: 't1' } }, window: {}, tl: (s: string) => s, $: () => rec, fmtDist: () => '', recMetres: () => 0, localToday: () => '2027-01-10',
+    localStorage: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v), removeItem: (k: string) => saved.delete(k) },
+    askConfirm: async (title: string) => { asked.push(title); return answer; }, api: async () => { sent++; return { id: 'k' }; }, recGpx: () => '', loadTracks: async () => {},
+  };
+  runInNewContext(source.slice(source.indexOf('const REC_PREFIX='), source.indexOf('// Navigation mode: the map is tilted')) + ';Object.assign(this,{setRecording,askRecord,recChoice,startRec,flushRec});', ctx);
+  const { setRecording, askRecord, recChoice, startRec, flushRec, drive, state } = ctx as { setRecording: Function; askRecord: Function; recChoice: Function; startRec: Function; flushRec: Function; drive: any; state: any };
+  startRec(recChoice() === 'yes');
+  assert.equal(drive.rec.on, false, 'nothing is recorded before the answer');
+  await askRecord();
+  assert.deepEqual([asked.length, recChoice(), drive.rec.on, rec.textContent], [1, 'no', false, 'Record this drive']);
+  setRecording(true);
+  assert.deepEqual([recChoice(), drive.rec.on], ['yes', true]);
+  const same = drive.rec; same.data.points.push({}, {});
+  setRecording(false); setRecording(true);
+  assert.equal(drive.rec, same, 'turning it off and on again goes on with the same track');
+  await flushRec(); await new Promise(r => setImmediate(r));
+  assert.equal(sent, 1);
+  state.trip = { id: 't2' }; drive.rec = null;
+  assert.equal(recChoice(), null, 'another trip asks again');
+  answer = true; await askRecord();
+  assert.deepEqual([recChoice(), drive.rec.on], ['yes', true]);
+  assert.match(source, /startRec\(recChoice\(\)==='yes'\)/);
+  assert.match(source, /if\(!recChoice\(\)&&!window\.tripDemo\)await askRecord\(\)/);
+});
+
 test('driving mode takes the screen lock back when the app is shown again', async () => {
   const { runInNewContext } = await import('node:vm');
   const from = source.indexOf("document.addEventListener('visibilitychange',async()=>"), line = source.slice(from, source.indexOf('}});', from) + 4);
@@ -552,9 +589,6 @@ test('the left panel plans and drives the trip, and the right toolbar keeps the 
   // Get ready shows only before the trip starts; Drive only once it is under way.
   assert.match(source, /\$\('get-ready'\)\.classList\.toggle\('hidden',!trip\|\|ro\|\|!planned\)/);
   assert.match(source, /life\?\.phase==='underway'\|\|!life\)\{\s*html=button\('lifecycle-drive'/);
-  // Driving mode records without a button.
-  assert.match(source, /startRec\(\);renderRec\(\);/);
-  assert.doesNotMatch(source, /drive-record'\)\.addEventListener/);
 });
 
 test('a dragged phone sheet rests at the nearest stop, and a flick carries it to the next one', () => {
@@ -669,7 +703,7 @@ test('a failed answer always says something, and only a missing service turns a 
 
 test('the journal shows every photo, and a finished trip on the days it was driven', async () => {
   const timeline = source.slice(source.indexOf('async function journalTimeline('), source.indexOf('// Trip costs:'));
-  assert.match(timeline, /const other=state\.photos\.filter\(p=>!state\.days\.some\(d=>d\.id===photoDay\(p\)\)\)/);
+  assert.match(timeline, /const other=state\.photos\.filter\(p=>!state\.days\.some\(d=>d\.id===photoDay\(p,dates\)\)\)/);
   assert.match(timeline, /tl\('Other photos'\)/);
   const { drivenDate } = await run(['drivenDate'], 'const localDay=', 'const dateRange=');
   const day = { date: '2027-01-10' }, life = { outcome: { actualStartedAt: '2027-03-02T12:00:00', actualEndedAt: '2027-03-04T12:00:00' } };

@@ -326,11 +326,12 @@ function renderSidebar(){
 const photoBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/photos';
 const photoUrl=(p,original=false)=>(p.tripId?'/api/trips/'+encodeURIComponent(p.tripId)+'/photos':photoBase())+'/'+encodeURIComponent(p.id)+(original||!p.thumbnailByteLength?'/original':'/thumbnail');
 const photoAlt=p=>p.takenAt?tl('Photo taken {date}',{date:new Date(p.takenAt).toLocaleString()}):tl('Trip photo');
-// The day a photo belongs to: the one it was added to, else the day whose date it was taken on.
-function photoDay(p){return p.dayId||state.days.find(d=>d.date&&p.takenAt?.slice(0,10)===d.date)?.id;}
+// The day a photo belongs to: the one it was added to, else the day driven on the date it was taken (the planned date until the trip is done).
+function dayDates(){return state.days.map((d,i)=>drivenDate(d,i,state.stops.get(d.id)||[],state.lifecycle));}
+function photoDay(p,dates){return p.dayId||(p.takenAt?state.days[dates.indexOf(p.takenAt.slice(0,10))]?.id:undefined);}
 async function loadPhotos(){if(!state.trip)return;const id=state.trip.id,list=await api(photoBase());if(state.trip?.id!==id)return;state.photos=Array.isArray(list)?list:[];renderSidebar();renderMap();}
 function dayPhotos(day){
-  const list=state.photos.filter(p=>photoDay(p)===day.id);
+  const dates=dayDates(),list=state.photos.filter(p=>photoDay(p,dates)===day.id);
   if(!list.length)return '';
   return '<button class="day-photos" data-open-photos title="'+esc(tl('Photos'))+'">'+list.slice(0,4).map(p=>'<img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy">').join('')+(list.length>4?'<span>+'+(list.length-4)+'</span>':'')+'</button>';
 }
@@ -553,9 +554,9 @@ function fuelGap(day){
 function renderPhotoPins(){
   if(!state.photoLayer)return;
   state.photoLayer.clearLayers();
-  const small=state.map.getZoom()<9,cell=small?48:64,groups=new Map();
+  const small=state.map.getZoom()<9,cell=small?48:64,groups=new Map(),dates=dayDates();
   for(const p of state.photos){
-    if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude)||(state.filter!=='all'&&photoDay(p)!==state.filter))continue;
+    if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude)||(state.filter!=='all'&&photoDay(p,dates)!==state.filter))continue;
     const pt=state.map.project([p.latitude,p.longitude]),key=Math.round(pt.x/cell)+':'+Math.round(pt.y/cell);
     (groups.get(key)||groups.set(key,[]).get(key)).push(p);
   }
@@ -633,7 +634,7 @@ function fields(items){return items.map(f=>'<div class="field '+(f.full?'full':'
 // One save at a time: pressing Save again while the first is on its way does nothing, and a slow save never touches a form opened since.
 function openEditor(title,items,onSave,extraHtml=''){const form=$('editor-form'),button=$('editor-submit');let saving=false;button.disabled=false;$('editor-title').textContent=tl(title);$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();const submit=form.onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;button.disabled=true;const values=Object.fromEntries(new FormData(form).entries());let problem='';try{await onSave(values);}catch(error){problem=error.message;}saving=false;if(form.onsubmit!==submit)return;button.disabled=false;if(problem)$('editor-error').textContent=problem;else $('editor').close();};}
 // accept is the confirm button's label; danger styles it red with the warning icon (DESIGN.md: Removing data).
-function askConfirm(title,message,accept='Remove',danger=true){return new Promise(resolve=>{const dialog=$('confirm-dialog'),button=$('confirm-accept');$('confirm-title').textContent=tl(title);$('confirm-message').textContent=message;button.className=danger?'danger-button':'primary-button';button.innerHTML=(danger?'<span aria-label="'+esc(tl('Warning'))+'">⚠</span> ':'')+esc(tl(accept));const finish=value=>{dialog.close();resolve(value);};button.onclick=e=>{e.preventDefault();finish(true);};dialog.querySelectorAll('[data-confirm-cancel]').forEach(b=>b.onclick=()=>finish(false));dialog.oncancel=()=>resolve(false);dialog.showModal();});}
+function askConfirm(title,message,accept='Remove',danger=true,refuse='Cancel'){return new Promise(resolve=>{const dialog=$('confirm-dialog'),button=$('confirm-accept');dialog.querySelector('.dialog-actions [data-confirm-cancel]').textContent=tl(refuse);$('confirm-title').textContent=tl(title);$('confirm-message').textContent=message;button.className=danger?'danger-button':'primary-button';button.innerHTML=(danger?'<span aria-label="'+esc(tl('Warning'))+'">⚠</span> ':'')+esc(tl(accept));const finish=value=>{dialog.close();resolve(value);};button.onclick=e=>{e.preventDefault();finish(true);};dialog.querySelectorAll('[data-confirm-cancel]').forEach(b=>b.onclick=()=>finish(false));dialog.oncancel=()=>resolve(false);dialog.showModal();});}
 function newTripPreferences(){const max=Math.round(Number(prefs.maxDrivingHours)*60);return {dailyDrivingMaxMinutes:max,dailyDrivingTargetMinutes:Math.min(180,max),roadSurface:strictestSurface(prefs.sealed?'sealed_preferred':'any',prefs.vehicles[0]),lunchWindow:{start:prefs.lunchStart,end:prefs.lunchEnd},dinnerWindow:{start:prefs.dinnerStart,end:prefs.dinnerEnd}};}
 const ACCENTS=[['','Default'],['#ececec','White'],['#3fb8c9','Teal'],['#3fcf8e','Green'],['#e8b04b','Amber'],['#e8865a','Orange'],['#f2685f','Red'],['#b18cff','Violet']];
 // Light accents get dark text so buttons stay readable.
@@ -685,7 +686,7 @@ async function submitAuth(e){
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX))localStorage.removeItem(k);}catch{}drive.rec=null;me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
+async function signOut(){await api('/api/auth/logout',{method:'POST'});await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
 // Trips dashboard: the home screen. Trips are grouped by where they sit in time; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(!t.startDate)return 'undated';if(t.startDate>now)return 'upcoming';if(end>=now)return 'now';return 'past';}
@@ -738,9 +739,10 @@ async function journalTimeline(){
   const add=dayId=>viewOnly()?'':'<button class="text-button" data-note-add="'+esc(dayId||'')+'">'+esc(tl('＋ Write a note'))+'</button>';
   const life=state.lifecycle,actual=actualDates(life),o=life?.outcome;
   const driven=o?'<p class="muted">'+esc([actual?tl('On the road {dates}.',{dates:dateRange(actual.start,actual.end)}):'',o.distanceMetres!==undefined&&distanceSources[o.distanceSource]?tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])}):''].filter(Boolean).join(' '))+'</p>':'';
+  const dates=dayDates();
   const days=state.days.map((day,i)=>{
-    const entries=state.stops.get(day.id)||[],legs=state.legs.get(day.id)||[],photos=state.photos.filter(p=>photoDay(p)===day.id);
-    const date=drivenDate(day,i,entries,life);
+    const entries=state.stops.get(day.id)||[],legs=state.legs.get(day.id)||[],photos=state.photos.filter(p=>photoDay(p,dates)===day.id);
+    const date=dates[i];
     const metres=legs.reduce((n,l)=>n+l.distanceMetres,0),seconds=legs.reduce((n,l)=>n+l.durationSeconds,0);
     return '<section class="jt-day"><h3>'+esc(tl('Day {n}',{n:i+1}))+(date?' <span class="muted">'+esc(fmtDate(date))+'</span>':'')+'</h3>'
       +(legs.length?'<p class="muted">'+esc(life?.outcome?tl('Planned route: {distance}, {time}',{distance:fmtDist(metres),time:fmtMinutes(seconds)}):tl('{distance} driving, {time}',{distance:fmtDist(metres),time:fmtMinutes(seconds)}))+'</p>':'')
@@ -748,7 +750,7 @@ async function journalTimeline(){
       +photoGrid(photos)
       +state.journal.filter(n=>n.dayId===day.id).map(note).join('')+costLines(state.costs.filter(c=>c.dayId===day.id))+add(day.id)+addCost(day.id)+'</section>';
   }).join('');
-  const other=state.photos.filter(p=>!state.days.some(d=>d.id===photoDay(p)));
+  const other=state.photos.filter(p=>!state.days.some(d=>d.id===photoDay(p,dates)));
   const loose=state.journal.filter(n=>!n.dayId||!state.days.some(d=>d.id===n.dayId)),looseCosts=state.costs.filter(c=>!c.dayId||!state.days.some(d=>d.id===c.dayId));
   // Plain links: the server sends the page as a download, and the demo stops /api/ links itself.
   const zone='tz='+encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone||'');
@@ -813,7 +815,7 @@ function lookingBack(past){
   return '<p class="eyebrow jt-others">'+esc(tl('Looking back'))+'</p><p class="muted">'+esc(s.metres?tl('{trips} finished trips, {days} days, {distance} and {stops} places.',{trips:past.length,days:s.days,distance:fmtDist(s.metres,0),stops:s.stops}):tl('{trips} finished trips, {days} days and {stops} places.',{trips:past.length,days:s.days,stops:s.stops}))+'</p>'
     +costTotals(past.flatMap(p=>p.costs),total=>tl('Spent on finished trips: {total}',{total}))
     +'<button class="mini-button" id="everywhere">'+esc(state.everywhere?tl('Hide everywhere you\'ve been'):tl('Show everywhere you\'ve been on the map'))+'</button>'
-    +onThisDay.map(({p,d,date})=>{const photos=p.photos.filter(ph=>(ph.dayId||(ph.takenAt?.slice(0,10)===d.day.date&&d.day.id))===d.day.id).slice(0,4);
+    +onThisDay.map(({p,d,date})=>{const photos=p.photos.filter(ph=>(ph.dayId||(ph.takenAt?.slice(0,10)===date&&d.day.id))===d.day.id).slice(0,4);
       return '<div class="jt-note on-this-day"><strong>'+esc(tl('On this day in {year}',{year:date.slice(0,4)}))+'</strong><p>'+esc(tl('Day {n} of {trip}',{n:d.day.dayNumber,trip:p.trip.name}))+'</p>'
         +(photos.length?'<div class="journal-photos">'+photos.map(ph=>'<img loading="lazy" src="'+esc(photoUrl(ph))+'" alt="'+esc(photoAlt(ph))+'">').join('')+'</div>':'')+'</div>';}).join('')
     +'<div class="search-row jt-search"><input id="journal-search" type="search" placeholder="'+esc(tl('Search notes from finished trips'))+'" aria-label="'+esc(tl('Search notes from finished trips'))+'"></div><div id="journal-results"></div>';
@@ -1301,7 +1303,7 @@ async function deleteTrip(){
   const trip=state.trip;if(!trip)return;
   if(!await askConfirm('Delete this trip?',tl('{name} is deleted with its days, stops, photos, tracks, journal and costs, for everyone it is shared with. It can\'t be undone.',{name:trip.name}),'Delete trip'))return;
   try{await api('/api/trips/'+encodeURIComponent(trip.id),{method:'DELETE'});}catch(err){toast(err.message);return;}
-  try{for(const k of Object.keys(localStorage))if(k==='trip-fuel:'+trip.id||k.startsWith(REC_PREFIX+trip.id+':'))localStorage.removeItem(k);if(localStorage.getItem('trip-last')===trip.id)localStorage.removeItem('trip-last');}catch{}
+  try{for(const k of Object.keys(localStorage))if(k==='trip-fuel:'+trip.id||k===REC_CHOICE+trip.id||k.startsWith(REC_PREFIX+trip.id+':'))localStorage.removeItem(k);if(localStorage.getItem('trip-last')===trip.id)localStorage.removeItem('trip-last');}catch{}
   state.trip=null;await loadTrips();toast(tl('{name} was deleted.',{name:trip.name}));
 }
 async function duplicateTrip(){if(!state.trip)return;const sourceId=state.trip.id;const result=await api('/api/trips/'+encodeURIComponent(sourceId)+'/duplicate',json('POST',{}));state.trip=result.trip;await loadTrips();toast('Trip duplicated');}
@@ -2021,13 +2023,14 @@ async function openDrive(){
   drive.orient=e=>{const h=typeof e.webkitCompassHeading==='number'?e.webkitCompassHeading:e.absolute&&typeof e.alpha==='number'?(360-e.alpha)%360:null;if(h!==null){drive.heading=h;turnCompass();}};
   window.addEventListener('deviceorientationabsolute',drive.orient);window.addEventListener('deviceorientation',drive.orient);
   try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
-  $('drive-gps').textContent=tl('Finding you…');
-  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
-    err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1)$('drive-record').textContent=tl('Not recording: location is off');},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+  $('drive-gps').textContent=tl('Finding you…');drive.blocked=false;
+  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
+    err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.L&&!drive.map){drive.map=L.map('drive-map',{zoomControl:false,attributionControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(drive.map);drive.roads=L.layerGroup().addTo(drive.map);drive.layers=L.layerGroup().addTo(drive.map);}
-  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;startRec();renderRec();
+  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;startRec(recChoice()==='yes');
   setTimeout(()=>drive.map?.invalidateSize(),50);
   renderDrive();
+  if(!recChoice()&&!window.tripDemo)await askRecord();
 }
 function closeDrive(){
   clearInterval(drive.recTimer);if(drive.rec?.on){pauseRec();flushRec().then(()=>loadTracks().catch(()=>{}));}
@@ -2082,13 +2085,24 @@ function shortDist(m){
   return m<1000?tl('{n} m',{n:Math.max(10,Math.round(m/(m<200?10:50))*(m<200?10:50))}):fmtDist(m,m<10000?1:0);
 }
 // The day's recording is kept on this phone until it has been sent, then sent again as it grows, replacing the track sent before.
-const REC_PREFIX='trip-rec:';
+const REC_PREFIX='trip-rec:',REC_CHOICE='trip-record:';
 const recSave=()=>{try{localStorage.setItem(drive.rec.key,JSON.stringify(drive.rec.data));}catch{}};
-// Driving mode always records the road you drive; this line says so, or why it can't.
+// Whether to record is asked once per trip on this device; the button in driving mode changes the answer.
+function recChoice(){try{return localStorage.getItem(REC_CHOICE+state.trip.id);}catch{return null;}}
+function setRecording(on){
+  try{localStorage.setItem(REC_CHOICE+state.trip.id,on?'yes':'no');}catch{}
+  if(on)startRec(true);
+  else if(drive.rec?.on){pauseRec();flushRec().then(()=>loadTracks().catch(()=>{}));}
+  renderRec();
+}
+async function askRecord(){
+  const id=state.trip.id,yes=await askConfirm('Record the road you drive?',tl('Trip can save the road you drive on this trip as a track, for the journal and the distance. You can change this at any time in driving mode.'),tl('Record'),false,tl('Don\'t record'));
+  if(state.trip?.id===id&&!$('drive-view').classList.contains('hidden'))setRecording(yes);
+}
 function renderRec(){
   const r=drive.rec,km=r?fmtDist(recMetres(r.data.points)):'';
-  $('drive-record').classList.toggle('on',!!r?.on);
-  $('drive-record').textContent=window.tripDemo?tl('The demo doesn\'t record drives.'):!r?.on?'':r.data.points.length>r.data.sent+30?tl('● Recording · {distance} · not sent yet',{distance:km}):tl('● Recording your route · {distance}',{distance:km});
+  $('drive-record').classList.toggle('on',!!r?.on);$('drive-record').disabled=!!window.tripDemo||!!drive.blocked;
+  $('drive-record').textContent=window.tripDemo?tl('The demo doesn\'t record drives.'):drive.blocked?tl('Not recording: location is off'):!r?.on?tl('Record this drive'):r.data.points.length>r.data.sent+30?tl('● Stop recording · {distance} · not sent yet',{distance:km}):tl('● Stop recording · {distance}',{distance:km});
 }
 async function flushRec(){
   const r=drive.rec;if(!r||r.busy||r.data.points.length<2||r.data.points.length===r.data.sent||window.tripDemo)return;
@@ -2101,13 +2115,16 @@ async function flushRec(){
 }
 // The last fix since the last kept point is kept too, so pausing doesn't cut the end of the drive.
 function pauseRec(){const pts=drive.rec.data.points;if(pts.pending){pts.push(pts.pending);pts.pending=null;recSave();}drive.rec.on=false;}
-function startRec(){
-  if(drive.rec?.on||window.tripDemo)return;
-  const key=REC_PREFIX+state.trip.id+':'+localToday();let data;
-  try{data=JSON.parse(localStorage.getItem(key)||'null');}catch{}
+// Loads the day's recording even when it's off, so points saved before it was turned off are still sent.
+function startRec(on){
+  if(drive.rec?.on||window.tripDemo){renderRec();return;}
+  const key=REC_PREFIX+state.trip.id+':'+localToday();
+  // The same day again: go on with the same recording, which may still be sending.
+  if(drive.rec?.key===key){drive.rec.on=on;renderRec();return;}
+  let data;try{data=JSON.parse(localStorage.getItem(key)||'null');}catch{}
   // Other days' recordings are dropped from the phone once they have all been sent.
   try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)&&k!==key){const d=JSON.parse(localStorage.getItem(k)||'null');if(!d||d.sent>=d.points.length)localStorage.removeItem(k);}}catch{}
-  drive.rec={key,tripId:state.trip.id,on:true,busy:false,data:data&&Array.isArray(data.points)?data:{points:[],sent:0,trackId:null}};
+  drive.rec={key,tripId:state.trip.id,on,busy:false,data:data&&Array.isArray(data.points)?data:{points:[],sent:0,trackId:null}};
   renderRec();
 }
 function recordFix(p){
@@ -2121,7 +2138,8 @@ function renderNav(pos,points,g,stop,eta,here){
   const next=steps.find(st=>st.idx>g.idx||(st.idx===g.idx&&st.type==='arrive')),after=next?steps[steps.indexOf(next)+1]:null;
   const ahead=points.length>1?points[Math.min(points.length-1,g.idx+3)]:null;
   const course=pos.course??(ahead&&g.idx<points.length-1?bearingTo(pos,{latitude:ahead[0],longitude:ahead[1]}):drive.heading??0);
-  $('drive-map').style.setProperty('--drive-turn',(-course)+'deg');
+  // North up keeps the map's own labels upright, so the arrow turns instead of the map.
+  $('drive-map').style.setProperty('--drive-turn',(prefs.driveNorthUp?0:-course)+'deg');$('drive-car').style.transform=prefs.driveNorthUp?'rotate('+course+'deg)':'';
   $('drive-turn').classList.toggle('hidden',here||!next);
   if(next&&!here){
     const d=g.off+along(points,g.idx,next.idx),text=turnText(next,stop.name);
@@ -2138,7 +2156,7 @@ function renderNav(pos,points,g,stop,eta,here){
 function renderDrive(){
   if($('drive-view').classList.contains('hidden'))return;
   const mode=prefs.driveMode==='nav'?'nav':'compass';
-  $('drive-view').dataset.mode=mode;
+  $('drive-view').dataset.mode=mode;$('drive-view').dataset.north=String(!!prefs.driveNorthUp);$('drive-north-up').setAttribute('aria-pressed',String(!!prefs.driveNorthUp));
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
   const target=driveTarget(),pos=drive.pos;
   if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited','drive-navigate'].forEach(id=>$(id).classList.add('hidden'));return;}
@@ -2199,6 +2217,8 @@ $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);
 $('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
+$('drive-north-up').addEventListener('click',()=>{savePref('driveNorthUp',!prefs.driveNorthUp);renderDrive();});
+$('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
 $('drive-roads-retry').addEventListener('click',()=>{drive.roadsKey='';renderDrive();});
 $('drive-visited').addEventListener('click',driveVisited);

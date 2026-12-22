@@ -4,9 +4,9 @@
 
 ## The open trip
 
-Each day shows its driving, its stops and when you visited them, your photos, notes and costs. Photos with no date, or from a date that isn't one of the trip's days, are under *Other photos*.
+Each day shows its driving, its stops and when you visited them, your photos, notes and costs. Photos go under the day they were taken. Photos with no date, or from a date that isn't one of the trip's days, are under *Other photos*.
 
-Once a trip is done, its journal shows the dates it was really driven and the distance from the track or odometer. The route planned for each day stays, marked as planned.
+Once a trip is done, its journal shows the dates it was really driven and the distance from the track or odometer. Photos then go by those dates, not the planned ones. The route planned for each day stays, marked as planned.
 
 - **＋ Write a note** adds a note to a day, or to the trip as a whole under *Other notes*. A note can be up to 20,000 characters.
 - **＋ Add a cost** records fuel, food, accommodation, entry fees or anything else. Trip totals them by type. Amounts show your currency symbol from [Settings](Settings); nothing is converted.

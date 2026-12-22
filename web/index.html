@@ -63,7 +63,7 @@
     </aside>
     <button id="show-panel" class="panel-reopen hidden">☷ Itinerary</button>
     <section id="drive-view" class="drive-view hidden" aria-labelledby="drive-title">
-      <header class="drive-head"><h1 id="drive-title" class="drive-title">Driving</h1><div class="seg drive-modes" role="radiogroup" aria-label="Driving mode"><button type="button" role="radio" data-drive-mode="nav">Navigation</button><button type="button" role="radio" data-drive-mode="compass">Compass</button></div><span id="drive-gps" class="drive-gps" role="status"></span><button id="drive-exit" class="icon-button" aria-label="Leave driving mode">✕</button><span id="drive-record" class="drive-record" role="status"></span></header>
+      <header class="drive-head"><h1 id="drive-title" class="drive-title">Driving</h1><div class="seg drive-modes" role="radiogroup" aria-label="Driving mode"><button type="button" role="radio" data-drive-mode="nav">Navigation</button><button type="button" role="radio" data-drive-mode="compass">Compass</button></div><span id="drive-gps" class="drive-gps" role="status"></span><button id="drive-exit" class="icon-button" aria-label="Leave driving mode">✕</button><button id="drive-record" class="drive-record" type="button"></button></header>
       <div class="drive-next"><p class="eyebrow" id="drive-day"></p><h2 id="drive-stop"></h2><p id="drive-meta" class="muted"></p></div>
       <div class="drive-compass" aria-live="polite">
         <svg viewBox="0 0 200 200" class="compass" aria-hidden="true"><circle cx="100" cy="100" r="92" class="compass-ring"/><g id="drive-north" class="compass-north"><text x="100" y="26" text-anchor="middle">N</text></g><g id="drive-arrow" class="compass-arrow"><path d="M100 28 L128 120 L100 104 L72 120 Z"/></g></svg>
@@ -72,8 +72,9 @@
       <div id="drive-map" class="drive-map" aria-label="Map around you"></div>
       <div id="drive-turn" class="drive-turn" role="status"><span id="drive-turn-icon" class="drive-turn-icon" aria-hidden="true">↑</span><span class="drive-turn-text"><strong id="drive-turn-road"></strong><span id="drive-turn-dist"></span></span></div>
       <p id="drive-then" class="drive-then"></p>
-      <svg class="drive-car" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 L34 35 L20 28 L6 35 Z"/></svg>
+      <svg id="drive-car" class="drive-car" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 L34 35 L20 28 L6 35 Z"/></svg>
       <button id="drive-to-compass" class="drive-fab" title="Compass mode" aria-label="Switch to compass mode">◎</button>
+      <button id="drive-north-up" class="drive-fab drive-north-up" type="button" title="Keep north up" aria-label="Keep north up">N</button>
       <small class="drive-attrib">© OpenStreetMap contributors</small>
       <div class="drive-sheet"><div><strong id="drive-time"></strong><span id="drive-sub" class="muted"></span></div><button id="drive-exit-nav" class="drive-exit">Exit</button></div>
       <p id="drive-legend" class="drive-legend"><span class="legend-line rough"></span> <span>Rough way to the stop</span> <span class="legend-line unsealed"></span> <span>Unsealed road</span> <span id="drive-roads-note" role="status"></span> <button id="drive-roads-retry" class="text-button hidden" type="button">Try again</button></p>

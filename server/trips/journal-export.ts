@@ -51,8 +51,7 @@ export function handleJournalExport(req: IncomingMessage, res: ServerResponse, j
   const actual = outcome?.actualStartedAt ? { start: localDay(outcome.actualStartedAt), end: localDay(outcome.actualEndedAt ?? outcome.completedAt) } : undefined;
   const clock = zone ? new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : undefined;
   const entries = journals.list(tripId), pictures = photos.list(tripId);
-  const days = trips.listDays(tripId);
-  const photoDay = (p: typeof pictures[number]) => p.dayId ?? days.find(d => d.date && p.takenAt?.slice(0, 10) === d.date)?.id;
+  const days = trips.listDays(tripId).sort((a, b) => a.dayNumber - b.dayNumber);
   const img = (p: typeof pictures[number]) => {
     const data = photos.getThumbnail(tripId, p.id);
     return data ? `<img src="data:image/webp;base64,${Buffer.from(data).toString('base64')}" alt="${esc(p.takenAt ? tl('Photo taken {date}', { date: p.takenAt.slice(0, 16).replace('T', ' ') }) : tl('Trip photo'))}">` : '';
@@ -65,11 +64,13 @@ export function handleJournalExport(req: IncomingMessage, res: ServerResponse, j
     const counted = new Date(Date.parse(actual.start + 'T00:00:00Z') + index * 864e5).toISOString().slice(0, 10);
     return seen ?? (counted <= actual.end ? counted : undefined);
   };
-  const sections = days.sort((a, b) => a.dayNumber - b.dayNumber).map((day, index) => {
+  const dates = days.map(dayDate);
+  const photoDay = (p: typeof pictures[number]) => p.dayId ?? (p.takenAt ? days[dates.indexOf(p.takenAt.slice(0, 10))]?.id : undefined);
+  const sections = days.map((day, index) => {
     const stops = trips.listDayStops(day.id).sort((a, b) => a.association.order - b.association.order).filter(x => !private_(x.stop.location));
     const metres = trips.listRouteLegs(day.id).reduce((n, l) => n + l.distanceMetres, 0);
     const shown = pictures.filter(p => photoDay(p) === day.id).map(img).filter(Boolean);
-    return `<section><h2>${esc(tl('Day {n}', { n: day.dayNumber }))}</h2><p class="muted">${esc([dayDate(day, index), metres ? tl('Planned route: {distance}', { distance: km(metres) }) : ''].filter(Boolean).join(' · '))}</p>`
+    return `<section><h2>${esc(tl('Day {n}', { n: day.dayNumber }))}</h2><p class="muted">${esc([dates[index], metres ? tl('Planned route: {distance}', { distance: km(metres) }) : ''].filter(Boolean).join(' · '))}</p>`
       + (stops.length ? `<ol>${stops.map(({ stop, association }) => `<li>${esc(stop.name)}${association.visitedAt && clock ? ` <span class="muted">${esc(tl('visited {time}', { time: clock.format(new Date(association.visitedAt)) }))}</span>` : ''}</li>`).join('')}</ol>` : '')
       + (shown.length ? `<div class="photos">${shown.join('')}</div>` : '')
       + entries.filter(n => n.dayId === day.id).map(note).join('') + '</section>';
