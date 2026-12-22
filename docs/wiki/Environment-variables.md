@@ -7,8 +7,11 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `TRIP_VER` | `latest` | The version to run. Pin a release (`1.2.3`) to choose when you upgrade. |
 | `TRIP_PORT` | `3000` | The port on this machine. Other devices on your network can reach it. |
 | `OSRM_VER` | `v26.11.0-debian` | The routing service's version: a `-debian` tag from v26.7 on. |
+| `OSRM_REGION` | `australia-oceania/australia` | The roads the bundled routing service uses: a [Geofabrik](https://download.geofabrik.de) path, or an `https://` link to a `.osm.pbf` file. `off` turns it off. See [Self-hosting maps](Self-hosting-maps). |
 | `TZ` | `Etc/UTC` | Time zone, for times in logs and schedules. |
 | `APP_SECRET_KEY` | empty | Encrypts every API key, secret and token the app stores. Generate one with `openssl rand -hex 32` and keep it here, **outside the data volume**, so a copy of the data alone cannot read the secrets. Empty: a random key is made on first start and kept as `secret.key` in the data volume, with a warning in the log. Never in the env export, a backup or a log. |
+| `AUTH_DISABLE` | `false` | `true` turns sign-in off, so **everyone who can reach Trip is an admin**. Only for getting back in; see [Signing in](Signing-in). |
+| `ALLOW_ENV_EXPORT` | `true` | `false` locks off the env file download in Admin settings. |
 | `TRUST_PROXY` | `false` | Trusts `X-Forwarded-Proto` for secure-cookie handling behind a proxy. For client IPs, use the exact `CROWDSEC_TRUSTED_PROXIES` list. |
 | `PROVIDER_USER_AGENT` | empty | Descriptive application User-Agent required when Nominatim or Overpass is configured. |
 | `NOMINATIM_BASE_URL` | empty | Explicit Nominatim-compatible geocoding endpoint; empty disables geocoding. |
@@ -20,6 +23,11 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. |
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |
 | `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. |
+| `GARAGE_BASE_URL` | empty | Your [Garage](Garage) address, such as `https://garage.example.com`. |
+| `GARAGE_API_KEY` | empty | An API key made in Garage. Keep it in `.env`; never commit or log it. |
+| `BACKUP_INTERVAL_HOURS` | `24` | Hours between backups (1 to 8760). See [Database backup](Database-Backup). |
+| `BACKUP_RETENTION_DAYS` | `30` | Days to keep backups (1 to 3650). |
+| `BACKUP_RUN_ON_START` | `true` | Make a backup each time Trip starts. |
 | `TUNNEL_ENABLED` | `false` | Enables the built-in Cloudflare Tunnel connector. |
 | `TUNNEL_NAME` | `Trip` | Name of the managed Cloudflare tunnel in API mode. |
 | `CLOUDFLARE_ACCOUNT_ID` | empty | Cloudflare account ID for API-managed tunnel provisioning. |
@@ -27,7 +35,6 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `APP_HOSTNAME` | empty | Public hostname to route to Trip, e.g. `trip.example.com`; its zone must be on the same Cloudflare account. |
 | `ACCESS_ALLOW` | `public` | Who Cloudflare Access lets through in API mode: `users` (everyone with a Trip account and an email) or `public` (bypass). Trip's own sign-in always applies. |
 | `TUNNEL_TOKEN` | empty | Secret token for token-only mode. Create the tunnel, route and DNS record yourself in Cloudflare. API mode takes precedence when its API token and account ID are configured. |
-
 | `CROWDSEC_VER` | `v1.8.2` | The CrowdSec engine's version. |
 | `CROWDSEC_DISABLE` | `false` | Turns off CrowdSec enforcement and event logging in the app. |
 | `CROWDSEC_LAPI_URL` | empty | CrowdSec Local API URL. |
@@ -42,32 +49,22 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `FAIL2BAN_DIR` | empty | Shared volume path used for Fail2Ban auth.log and ban markers. CrowdSec takes precedence if both are configured. |
 | `TURNSTILE_SITE_KEY` | empty | Cloudflare Turnstile public site key. Required with the secret to enable challenge fail-over. |
 | `TURNSTILE_SECRET_KEY` | empty | Cloudflare Turnstile secret key. Keep it in `.env`; never commit or expose it to the browser. |
+| `TURNSTILE_FAILURE_ACTION` | `pass` | When Cloudflare can't be reached: `pass` lets sign-in through, `block` refuses it. |
+| `TURNSTILE_DISABLE` | `false` | `true` turns [Turnstile](Turnstile) off, as if no keys were set. Use it to get back in. |
 
+## Setting them in the app instead
 
-## External providers
+The map, weather, AI, Garage, tunnel, Turnstile and backup variables, `CROWDSEC_TRUSTED_PROXIES`, `CROWDSEC_FAILURE_ACTION` and `RATE_LIMIT_PER_MINUTE` can also be set in [Admin settings](Admin-settings). A variable set here wins, and shows as locked there.
 
-The provider, Turnstile, `CROWDSEC_TRUSTED_PROXIES`, `CROWDSEC_FAILURE_ACTION`, `RATE_LIMIT_PER_MINUTE` and backup variables can also be set in [Admin settings](Admin-settings) instead. A variable set here wins and shows as locked there.
+## Maps, weather and AI
 
+- `NOMINATIM_BASE_URL`, `OVERPASS_ENDPOINT`, `VALHALLA_BASE_URL`, `OSRM_BASE_URL` and `WEATHER_BASE_URL` each take up to five servers, separated by commas. They are tried in order until one answers.
+- `compose.yaml` sets `OSRM_BASE_URL` to its own routing service. The others are off until you set them, or until an admin saves *Identify this app*, which fills in public servers.
+- Nominatim and Overpass both need `PROVIDER_USER_AGENT`: a name for your server and a way to contact you. Read a public service's usage policy before using it.
+- AI ideas needs both `AI_BASE_URL` and `AI_MODEL`. Set `AI_API_KEY` only if the service asks for one; local servers usually don't.
 
-All provider integrations are disabled by default. Set only the endpoints you operate or have permission to use; the app does not select public Nominatim, Overpass or OSRM services automatically.
+## Security
 
-Nominatim and Overpass both require `PROVIDER_USER_AGENT`. Use a descriptive value that identifies the app and provides a contact route. Read the relevant provider's usage policy before configuring a public service. OSRM and the AI provider are independently optional.
-
-To enable AI suggestions, set both `AI_BASE_URL` and `AI_MODEL`. Set `AI_API_KEY` only when the service requires bearer authentication. Local OpenAI-compatible servers can omit the key.
-
-
-CrowdSec and Fail2Ban are alternatives. Use the matching Compose overlay, not both. The base `compose.yaml` does not enable either integration. If the selected engine is unreachable, or neither engine is configured, Trip can fall back to Turnstile when both Turnstile keys are set. Fail2Ban's sidecar updates a shared health marker so Trip can detect when the sidecar stops responding.
-## Cloudflare Tunnel
-
-Trip can run `cloudflared` inside the app container, so no inbound port needs to be exposed to the internet.
-
-There are two modes:
-
-- **API mode:** set `TUNNEL_ENABLED=true`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and `APP_HOSTNAME`. Trip creates or reuses the named tunnel, creates a Cloudflare Access application and policy first, adds a proxied CNAME, configures the ingress route to `http://127.0.0.1:3000`, then runs the connector. It will not overwrite an unrelated DNS record. The API token needs Account → Cloudflare Tunnel (Edit), Account → Access Apps and Policies (Edit), and Zone → DNS (Edit).
-- **Token-only mode:** set `TUNNEL_ENABLED=true` and `TUNNEL_TOKEN`. Create the tunnel, hostname route, DNS and any Access application yourself in Cloudflare; Trip only runs and monitors the connector.
-
-`ACCESS_ALLOW=users` makes Cloudflare Access let in only the emails of Trip's accounts; adding, removing or re-emailing someone updates it. `public` creates a bypass policy; Trip's own sign-in still applies. The Access application is created before DNS is made live.
-
-Secrets saved in **Admin settings → Cloudflare Tunnel** are encrypted using `APP_SECRET_KEY` and never returned to the browser. Environment variables take precedence and lock the corresponding fields. The connector restarts automatically after an unexpected exit. Admin settings shows connection status, setup errors and recent logs.
-
-For CrowdSec and Fail2Ban, Trip reads `CF-Connecting-IP` only when the request comes from the local `cloudflared` process while the built-in tunnel is active; clients cannot supply that header directly.
+- CrowdSec and Fail2Ban are alternatives. Use the matching compose file, not both: see [CrowdSec](CrowdSec) and [Fail2Ban](Fail2Ban). The base `compose.yaml` runs neither.
+- [Turnstile](Turnstile) steps in when the one you use can't be reached, or always when neither is set up.
+- [Cloudflare Tunnel](Cloudflare-Tunnel) explains the `TUNNEL_`, `CLOUDFLARE_`, `APP_HOSTNAME` and `ACCESS_ALLOW` variables, and the token permissions.

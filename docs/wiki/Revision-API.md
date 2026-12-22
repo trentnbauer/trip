@@ -1,8 +1,8 @@
 # Revision API
 
-Revision endpoints let a client explicitly save and inspect a snapshot of a trip's current state, including its days, ordered stops and route estimates.
+Revision endpoints let a client save and inspect a snapshot of a trip's current state, including its days, ordered stops and route estimates.
 
-Snapshots are created only when requested. Ordinary trip, day and stop edits do not automatically create a revision yet.
+Trip also makes one by itself before each change to a trip, its days, stops or routes, before an AI draft is applied, and when a trip is completed.
 
 ## List revisions
 
