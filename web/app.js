@@ -870,7 +870,7 @@ function renderSettings(){
   body.querySelectorAll('[data-vedit]').forEach(b=>b.addEventListener('click',()=>editVehicle(prefs.vehicles[Number(b.dataset.vedit)])));
   body.querySelectorAll('[data-vremove]').forEach(b=>b.addEventListener('click',async()=>{const v=prefs.vehicles[Number(b.dataset.vremove)];if(!await askConfirm('Remove this vehicle?',tl('{name} is removed from this browser.',{name:v.name})))return;prefs.vehicles.splice(prefs.vehicles.indexOf(v),1);savePref('vehicles',prefs.vehicles);renderSettings();}));
   $('vehicle-add').addEventListener('click',()=>editVehicle(null));
-  $('vehicle-garage').addEventListener('click',importGarageVehicles);
+  $('vehicle-garage').addEventListener('click',()=>importGarageVehicles().catch(err=>toast(err.message)));
   $('whats-new').addEventListener('click',showReleases);
   if($('api-keys-card')){loadApiKeys();$('api-key-add').addEventListener('click',makeApiKey);}
 }
@@ -930,9 +930,16 @@ function editVehicle(v){
     savePref('vehicles',prefs.vehicles);renderSettings();
   },v?.garageId?'<p class="field full muted">'+esc(v.economy?tl('From Garage. Importing again updates its name and economy.'):tl('From Garage, no fill-ups recorded yet'))+'</p>':'');
 }
-// Garage doesn't say which units it records in, so ask once; each car's economy comes from its fill-ups.
-function importGarageVehicles(){
-  openEditor('Import from Garage',[{name:'units',label:'Garage records distance and fuel in',type:'select',full:true,value:prefs.garageUnits||(prefs.distance==='mi'?'mi:us_gal':'km:L'),options:[{value:'km:L',label:'Kilometres and litres'},{value:'mi:us_gal',label:'Miles and US gallons'},{value:'mi:imp_gal',label:'Miles and UK gallons'}]}],
+// The units Garage may record in, and the one to start from. Garage says km or miles but not which gallon; older versions say nothing.
+async function garageUnits(chosen){
+  const {units}=await api('/api/garage/units').catch(()=>({units:null}));
+  const options=[{value:'km:L',label:'Kilometres and litres'},{value:'mi:us_gal',label:'Miles and US gallons'},{value:'mi:imp_gal',label:'Miles and UK gallons'}].filter(o=>!units||o.value.startsWith(units+':'));
+  const value=[chosen,prefs.garageUnits,prefs.distance==='mi'?'mi:us_gal':'km:L'].find(v=>options.some(o=>o.value===v))||options[0].value;
+  return {options,value};
+}
+async function importGarageVehicles(){
+  const {options,value}=await garageUnits();
+  openEditor('Import from Garage',[{name:'units',label:'Garage records distance and fuel in',type:'select',full:true,value,options}],
   async v=>{
     const [units,volume]=v.units.split(':');
     const {vehicles}=await api('/api/garage/vehicles?units='+units+'&volume='+volume);
@@ -1078,10 +1085,10 @@ function renderAdmin(){
       (g.enabled?'':'<p class="hint">'+esc(tl('Garage isn\'t connected, so Trip works on its own and nothing is sent to Garage.'))+'</p>')
       +input(s.GARAGE_BASE_URL,'Garage address','https://garage.example.com') // i18n: labels
       +(g.enabled?'<button type="button" class="pill-button" id="garage-test">'+esc(tl('Test connection'))+'</button>':'')
-      +(t?'<p class="hint test-result" role="status">'+esc(t.pending?tl('Testing…'):t.ok?tl('Connected · cars found: {n} · {ms} ms',{n:t.cars,ms:t.ms}):t.error)+'</p>':'')
+      +(t?'<p class="hint test-result" role="status">'+esc(t.pending?tl('Testing…'):t.ok?tl('Connected · cars found: {n} · {ms} ms',{n:t.cars,ms:t.ms}):t.error)+'</p>'+(t.key?'<p class="hint">'+esc({full:tl('{name}\'s key, which can change anything they can. Trip only needs one that can add readings.',{name:t.key.name}),readings:tl('{name}\'s key, which can read and add readings: all Trip needs.',{name:t.key.name}),read:tl('{name}\'s key, which can only read, so Trip can\'t send fill-ups or the odometer back to Garage.',{name:t.key.name})}[t.key.access])+'</p>':''):'')
       +(g.enabled?'<div class="set-row"><div><strong>'+esc(tl('Last answered'))+'</strong><div class="hint">'+esc(g.lastOkAt?when(g.lastOkAt):tl('Not since Trip started'))+'</div></div>'+status(flowing)+'</div>'
         +(g.lastError?'<div class="set-row"><div><strong>'+esc(tl('Last problem'))+'</strong><div class="hint">'+esc(tl('{message} ({date})',{message:g.lastError.message,date:when(g.lastError.at)}))+'</div></div></div>':''):''));
-    html+=keyCard(s.GARAGE_API_KEY,'Make one in Garage under Settings › Security › API keys. The key acts as the person who made it. Write-only: it is encrypted and never shown again, and changing the address removes it.'); // i18n: labels
+    html+=keyCard(s.GARAGE_API_KEY,'Make one in Garage under Settings › Security › API keys. Choose Add readings if it offers a choice: that is all Trip needs. The key acts as the person who made it. Write-only: it is encrypted and never shown again, and changing the address removes it.'); // i18n: labels
   }else{
     // Provider presets as in Garage: picking one fills in the address and a model.
     const ai=/:11434\b/.test(s.AI_BASE_URL?.value||'')?'ollama':'openai', presets=aiPresets(), preset=presets[ai];
@@ -1533,17 +1540,15 @@ function garageChecklist(list,error){
 async function openCar(){
   if(!state.trip){showDrawer('Car','<div class="empty-state">'+esc(tl('Create a trip before choosing a car.'))+'</div>');return;}
   const tripId=state.trip.id,car=state.car?.linked?state.car:null;
-  const units=car?car.distanceUnit+':'+car.volumeUnit:prefs.garageUnits||(prefs.distance==='mi'?'mi:us_gal':'km:L');
   showDrawer('Car','<p class="muted">'+esc(tl('Loading cars from Garage…'))+'</p>');
   let vehicles=[],error='';
-  try{({vehicles}=await api('/api/garage/vehicles?units=km&volume=L'));}catch(err){error=err.message;}
+  const [units]=await Promise.all([garageUnits(car?car.distanceUnit+':'+car.volumeUnit:''),api('/api/garage/vehicles?units=km&volume=L').then(r=>{vehicles=r.vehicles;},err=>{error=err.message;})]);
   if(state.drawer!=='Car'||state.trip?.id!==tripId)return;
-  const unitOptions=[['km:L',tl('Kilometres and litres')],['mi:us_gal',tl('Miles and US gallons')],['mi:imp_gal',tl('Miles and UK gallons')]];
   if(car&&!vehicles.some(v=>v.id===car.carId))vehicles.unshift({id:car.carId,label:car.carLabel});
   showDrawer('Car',(car?'<p>'+esc(tl('This trip uses {car}.',{car:car.carLabel}))+'</p>'+(car.available?'':'<p class="muted">'+esc(tl('Garage can\'t be reached right now, so the car\'s details aren\'t shown.'))+'</p>'):'<p class="muted">'+esc(tl('Choose the Garage car you\'re taking.'))+'</p>')
     +(error?'<p class="form-error">'+esc(error)+'</p>':'')
     +(vehicles.length?'<form id="car-form" class="ai-controls"><label>'+esc(tl('Car'))+'<select id="car-id">'+vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v.id===car?.carId?' selected':'')+'>'+esc(v.label)+'</option>').join('')+'</select></label>'
-      +'<label>'+esc(tl('Garage records distance and fuel in'))+'<select id="car-units">'+unitOptions.map(([k,l])=>'<option value="'+k+'"'+(k===units?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>'
+      +'<label>'+esc(tl('Garage records distance and fuel in'))+'<select id="car-units">'+units.options.map(o=>'<option value="'+o.value+'"'+(o.value===units.value?' selected':'')+'>'+esc(tl(o.label))+'</option>').join('')+'</select></label>'
       +'<p id="car-error" class="form-error" role="alert"></p><div class="person-actions"><button class="primary-button">'+esc(tl('Use this car'))+'</button>'+(car?'<button type="button" class="pill-button" id="car-remove">'+esc(tl('No car for this trip'))+'</button>':'')+'</div></form>'
       :error?'':'<p class="muted">'+esc(tl('Garage has no cars yet.'))+'</p>'));
   $('car-form')?.addEventListener('submit',async e=>{

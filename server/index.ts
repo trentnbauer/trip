@@ -17,7 +17,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
 import { TunnelManager, accessList } from './tunnel.ts';
 import { GarageClient, type GarageFuelInput } from './garage.ts';
-import { summariseGarageFuel, type GarageFuelRecord } from './garage-fuel.ts';
+import { garageCarFuel } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
 import { SecuritySignals } from './security-signals.ts';
 import { rateLimiter } from './rate-limit.ts';
@@ -60,11 +60,8 @@ const garageAdmin = {
   car: (id: string) => garage.car(id),
   addFuel: (id: string, fill: GarageFuelInput) => garage.addFuel(id, fill),
   addOdometer: (id: string, odometer: number) => garage.addOdometer(id, odometer),
-  fuelSummary: async (id: string, units: 'km' | 'mi') => {
-    const result = await garage.car(id);
-    const history = Array.isArray(result.history) ? result.history as GarageFuelRecord[] : [];
-    return summariseGarageFuel(history, units);
-  },
+  fuelSummary: async (id: string, units: 'km' | 'mi') => garageCarFuel(await garage.car(id), units),
+  me: () => garage.me(),
   test: () => garage.test(),
 };
 const integrations = securityIntegrations(process.env);

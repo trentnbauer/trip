@@ -120,16 +120,15 @@ Trip works on its own, and Garage stays optional (§10). When an admin connects 
 - [x] **Choose a car — screen.** Pick the car on a trip and show it in the planner. Garage's API does not expose its unit setting, so the unit is chosen explicitly.
 - [x] **Fuel cost from the car.** The fuel estimate starts from the car's full-tank economy and the last price paid for its usual grade. A figure typed over is kept for the trip; the other still follows Garage.
 - [x] **Garage jobs in the pre-trip checklist.** The car's open jobs appear with a link to each in Garage. Closing one in Garage ticks it in Trip the next time the checklist loads. A job with a driving limit ("not road-safe" or "short trips only") shows as a warning on the trip.
-- [x] **What falls due during the trip.** Reminders due by distance within the trip's distance plus a margin, or by date before the trip ends, are added to the checklist as "due during this trip". For example, an oil change due in 25 km before a 250 km trip. The margin is a setting (100 by default, in Settings › Your vehicles, per browser). Dates count up to 14 days after the trip. A reminder Garage has already turned into a job is listed once, as that job. A distance reminder with no due reading saved in Garage is left out until Garage's API works it out (see *Changes on Garage's side*).
+- [x] **What falls due during the trip.** Reminders due by distance within the trip's distance plus a margin, or by date before the trip ends, are added to the checklist as "due during this trip". For example, an oil change due in 25 km before a 250 km trip. The margin is a setting (100 by default, in Settings › Your vehicles, per browser). Dates count up to 14 days after the trip. A reminder Garage has already turned into a job is listed once, as that job. A distance reminder with no due reading saved needs a Garage version whose API works it out (see *Changes on Garage's side*).
 - [x] **After the trip, back to Garage.** When a trip is marked done, offer to send the odometer reading to Garage, and fill-ups logged during the trip. Each is shown before it is sent. A fill-up is a fuel cost with litres and an odometer reading. Trip looks in Garage first, so a lost answer or a second press never makes a duplicate, and each send is in the activity log.
 - [x] **Trip journal tab in Garage.** `/journal?car=<Garage car id>` opens Trip's journal with only the finished trips made with that car. In Garage, a car's Logbook gets a Trip journal tab that opens it, once Trip's address is saved in Garage's Admin settings (Garage PR 348).
-- [ ] **Changes on Garage's side**, so Trip doesn't have to work things out from raw records. Garage is ours to change:
-  - each reminder's remaining distance and days, as Garage itself works them out;
-  - a fuel summary per car: recent economy, the last price paid per grade, and units;
-  - a web link for each job and reminder;
-  - a "changed since" query or a webhook, so closed jobs reach Trip without polling;
-  - an API key that can only read, plus write odometer readings and fill-ups.
-  - a way to ask whose key it is (`GET /api/v1/me`), so Admin can show it.
+- [x] **Changes on Garage's side**, so Trip doesn't have to work things out from raw records (Garage PR 348). Trip uses each when Garage sends it, and still works with older versions:
+  - each reminder's due date and distance, and the car's fuel economy, as Garage itself works them out;
+  - `GET /api/v1/me`: Admin's connection test says whose key it is and what it can do, and Trip only offers the units Garage uses;
+  - an API key that can only read, plus add odometer readings and fill-ups;
+  - links for each job and reminder. Trip already makes the same ones.
+  - Not built: a "changed since" query or a webhook. Trip reads Garage live each time the checklist opens, so nothing would use it.
 - [ ] **Single sign-on between the two** (later): sign-in with Garage, or a shared identity provider, so the links between them don't ask people to sign in twice.
 
 - [x] **Security review: the link to Garage.** Before the Garage connection is on by default anywhere.
@@ -148,7 +147,7 @@ Trip works on its own, and Garage stays optional (§10). When an admin connects 
     - Checked earlier and still true: the key is encrypted, write-only and cleared when the address changes; redirects aren't followed; certificates are checked; calls stop after 8 seconds. As for every secret, the env file an admin downloads does contain the key.
     - Checked: nothing is sent to Garage without a press of Send, only to the car that was shown, and never twice (`server/trips/garage-return-api.test.ts`).
     - Accepted, with the reason:
-      - A Garage key can do everything its owner can, because Garage has no narrower keys yet (see *Changes on Garage's side*). Trip itself only ever adds a fill-up or an odometer reading.
+      - A Garage key can do everything its owner can unless it was made as an *Add readings* key (see *Changes on Garage's side*). Trip itself only ever adds a fill-up or an odometer reading.
       - Anyone signed in can choose any Garage car for a trip they can edit, and send to it. People are added by an admin, and each send is in the activity log.
       - Private network addresses are allowed, because Garage usually runs beside Trip. An `http://` address sends the key unencrypted, so use it only on a network you trust.
     - Not built: webhooks from Garage, so there is nothing to check yet.

@@ -58,3 +58,16 @@ test('remembers when Garage last answered and the last error, without the key', 
   assert.match(client.lastError?.message ?? '', /rejected the API key/);
   assert.ok(!JSON.stringify(client.lastError).includes('sensitive-key'));
 });
+
+test("asks whose key it is, and treats a Garage that can't say as no problem", async () => {
+  const make = (me: () => Response) => new GarageClient(() => ({ baseUrl: 'https://garage.example.test', apiKey: 'k' }),
+    async url => String(url).endsWith('/me') ? me() : Response.json({ cars: [] }));
+  const says = make(() => Response.json({ name: 'Sam', key: 'Trip', access: 'readings', units: { distance: 'mi', volume: 'gal' } }));
+  assert.deepEqual((await says.test()).key, { name: 'Sam', access: 'readings', units: 'mi' });
+  for (const answer of [() => new Response(null, { status: 404 }), () => Response.json({ name: 1, access: 'x' })]) {
+    const older = make(answer), result = await older.test();
+    assert.equal(result.ok, true);
+    assert.equal(result.key, undefined);
+    assert.equal(older.lastError, null);
+  }
+});
