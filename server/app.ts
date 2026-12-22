@@ -216,7 +216,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     type: 'settings_changed', summary: 'Updated settings: ' + keys.join(', '), metadata: { keys },
   }))) return;
   const signedIn = options.auth && !options.auth.disabled ? options.auth.userFor(req) : undefined;
-  if (await guardTripRequest(req, res, tripStore, signedIn)) return;
+  if (await guardTripRequest(req, res, tripStore, signedIn, event => logActivity(req, event))) return;
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore)) return;

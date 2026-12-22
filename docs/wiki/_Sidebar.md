@@ -12,6 +12,7 @@
 - [Route legs API](Route-Legs-API)
 - [Checklist API](Checklist-API)
 - [Progress API](Progress-API)
+- [Sharing trips](Sharing-trips)
 - [Settings](Settings)
 - [Admin settings](Admin-settings)
 - [Self-hosting maps](Self-hosting-maps)

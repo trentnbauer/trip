@@ -12,7 +12,7 @@ Admin settings requires an administrator session. Keep sign-in enabled when expo
 - **Security:** CrowdSec or Fail2Ban status, blocklists and the Turnstile fail-over.
 - **Cloudflare Tunnel:** token-only connector or API-managed tunnel, Access allowlist, DNS and ingress configuration. Secrets are write-only and encrypted in the database.
 - **Backups:** inspect recent local backups, next scheduled run, retention and off-host copy status, create a backup immediately, and set the schedule.
-- **Activity log:** review the latest 100 sign-ins, account changes, settings changes, IP bans and backup events. Secret values are not recorded.
+- **Activity log:** review the latest 100 sign-ins, account changes, settings changes, IP bans, backup events, changes to who can see a trip, deleted trips and admins' changes to other people's trips. Secret values are not recorded.
 - **Env file:** enable and download a generated `trip.env` containing the current configuration. The switch requires a recent sign-in, is unavailable while `AUTH_DISABLE` is on, and can be locked off with `ALLOW_ENV_EXPORT=false`. Treat the downloaded file as a secret.
 ## Filling in Maps & places
 
