@@ -14,7 +14,7 @@ const esc = (s='') => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;
 const api = async (path, options={}) => { const response = await (window.tripDemo?.fetch ?? fetch)(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let message = response.statusText, signIn = false, challenge = ''; try { const body = await response.json(); message = body.error || message; signIn = body.signIn; challenge = body.challenge || ''; } catch {} if (signIn) showAuth('login'); const error = new Error(message); error.challenge = challenge; error.status = response.status; throw error; } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
 // Personal settings live in this browser only, not with the account; see renderSettings.
-const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', accent:'' };
+const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', dueMargin:100, accent:'' };
 function loadPrefs(){ try{ const v=JSON.parse(localStorage.getItem('trip-prefs')||'{}'); return v&&typeof v==='object'&&!Array.isArray(v)?{...PREF_DEFAULTS,...v}:{...PREF_DEFAULTS}; }catch{ return {...PREF_DEFAULTS}; } }
 const prefs = loadPrefs();
 // Vehicles, each with its own fuel economy. The single consumption setting from before becomes the first one.
@@ -57,7 +57,11 @@ function renderLifecycle(){
     html=button('lifecycle-drive','▲ Drive','primary-button drive-wide')
       +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' '+button('lifecycle-today','Today\'s plan','text-button')+' · '+button('lifecycle-complete','Mark trip done','text-button')+'</p>':'');
   }else if(over)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','Mark trip done','primary-button');
+  // A driving limit on one of the car's open Garage jobs, until the trip is done.
+  const limits=trip&&!['completed','archived'].includes(life?.phase)?garageList()?.drivingWarnings||[]:[];
+  if(limits.length)html+='<button id="car-limit" class="ready-note"'+(ro?' disabled':'')+'>'+limits.map(t=>esc(tl('⚠ {car}: {limit}. Open job in Garage: {job}',{car:state.car.carLabel,limit:driveLimit(t.drivingRestriction),job:t.title}))).join('<br>')+'</button>';
   box.innerHTML=html;box.classList.toggle('hidden',!html);
+  $('car-limit')?.addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
   $('lifecycle-start')?.addEventListener('click',startTrip);
   $('maps-export')?.addEventListener('click',openGoogleMaps);
   $('lifecycle-complete')?.addEventListener('click',openCompleteTrip);
@@ -74,7 +78,8 @@ function renderReady(){
   $('ready-car').textContent=state.car?.linked?state.car.carLabel:tripVehicle()?.name||tl('Not set');
   $('ready-settings').textContent=tl(ROAD_LABELS[trip.preferences?.roadSurface]||'Any roads');
   $('ready-fuel').textContent=tl('Estimate');
-  const c=state.checklist?.trip===trip.id?state.checklist:null;
+  const own=state.checklist?.trip===trip.id?state.checklist:null,g=garageList(),closed=g?.closedTasks.length||0;
+  const c=own&&{done:own.done+closed,total:own.total+closed+(g?g.openTasks.length+g.dueReminders.length:0)};
   $('ready-checklist').textContent=c?tl('{done} of {total}',{done:c.done,total:c.total}):'';
   $('ready-note').classList.toggle('hidden',!c||!c.total||c.done>=c.total);
   if(c)$('ready-note').textContent=tl('⚠ Checklist: {done} of {total} done. You can still start. Open checklist',{done:c.done,total:c.total});
@@ -106,7 +111,7 @@ function renderFilters(){const html=['<button class="day-filter '+(state.filter=
 // A vehicle's road needs set the least a trip using it may ask for: a car that needs sealed roads makes its trips avoid unsealed ones.
 const SURFACE_RANK={any:0,unsealed_preferred:0,sealed_preferred:1,sealed_only:2};
 const strictestSurface=(surface,vehicle)=>(SURFACE_RANK[vehicle?.roads]||0)>(SURFACE_RANK[surface]||0)?vehicle.roads:surface;
-function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}return prefs.vehicles.find(v=>v.id===id)||prefs.vehicles[0];}
+function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}return prefs.vehicles.find(v=>v.id===id)||(state.car?.linked&&prefs.vehicles.find(v=>v.garageId===state.car.carId))||prefs.vehicles[0];}
 function rangeWarning(leg){
   const v=tripVehicle(),km=Number(v?.rangeKm);
   return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc((isElectric(v.unit)?tl('Longer than the {vehicle}\'s range of {range}. Plan a charging stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}):tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)})))+'</span>':'';
@@ -818,7 +823,7 @@ function renderSettings(){
       +(prefs.vehicles.length?'<div class="vehicle-list">'+prefs.vehicles.map((v,i)=>'<div class="vehicle-row" data-vehicle="'+i+'"><div class="vehicle-text"><strong>'+esc(v.name)+'</strong><span class="muted">'+esc(vehicleSummary(v))+'</span>'+(v.garageId?'<span class="vehicle-source">'+esc(tl('From Garage'))+'</span>':'')+'</div><button type="button" class="pill-button" data-vedit="'+i+'">'+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-vremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:v.name}))+'">✕</button>'
       +'</div>').join('')+'</div>':'<p class="muted">'+esc(tl('No vehicles yet.'))+'</p>')
       +'<div class="person-actions"><button type="button" class="pill-button" id="vehicle-add">'+esc(tl('＋ Add vehicle'))+'</button><button type="button" class="pill-button" id="vehicle-garage">'+esc(tl('Import from Garage'))+'</button></div>'
-      +'<div class="set-grid">'+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+'</div></section>'
+      +'<div class="set-grid">'+field('fuelPrice','Fuel price per litre','number','min="0" step="any"')+field('dueMargin',prefs.distance==='mi'?'Show Garage reminders due within (mi after a trip)':'Show Garage reminders due within (km after a trip)','number','required min="0" max="5000" step="any"')+'</div></section>'
     +'<section class="set-card">'+row('Theme','On this device only. System follows your device\'s light or dark setting.',seg('theme',[['dark','Dark'],['light','Light'],['system','System']],themeChoice()))
       +row('Driving mode','Auto turns dark from sunset to sunrise where you are, and in tunnels on phones with a light sensor.',seg('driveLight',[['auto','Auto'],['light','Light'],['dark','Dark']],prefs.driveLight||'auto'))+'</section>'
     +'</div><div class="set-col">'
@@ -1150,7 +1155,7 @@ function openTripSettings(){
     const vehicle=prefs.vehicles.find(x=>x.id===v.vehicleId),raised=strictestSurface(v.roadSurface,vehicle);
     body.preferences.roadSurface=raised;
     await api('/api/trips/'+encodeURIComponent(trip.id),json('PATCH',body));
-    if(vehicle){const key='trip-fuel:'+trip.id;try{localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)||'{}'),vehicleId:vehicle.id}));}catch{}}
+    if(vehicle&&vehicle.id!==tripVehicle()?.id){const key='trip-fuel:'+trip.id;try{localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)||'{}'),vehicleId:vehicle.id}));}catch{}}
     await loadTrips();
     toast(raised!==v.roadSurface?tl('{vehicle} needs sealed roads, so this trip keeps to them.',{vehicle:vehicle.name})
       :v.roadSurface==='unsealed_preferred'&&vehicle&&!vehicle.offRoad?tl('Trip settings updated. {vehicle} isn\'t marked off-road capable.',{vehicle:vehicle.name}):tl('Trip settings updated'));
@@ -1456,7 +1461,28 @@ async function applyAiDraft(){
 }
 // The trip's Garage car. Garage doesn't say which units it records in, so they are chosen with the car.
 const carBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/garage-vehicle';
-async function loadCar(){const id=state.trip?.id;const car=await api(carBase()).catch(()=>null);if(state.trip?.id===id){state.car=car;render();}}
+async function loadCar(){const id=state.trip?.id;const car=await api(carBase()).catch(()=>null);if(state.trip?.id===id){state.car=car;state.garage=null;render();if(car?.linked)await loadGarageList().catch(()=>{});}}
+// The car's Garage jobs and the reminders this trip runs into, read fresh from Garage each time.
+const garageList=()=>state.car?.linked&&state.garage?.tripId===state.trip?.id&&state.garage.garageCarId===state.car.carId?state.garage:null;
+async function loadGarageList(){
+  const id=state.trip.id,margin=Number(prefs.dueMargin)||0;
+  const list=await api('/api/trips/'+encodeURIComponent(id)+'/garage-checklist?marginKm='+(prefs.distance==='mi'?margin*1.609344:margin).toFixed(1));
+  if(state.trip?.id===id){state.garage=list;renderLifecycle();}
+}
+// Garage's names for its driving limits.
+const driveLimit=drive=>drive==='Around the block'?tl('short trips only, no highway'):drive==='Moving in garage'?tl('not road-safe'):drive;
+function dueText(r,unit){
+  const at=r.dueOdometer===null?'':Number(r.dueOdometer).toLocaleString()+' '+unit,date=r.dueDate?new Date(r.dueDate+'T12:00').toLocaleDateString():'';
+  const say={overdue_date:()=>tl('Due {date}, before this trip',{date}),due_during_trip:()=>tl('Due {date}, during this trip',{date}),due_soon:()=>tl('Due {date}, soon after this trip',{date}),
+    overdue_odometer:()=>tl('Overdue, was due at {distance}',{distance:at}),due_by_odometer:()=>tl('Due at {distance}, during this trip',{distance:at}),due_within_margin:()=>tl('Due at {distance}, soon after this trip',{distance:at})};
+  return r.reasons.map(k=>say[k]?.()).filter(Boolean).join(' · ');
+}
+function garageChecklist(list,error){
+  if(!state.car?.linked)return '';
+  const row=(item,note,done,warn)=>'<div class="checklist-item"><span>'+(done?'<span aria-label="'+esc(tl('Done'))+'">✓</span> <s>'+esc(item.title)+'</s>':esc(item.title))+(note?'<small class="'+(warn?'leg-warn':'garage-note')+'">'+esc(note)+'</small>':'')+'</span>'+(item.url?'<a class="export-link" href="'+esc(item.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {item} in Garage',{item:item.title}))+'">'+esc(tl('Garage ↗'))+'</a>':'')+'</div>';
+  const rows=list?[...list.openTasks.map(t=>row(t,[t.drivingRestriction?'⚠ '+driveLimit(t.drivingRestriction):'',t.reminder?dueText(t.reminder,list.distanceUnit):t.dueDate?tl('Target date {date}',{date:new Date(t.dueDate+'T12:00').toLocaleDateString()}):''].filter(Boolean).join(' · '),false,!!t.drivingRestriction)),...list.dueReminders.map(r=>row(r,dueText(r,list.distanceUnit))),...list.closedTasks.map(t=>row(t,'',true))]:[];
+  return '<section class="garage-list"><h3>'+esc(tl('{car} in Garage',{car:state.car.carLabel}))+'</h3>'+(error?'<p class="muted">'+esc(tl('Garage can\'t be reached right now, so its jobs aren\'t shown.'))+'</p>':rows.length?'<p class="muted">'+esc(tl('Finish these in Garage. They are ticked here the next time you open the checklist.'))+'</p>'+rows.join(''):'<p class="muted">'+esc(tl('No open jobs, and nothing falls due on this trip.'))+'</p>')+'</section>';
+}
 async function openCar(){
   if(!state.trip){showDrawer('Car','<div class="empty-state">'+esc(tl('Create a trip before choosing a car.'))+'</div>');return;}
   const tripId=state.trip.id,car=state.car?.linked?state.car:null;
@@ -1475,35 +1501,52 @@ async function openCar(){
       :error?'':'<p class="muted">'+esc(tl('Garage has no cars yet.'))+'</p>'));
   $('car-form')?.addEventListener('submit',async e=>{
     e.preventDefault();const [distanceUnit,volumeUnit]=$('car-units').value.split(':');
-    try{state.car=await api(carBase(),json('PUT',{carId:$('car-id').value,distanceUnit,volumeUnit}));savePref('garageUnits',$('car-units').value);$('drawer').classList.add('hidden');render();toast(tl('This trip uses {car}.',{car:state.car.carLabel}));}
+    try{state.car=await api(carBase(),json('PUT',{carId:$('car-id').value,distanceUnit,volumeUnit}));savePref('garageUnits',$('car-units').value);
+      // A newly chosen car starts from its own economy and price, not what was typed for the last one.
+      if(state.car.carId!==car?.carId)try{localStorage.removeItem('trip-fuel:'+tripId);}catch{}
+      $('drawer').classList.add('hidden');render();loadGarageList().catch(()=>{});toast(tl('This trip uses {car}.',{car:state.car.carLabel}));}
     catch(err){$('car-error').textContent=err.message;}
   });
   $('car-remove')?.addEventListener('click',async()=>{try{state.car=await api(carBase(),{method:'DELETE'});$('drawer').classList.add('hidden');render();}catch(err){$('car-error').textContent=err.message;}});
 }
-function openFuelEstimate(){
+async function openFuelEstimate(){
   if(!state.trip){showDrawer('Fuel estimate','<div class="empty-state">'+esc(tl('Create a trip before estimating fuel.'))+'</div>');return;}
   const tripId=state.trip.id,key='trip-fuel:'+tripId;
   let saved={};
   try{const parsed=JSON.parse(localStorage.getItem(key)||'{}');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))saved=parsed;}catch{}
+  // The trip's Garage car: its economy from full-tank fills and the last price paid, unless another vehicle was picked for this trip.
+  let garage=null,garageError='';const car=state.car?.linked?state.car:null;
+  if(car){
+    showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Loading fill-ups from Garage…'))+'</p>');
+    try{const m=(await api(carBase()+'/fuel-summary')).metricInputs,unit={us_gal:'mpg_us',imp_gal:'mpg_uk'}[car.volumeUnit]||'l100';garage={unit,economy:m.consumptionLitresPer100Km?fromLitres(m.consumptionLitresPer100Km,unit):'',price:m.fuelPricePerLitre??'',grade:m.fuelGrade};}
+    catch{garageError=tl('Garage can\'t be reached right now, so enter the figures yourself.');}
+    if(state.drawer!=='Fuel estimate'||state.trip?.id!==tripId)return;
+  }
+  const useGarage=!!garage&&(saved.vehicleId==='garage'||!Object.keys(saved).length);
+  if(saved.vehicleId==='garage'&&!garage)saved.vehicleId=tripVehicle()?.id;
   // What was used on this trip last time, else the first vehicle. Older saves held litres per 100 km only.
-  const vehicle=prefs.vehicles.find(v=>v.id===saved.vehicleId)||(saved.vehicleId||Number.isFinite(saved.consumptionLitresPer100Km)?null:prefs.vehicles[0]);
-  const unit=saved.unit||vehicle?.unit||'l100';
-  const economy=Number.isFinite(saved.economy)?saved.economy:Number.isFinite(saved.consumptionLitresPer100Km)?fromLitres(saved.consumptionLitresPer100Km,unit):vehicleEconomy(vehicle);
-  const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:prefs.fuelPrice;
+  const vehicle=useGarage?null:prefs.vehicles.find(v=>v.id===saved.vehicleId)||(saved.vehicleId||Number.isFinite(saved.consumptionLitresPer100Km)?null:prefs.vehicles[0]);
+  const unit=saved.unit||(useGarage?garage.unit:vehicle?.unit)||'l100';
+  const economy=Number.isFinite(saved.economy)?saved.economy:Number.isFinite(saved.consumptionLitresPer100Km)?fromLitres(saved.consumptionLitresPer100Km,unit):useGarage?garage.economy:vehicleEconomy(vehicle);
+  const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:useGarage&&garage.price!==''?garage.price:prefs.fuelPrice;
   const unitOptions=u=>ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(u===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('');
-  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label><span id="fuel-price-label"></span><input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
+  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+(garage?'<option value="garage"'+(useGarage?' selected':'')+'>'+esc(tl('{car} (Garage)',{car:car.carLabel}))+'</option>':'')+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle||useGarage?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><p id="fuel-garage" class="muted"></p><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label><span id="fuel-price-label"></span><input id="fuel-price" type="number" min="0" step="any" required value="'+esc(price)+'" placeholder="e.g. 1.85"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
   // Electric units price energy per kWh; the server's sums are the same either way.
   const energyLabel=()=>{$('fuel-price-label').textContent=isElectric($('fuel-unit').value)?tl('Electricity price per kWh'):tl('Fuel price per litre');};
   energyLabel();$('fuel-unit').addEventListener('change',energyLabel);
-  $('fuel-vehicle').addEventListener('change',()=>{const v=prefs.vehicles.find(x=>x.id===$('fuel-vehicle').value);if(!v)return;$('fuel-consumption').value=vehicleEconomy(v);$('fuel-unit').value=v.unit;energyLabel();});
+  const garageNote=()=>{$('fuel-garage').textContent=$('fuel-vehicle').value!=='garage'?garageError:garage.economy===''?tl('Garage needs two full-tank fill-ups to work out this car\'s economy, so enter it yourself.'):garage.price===''?tl('Economy from this car\'s fill-ups in Garage. No price is recorded there.'):tl('From this car\'s fill-ups in Garage. The price is the last one paid for {grade}. Change either figure to use your own.',{grade:garage.grade});};
+  garageNote();
+  $('fuel-vehicle').addEventListener('change',()=>{garageNote();if($('fuel-vehicle').value==='garage'){$('fuel-consumption').value=garage.economy;$('fuel-unit').value=garage.unit;if(garage.price!=='')$('fuel-price').value=garage.price;energyLabel();return;}const v=prefs.vehicles.find(x=>x.id===$('fuel-vehicle').value);if(!v)return;$('fuel-consumption').value=vehicleEconomy(v);$('fuel-unit').value=v.unit;energyLabel();});
   $('fuel-estimate-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const entered=Number($('fuel-consumption').value),unit=$('fuel-unit').value,consumption=toLitres(entered,unit),fuelPrice=Number($('fuel-price').value);
     if(!Number.isFinite(consumption)||consumption<=0||!Number.isFinite(fuelPrice)||fuelPrice<0){$('fuel-estimate-error').textContent=tl('Enter a positive consumption value and a non-negative fuel price.');return;}
+    // Figures left as Garage gave them aren't saved or sent, so the next estimate follows the latest fill-ups.
+    const fromGarage=$('fuel-vehicle').value==='garage',ownEconomy=!fromGarage||entered!==garage.economy||unit!==garage.unit,ownPrice=!fromGarage||fuelPrice!==garage.price;
     const button=$('fuel-estimate-submit'),errorElement=$('fuel-estimate-error'),resultElement=$('fuel-estimate-result');button.disabled=true;button.textContent=tl('Calculating…');errorElement.textContent='';
     try{
-      const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{consumptionLitresPer100Km:consumption,fuelPricePerLitre:fuelPrice}));
-      try{localStorage.setItem(key,JSON.stringify({vehicleId:$('fuel-vehicle').value,economy:entered,unit,fuelPricePerLitre:fuelPrice}));}catch{}
+      const result=await api('/api/trips/'+encodeURIComponent(tripId)+'/fuel-estimate',json('POST',{...(ownEconomy?{consumptionLitresPer100Km:consumption}:{}),...(ownPrice?{fuelPricePerLitre:fuelPrice}:{})}));
+      try{localStorage.setItem(key,JSON.stringify(fromGarage?{vehicleId:'garage',...(ownEconomy?{economy:entered,unit}:{}),...(ownPrice?{fuelPricePerLitre:fuelPrice}:{})}:{vehicleId:$('fuel-vehicle').value,economy:entered,unit,fuelPricePerLitre:fuelPrice}));}catch{}
       const estimate=result.fuelEstimate;
       const ev=isElectric(unit),amount=Number(estimate.estimatedLitres).toFixed(1);
       resultElement.innerHTML='<div class="history-item"><strong>'+esc(ev?tl('Estimated trip energy'):tl('Estimated trip fuel'))+'</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+esc(ev?tl('{n} kWh of charging',{n:amount}):tl('{n} L of fuel',{n:amount}))+'</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
@@ -1519,7 +1562,7 @@ function packingRow(items){
   const saved=Array.isArray(prefs.packingLists)?prefs.packingLists:[];
   return '<form id="packing-form" class="search-row packing-form"><select id="packing-list" aria-label="'+esc(tl('Packing list'))+'">'+Object.keys(PACKING).map(k=>'<option value="'+k+'">'+esc(PACKING[k]()[0])+'</option>').join('')+saved.map((l,i)=>'<option value="saved:'+i+'">'+esc(l.name)+'</option>').join('')+'</select><button class="secondary-button">'+esc(tl('Add this list'))+'</button>'+(items.length?'<button type="button" id="packing-save" class="secondary-button">'+esc(tl('Save as a list'))+'</button>':'')+'</form>';
 }
-async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div class="empty-state">'+esc(tl('Create a trip before adding a checklist.'))+'</div>');return;}const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/checklist';const {items}=await api(base);const done=items.filter(i=>i.completedAt).length;state.checklist={trip:state.trip.id,done,total:items.length};if(!$('get-ready').classList.contains('hidden'))renderReady();showDrawer('Checklist',(items.length?'<p class="muted">'+esc(tl('{done} of {total} done',{done,total:items.length}))+'</p>'+items.map(i=>'<div class="checklist-item"><label><input type="checkbox" data-check-id="'+esc(i.id)+'"'+(i.completedAt?' checked':'')+'> <span>'+esc(i.text)+'</span></label><button class="mini-button danger" data-remove-check="'+esc(i.id)+'" aria-label="'+esc(tl('Remove {item}',{item:i.text}))+'">⚠ '+esc(tl('Remove'))+'</button></div>').join(''):'<div class="empty-state">'+esc(tl('Nothing on the checklist yet.'))+'</div>'),'<form id="checklist-form" class="search-row checklist-form"><input id="checklist-text" maxlength="240" required placeholder="'+esc(tl('Add an item, such as Pack camera batteries'))+'" aria-label="'+esc(tl('New checklist item'))+'"><button class="primary-button">'+esc(tl('＋ Add'))+'</button></form>'+packingRow(items));
+async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div class="empty-state">'+esc(tl('Create a trip before adding a checklist.'))+'</div>');return;}const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/checklist';const [{items},garageDown]=await Promise.all([api(base),state.car?.linked?loadGarageList().then(()=>false,()=>true):false]);const done=items.filter(i=>i.completedAt).length;state.checklist={trip:state.trip.id,done,total:items.length};if(!$('get-ready').classList.contains('hidden'))renderReady();showDrawer('Checklist',(items.length?'<p class="muted">'+esc(tl('{done} of {total} done',{done,total:items.length}))+'</p>'+items.map(i=>'<div class="checklist-item"><label><input type="checkbox" data-check-id="'+esc(i.id)+'"'+(i.completedAt?' checked':'')+'> <span>'+esc(i.text)+'</span></label><button class="mini-button danger" data-remove-check="'+esc(i.id)+'" aria-label="'+esc(tl('Remove {item}',{item:i.text}))+'">⚠ '+esc(tl('Remove'))+'</button></div>').join(''):'<div class="empty-state">'+esc(tl('Nothing on the checklist yet.'))+'</div>')+garageChecklist(garageDown?null:garageList(),garageDown),'<form id="checklist-form" class="search-row checklist-form"><input id="checklist-text" maxlength="240" required placeholder="'+esc(tl('Add an item, such as Pack camera batteries'))+'" aria-label="'+esc(tl('New checklist item'))+'"><button class="primary-button">'+esc(tl('＋ Add'))+'</button></form>'+packingRow(items));
   $('checklist-form').addEventListener('submit',async e=>{e.preventDefault();try{await api(base,json('POST',{text:$('checklist-text').value}));await openChecklist();$('checklist-text').focus();}catch(err){toast(err.message);}});
   document.querySelectorAll('[data-check-id]').forEach(box=>box.addEventListener('change',()=>api(base+'/'+encodeURIComponent(box.dataset.checkId),json('PATCH',{completed:box.checked})).then(openChecklist).catch(err=>toast(err.message))));
   $('packing-form').addEventListener('submit',async e=>{e.preventDefault();const v=$('packing-list').value,list=v.startsWith('saved:')?prefs.packingLists[Number(v.slice(6))]?.items||[]:PACKING[v]?.().slice(1)||[];
@@ -1616,7 +1659,7 @@ $('trip-settings').addEventListener('click',openTripSettings);
 $('get-ready-toggle').addEventListener('click',()=>{try{localStorage.setItem('trip-ready-folded',localStorage.getItem('trip-ready-folded')==='1'?'0':'1');}catch{}renderReady();});
 $('ready-note').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
 $('export-button').addEventListener('click',exportTrip);
-$('fuel-button').addEventListener('click',openFuelEstimate);
+$('fuel-button').addEventListener('click',()=>openFuelEstimate().catch(err=>toast(err.message)));
 $('car-button').addEventListener('click',()=>openCar().catch(err=>toast(err.message)));$('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
 $('close-drawer').addEventListener('click',()=>{$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;});
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
