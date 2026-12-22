@@ -233,7 +233,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   const signedIn = options.auth && !options.auth.disabled ? options.auth.userFor(req) : undefined;
   if (await handlePreferencesApi(req, res, tripStore, signedIn)) return;
   if (await guardTripRequest(req, res, tripStore, signedIn, event => logActivity(req, event))) return;
-  if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers)) return;
+  if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers, signedIn)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore)) return;
   if (await handleTripRouteLegApi(req, res, tripStore, options.providers)) return;
@@ -253,7 +253,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   }))) return;
   if (await handleTripGarageChecklistApi(req, res, options.garageVehicleStore, tripStore, options.garageAdmin)) return;
   if (await handleTripExportApi(req, res, tripStore)) return;
-  if (await handleTripStopApi(req, res, tripStore)) return;
+  if (await handleTripStopApi(req, res, tripStore, signedIn)) return;
   if (await handleTripApi(req, res, tripStore, signedIn, () => options.garageVehicleStore?.cars() ?? {}, () => options.completionStore?.started() ?? {})) return;
   if (path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-language': lang() }).end(`<!doctype html><html lang="${lang()}"><title>App</title><p>${tl('Running version {version}.', { version })}</p></html>`);

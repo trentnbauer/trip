@@ -103,6 +103,8 @@ export interface AiStopCandidate {
   /** ID of a provider-sourced place or an existing saved stop; AI must not invent place identifiers. */
   placeId: string;
   place: Place;
+  /** The traveller already went there on another trip, so somewhere new is preferred. */
+  visitedBefore?: true;
   /** Where it was found, when the traveller named somewhere to go: around the start, around that place, or along one of two ways between them. */
   area?: 'start' | 'destination' | 'way 1' | 'way 2';
   /** Route estimate from the preceding itinerary location, when available. */

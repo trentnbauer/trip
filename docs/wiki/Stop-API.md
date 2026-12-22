@@ -6,7 +6,7 @@ They need a sign-in session, or an API key under `/api/v1`. See [API](API) for k
 
 ## List and create stops
 
-- `GET /api/trips/{tripId}/days/{dayId}/stops` returns `{ "stops": [...] }` in visit order.
+- `GET /api/trips/{tripId}/days/{dayId}/stops` returns `{ "stops": [...] }` in visit order. A stop at a place marked visited on another trip you can open also has `visitedBefore`: `{ "tripId", "tripName", "visitedAt" }` of the latest such visit.
 - `POST /api/trips/{tripId}/days/{dayId}/stops` creates a manual stop and appends it to the day.
 
 Example request:

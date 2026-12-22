@@ -8,9 +8,11 @@
 - **Redo one day**, once the trip has stops. This replaces the stops AI ideas added to that day. Stops you added or edited stay, and other days don't change.
 - **Plan a new trip** from a sentence: press **New trip**, then **✦ Plan it with AI instead**. It starts from your home unless you say where. This also needs location search. It creates the trip first, so an empty trip can be left behind if the draft then fails.
 
+Places you marked visited on another trip are suggested less often. They can still come up when you ask for them, when they are a required stop, or when little else fits, and the draft then marks them **Visited before**.
+
 You always see a **draft** first, with times, driving and any warnings. Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
 
-Your request, the trip's places, dates and settings, and the names of nearby places are sent to the AI service your admin chose. Use a local one, such as Ollama, to keep them on your network.
+Your request, the trip's places, dates and settings, the names of nearby places and which of those you have visited before (not when, or on which trip) are sent to the AI service your admin chose. Use a local one, such as Ollama, to keep them on your network.
 
 The rest of this page is for developers.
 
@@ -24,6 +26,7 @@ An AI suggestion request includes:
 
 - Trip dates, locations and planning preferences.
 - Real place candidates returned by the places provider.
+- `visitedBefore: true` on candidates marked visited on another trip the person can open. They are listed last, and the prompt asks for somewhere new where possible. Saved and required stops are not marked.
 - `requiredPlaceIds` that must appear in the suggestion.
 - `lockedStops` with each user-edited stop's `placeId`, `dayNumber` and `order`.
 
@@ -60,7 +63,7 @@ The server first reads the request with the AI (`visit`: up to 3 named places, a
 
 The server then gathers candidates from the configured places provider around the trip's start, the named places, a point on each side of the straight line to the first of them (when it is 40 km away or more), and the day and trip ends: five areas at most. Candidates carry an `area` (`start`, `destination`, `way 1`, `way 2`) so the AI can go one way and come back the other. The two ways are a guess from the straight line, not from real roads. It filters configured exclusions, adds saved stops as required candidates, resolves named required stops where possible, and passes only provider-backed candidate IDs to the AI adapter. The response is validated again at the HTTP boundary.
 
-The endpoint returns the suggestion, candidate place records, source metadata and unresolved required stops. It does not persist changes. Existing stops are included as required candidates with saved-stop provenance; they are not represented as newly provider-verified places. Explicitly locked associations are also passed with their day and order position.
+The endpoint returns the suggestion, candidate place records, `visitedBefore` (by place ID: the trip and date of the latest visit on another trip), source metadata and unresolved required stops. It does not persist changes. Existing stops are included as required candidates with saved-stop provenance; they are not represented as newly provider-verified places. Explicitly locked associations are also passed with their day and order position.
 
 If a routing provider is injected, the endpoint calculates route estimates between the suggested places and checks each day's estimated driving time against the trip's configured maximum. The estimates are returned in `routeVerification` with provider metadata and are not persisted. If the provider is missing or fails, the response reports `not_configured` or `partial` rather than fabricating results. A router that can't honour *Prefer sealed roads* plans on any road, as route legs do; *Sealed roads only* reports `unsupported`. When route estimates are complete, the API also returns clock-time day schedules. The caller can set `startTime` (default `09:00`) and `visitDurationMinutes` (default `45`). Existing saved stops keep their stored visit durations; new provider-backed candidates use the configured default. Driving legs include the last drive to the trip's destination, or back to the start when it has none. Schedules are omitted when route estimates are incomplete. Scheduled visits are also checked against the published `openingHours` data when available. The checker supports a limited weekly OSM syntax subset and returns `open`, `closed` or `unknown` for each scheduled place. Unsupported syntax, missing dates and missing hours remain unknown rather than being treated as open. This is a comparison with source-published hours, not live business-status verification.
 

@@ -32,10 +32,12 @@ Open a stop from the list to see:
 | Light | Sunrise, sunset and golden hour, for **Photography** stops on a dated day. Times are in your device's time zone. |
 | Address, opening hours, website | The place you picked from search. Hours come from OpenStreetMap and can be missing or out of date, so check before you go. |
 | Notes | What you typed |
-| Visited | When you marked it visited |
+| Visited | When you marked it visited, on this trip or another one |
 | Where this came from | Added by hand, suggested by AI ideas or imported, with the source of the place's details and when they were checked |
 
 From here you can edit it, open it in Google Maps, mark it visited or remove it.
+
+A stop you marked visited on another trip shows **Visited before** in the list, and its details say when and on which trip. Trip knows it is the same place when both stops came from the same search result, or have the same name within 300 m of each other. Only trips you can open count: yours, ones shared with you, and ones open to everyone.
 
 **Edit** changes the name, day, category, visit length, address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Location, Place, Stop, StopCategory, TripDay, TripDayStop } from './model.ts';
-import type { ApplyItineraryDayInput, TripStore } from './store.ts';
+import type { ApplyItineraryDayInput, AppUser, TripStore } from './store.ts';
 import { isProviderResponse, type AiItineraryRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type ProviderResponse, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
 import { logProviderFailure } from '../providers/api.ts';
 import { validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
@@ -11,6 +11,7 @@ import { buildSuggestionSchedules, type SuggestionSchedules } from './suggestion
 import { straightLineMetres } from './route-refresh.ts';
 import { goldenHourWarnings } from './golden-hour.ts';
 import { assessSuggestionOpeningHours, type SuggestionOpeningHoursResult } from './opening-hours.ts';
+import { visitedElsewhere, type EarlierVisit } from './visited.ts';
 
 export interface ItinerarySuggestionProviders {
   geocoding?: GeocodingProvider;
@@ -345,6 +346,8 @@ export async function handleItinerarySuggestionApi(
   res: ServerResponse,
   store?: TripStore,
   providers: ItinerarySuggestionProviders = {},
+  /** The signed-in person, when sign-in is on: only visits on trips they can open count. */
+  user?: AppUser,
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   const applyMatch = pathname.match(/^\/api\/trips\/([^/]+)\/apply-suggestion$/);
@@ -421,6 +424,8 @@ export async function handleItinerarySuggestionApi(
     const candidateSources: ProviderMetadata[] = [];
     const perCenterLimit = Math.max(1, Math.ceil(candidateLimit / searchCenters.length));
     const exclusions = trip.preferences.exclusions;
+    const visitsElsewhere = visitedElsewhere(store, tripId, user);
+    const earlierVisit = (place: Place) => visitsElsewhere({ placeId: place.id, name: place.name, location: place.location });
     // A trip with no stops yet can be made as long as the request says.
     const dayCount = trip.startDate ? 0 : savedStops.length || redoDay !== undefined ? days.length : Math.max(days.length, brief?.days ?? 0);
     const isMultiDay = Math.max(days.length, dayCount) > 1 || Boolean(trip.startDate && trip.endDate && trip.startDate !== trip.endDate);
@@ -449,7 +454,9 @@ export async function handleItinerarySuggestionApi(
     for (const item of found) {
       if (!item) continue;
       candidateSources.push(item.response.metadata);
-      const eligible = item.response.data.filter(place => isValidPlace(place) && !excluded(place, exclusions) && !candidates.has(place.id));
+      const eligible = item.response.data.filter(place => isValidPlace(place) && !excluded(place, exclusions) && !candidates.has(place.id))
+        // Somewhere new first, so that places already visited are the ones left off a full list.
+        .sort((a, b) => Number(!!earlierVisit(a)) - Number(!!earlierVisit(b)));
       for (const place of spreadKinds(eligible, perCenterLimit)) candidates.set(place.id, { placeId: place.id, place, ...(item.area ? { area: item.area } : {}) });
     }
 
@@ -506,6 +513,14 @@ export async function handleItinerarySuggestionApi(
       return true;
     }
 
+    // Places visited on another trip go last and are marked, so the AI picks them less often. Stops that must stay are not.
+    const visitedBefore: Record<string, EarlierVisit> = {};
+    for (const { placeId, place } of candidates.values()) {
+      const visit = earlierVisit(place);
+      if (visit) visitedBefore[placeId] = visit;
+    }
+    const lessLikely = (placeId: string) => placeId in visitedBefore && !requiredPlaceIds.includes(placeId);
+
     const input: AiItineraryRequest = {
       trip: {
         ...(trip.startDate ? { startDate: trip.startDate } : {}),
@@ -514,7 +529,10 @@ export async function handleItinerarySuggestionApi(
         ...(trip.endLocation ? { endLocation: trip.endLocation } : {}),
         preferences: trip.preferences,
       },
-      candidates: [...candidates.values()],
+      candidates: [
+        ...[...candidates.values()].filter(({ placeId }) => !lessLikely(placeId)),
+        ...[...candidates.values()].filter(({ placeId }) => lessLikely(placeId)).map(candidate => ({ ...candidate, visitedBefore: true as const })),
+      ],
       requiredPlaceIds,
       lockedStops,
       ...(redoDay !== undefined ? { flexibleDay: redoDay } : {}),
@@ -589,6 +607,7 @@ export async function handleItinerarySuggestionApi(
       draftId,
       suggestion: { ...validation.value, warnings },
       candidates: [...candidates.values()].map(candidate => candidate.place),
+      visitedBefore,
       candidateSources,
       suggestionMetadata: response.metadata,
       routeVerification,
