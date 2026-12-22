@@ -16,7 +16,7 @@ Admin settings requires an administrator session. Keep sign-in enabled when expo
 - **Env file:** enable and download a generated `trip.env` containing the current configuration. The switch requires a recent sign-in, is unavailable while `AUTH_DISABLE` is on, and can be locked off with `ALLOW_ENV_EXPORT=false`. Treat the downloaded file as a secret.
 ## Filling in Maps & places
 
-Each card lists servers that are tried in order: if one doesn't answer, the next is used. Press **+ Add server**, paste an address, then **Test**: it asks the server a real question, so a working one shows *Answering* with HTTP 200. A card shows **On** once it has a working server. Set **Identify this app** first, because location search and places stay off without it.
+Each card lists servers that are tried in order: if one doesn't answer, the next is used. Press **+ Add server**, paste an address, then **Test**: it asks the server a real question, so a working one shows *Answering* with HTTP 200. For routing it also says whether the server can avoid toll roads (the public OSRM servers can't). A card shows **On** once it has a working server. Set **Identify this app** first, because location search and places stay off without it.
 
 | Card | What to enter | Example |
 |---|---|---|

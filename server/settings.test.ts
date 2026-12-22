@@ -189,7 +189,7 @@ test('Test asks each map service a real question, so a working server answers 20
   try {
     service.save({ WEATHER_BASE_URL: base, NOMINATIM_BASE_URL: base, OSRM_BASE_URL: base, OVERPASS_ENDPOINT: base + '/api/interpreter', PROVIDER_USER_AGENT: 'trip test' });
     for (const key of ['WEATHER_BASE_URL', 'NOMINATIM_BASE_URL', 'OSRM_BASE_URL', 'OVERPASS_ENDPOINT']) assert.equal((await service.test(key)).status, 200, key);
-    assert.deepEqual(asked, ['/v1/forecast?latitude=0&longitude=0&current=temperature_2m', '/status?format=json', '/nearest/v1/driving/0,0', '/api/interpreter?data=%5Bout%3Ajson%5D%3Bout%3B']);
+    assert.deepEqual(asked, ['/v1/forecast?latitude=0&longitude=0&current=temperature_2m', '/status?format=json', '/nearest/v1/driving/1,1', '/route/v1/driving/1,1;1.01,1.01?overview=false&exclude=toll', '/api/interpreter?data=%5Bout%3Ajson%5D%3Bout%3B']);
   } finally { up.close(); done(); }
 });
 
@@ -229,4 +229,22 @@ test('a key saved before any address is kept when the first address is filled in
     service.save({ AI_BASE_URL: 'https://other.example.org/v1' });
     assert.equal(key(), false, 'a new address still needs the key again');
   } finally { done(); }
+});
+
+test('Test says whether each routing server can avoid toll roads', async () => {
+  const { service, done } = setup();
+  // One server leaves tolls out; the other refuses, as the public OSRM servers do.
+  const router = (tolls: boolean) => createServer((req, res) => {
+    if (!tolls && !req.url?.startsWith('/routed-car/')) res.writeHead(404).end();
+    else if (req.url?.includes('exclude=toll') && !tolls) res.writeHead(400, { 'content-type': 'application/json' }).end('{"code":"InvalidValue","message":"Exclude flag combination is not supported."}');
+    else res.writeHead(200, { 'content-type': 'application/json' }).end('{"code":"Ok"}');
+  }).listen(0, '127.0.0.1');
+  const [yes, no] = [router(true), router(false)];
+  await Promise.all([yes, no].map(s => new Promise<void>(r => s.listening ? r() : s.once('listening', r))));
+  const url = (s: typeof yes) => 'http://127.0.0.1:' + (s.address() as { port: number }).port;
+  try {
+    service.save({ OSRM_BASE_URL: url(yes) + ',' + url(no) + '/routed-car' });
+    const result = await service.test('OSRM_BASE_URL');
+    assert.deepEqual(result.servers?.map(s => s.tolls), [true, false]);
+  } finally { yes.close(); no.close(); done(); }
 });

@@ -886,7 +886,7 @@ function renderAdmin(){
   const lock=v=>v.locked?'<p class="lock-note">🔒 '+esc(tl('Set by {key}. The environment wins on restart.',{key:v.key}))+'</p>':'';
   const input=(v,label,placeholder)=>'<label class="admin-field"><span class="label">'+esc(tl(label))+'</span><input class="set-field mono" data-admin="'+v.key+'" value="'+esc(v.value||'')+'" placeholder="'+esc(placeholder||'')+'"'+(v.locked?' disabled':'')+' spellcheck="false" autocomplete="off"></label>'+lock(v)+'<p class="form-error" data-error="'+v.key+'"></p>';
   const status=on=>'<span class="status-pill '+(on?'on':'off')+'">'+esc(on?tl('On'):tl('Off'))+'</span>';
-  const testText=t=>t.ok?tl('Answering · {ms} ms (HTTP {status})',{ms:t.ms,status:t.status}):t.error;
+  const testText=t=>t.ok?tl('Answering · {ms} ms (HTTP {status})',{ms:t.ms,status:t.status})+(t.tolls===false?' · '+tl('can\'t avoid toll roads'):t.tolls?' · '+tl('can avoid toll roads'):''):t.error;
   const testLine=key=>{const t=adminState.tests[key];if(!t)return '';if(t.servers?.length>1)return '<ul class="hint test-result server-tests">'+t.servers.map(x=>'<li><span class="mono">'+esc(x.url)+'</span> · '+esc(testText(x))+'</li>').join('')+'</ul>';return '<p class="hint test-result">'+esc(t.pending?tl('Testing…'):testText(t))+'</p>';};
   // Map servers: one row each, tried in order until one answers. A new row stays here until it has an address.
   const serverRow=(v,url,i)=>{const t=adminState.tests[v.key],r=t?.servers?.find(x=>x.url===url)||(t&&!t.servers&&i===0?t:null);
