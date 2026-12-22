@@ -17,6 +17,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fail2ban } from './fail2ban.ts';
 import { TunnelManager, accessList } from './tunnel.ts';
 import { GarageClient, type GarageFuelInput } from './garage.ts';
+import { Access, accessSetup } from './access.ts';
 import { Oidc, oidcConfig } from './oidc.ts';
 import { garageCarFuel } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
@@ -142,7 +143,7 @@ const accessFollowsPeople = () => {
   if (!tunnel.enabled() || settings.effective().ACCESS_ALLOW !== 'users') return;
   void tunnel.sync(); // a Cloudflare failure shows on the tunnel page, as for any change there
 };
-const auth = new Auth({ oidc: new Oidc(() => oidcConfig(settings.effective())), onEmailChange: accessFollowsPeople, store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
+const auth = new Auth({ oidc: new Oidc(() => oidcConfig(settings.effective())), access: new Access(() => accessSetup(settings.effective(), tunnel.accessAud)), onEmailChange: accessFollowsPeople, store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
   clientAddress: security.ipOf, onFailure: security.failure,
   onAuthenticated: (user, ip, event) => {
     try { activityLog.record({ type: event, actorId: user.id, actorName: user.name, ip,

@@ -51,6 +51,7 @@ test('creates a managed tunnel, Access policy, proxied DNS and ingress route', a
   const cf = fakeCloudflare();
   const result = await applyTunnel(config, 'api-token', cf.request);
   assert.equal(result.runToken, 'run-token');
+  assert.equal(result.aud, 'aud-1', 'sign-in checks tokens against the application Trip made');
   assert.deepEqual(cf.account.config.ingress, [
     { hostname: 'trip.example.com', service: 'http://127.0.0.1:3000' }, { service: 'http_status:404' },
   ]);
