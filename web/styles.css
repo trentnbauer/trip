@@ -224,3 +224,6 @@ html.driving .drive-view,html.driving .drive-view *{transition:background-color 
 .drive-record{cursor:default}.drive-record:empty{display:none}.drive-record.on{border-color:var(--danger);color:var(--danger)}
 .day-heading{flex-wrap:wrap}.itinerary-panel>*{flex-shrink:0}.itinerary-panel>.stop-list{flex-shrink:1;min-height:0}
 @media(max-width:520px){.itinerary-panel{overflow:auto}.itinerary-panel>.stop-list{flex:none;overflow:visible}.itinerary-panel>.panel-footer{position:sticky;bottom:0;background:var(--surface-solid)}.demo-banner{bottom:auto;top:168px}}
+/* The checklist's section from the trip's Garage car. */
+.garage-list{margin-top:18px}.garage-list h3{margin:0 0 6px;font-size:14px}.garage-note{display:block;margin-top:3px;font-size:11px;color:var(--muted)}.garage-list .export-link{white-space:nowrap}
+.lifecycle .ready-note{width:100%;margin:0}.ready-note:disabled{cursor:default}

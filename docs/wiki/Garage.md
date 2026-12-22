@@ -31,6 +31,21 @@ In the planner, **Get ready → 🚗 Car** in the left panel (shown until the tr
 A trip can store a reference to one Garage car with an explicit distance unit through `GET`, `PUT` and `DELETE /api/trips/:id/garage-vehicle`. The API verifies the car against the connected Garage instance, stores only its ID, a display-label snapshot and explicit distance/volume units (`km` + litres, or `mi` + US/Imperial gallons), and reads current car details from Garage on demand. `GET /api/trips/:id/garage-vehicle/fuel-summary` uses that selected car and unit and returns metric estimate inputs. The trip fuel-estimate endpoint can fill missing manual values from the selected car's full-tank economy and latest price for its usual grade; callers can override either value individually. Mile-based links must explicitly select US or Imperial gallons because Garage's API labels the volume only as `gal`. If Garage is unavailable, the stored link remains available and the trip itself continues to work.
 
 
+## Fuel estimate
+
+**⛽ Fuel** starts from the trip's Garage car: its economy between full tanks, and the last price paid for the grade it usually takes. Type over either figure to use your own; that figure is remembered for this trip in this browser, and the other keeps following Garage. Choosing a different car clears figures typed for the last one. If Garage can't be reached, enter both yourself.
+
+## Jobs and reminders in the checklist
+
+**☑ Checklist** has a section for the trip's Garage car:
+
+- **Open jobs**, each with a link to it in Garage. Close a job in Garage and it's ticked the next time you open the checklist. Only jobs finished since the car was chosen for the trip are shown.
+- **What falls due on the trip**: reminders due by date before the trip ends or within 14 days after it, and reminders due by distance within the trip's route plus a margin. Set the margin in **Settings › Your vehicles** (100 km or miles by default).
+
+A reminder that Garage has already turned into a job is listed once, as that job. A job marked **Around town** or **Not road-safe** in Garage also shows as a warning in the left panel until the trip is done. Trip only reads these; nothing is changed in Garage.
+
+The links use the **Garage address** from Admin settings, so if that is an address only the server can reach (such as `http://garage:3000`), they won't open in your browser.
+
 ## Pre-trip checklist data
 
-`GET /api/trips/:id/garage-checklist` reads the linked Garage car's current open tasks, driving restrictions and active reminders. It marks date-based reminders that are overdue, due during the trip or due shortly afterwards, and odometer reminders that fall before the projected trip-end odometer. Completed tasks and completed/manual reminders are omitted. This is a read-only snapshot; Garage remains the source of truth, so a subsequent request reflects tasks closed in Garage.
+`GET /api/trips/:id/garage-checklist` reads the linked Garage car's current open tasks, driving restrictions and active reminders. It marks date-based reminders that are overdue, due during the trip or due shortly afterwards, and odometer reminders that fall before the projected trip-end odometer. Completed tasks and completed/manual reminders are omitted. `marginKm` (0 to 10,000) adds a margin to the projected odometer. Jobs closed since the car was linked are in `closedTasks`, and an open job raised by a reminder carries it as `reminder`. This is a read-only snapshot; Garage remains the source of truth, so a subsequent request reflects tasks closed in Garage.

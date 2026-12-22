@@ -12,6 +12,14 @@ function finiteNumber(value: unknown): number | undefined {
   if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value);
   return undefined;
 }
+function text(value: unknown): string { return typeof value === 'string' ? value.slice(0, 200) : ''; }
+/** Garage's address for links people open, or nothing when it isn't a web address. */
+function linkBase(address: unknown): string | undefined {
+  try {
+    const url = new URL(String(address));
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin + url.pathname.replace(/\/+$/, '') : undefined;
+  } catch { return undefined; }
+}
 function plusDays(date: string, days: number): string | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
   const value = new Date(date + 'T00:00:00.000Z');
@@ -24,9 +32,12 @@ function plusDays(date: string, days: number): string | undefined {
 export async function handleTripGarageChecklistApi(
   req: IncomingMessage, res: ServerResponse, links?: TripGarageVehicleStore, trips?: TripStore, garage?: GarageAdminService,
 ): Promise<boolean> {
-  const match = /^\/api\/trips\/([^/]+)\/garage-checklist$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const match = /^\/api\/trips\/([^/]+)\/garage-checklist$/.exec(url.pathname);
   if (!match) return false;
   if (req.method !== 'GET') { send(res, 405, { error: tl('Method not allowed.') }); return true; }
+  const margin = url.searchParams.get('marginKm');
+  if (margin !== null && !(/^\d{1,5}(\.\d+)?$/.test(margin) && Number(margin) <= 10000)) { send(res, 400, { error: tl('The margin must be from 0 to 10,000 km.') }); return true; }
   if (!links || !trips) { send(res, 503, { error: tl('Trip Garage checklist is unavailable.') }); return true; }
   let tripId: string;
   try { tripId = decodeURIComponent(match[1]); }
@@ -41,38 +52,52 @@ export async function handleTripGarageChecklistApi(
     const car = result.car && typeof result.car === 'object' ? result.car as Record<string, unknown> : result;
     const tasks = Array.isArray(result.tasks) ? result.tasks as Array<Record<string, unknown>> : [];
     const reminders = Array.isArray(result.reminders) ? result.reminders as Array<Record<string, unknown>> : [];
-    const openTasks = tasks.filter(task => task.column !== 'done').map(task => ({
-      id: task.id, title: task.title, column: task.column, priority: task.priority,
+    const base = linkBase(garage.status().address);
+    const taskLink = (task: Record<string, unknown>) => base && task.id ? { url: `${base}/task/${encodeURIComponent(String(task.id))}` } : {};
+    const jobs = tasks.filter(task => task.column !== 'done').map(task => ({
+      id: task.id, title: text(task.title), scheduleId: task.scheduleId, ...taskLink(task), column: task.column, priority: task.priority,
       ...(typeof task.due === 'string' && task.due ? { dueDate: task.due } : {}),
       ...(typeof task.drive === 'string' && task.drive !== 'N/A' ? { drivingRestriction: task.drive } : {}),
     }));
-    const drivingWarnings = openTasks.filter(task => task.drivingRestriction);
+    // Jobs finished since the car was chosen for this trip show as ticked; older ones are Garage's history, not this trip's.
+    const closedTasks = tasks.filter(task => task.column === 'done' && typeof task.doneAt === 'string' && task.doneAt.slice(0, 10) >= link.linkedAt.slice(0, 10))
+      .map(task => ({ id: task.id, title: text(task.title), ...taskLink(task) }));
     const currentOdometer = finiteNumber(car.odometer);
     const routeDistanceMetres = trips.listDays(tripId).flatMap(day => trips.listRouteLegs(day.id))
       .reduce((sum, leg) => sum + leg.distanceMetres, 0);
     const tripDistance = routeDistanceMetres > 0
       ? routeDistanceMetres / (link.distanceUnit === 'km' ? 1000 : 1609.344) : undefined;
     const projectedOdometer = currentOdometer !== undefined && tripDistance !== undefined ? currentOdometer + tripDistance : undefined;
+    const marginDistance = Number(margin ?? 0) / (link.distanceUnit === 'km' ? 1 : 1.609344);
+    const departure = trip.startDate || new Date().toISOString().slice(0, 10);
     const soonDate = plusDays(trip.endDate, 14);
-    const dueReminders = reminders.filter(reminder => reminder.done !== true && reminder.manual !== true).flatMap(reminder => {
+    const due = reminders.filter(reminder => reminder.done !== true && reminder.manual !== true).flatMap(reminder => {
       const reasons: string[] = [];
       const dueDate = typeof reminder.dueDate === 'string' ? reminder.dueDate : '';
-      if (dueDate && trip.startDate && dueDate < trip.startDate) reasons.push('overdue_date');
+      if (dueDate && dueDate < departure) reasons.push('overdue_date');
       else if (dueDate && trip.endDate && dueDate <= trip.endDate) reasons.push('due_during_trip');
       else if (dueDate && soonDate && dueDate <= soonDate) reasons.push('due_soon');
       const dueOdometer = finiteNumber(reminder.dueOdo);
       if (dueOdometer !== undefined && currentOdometer !== undefined && dueOdometer <= currentOdometer) reasons.push('overdue_odometer');
       else if (dueOdometer !== undefined && projectedOdometer !== undefined && dueOdometer <= projectedOdometer) reasons.push('due_by_odometer');
+      else if (dueOdometer !== undefined && projectedOdometer !== undefined && dueOdometer <= projectedOdometer + marginDistance) reasons.push('due_within_margin');
       return reasons.length ? [{
-        id: reminder.id, title: reminder.title, dueDate: dueDate || null,
+        id: reminder.id, title: text(reminder.title), ...(base ? { url: `${base}/car/${encodeURIComponent(link.carId)}/reminders` } : {}), dueDate: dueDate || null,
         dueOdometer: dueOdometer ?? null, reasons,
       }] : [];
     });
+    // A reminder that has raised an open job (Garage does this as one gets close) is listed once, as that job.
+    const openTasks = jobs.map(({ scheduleId, ...job }) => {
+      const reminder = scheduleId ? due.find(item => item.id === scheduleId) : undefined;
+      return reminder ? { ...job, reminder: { dueDate: reminder.dueDate, dueOdometer: reminder.dueOdometer, reasons: reminder.reasons } } : job;
+    });
+    const drivingWarnings = openTasks.filter(task => task.drivingRestriction);
+    const dueReminders = due.filter(item => !jobs.some(job => job.scheduleId === item.id));
     send(res, 200, {
       tripId, garageCarId: link.carId, carLabel: link.carLabel, distanceUnit: link.distanceUnit,
       currentOdometer: currentOdometer ?? null, tripDistance: tripDistance ?? null,
       projectedOdometer: projectedOdometer ?? null,
-      openTasks, drivingWarnings, dueReminders,
+      openTasks, closedTasks, drivingWarnings, dueReminders,
     });
   } catch {
     send(res, 503, { error: tl('Garage car data is unavailable.') });

@@ -16,18 +16,22 @@ const tripInput = () => {
   return result.value;
 };
 const garage = {
-  status: () => ({ configured: true }),
+  status: () => ({ configured: true, address: 'https://garage.example.com/app/' }),
   test: async () => ({ ok: true, cars: 1, ms: 1 }),
   cars: async () => [],
   car: async () => ({
     car: { id: 'car-1', odometer: 100000 },
     tasks: [
       { id: 'task-open', title: 'Brake inspection', column: 'backlog', priority: 'High', drive: 'Around the block' },
-      { id: 'task-done', title: 'Oil change', column: 'done', priority: 'Low' },
+      { id: 'task-done', title: 'Oil change', column: 'done', priority: 'Low', doneAt: '2020-01-01' },
+      { id: 'task-ticked', title: 'Wipers', column: 'done', priority: 'Low', doneAt: '2099-01-01' },
+      { id: 'task-raised', title: 'Coolant', column: 'doing', priority: 'Low', drive: 'N/A', scheduleId: 'rem-raised' },
     ],
     reminders: [
       { id: 'rem-date', title: 'Registration', dueDate: '2027-03-13', done: false, manual: false },
       { id: 'rem-odo', title: 'Oil service', dueDate: '', dueOdo: 100100, done: false, manual: false },
+      { id: 'rem-margin', title: 'Rotate tyres', dueDate: '', dueOdo: 100200, done: false, manual: false },
+      { id: 'rem-raised', title: 'Coolant', dueDate: '2027-03-12', done: false, manual: false },
       { id: 'rem-overdue', title: 'Tyres', dueDate: '2027-03-01', done: false, manual: false },
       { id: 'rem-future', title: 'Brake fluid', dueDate: '2027-04-20', done: false, manual: false },
       { id: 'rem-done', title: 'Completed', dueDate: '2027-03-12', done: true, manual: false },
@@ -55,20 +59,29 @@ test('returns live open Garage tasks, driving warnings and reminders due during 
   assert.equal(response.status, 200);
   const result = await response.json() as {
     currentOdometer: number; tripDistance: number; projectedOdometer: number;
-    openTasks: Array<{ id: string; drivingRestriction?: string }>;
+    openTasks: Array<{ id: string; url: string; drivingRestriction?: string; reminder?: { reasons: string[] } }>;
+    closedTasks: Array<{ id: string }>;
     drivingWarnings: Array<{ id: string }>;
     dueReminders: Array<{ id: string; reasons: string[] }>;
   };
   assert.equal(result.currentOdometer, 100000);
   assert.equal(result.tripDistance, 120);
   assert.equal(result.projectedOdometer, 100120);
-  assert.deepEqual(result.openTasks.map(x => x.id), ['task-open']);
+  assert.deepEqual(result.openTasks.map(x => x.id), ['task-open', 'task-raised']);
+  assert.equal(result.openTasks[0].url, 'https://garage.example.com/app/task/task-open');
+  assert.deepEqual(result.openTasks[1].reminder?.reasons, ['due_during_trip']);
+  assert.deepEqual(result.closedTasks.map(x => x.id), ['task-ticked']);
   assert.equal(result.openTasks[0].drivingRestriction, 'Around the block');
   assert.deepEqual(result.drivingWarnings.map(x => x.id), ['task-open']);
   assert.deepEqual(result.dueReminders.map(x => x.id), ['rem-date', 'rem-odo', 'rem-overdue']);
   assert.deepEqual(result.dueReminders[0].reasons, ['due_during_trip']);
   assert.deepEqual(result.dueReminders[1].reasons, ['due_by_odometer']);
   assert.deepEqual(result.dueReminders[2].reasons, ['overdue_date']);
+  const list = `http://127.0.0.1:${address.port}/api/trips/${trip.id}/garage-checklist`;
+  const wider = await (await fetch(list + '?marginKm=80')).json() as typeof result;
+  assert.deepEqual(wider.dueReminders.find(x => x.id === 'rem-margin')?.reasons, ['due_within_margin']);
+  assert.equal((await (await fetch(list + '?marginKm=79')).json() as typeof result).dueReminders.some(x => x.id === 'rem-margin'), false);
+  for (const bad of ['-1', 'x', '10001', '']) assert.equal((await fetch(list + '?marginKm=' + bad)).status, 400);
 });
 
 test('returns an empty checklist when no Garage car is linked', async t => {
