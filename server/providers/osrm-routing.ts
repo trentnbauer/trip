@@ -34,7 +34,7 @@ export function tollMetres(legs: unknown): number | undefined {
   // No classes anywhere means unknown, not toll-free: the public demo server sends none.
   return classed ? Math.round(metres) : undefined;
 }
-function parseSteps(legs: unknown): RouteStep[] {
+export function parseSteps(legs: unknown): RouteStep[] {
   const raw = Array.isArray(legs) && legs[0] && typeof legs[0] === 'object' ? (legs[0] as { steps?: unknown }).steps : undefined;
   if (!Array.isArray(raw)) return [];
   const steps: RouteStep[] = [];
@@ -52,14 +52,14 @@ function parseSteps(legs: unknown): RouteStep[] {
   }
   return steps;
 }
-function validateLocation(location: Location, name: string): void {
+export function validateLocation(location: Location, name: string): void {
   if (!location || typeof location !== 'object'
     || !Number.isFinite(location.latitude) || location.latitude < -90 || location.latitude > 90
     || !Number.isFinite(location.longitude) || location.longitude < -180 || location.longitude > 180) {
     throw new TypeError(`${name} must contain valid latitude and longitude coordinates.`);
   }
 }
-function parseRoutes(value: unknown): Array<{ distanceMetres: number; durationSeconds: number; geometry: string }> {
+export function parseRoutes(value: unknown): Array<{ distanceMetres: number; durationSeconds: number; geometry: string }> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('OSRM returned an invalid route response.');
   const response = value as OsrmRouteResponse;
   if (response.code !== 'Ok' || !Array.isArray(response.routes) || response.routes.length === 0) {
@@ -67,7 +67,7 @@ function parseRoutes(value: unknown): Array<{ distanceMetres: number; durationSe
   }
   return response.routes.map(route => parseRoute({ code: response.code, routes: [route] }));
 }
-function parseRoute(value: unknown): { distanceMetres: number; durationSeconds: number; geometry: string } {
+export function parseRoute(value: unknown): { distanceMetres: number; durationSeconds: number; geometry: string } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('OSRM returned an invalid route response.');
   const response = value as OsrmRouteResponse;
   const route = response.routes?.[0];

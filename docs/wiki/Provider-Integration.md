@@ -51,10 +51,18 @@ Adapters should choose retry and timeout settings appropriate to each provider's
 - Returns route distance in metres, duration in seconds, encoded polyline geometry, provider ID and calculation timestamp.
 - Uses the shared bounded-timeout/retry request helper.
 - Includes OpenStreetMap contributor attribution in response metadata.
-- Rejects `avoidTolls: true` and every road-surface preference other than `any`. The standard OSRM driving response does not prove those constraints, so the adapter does not silently claim to honour them.
+- Leaves out toll roads with `exclude=toll`; a server whose profile can't (the public ones) answers 400, which the adapter reports as unsupported.
+- Rejects every road-surface preference other than `any`: OSRM's car profile can't leave out unpaved roads.
 - Route responses use a configurable in-memory cache (five-minute default) keyed by provider endpoint, origin, destination and route preferences. Cache hits do not make an upstream request.
 
 Deployments should use an OSRM-compatible endpoint whose capacity and data/licensing terms are appropriate for their use. Route results are estimates and should be shown with their provider and retrieval time.
+
+## Valhalla routing adapter
+
+`ValhallaRoutingProvider` in `server/providers/valhalla-routing.ts` asks a Valhalla server for routes in OSRM's response format (`format: "osrm"`, `shape_format: "polyline5"`), so it shares the OSRM adapter's parsing.
+
+- *Sealed roads only* sends `exclude_unpaved` (Valhalla 3.1.4+): a route either avoids unpaved roads, apart from where it starts and ends, or fails. *Prefer sealed roads* tries that first and then any road.
+- Avoiding tolls sends `exclude_tolls` and `use_tolls: 0`. Servers that don't allow strict exclusions answer with warning 208; the route then only counts as toll-free if none of its steps carry the `toll` class, and otherwise the adapter reports tolls as unsupported.
 
 ## Nominatim geocoding adapter
 
@@ -94,7 +102,7 @@ The production entry point (`server/index.ts`) calls `createProvidersFromEnv()` 
 
 - `NOMINATIM_BASE_URL` enables geocoding.
 - `OVERPASS_ENDPOINT` enables place search.
-- `OSRM_BASE_URL` enables routing.
+- `OSRM_BASE_URL` and `VALHALLA_BASE_URL` enable routing; Valhalla servers are asked first.
 - `AI_BASE_URL` and `AI_MODEL` together enable OpenAI-compatible itinerary suggestions.
 - `AI_API_KEY` is optional and is used only as a bearer token for the AI endpoint.
 - `PROVIDER_USER_AGENT` is required if either Nominatim or Overpass is enabled.
