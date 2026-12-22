@@ -50,7 +50,7 @@ test('returns a gateway error when the upstream Garage is unavailable', async t 
 test('lists Garage cars with the fuel economy from their fill-ups, in litres per 100 km', async t => {
   const service: GarageAdminService = {
     status: () => ({ configured: true }), test: async () => ({ ok: true, cars: 3, ms: 1 }),
-    cars: async () => [{ id: 'car-1', year: 2019, make: 'Make', model: 'Wagon' }, { id: 'car-2', name: 'Ute' }, { id: 'car-3' }, 'junk'],
+    cars: async () => [{ id: 'car-1', year: 2019, make: 'Make', model: 'Wagon', specs: { fluids: [{ system: 'Fuel tank', capacity: '55 L' }] } }, { id: 'car-2', name: 'Ute' }, { id: 'car-3' }, 'junk'],
     car: async () => ({}),
     fuelSummary: async (id, units) => {
       if (id === 'car-3') throw new Error('No records.');
@@ -63,9 +63,9 @@ test('lists Garage cars with the fuel economy from their fill-ups, in litres per
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Test server did not bind.');
   const origin = `http://127.0.0.1:${address.port}/api/garage/vehicles`;
   assert.deepEqual((await (await fetch(origin + '?units=km&volume=L')).json()).vehicles, [
-    { id: 'car-1', label: '2019 Make Wagon', consumptionLitresPer100Km: 8.2 },
-    { id: 'car-2', label: 'Ute', consumptionLitresPer100Km: null },
-    { id: 'car-3', label: 'car-3', consumptionLitresPer100Km: null },
+    { id: 'car-1', label: '2019 Make Wagon', consumptionLitresPer100Km: 8.2, tankLitres: 55 },
+    { id: 'car-2', label: 'Ute', consumptionLitresPer100Km: null, tankLitres: null },
+    { id: 'car-3', label: 'car-3', consumptionLitresPer100Km: null, tankLitres: null },
   ]);
   // 30 US mpg is about 7.84 L/100 km.
   assert.equal((await (await fetch(origin + '?units=mi&volume=us_gal')).json()).vehicles[0].consumptionLitresPer100Km, 7.84);

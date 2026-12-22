@@ -66,7 +66,7 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Weather per day** *(suggested)*: forecast at each day's stops from a free provider (Open-Meteo, no key), with a warning for rain at outdoor or photography stops. Off when no provider is set.
 - [x] **Sunrise, sunset and golden hour**: worked out locally from a stop's position and its day's date, shown as *Light* in a photography stop's details. No provider needed.
 - [x] **AI ideas use the light** *(suggested)*: time photography stops for golden hour when AI ideas plans a day.
-- [x] **Fuel range check**: each vehicle in Settings can have its range on a full tank; the planner flags legs longer than the trip's vehicle can go.
+- [x] **Fuel range check**: each vehicle in Settings can have its fuel tank or battery size, or take it from Garage; its range is worked out from that and its economy, and the planner flags legs longer than the trip's vehicle can go.
 - [x] **No fuel nearby** *(suggested)*: warn about long stretches with no fuel station near the route (Overpass), and take range from Garage in Phase 4.
 
 ### Phase 3 — After the trip: journal, photos and looking back

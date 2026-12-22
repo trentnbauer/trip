@@ -267,8 +267,24 @@ test('a recorded GPX track can be uploaded, drawn on the map and removed', () =>
   assert.match(source, /data-remove-track/);
 });
 
-test('each vehicle can have a range, and legs longer than it are flagged in the planner', () => {
-  assert.match(source, /name:'rangeKm',label:mi\?'Range when full \(mi\)'/);
+test('a vehicle\'s range comes from its tank and economy, and an old typed-in range becomes a tank', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const units = source.slice(source.indexOf('const MPG_FACTOR'), source.indexOf('if(!Array.isArray(prefs.vehicles))'));
+  const fn = source.slice(source.indexOf('function vehicleEconomy('), source.indexOf('// Each vehicle is edited'));
+  const ctx: Record<string, any> = { state: { legs: new Map() } };
+  runInNewContext(units + fn + ';this.range=vehicleRangeKm;this.fromRange=tankFromRange;this.shown=tankShown;this.litres=tankLitres;', ctx);
+  assert.equal(ctx.range({ economy: 8, unit: 'l100', tankLitres: 50 }), 625);
+  assert.equal(Math.round(ctx.range({ economy: 30, unit: 'mpg_us', tankLitres: ctx.litres(15, 'mpg_us') }) / 1.609344), 450, '15 US gallons at 30 MPG is 450 miles');
+  assert.equal(ctx.shown(ctx.litres(15, 'mpg_us'), 'mpg_us'), 15);
+  assert.equal(ctx.range({ economy: 15, unit: 'kwh100', tankLitres: 60 }), 400, 'a 60 kWh battery');
+  assert.equal(ctx.range({ economy: '', unit: 'l100', tankLitres: 50 }), 0, 'no economy, no range');
+  assert.equal(ctx.range(undefined), 0);
+  assert.equal(ctx.fromRange({ economy: 8, unit: 'l100', rangeKm: 625 }), 50);
+  assert.equal(ctx.fromRange({ economy: '', unit: 'l100', rangeKm: 625 }), 0);
+  assert.equal(ctx.range({ economy: '', unit: 'l100', rangeKm: 625 }), 625, 'kept until there is an economy');
+});
+
+test('legs longer than the vehicle\'s range are flagged in the planner', () => {
   assert.match(source, /km>0&&leg\.distanceMetres>km\*1000/);
   assert.match(source, /rangeWarning\(incoming\)/);
   assert.match(source, /rangeWarning\(returnLeg\)/);

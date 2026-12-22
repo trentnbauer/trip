@@ -54,6 +54,10 @@ A trip can store a reference to one Garage car with an explicit distance unit th
 
 **⛽ Fuel** starts from the trip's Garage car: its economy between full tanks, and the last price paid for the grade it usually takes. Type over either figure to use your own; that figure is remembered for this trip in this browser, and the other keeps following Garage. Choosing a different car clears figures typed for the last one. If Garage can't be reached, enter both yourself.
 
+## Economy and tank size
+
+**Settings › Your vehicles › Import from Garage** adds each Garage car with the economy from its fill-ups and its tank size, from the **Fuel tank** row under **Specs › Fluids** in Garage. Trip works out the car's range from the two. Import again after changing either in Garage. A tank size Trip can't read for certain, such as `50-55 L`, is left out; type it in Trip instead.
+
 ## Jobs and reminders in the checklist
 
 **☑ Checklist** has a section for the trip's Garage car:

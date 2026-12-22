@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { GarageError, type GarageFuelInput, type GarageKeyInfo } from './garage.ts';
 import type { GarageFuelSummary } from './garage-fuel.ts';
-import { toMetricGarageFuelInputs } from './garage-fuel-conversion.ts';
+import { garageTankLitres, toMetricGarageFuelInputs } from './garage-fuel-conversion.ts';
 import type { GarageFuelVolumeUnit } from './trips/garage-vehicle-store.ts';
 
 export interface GarageAdminService {
@@ -54,7 +54,7 @@ export async function handleGarageAdminApi(req: IncomingMessage, res: ServerResp
 
 /**
  * GET /api/garage/vehicles?units=km|mi&volume=L|us_gal|imp_gal, for anyone signed in: the Garage cars with the
- * fuel economy from their fill-ups, so people can add them to their vehicles. The caller says which units Garage records
+ * fuel economy from their fill-ups and the tank size from their specs, so people can add them to their vehicles. The caller says which units Garage records
  * in: GET /api/garage/units answers { units: 'km' | 'mi' | null }, null when Garage is too old to say. A car whose fill-ups can't be read is listed without an economy.
  */
 export async function handleGarageVehiclesApi(req: IncomingMessage, res: ServerResponse, service?: GarageAdminService): Promise<boolean> {
@@ -70,11 +70,11 @@ export async function handleGarageVehiclesApi(req: IncomingMessage, res: ServerR
   try {
     const cars = (await service.cars()).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && (typeof (c as any).id === 'string' || typeof (c as any).id === 'number'));
     const vehicles = await Promise.all(cars.slice(0, 50).map(async car => {
-      const id = String(car.id), label = garageCarLabel(car, id);
+      const id = String(car.id), label = garageCarLabel(car, id), tankLitres = garageTankLitres(car, volume as GarageFuelVolumeUnit);
       try {
         const metric = toMetricGarageFuelInputs(await service.fuelSummary(id, units), volume as GarageFuelVolumeUnit);
-        return { id, label, consumptionLitresPer100Km: metric.consumptionLitresPer100Km };
-      } catch { return { id, label, consumptionLitresPer100Km: null }; }
+        return { id, label, consumptionLitresPer100Km: metric.consumptionLitresPer100Km, tankLitres };
+      } catch { return { id, label, consumptionLitresPer100Km: null, tankLitres }; }
     }));
     send(res, 200, { vehicles });
   } catch (error) {

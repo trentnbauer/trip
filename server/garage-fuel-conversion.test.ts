@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toMetricGarageFuelInputs } from './garage-fuel-conversion.ts';
+import { garageTankLitres, toMetricGarageFuelInputs } from './garage-fuel-conversion.ts';
 import type { GarageFuelSummary } from './garage-fuel.ts';
 
 const summary = (values: Partial<GarageFuelSummary>): GarageFuelSummary => ({
@@ -44,4 +44,21 @@ test('returns null for missing history and rejects ambiguous volume units', () =
   assert.equal(result.fuelPricePerLitre, null);
   assert.throws(() => toMetricGarageFuelInputs(summary({ distanceUnit: 'mi', volumeUnit: 'gal' }), null), /explicit US or Imperial/);
   assert.throws(() => toMetricGarageFuelInputs(summary({ distanceUnit: 'km', volumeUnit: 'L' }), 'us_gal'), /must use litres/);
+});
+
+test('reads the fuel tank from a Garage car\'s specs, and leaves out what is unclear', () => {
+  const tank = (capacity: unknown, unit: 'L' | 'us_gal' | 'imp_gal' = 'L') => garageTankLitres({ specs: { fluids: [{ system: 'Coolant', capacity: '6 L' }, { system: ' Fuel Tank ', capacity }] } }, unit);
+  assert.equal(tank('55 L'), 55);
+  assert.equal(tank('62.5 litres'), 62.5);
+  assert.equal(tank('95 L + 45 L'), 140);
+  assert.equal(tank('95 + 45 L'), 140);
+  assert.equal(tank('55'), 55);
+  assert.equal(tank('55 L (14.5 gal)'), 55);
+  assert.equal(tank('55 L', 'us_gal'), 55);
+  assert.equal(tank('14.5 gal', 'us_gal'), 54.9);
+  assert.equal(tank('10', 'imp_gal'), 45.5);
+  assert.equal(tank('10 imp gal'), 45.5);
+  assert.equal(tank('14.5 US gal'), 54.9);
+  for (const unclear of ['14.5 gal', '50-55 L', '60 kWh', '', 'unknown', '0', '99999 L', 55, null, undefined]) assert.equal(tank(unclear), null, String(unclear));
+  for (const car of [{}, { specs: null }, { specs: { fluids: 'x' } }, { specs: { fluids: [null, { system: 3 }] } }]) assert.equal(garageTankLitres(car, 'L'), null);
 });
