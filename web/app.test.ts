@@ -268,7 +268,7 @@ test('a recorded GPX track can be uploaded, drawn on the map and removed', () =>
 });
 
 test('each vehicle can have a range, and legs longer than it are flagged in the planner', () => {
-  assert.match(source, /data-vfield="rangeKm"/);
+  assert.match(source, /name:'rangeKm',label:mi\?'Range when full \(mi\)'/);
   assert.match(source, /km>0&&leg\.distanceMetres>km\*1000/);
   assert.match(source, /rangeWarning\(incoming\)/);
   assert.match(source, /rangeWarning\(returnLeg\)/);
@@ -495,4 +495,19 @@ test('a vehicle\'s road needs are the least its trips ask for', async () => {
   assert.equal(strictest('sealed_only', { roads: 'sealed_preferred' }), 'sealed_only', 'never loosens the trip');
   assert.equal(strictest('unsealed_preferred', { roads: 'any', offRoad: true }), 'unsealed_preferred');
   assert.equal(strictest('sealed_preferred', undefined), 'sealed_preferred');
+});
+
+test('town and highway economy weigh each leg by its average speed', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const units = source.slice(source.indexOf('const MPG_FACTOR='), source.indexOf('if(!Array.isArray(prefs.vehicles))'));
+  const fn = source.slice(source.indexOf('function vehicleEconomy('), source.indexOf('// Each vehicle is edited'));
+  const ctx: Record<string, unknown> = { state: { legs: new Map() } };
+  runInNewContext(units + fn + ';this.vehicleEconomy=vehicleEconomy;', ctx);
+  const econ = ctx.vehicleEconomy as (v: object, legs?: object[]) => number | string;
+  const town = { distanceMetres: 10000, durationSeconds: 1200 }, road = { distanceMetres: 90000, durationSeconds: 3600 }; // 30 and 90 km/h
+  assert.equal(econ({ economy: 8, townEconomy: 10, highwayEconomy: 6, unit: 'l100' }, [town, road]), 6.4);
+  assert.equal(econ({ economy: 8, unit: 'l100' }, [town, road]), 8, 'combined only');
+  assert.equal(econ({ economy: 8, townEconomy: 10, highwayEconomy: 6, unit: 'l100' }, []), 8, 'no legs yet');
+  // MPG is blended as fuel used, not as an average of MPG figures: 10% at 20 mpg and 90% at 40 mpg is about 36.4 mpg.
+  assert.equal(econ({ townEconomy: 20, highwayEconomy: 40, unit: 'mpg_us' }, [town, road]), 36.4);
 });
