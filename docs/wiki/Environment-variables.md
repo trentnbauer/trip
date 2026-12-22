@@ -33,7 +33,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `CLOUDFLARE_ACCOUNT_ID` | empty | Cloudflare account ID for API-managed tunnel provisioning. |
 | `CLOUDFLARE_API_TOKEN` | empty | Secret API token (Custom token) with Account › Cloudflare Tunnel › Edit, Account › Access: Apps and Policies › Edit and Zone › DNS › Edit, for your account and the hostname’s domain. Stored encrypted if saved in Admin settings. |
 | `APP_HOSTNAME` | empty | Public hostname to route to Trip, e.g. `trip.example.com`; its zone must be on the same Cloudflare account. |
-| `ACCESS_ALLOW` | `public` | Who Cloudflare Access lets through in API mode: `users` (everyone with a Trip account and an email) or `public` (bypass). Trip's own sign-in always applies. |
+| `ACCESS_ALLOW` | `public` | Who Cloudflare Access lets through in API mode: `users` (everyone with a Trip account and an email) or `public` (bypass). Trip's own sign-in applies too, unless [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in) is on. |
 | `TUNNEL_TOKEN` | empty | Secret token for token-only mode. Create the tunnel, route and DNS record yourself in Cloudflare. API mode takes precedence when its API token and account ID are configured. |
 | `CROWDSEC_VER` | `v1.8.2` | The CrowdSec engine's version. |
 | `CROWDSEC_DISABLE` | `false` | `true` turns off CrowdSec enforcement and event logging in the app. |
@@ -52,6 +52,8 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `OAUTH_CLIENT_SECRET` | empty | The client secret the provider gave Trip. |
 | `OAUTH_NAME` | `SSO` | The provider's name on the "Continue with" button. |
 | `OAUTH_TRUST_EMAIL` | `false` | `true` accepts an email the provider doesn't say is verified. See [Single sign-on](Single-sign-on) first. |
+| `ACCESS_TEAM_DOMAIN` | empty | Your Cloudflare team's address, such as `team.cloudflareaccess.com`, for [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in). |
+| `ACCESS_AUD` | empty | The Application Audience (AUD) tag of an Access application you made yourself. Not used in API mode, where Trip makes the application and knows its tag. |
 | `TURNSTILE_SITE_KEY` | empty | Cloudflare Turnstile public site key. Required with the secret to enable challenge fail-over. |
 | `TURNSTILE_SECRET_KEY` | empty | Cloudflare Turnstile secret key. Keep it in `.env`; never commit or expose it to the browser. |
 | `TURNSTILE_FAILURE_ACTION` | `pass` | When Cloudflare can't be reached: `pass` lets sign-in through, `block` refuses it. |
@@ -60,6 +62,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `AI_DISABLE` | `false` | `true` turns AI ideas off and keeps its settings. |
 | `GARAGE_DISABLE` | `false` | `true` disconnects [Garage](Garage) and keeps its address and key. |
 | `OAUTH_DISABLE` | `false` | `true` turns [single sign-on](Single-sign-on) off and keeps its settings. Passwords keep working. |
+| `ACCESS_SIGNIN_DISABLE` | `false` | `true` turns [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in) off and keeps its settings. Passwords keep working. |
 | `RATE_LIMIT_DISABLE` | `false` | `true` turns the request limit off and keeps its number. |
 
 ## Setting them in the app instead
@@ -79,4 +82,4 @@ Each `*_DISABLE` variable above, apart from `AUTH_DISABLE`, is also a feature's 
 
 - CrowdSec and Fail2Ban are alternatives. Use the matching compose file, not both: see [CrowdSec](CrowdSec) and [Fail2Ban](Fail2Ban). The base `compose.yaml` runs neither.
 - [Turnstile](Turnstile) steps in when the one you use can't be reached, or always when neither is set up.
-- [Cloudflare Tunnel](Cloudflare-Tunnel) explains the `TUNNEL_`, `CLOUDFLARE_`, `APP_HOSTNAME` and `ACCESS_ALLOW` variables, and the token permissions.
+- [Cloudflare Tunnel](Cloudflare-Tunnel) explains the `TUNNEL_`, `CLOUDFLARE_`, `APP_HOSTNAME` and `ACCESS_` variables, and the token permissions.
