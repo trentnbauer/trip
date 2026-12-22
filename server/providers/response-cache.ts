@@ -55,13 +55,11 @@ export class ProviderResponseCache<T> {
   }
 }
 
-/** Returns a non-secret cache namespace for a configured provider endpoint. */
+/** Returns a non-secret cache namespace for a configured provider endpoint. Sign-in details are left out: they don't change what it answers. */
 export function createProviderEndpointScope(endpoint: URL): string {
   return createProviderCacheKey('provider-endpoint', 'scope', {
     origin: endpoint.origin,
     pathname: endpoint.pathname,
     search: endpoint.search,
-    username: endpoint.username,
-    password: endpoint.password,
   });
 }

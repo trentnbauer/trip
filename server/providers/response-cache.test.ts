@@ -54,4 +54,5 @@ test('endpoint cache scopes do not expose credentials or query secrets', async (
   assert.equal(scope.includes('password'), false);
   assert.equal(scope.includes('secret'), false);
   assert.match(scope, /^provider-endpoint:scope:/);
+  assert.equal(scope, createProviderEndpointScope(new URL('https://example.test/api?token=secret')), 'the sign-in is not part of the key');
 });
