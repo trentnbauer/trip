@@ -3,6 +3,7 @@ import type { AiItinerarySuggestion } from '../providers/contracts.ts';
 import type { Place, Trip, TripDay } from './model.ts';
 import { dateForDay } from './opening-hours.ts';
 import type { SuggestedDaySchedule } from './suggestion-schedule.ts';
+import { tripTimeZone } from './trip-zone.ts';
 
 /** When the sun crosses `h` degrees above the horizon on `date` (YYYY-MM-DD) at a place: [morning, evening], or null if it never does. Same sunrise equation as the planner's stop details. */
 export function sunCrossing(date: string, lat: number, lon: number, h: number): [Date, Date] | null {
@@ -21,13 +22,13 @@ const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.sl
 
 /**
  * Warns about suggested photography stops that miss both golden hours (the sun between the horizon and 6° up).
- * shortcut: schedule times are read in the server's time zone (TZ), since trips have no time zone yet; use the trip's once they do.
+ * Schedule times are read in the trip's time zone.
  */
 export function goldenHourWarnings(
-  trip: Trip, tripDays: TripDay[], suggestion: AiItinerarySuggestion, places: Place[], schedules: SuggestedDaySchedule[], timeZone?: string,
+  trip: Trip, tripDays: TripDay[], suggestion: AiItinerarySuggestion, places: Place[], schedules: SuggestedDaySchedule[],
 ): string[] {
   const placeById = new Map(places.map(place => [place.id, place]));
-  const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...(timeZone ? { timeZone } : {}) });
+  const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tripTimeZone(trip) });
   const local = (at: Date) => clock.format(at);
   const warnings: string[] = [];
   for (const { dayNumber, schedule } of schedules) {

@@ -6,11 +6,10 @@ const at = { latitude: -37.8136, longitude: 144.9631 };
 const place = (id: string, category: string) => ({ id, name: id === 'p' ? 'Pier at dawn' : 'Café', category, location: { label: id, ...at }, source: { provider: 'test' } });
 const stop = (stopId: string, arrivalTime: string, departureTime: string) => ({ stopId, name: stopId, order: 1, drivingMinutesFromPrevious: 0, arrivalTime, departureTime, visitDurationMinutes: 30 });
 const run = (arrival: string, departure: string, date: string | null = '2026-12-21') => goldenHourWarnings(
-  (date ? { startDate: date } : {}) as never, [],
+  { startLocation: { label: 'Home', ...at }, preferences: {}, ...(date ? { startDate: date } : {}) } as never, [],
   { days: [{ dayNumber: 1, placeIds: ['p', 'c'] }], warnings: [] },
   [place('p', 'photography'), place('c', 'cafe')] as never,
   [{ dayNumber: 1, schedule: { stops: [stop('p', arrival, departure), stop('c', '12:00', '12:30')] } as never }],
-  'Australia/Melbourne',
 );
 
 test('the sun crossing matches Melbourne\'s almanac on the summer solstice', () => {
