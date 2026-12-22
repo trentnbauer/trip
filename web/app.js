@@ -37,34 +37,48 @@ async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; 
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
-// Planned → under way → done, and back again. Hidden when the server has no completion store.
+// Planned → under way → done, and back again. The left panel shows what to do next: get ready and start, then drive, then the journal.
 function renderLifecycle(){
-  const box=$('trip-lifecycle'),life=state.lifecycle,trip=state.trip;
-  if(!trip||!life){box.classList.add('hidden');return;}
-  box.classList.remove('hidden');
-  const day=iso=>new Date(iso).toLocaleDateString();
+  const box=$('trip-lifecycle'),life=state.lifecycle,trip=state.trip,ro=viewOnly();
   const button=(id,label,kind='secondary-button')=>'<button id="'+id+'" class="'+kind+'">'+esc(tl(label))+'</button>';
-  let text,buttons='';
-  if(life.phase==='completed'){
+  const planned=!life||life.phase==='planned',over=planned&&trip?.endDate&&trip.endDate<localToday();
+  $('trip-actions').innerHTML=!trip?'':(ro?'<span class="muted">'+esc(tl('View only'))+'</span>':(life&&planned&&!over?button('lifecycle-start','▶ Start trip','primary-button'):''))+button('maps-export','↗ Export');
+  $('get-ready').classList.toggle('hidden',!trip||ro||!planned);
+  if(trip&&planned)renderReady();
+  const day=iso=>new Date(iso).toLocaleDateString();
+  let html='';
+  if(!trip||life?.phase==='archived'){html=life?'<p>'+esc(tl('This trip is archived.'))+'</p>':'';}
+  else if(life?.phase==='completed'){
     const o=life.outcome,total=o?.stops?.length||0,visited=o?.stops?.filter(s=>s.outcome==='visited').length||0;
-    text='<strong>'+esc(life.completedAt?tl('Done on {date}.',{date:day(life.completedAt)}):tl('Done.'))+'</strong>'
+    html='<p><strong>'+esc(life.completedAt?tl('Trip done on {date}. It\'s in your journal.',{date:day(life.completedAt)}):tl('Trip done. It\'s in your journal.'))+'</strong>'
       +(o?.distanceMetres!==undefined&&distanceSources[o.distanceSource]?' '+esc(tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])})):'')
-      +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'');
-    buttons=button('lifecycle-reopen','Reopen');
-  }else if(life.phase==='archived'){text=esc(tl('This trip is archived.'));}
-  else if(life.phase==='underway'){
-    text='<strong>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+'</strong>';
-    buttons=button('lifecycle-drive','▲ Drive','primary-button')+button('lifecycle-complete','Mark trip done');
-  }else{
-    const over=trip.endDate&&trip.endDate<localToday();
-    text=esc(over?tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'):tl('Not started yet.'));
-    buttons=over?button('lifecycle-complete','Mark trip done','primary-button'):button('lifecycle-start','Start trip','primary-button')+button('lifecycle-complete','Mark trip done');
-  }
-  box.innerHTML='<p>'+text+'</p>'+(buttons?'<div class="lifecycle-actions">'+buttons+'</div>':'');
+      +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+button('lifecycle-reopen','Reopen trip','text-button');
+  }else if(life?.phase==='underway'||!life){
+    html=button('lifecycle-drive','▲ Drive','primary-button drive-wide')
+      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' '+button('lifecycle-today','Today\'s plan','text-button')+' · '+button('lifecycle-complete','Mark trip done','text-button')+'</p>':'');
+  }else if(over)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','Mark trip done','primary-button');
+  box.innerHTML=html;box.classList.toggle('hidden',!html);
   $('lifecycle-start')?.addEventListener('click',startTrip);
+  $('maps-export')?.addEventListener('click',openGoogleMaps);
   $('lifecycle-complete')?.addEventListener('click',openCompleteTrip);
+  $('lifecycle-today')?.addEventListener('click',openToday);
   $('lifecycle-drive')?.addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
   $('lifecycle-reopen')?.addEventListener('click',()=>reopenTrip().catch(err=>toast(err.message)));
+}
+// Get ready: the car, checklist, fuel and settings, before the trip starts. Folded away to leave room for the stops.
+const ROAD_LABELS={any:'Any roads',sealed_preferred:'Prefer sealed',sealed_only:'Sealed only',unsealed_preferred:'Prefer unsealed'}; // i18n: labels
+function renderReady(){
+  const trip=state.trip,folded=localStorage.getItem('trip-ready-folded')==='1';
+  $('get-ready-toggle').setAttribute('aria-expanded',String(!folded));$('get-ready-body').classList.toggle('hidden',folded);
+  $('get-ready-hint').textContent=folded?tl('Car, checklist, fuel and settings ▾'):tl('Hide ▴');
+  $('ready-car').textContent=state.car?.linked?state.car.carLabel:tripVehicle()?.name||tl('Not set');
+  $('ready-settings').textContent=tl(ROAD_LABELS[trip.preferences?.roadSurface]||'Any roads');
+  $('ready-fuel').textContent=tl('Estimate');
+  const c=state.checklist?.trip===trip.id?state.checklist:null;
+  $('ready-checklist').textContent=c?tl('{done} of {total}',{done:c.done,total:c.total}):'';
+  $('ready-note').classList.toggle('hidden',!c||!c.total||c.done>=c.total);
+  if(c)$('ready-note').textContent=tl('⚠ Checklist: {done} of {total} done. You can still start. Open checklist',{done:c.done,total:c.total});
+  if(!c&&state.checklistFor!==trip.id){state.checklistFor=trip.id;api('/api/trips/'+encodeURIComponent(trip.id)+'/checklist').then(({items})=>{state.checklist={trip:trip.id,done:items.filter(i=>i.completedAt).length,total:items.length};if(state.trip?.id===trip.id)renderReady();}).catch(()=>{});}
 }
 const lifecycleUrl=action=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/'+action;
 // The odometer is read when it's in front of you: the start reading when the trip starts, the end reading when it's done.
@@ -227,10 +241,9 @@ function renderSidebar(){
   const visitedCount=allEntries.filter(entry=>Boolean(entry.association.visitedAt)).length;
   $('duplicate-trip').disabled=!trip;
   $('trip-heading').textContent=trip?.name||'Your trips';
-  $('trip-subtitle').textContent=trip?(trip.startLocation?.label||'Trip itinerary')+' · '+state.days.length+' days':'Create a trip to start planning';
-  document.body.classList.toggle('view-only',viewOnly());if(viewOnly())$('trip-subtitle').textContent+=' · '+tl('View only');
-  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(tl('{distance} estimated',{distance:fmtDist(stats.metres,0)}))+'</span><span class="stat">'+fmtMinutes(stats.seconds)+'</span><span class="stat">'+allEntries.length+' stops</span>'+(allEntries.length?'<span class="stat">'+visitedCount+'/'+allEntries.length+' visited</span>':'')+(state.car?.linked?'<button type="button" class="stat stat-button" id="car-stat" title="'+esc(tl('The Garage car this trip uses'))+'">🚗 '+esc(state.car.carLabel)+'</button>':''):'';$('car-stat')?.addEventListener('click',()=>openCar().catch(err=>toast(err.message)));
-  if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'</div>';return;}
+  document.body.classList.toggle('view-only',viewOnly());
+  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+'</span>':'';
+  if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'<p><button id="empty-new-trip" class="primary-button">'+esc(tl('＋ New trip'))+'</button></p></div>';$('empty-new-trip').addEventListener('click',openNewTrip);return;}
   const query=$('stop-search').value.trim().toLowerCase();
   const html=[];
   for(const day of days){
@@ -247,7 +260,7 @@ function renderSidebar(){
       if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+altButton(incoming,day)+rangeWarning(incoming)+tollNote(incoming)+'</div>');
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
-      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="muted">'+s.durationMinutes+'m</span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">Open in Maps</a><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></div></div></article>');
+      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><span class="muted">'+s.durationMinutes+'m</span><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta">'+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     const returnLeg=last?legs.find(leg=>leg.fromStopId===last.id&&!leg.toStopId):undefined;
@@ -256,7 +269,10 @@ function renderSidebar(){
       ?'🛏 '+esc(tl('Staying at {place}',{place:last.name}))+' <button class="text-button" data-stay="'+esc(day.id)+'">'+esc(tl('Change'))+'</button>'
       :'<button class="text-button" data-stay="'+esc(day.id)+'">🛏 '+esc(tl('Where to stay tonight'))+'</button>')+'</div>');
   }
-  $('stop-list').innerHTML=html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>';
+  $('stop-list').innerHTML=(html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>')
+    +'<div class="list-adds"><button id="add-stop" class="dashed-button">'+esc(tl('＋ Add stop'))+'</button><button id="add-day" class="dashed-button">'+esc(tl('＋ Add day'))+'</button></div>';
+  $('add-stop').addEventListener('click',()=>{state.addPin=true;toast('Click the map to place the stop');});
+  $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
   $('stop-list').querySelectorAll('[data-open-photos]').forEach(b=>b.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message))));
   $('stop-list').querySelectorAll('[data-stay]').forEach(b=>b.addEventListener('click',()=>openStay(b.dataset.stay).catch(err=>toast(err.message))));
@@ -713,14 +729,17 @@ function toggleEverywhere(past){
 async function openJournal(){
   const done=state.trips.filter(t=>tripGroup(t)==='done'&&t.id!==state.trip?.id).sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
   const current=state.trip?await journalTimeline():'';
-  if(!done.length&&!current){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>');return;}
+  // This trip's photos, recorded tracks and saved versions live with its journal.
+  const tools=state.trip?'<div class="journal-tools"><button id="photos-button" class="pill-button">'+esc(tl('📷 Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+esc(tl('⤳ Tracks'))+'</button><button id="history-button" class="pill-button">'+esc(tl('◷ History'))+'</button></div>':'';
+  const bindTools=()=>{$('photos-button')?.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));$('track-button')?.addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));$('history-button')?.addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));};
+  if(!done.length&&!current){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>',tools);bindTools();return;}
   const past=await Promise.all(done.map(pastTrip));
   showDrawer('Journal',current+(past.length?lookingBack(past):'')+past.map(({trip:t,photos:list})=>{
     const [cover,...rest]=list,shown=rest.slice(0,11),one=ph=>'<a href="'+esc(photoUrl(ph,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(ph))+'" alt="'+esc(photoAlt(ph))+'"></a>';
     const grid=cover?(shown.length?'<div class="journal-photos">'+shown.map(one).join('')+'</div>':'')+(rest.length>shown.length?'<p class="muted">'+esc(tl('{n} more photos',{n:rest.length-shown.length}))+'</p>':'')
       :'<p class="muted">'+esc(tl('No photos from this trip yet.'))+'</p>';
     return '<div class="journal-entry">'+(cover?'<img class="journal-cover" loading="lazy" src="'+esc(photoUrl(cover))+'" alt="'+esc(photoAlt(cover))+'">':'')+tripCard(t)+grid+'</div>';
-  }).join(''));
+  }).join(''),tools);bindTools();
   $('everywhere')?.addEventListener('click',e=>{toggleEverywhere(past);e.target.textContent=state.everywhere?tl('Hide everywhere you\'ve been'):tl('Show everywhere you\'ve been on the map');});
   $('journal-search')?.addEventListener('input',e=>{
     const q=e.target.value.trim().toLowerCase(),hits=q?past.flatMap(p=>p.notes.filter(n=>(n.title+' '+n.body).toLowerCase().includes(q)).map(n=>({p,n}))).slice(0,20):[];
@@ -1136,6 +1155,10 @@ function openTripSettings(){
     toast(raised!==v.roadSurface?tl('{vehicle} needs sealed roads, so this trip keeps to them.',{vehicle:vehicle.name})
       :v.roadSurface==='unsealed_preferred'&&vehicle&&!vehicle.offRoad?tl('Trip settings updated. {vehicle} isn\'t marked off-road capable.',{vehicle:vehicle.name}):tl('Trip settings updated'));
   },top);
+  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full trip-tools"><button type="button" id="import-places" class="secondary-button">'+esc(tl('⇪ Import places'))+'</button><button type="button" id="keep-offline" class="secondary-button">'+esc(tl('⤓ Keep offline'))+'</button><button type="button" id="delete-trip" class="secondary-button danger-text">'+esc(tl('🗑 Delete trip'))+'</button></div>');
+  $('import-places').addEventListener('click',()=>{closeEditor();openImport();});
+  $('keep-offline').addEventListener('click',()=>{closeEditor();openOffline();});
+  $('delete-trip').addEventListener('click',()=>{closeEditor();deleteTrip();});
   const getStart=bindPlacePicker('start',trip.startLocation),getEnd=bindPlacePicker('end',trip.endLocation||null);
 }
 async function deleteTrip(){
@@ -1193,6 +1216,8 @@ function openNewTrip(){
     state.trip=trip;await loadTrips();toast('Trip created');
   },html);
   const getStart=bindPlacePicker('start',prefs.home||null),getEnd=bindPlacePicker('end');
+  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full"><button type="button" id="new-trip-ai" class="secondary-button">'+esc(tl('✦ Plan it with AI instead'))+'</button></div>');
+  $('new-trip-ai').addEventListener('click',()=>{const name=$('f-name').value.trim();closeEditor();openAi(true);if(name){$('ai-trip-prompt').value=name;}$('ai-trip-prompt').focus();});
   $('f-name').focus();
 }
 function dayForNewStop(){return state.filter==='all'?state.days[0]:state.days.find(d=>d.id===state.filter);}
@@ -1309,12 +1334,13 @@ function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;s
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
 const AI_TRIP_EXAMPLES=['2 day road trip from home to Geelong and back','3 days from Mansfield to Dargo, camping along the way on dirt tracks','A day trip to the coast with a good lunch stop','A 4 day loop through the mountains, staying 2 nights in one town']; // i18n: labels
 const chips=(list,target)=>'<div class="ai-examples">'+list.map(t=>'<button type="button" class="pill-button" data-example="'+target+'">'+esc(tl(t))+'</button>').join('')+'</div>';
-function openAi(){
+// wholeTrip: only the form that plans a new trip, as from the New trip dialog.
+function openAi(wholeTrip=false){
   state.aiDraft=null;
   const planTrip='<form id="ai-trip-form" class="ai-controls"><label>'+esc(tl('Plan a whole trip'))+'<textarea id="ai-trip-prompt" rows="3" maxlength="500" required placeholder="'+esc(tl('Where to, for how long, and anything you want on the way'))+'"></textarea></label>'
     +chips(AI_TRIP_EXAMPLES,'ai-trip-prompt')+'<small class="muted">'+esc(prefs.home?tl('Starts from home ({place}) unless you say where.',{place:prefs.home.label}):tl('Say where it starts, or set your home in Settings.'))+'</small>'
     +'<button id="ai-trip-go" class="primary-button" type="submit">'+esc(tl('Plan the trip'))+'</button><p id="ai-trip-error" class="form-error" role="alert"></p></form>';
-  if(!state.trip){showDrawer('AI ideas',planTrip);bindAiTrip();return;}
+  if(!state.trip||wholeTrip===true){showDrawer('AI ideas',planTrip);bindAiTrip();return;}
   showDrawer('AI ideas','<div class="ai-intro"><p>'+esc(tl('Ask for something on {trip}. The AI sees the trip, its days and stops, and real places nearby.',{trip:state.trip.name}))+'</p><p class="muted">'+esc(tl('Existing stops stay in their current day and order. You see a draft before anything changes.'))+'</p></div><form id="ai-suggest-form" class="ai-controls">'
     +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Leave empty to fill the trip with good stops'))+'"></textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
     +(state.days.length?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')
@@ -1493,7 +1519,7 @@ function packingRow(items){
   const saved=Array.isArray(prefs.packingLists)?prefs.packingLists:[];
   return '<form id="packing-form" class="search-row packing-form"><select id="packing-list" aria-label="'+esc(tl('Packing list'))+'">'+Object.keys(PACKING).map(k=>'<option value="'+k+'">'+esc(PACKING[k]()[0])+'</option>').join('')+saved.map((l,i)=>'<option value="saved:'+i+'">'+esc(l.name)+'</option>').join('')+'</select><button class="secondary-button">'+esc(tl('Add this list'))+'</button>'+(items.length?'<button type="button" id="packing-save" class="secondary-button">'+esc(tl('Save as a list'))+'</button>':'')+'</form>';
 }
-async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div class="empty-state">'+esc(tl('Create a trip before adding a checklist.'))+'</div>');return;}const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/checklist';const {items}=await api(base);const done=items.filter(i=>i.completedAt).length;showDrawer('Checklist',(items.length?'<p class="muted">'+esc(tl('{done} of {total} done',{done,total:items.length}))+'</p>'+items.map(i=>'<div class="checklist-item"><label><input type="checkbox" data-check-id="'+esc(i.id)+'"'+(i.completedAt?' checked':'')+'> <span>'+esc(i.text)+'</span></label><button class="mini-button danger" data-remove-check="'+esc(i.id)+'" aria-label="'+esc(tl('Remove {item}',{item:i.text}))+'">⚠ '+esc(tl('Remove'))+'</button></div>').join(''):'<div class="empty-state">'+esc(tl('Nothing on the checklist yet.'))+'</div>'),'<form id="checklist-form" class="search-row checklist-form"><input id="checklist-text" maxlength="240" required placeholder="'+esc(tl('Add an item, such as Pack camera batteries'))+'" aria-label="'+esc(tl('New checklist item'))+'"><button class="primary-button">'+esc(tl('＋ Add'))+'</button></form>'+packingRow(items));
+async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div class="empty-state">'+esc(tl('Create a trip before adding a checklist.'))+'</div>');return;}const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/checklist';const {items}=await api(base);const done=items.filter(i=>i.completedAt).length;state.checklist={trip:state.trip.id,done,total:items.length};if(!$('get-ready').classList.contains('hidden'))renderReady();showDrawer('Checklist',(items.length?'<p class="muted">'+esc(tl('{done} of {total} done',{done,total:items.length}))+'</p>'+items.map(i=>'<div class="checklist-item"><label><input type="checkbox" data-check-id="'+esc(i.id)+'"'+(i.completedAt?' checked':'')+'> <span>'+esc(i.text)+'</span></label><button class="mini-button danger" data-remove-check="'+esc(i.id)+'" aria-label="'+esc(tl('Remove {item}',{item:i.text}))+'">⚠ '+esc(tl('Remove'))+'</button></div>').join(''):'<div class="empty-state">'+esc(tl('Nothing on the checklist yet.'))+'</div>'),'<form id="checklist-form" class="search-row checklist-form"><input id="checklist-text" maxlength="240" required placeholder="'+esc(tl('Add an item, such as Pack camera batteries'))+'" aria-label="'+esc(tl('New checklist item'))+'"><button class="primary-button">'+esc(tl('＋ Add'))+'</button></form>'+packingRow(items));
   $('checklist-form').addEventListener('submit',async e=>{e.preventDefault();try{await api(base,json('POST',{text:$('checklist-text').value}));await openChecklist();$('checklist-text').focus();}catch(err){toast(err.message);}});
   document.querySelectorAll('[data-check-id]').forEach(box=>box.addEventListener('change',()=>api(base+'/'+encodeURIComponent(box.dataset.checkId),json('PATCH',{completed:box.checked})).then(openChecklist).catch(err=>toast(err.message))));
   $('packing-form').addEventListener('submit',async e=>{e.preventDefault();const v=$('packing-list').value,list=v.startsWith('saved:')?prefs.packingLists[Number(v.slice(6))]?.items||[]:PACKING[v]?.().slice(1)||[];
@@ -1583,20 +1609,14 @@ document.addEventListener('click',()=>closeToolMenus());
 window.addEventListener('keydown',e=>{if(e.key==='Escape')closeToolMenus();});
 document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();closeTrips();$('drawer').classList.add('hidden');fitRoute();});
 $('journal-button').addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
-$('photos-button').addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));
-$('new-trip').addEventListener('click',openNewTrip);
 $('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
-$('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
-$('keep-offline').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}openOffline();});
-$('import-places').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}openImport();});
-$('add-stop').addEventListener('click',()=>{if(!state.trip){openNewTrip();return;}state.addPin=true;toast('Click the map to place the stop');});
 $('stop-search').addEventListener('input',renderSidebar);
-$('history-button').addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));
-$('ai-button').addEventListener('click',openAi);$('panel-ai').addEventListener('click',openAi);
-$('trip-settings').addEventListener('click',openTripSettings);$('delete-trip').addEventListener('click',deleteTrip);
+$('ai-button').addEventListener('click',openAi);
+$('trip-settings').addEventListener('click',openTripSettings);
+$('get-ready-toggle').addEventListener('click',()=>{try{localStorage.setItem('trip-ready-folded',localStorage.getItem('trip-ready-folded')==='1'?'0':'1');}catch{}renderReady();});
+$('ready-note').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
 $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',openFuelEstimate);
-$('track-button').addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));
 $('car-button').addEventListener('click',()=>openCar().catch(err=>toast(err.message)));$('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
 $('close-drawer').addEventListener('click',()=>{$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;});
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
@@ -1722,9 +1742,9 @@ async function openDrive(){
   try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
   $('drive-gps').textContent=tl('Finding you…');
   drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
-    err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+    err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1)$('drive-record').textContent=tl('Not recording: location is off');},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.L&&!drive.map){drive.map=L.map('drive-map',{zoomControl:false,attributionControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(drive.map);drive.roads=L.layerGroup().addTo(drive.map);drive.layers=L.layerGroup().addTo(drive.map);}
-  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;renderRec();
+  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;startRec();renderRec();
   setTimeout(()=>drive.map?.invalidateSize(),50);
   renderDrive();
 }
@@ -1783,10 +1803,11 @@ function shortDist(m){
 // The day's recording is kept on this phone until it has been sent, then sent again as it grows, replacing the track sent before.
 const REC_PREFIX='trip-rec:';
 const recSave=()=>{try{localStorage.setItem(drive.rec.key,JSON.stringify(drive.rec.data));}catch{}};
+// Driving mode always records the road you drive; this line says so, or why it can't.
 function renderRec(){
-  const r=drive.rec,on=!!r?.on,km=r?fmtDist(recMetres(r.data.points)):'';
-  $('drive-record').setAttribute('aria-pressed',String(on));
-  $('drive-record').textContent=on?(r.data.points.length>r.data.sent+30?tl('● Recording · {distance} · not sent yet',{distance:km}):tl('● Recording · {distance}',{distance:km})):r?.data.points.length?tl('▶ Resume recording'):tl('● Record');
+  const r=drive.rec,km=r?fmtDist(recMetres(r.data.points)):'';
+  $('drive-record').classList.toggle('on',!!r?.on);
+  $('drive-record').textContent=window.tripDemo?tl('The demo doesn\'t record drives.'):!r?.on?'':r.data.points.length>r.data.sent+30?tl('● Recording · {distance} · not sent yet',{distance:km}):tl('● Recording your route · {distance}',{distance:km});
 }
 async function flushRec(){
   const r=drive.rec;if(!r||r.busy||r.data.points.length<2||r.data.points.length===r.data.sent||window.tripDemo)return;
@@ -1799,9 +1820,8 @@ async function flushRec(){
 }
 // The last fix since the last kept point is kept too, so pausing doesn't cut the end of the drive.
 function pauseRec(){const pts=drive.rec.data.points;if(pts.pending){pts.push(pts.pending);pts.pending=null;recSave();}drive.rec.on=false;}
-function toggleRec(){
-  if(drive.rec?.on){pauseRec();flushRec();renderRec();return;}
-  if(window.tripDemo){toast(tl('The demo can\'t record a drive.'));return;}
+function startRec(){
+  if(drive.rec?.on||window.tripDemo)return;
   const key=REC_PREFIX+state.trip.id+':'+localToday();let data;
   try{data=JSON.parse(localStorage.getItem(key)||'null');}catch{}
   // Other days' recordings are dropped from the phone once they have all been sent.
@@ -1885,13 +1905,11 @@ async function loadUnsealed(pos,to){
   }catch{$('drive-legend').classList.add('off');$('drive-legend').title=tl('Unsealed roads need a Places server in Admin › Maps & places.');}
 }
 async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(t.day.id)+'/stops/'+encodeURIComponent(t.entry.stop.id)+'/visited',json('PATCH',{visited:true}));t.entry.association.visitedAt=new Date().toISOString();toast(tl('{name} visited',{name:t.entry.stop.name}));renderDrive();render();}catch(err){toast(err.message);}}
-$('drive-button').addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
-$('today-button').addEventListener('click',openToday);
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
-$('drive-exit').addEventListener('click',closeDrive);$('drive-record').addEventListener('click',toggleRec);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
+$('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);
 $('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
 $('drive-visited').addEventListener('click',driveVisited);
-$('gmaps-button').addEventListener('click',openGoogleMaps);
+
 document.querySelectorAll('[data-drive-mode]').forEach(b=>b.addEventListener('click',()=>{savePref('driveMode',b.dataset.driveMode);renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);}));

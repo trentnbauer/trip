@@ -24,31 +24,42 @@
     <div class="map-note">Map pins show stop order · solid lines are routed geometry, dashed lines are straight-line estimates</div>
     <header class="topbar">
       <a class="brand" href="/" aria-label="trip home"><span class="brand-mark">↗</span><span>trip</span></a>
-      <div class="trip-picker"><button id="trip-switch" class="trip-switch" title="All trips" aria-haspopup="menu" aria-expanded="false" aria-controls="trip-menu"><span id="trip-switch-name">Trips</span> ▾</button><div id="trip-menu" class="trip-menu hidden" role="menu" aria-label="Trips"></div><button id="new-trip" class="icon-button" title="New trip" aria-label="New trip">＋</button><button id="duplicate-trip" class="icon-button" title="Duplicate selected trip" aria-label="Duplicate selected trip" disabled>⧉</button></div>
-      <nav id="day-filters" class="day-filters" aria-label="Filter by day"></nav>
+      <div class="trip-picker"><button id="trip-switch" class="trip-switch" title="All trips" aria-haspopup="menu" aria-expanded="false" aria-controls="trip-menu"><span id="trip-switch-name">Trips</span> ▾</button><div id="trip-menu" class="trip-menu hidden" role="menu" aria-label="Trips"></div><button id="duplicate-trip" class="subtle-button" title="Duplicate selected trip" disabled>⧉ <span>Duplicate</span></button></div>
       <div class="top-actions">
-        <button id="drive-button" class="subtle-button drive-button" title="Driving mode: a compass to the next stop">▲ <span>Drive</span></button>
-        <button id="today-button" class="subtle-button" title="Today: the next stop and when to leave">☀ <span>Today</span></button>
-        <div class="tool-menu"><button class="subtle-button menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="plan-menu">✎ <span class="menu-label"><span>Plan</span> ▾</span></button><div id="plan-menu" class="trip-menu tool-menu-list hidden" role="menu" aria-label="Plan"><button id="trip-settings" class="menu-item" role="menuitem">✎ <span>Trip settings</span></button><button id="ai-button" class="menu-item" role="menuitem" title="AI suggestions">✦ <span>AI ideas</span></button><button id="car-button" class="menu-item" role="menuitem" title="The Garage car this trip uses">🚗 <span>Car</span></button><button id="checklist-button" class="menu-item" role="menuitem">☑ <span>Checklist</span></button><button id="fuel-button" class="menu-item" role="menuitem" title="Fuel estimate">⛽ <span>Fuel</span></button><button id="delete-trip" class="menu-item danger-text" role="menuitem">🗑 <span>Delete trip</span></button></div></div>
-        <div class="tool-menu"><button class="subtle-button menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="memories-menu">▤ <span class="menu-label"><span>Memories</span> ▾</span></button><div id="memories-menu" class="trip-menu tool-menu-list hidden" role="menu" aria-label="Memories"><button id="photos-button" class="menu-item" role="menuitem" title="Photos on this trip">📷 <span>Photos</span></button><button id="journal-button" class="menu-item" role="menuitem" title="Finished trips and their photos">▤ <span>Journal</span></button><button id="track-button" class="menu-item" role="menuitem" title="Recorded tracks: the route you actually drove">⤳ <span>Track</span></button><button id="history-button" class="menu-item" role="menuitem">◷ <span>History</span></button></div></div>
-        <div class="tool-menu"><button class="subtle-button menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu">↗ <span class="menu-label"><span>Share</span> ▾</span></button><div id="share-menu" class="trip-menu tool-menu-list hidden" role="menu" aria-label="Share"><button id="share-button" class="menu-item" role="menuitem" title="Who can see this trip">👥 <span>Who can see it</span></button><button id="gmaps-button" class="menu-item" role="menuitem" title="Open this trip in Google Maps">↗ <span>Google Maps</span></button><button id="export-button" class="menu-item" role="menuitem">⇧ <span>Export</span></button></div></div>
-      </div>
-      <div class="top-prefs">
+        <button id="journal-button" class="subtle-button" title="Finished trips and their photos">▤ <span>Journal</span></button>
+        <div class="tool-menu"><button class="subtle-button menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu">↗ <span class="menu-label"><span>Share</span> ▾</span></button><div id="share-menu" class="trip-menu tool-menu-list hidden" role="menu" aria-label="Share"><button id="share-button" class="menu-item" role="menuitem" title="Who can see this trip">👥 <span>Share with people</span></button><button id="export-button" class="menu-item" role="menuitem">⇩ <span>Export files</span></button></div></div>
         <button id="theme-button" class="icon-button" title="Toggle theme" aria-label="Toggle theme">◐</button>
         <button id="settings-button" class="icon-button" title="Settings" aria-label="Settings">⚙</button>
       </div>
     </header>
     <aside id="itinerary" class="panel itinerary-panel">
-      <div class="panel-heading"><div><p class="eyebrow">YOUR JOURNEY</p><h1 id="trip-heading">Your trips</h1><p id="trip-subtitle" class="muted"></p></div><button id="collapse-panel" class="icon-button" aria-label="Hide itinerary">‹</button></div>
+      <div class="panel-heading">
+        <div class="panel-kicker"><p class="eyebrow">YOUR JOURNEY</p><button id="collapse-panel" class="pill-button hide-pill" aria-label="Hide itinerary">‹ Hide</button></div>
+        <h1 id="trip-heading">Your trips</h1>
+        <div id="trip-actions" class="trip-actions"></div>
+      </div>
       <div id="trip-stats" class="stats"></div>
+      <section id="get-ready" class="get-ready hidden" aria-labelledby="get-ready-title">
+        <button id="get-ready-toggle" class="get-ready-head" aria-expanded="true" aria-controls="get-ready-body"><span id="get-ready-title">Get ready</span><span id="get-ready-hint" class="muted"></span></button>
+        <div id="get-ready-body">
+          <div class="ready-tiles">
+            <button id="car-button" class="ready-tile" title="The car this trip uses">🚗 <span>Car</span><small id="ready-car"></small></button>
+            <button id="checklist-button" class="ready-tile">☑ <span>Checklist</span><small id="ready-checklist"></small></button>
+            <button id="fuel-button" class="ready-tile" title="Fuel estimate">⛽ <span>Fuel</span><small id="ready-fuel"></small></button>
+            <button id="trip-settings" class="ready-tile">✎ <span>Settings</span><small id="ready-settings"></small></button>
+          </div>
+          <button id="ready-note" class="ready-note hidden"></button>
+        </div>
+      </section>
       <div id="trip-lifecycle" class="lifecycle hidden"></div>
-      <div class="search-row"><input id="stop-search" type="search" placeholder="Search stops…" aria-label="Search stops"><button id="add-stop" class="primary-button">＋ Stop</button></div>
+      <div class="search-row"><input id="stop-search" type="search" placeholder="Find a stop in this trip…" aria-label="Find a stop in this trip"></div>
+      <nav id="day-filters" class="day-filters" aria-label="Filter by day"></nav>
       <div id="stop-list" class="stop-list"><div class="empty-state">Loading your trips…</div></div>
-      <div class="panel-footer"><span><button id="panel-ai" class="text-button">✦ AI</button> <button id="add-day" class="text-button">＋ Add day</button> <button id="import-places" class="text-button">⇪ Import places</button> <button id="keep-offline" class="text-button">⤓ Offline</button></span><span id="save-status" class="save-status">Connected to trip</span></div>
+      <div class="panel-footer"><button id="ai-button" class="ai-bar" title="AI suggestions">✦ <span>Ask AI for ideas</span></button><span id="save-status" class="save-status">Connected to trip</span></div>
     </aside>
     <button id="show-panel" class="panel-reopen hidden">☷ Itinerary</button>
     <section id="drive-view" class="drive-view hidden" aria-labelledby="drive-title">
-      <header class="drive-head"><h1 id="drive-title" class="drive-title">Driving</h1><div class="seg drive-modes" role="radiogroup" aria-label="Driving mode"><button type="button" role="radio" data-drive-mode="nav">Navigation</button><button type="button" role="radio" data-drive-mode="compass">Compass</button></div><span id="drive-gps" class="drive-gps" role="status"></span><button id="drive-exit" class="icon-button" aria-label="Leave driving mode">✕</button><button id="drive-record" type="button" class="drive-record" aria-pressed="false">● Record</button></header>
+      <header class="drive-head"><h1 id="drive-title" class="drive-title">Driving</h1><div class="seg drive-modes" role="radiogroup" aria-label="Driving mode"><button type="button" role="radio" data-drive-mode="nav">Navigation</button><button type="button" role="radio" data-drive-mode="compass">Compass</button></div><span id="drive-gps" class="drive-gps" role="status"></span><button id="drive-exit" class="icon-button" aria-label="Leave driving mode">✕</button><span id="drive-record" class="drive-record" role="status"></span></header>
       <div class="drive-next"><p class="eyebrow" id="drive-day"></p><h2 id="drive-stop"></h2><p id="drive-meta" class="muted"></p></div>
       <div class="drive-compass" aria-live="polite">
         <svg viewBox="0 0 200 200" class="compass" aria-hidden="true"><circle cx="100" cy="100" r="92" class="compass-ring"/><g id="drive-north" class="compass-north"><text x="100" y="26" text-anchor="middle">N</text></g><g id="drive-arrow" class="compass-arrow"><path d="M100 28 L128 120 L100 104 L72 120 Z"/></g></svg>

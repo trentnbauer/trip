@@ -48,5 +48,8 @@ Check visible changes in the real app, in both themes, with long names and on a 
 
 - **Look:** follows Garage. Neutral greys (near-black in dark, warm off-white in light), Geist for text, Newsreader for page and panel titles, JetBrains Mono for small uppercase labels and stats. Controls are pills; cards and panels have 20px corners.
 - **Accent:** `--accent` with `--accent-fg` for text on it. The person can pick one in Settings; light accents get dark text.
-- **Planner:** the map fills the screen; the itinerary panel, toolbar and tool drawers float over it. The map tiles are darkened in the dark theme.
+- **Planner:** the map fills the screen; the left panel, the top bar and tool drawers float over it. The map tiles are darkened in the dark theme.
+  - **Left panel: plan, then drive.** The trip name with ▶ Start trip and ↗ Export (the day's route in Google Maps), the trip's totals, then **Get ready** (car, checklist, fuel, trip settings; foldable, shown only before the trip starts). Once under way, a full-width ▲ Drive with Today's plan and Mark trip done. Then stop search, day pills, the stops with Add stop and Add day at the bottom, and one Ask AI for ideas bar as the footer.
+  - **Top bar, right: what's kept and shared.** ▤ Journal (with the trip's photos, tracks and history), ↗ Share ▾ (people, export files), theme and settings. Rarely used trip actions (import places, keep offline, delete trip) are in Trip settings.
+  - **Driving mode records the drive** with no button; the line at the top says it is recording, or why it isn't.
 - **Settings:** a full-screen page in Garage's layout: title with a back button, "Saved automatically" label, two columns of cards with segmented controls, switches and labelled fields. One column on a phone.
