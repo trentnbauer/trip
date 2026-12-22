@@ -1017,7 +1017,10 @@ function renderAdmin(){
   $('admin-body').querySelectorAll('[data-server]').forEach(i=>i.addEventListener('change',()=>saveServers(i.dataset.server,serverValues(i.dataset.server))));
   $('admin-body').querySelectorAll('[data-server-remove]').forEach(b=>b.addEventListener('click',()=>{const key=b.dataset.serverRemove,list=serverValues(key);list.splice(Number(b.dataset.index),1);saveServers(key,list);}));
   $('admin-body').querySelectorAll('[data-server-add]').forEach(b=>b.addEventListener('click',()=>{const key=b.dataset.serverAdd;adminState.serverDrafts[key]=[...serverValues(key),''];renderAdmin();[...$('admin-body').querySelectorAll('[data-server="'+key+'"]')].pop()?.focus();}));
-  $('ai-preset')?.addEventListener('change',e=>{const p=aiPresets()[e.target.value],locked=k=>adminState.data?.settings.find(v=>v.key===k)?.locked,values={};for(const [k,v] of [['AI_BASE_URL',p.base],['AI_MODEL',p.model],['AI_PROVIDER_NAME',p.name]])if(!locked(k))values[k]=v;saveAdmin(values);});
+  const usePreset=(name,onlyEmpty)=>{const p=aiPresets()[name],views=Object.fromEntries((adminState.data?.settings||[]).map(v=>[v.key,v])),values={};for(const [k,v] of [['AI_BASE_URL',p.base],['AI_MODEL',p.model],['AI_PROVIDER_NAME',p.name]])if(!views[k]?.locked&&!(onlyEmpty&&views[k]?.set))values[k]=v;if(Object.keys(values).length)saveAdmin(values);};
+  $('ai-preset')?.addEventListener('change',e=>usePreset(e.target.value,false));
+  // As in Garage: a key saved with no address or model gets the shown provider's, instead of leaving AI off.
+  if(adminState.section==='ai'&&$('ai-preset')&&s.AI_API_KEY?.set&&(!s.AI_BASE_URL?.set||!s.AI_MODEL?.set))usePreset($('ai-preset').value,true);
   $('admin-body').querySelectorAll('[data-test]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.test;adminState.tests[key]={pending:true};renderAdmin();try{adminState.tests[key]=await api('/api/admin/settings/'+key+'/test',{method:'POST'});}catch(err){adminState.tests[key]={error:err.message};}renderAdmin();}));
   const users=async()=>{({users:adminState.users}=await api('/api/admin/users'));renderAdmin();};
   const personName=id=>adminState.users.find(u=>u.id===id)?.name||'';
