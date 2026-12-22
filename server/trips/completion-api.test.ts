@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHandler } from '../app.ts';
+import { drivenTracks } from './completion-api.ts';
 import { openTripStore } from './store.ts';
 import { openTripCompletionStore } from './completion-store.ts';
 import { openTripTrackStore } from './track-store.ts';
@@ -100,4 +101,13 @@ test('the odometer is read at the start when the trip starts, and only the end r
   await post('/reopen', {});
   const life = await (await fetch(endpoint + '/lifecycle')).json() as { startOdometer?: number };
   assert.equal(life.startOdometer, undefined);
+});
+
+test('adds up a track for each day, without counting the same drive twice', () => {
+  const track = (id: string, distanceMetres: number, startedAt?: string, endedAt?: string) => ({ id, tripId: 't', pointCount: 2, segmentCount: 1, uploadedAt: '', distanceMetres, startedAt, endedAt });
+  const one = track('1', 100_000, '2027-03-12T08:00:00Z', '2027-03-12T12:00:00Z'), two = track('2', 50_000, '2027-03-13T08:00:00Z', '2027-03-13T10:00:00Z');
+  const partOfOne = track('3', 30_000, '2027-03-12T09:00:00Z', '2027-03-12T10:00:00Z'), untimed = track('4', 9_000);
+  assert.deepEqual(drivenTracks([untimed, partOfOne, two, one]), { distanceMetres: 150_000, startedAt: one.startedAt, endedAt: two.endedAt });
+  assert.equal(drivenTracks([untimed, track('5', 7_000)])?.distanceMetres, 9_000, 'without times, the newest');
+  assert.equal(drivenTracks([]), undefined);
 });

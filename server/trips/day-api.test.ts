@@ -121,3 +121,27 @@ test('prevents changing a day number to one already used by another day', async 
   assert.equal(conflict.status, 409);
   assert.equal((await fetch(`${url}/${firstId}`)).status, 200);
 });
+
+test('days take their dates from the trip and follow when it moves, unless they have their own', async t => {
+  const base = await startApi(t), trip = `${base}/api/trips/${await createTrip(base)}`;
+  const dates = async () => ((await (await fetch(`${trip}/days`)).json()) as { days: Array<{ date?: string }> }).days.map(day => day.date);
+  const add = async (body: unknown) => ((await (await fetch(`${trip}/days`, json(body))).json()) as { day: { id: string; date?: string } }).day;
+  const patch = async (url: string, body: unknown) => assert.equal((await fetch(url, json(body, 'PATCH'))).status, 200);
+  await add({ dayNumber: 1, notes: '' });
+  assert.deepEqual(await dates(), [undefined], 'a trip without dates has undated days');
+
+  await patch(trip, { startDate: '2027-02-28', endDate: '2027-03-02' });
+  assert.equal((await add({ dayNumber: 2, notes: '' })).date, '2027-03-01', 'a new day answers with its date');
+  const repeated = await add({ dayNumber: 3, date: '2027-03-02', notes: '' }), own = await add({ dayNumber: 4, date: '2027-04-01', notes: '' });
+  assert.deepEqual(await dates(), ['2027-02-28', '2027-03-01', '2027-03-02', '2027-04-01']);
+
+  await patch(`${trip}/days/${repeated.id}`, { notes: 'Beach' });
+  await patch(trip, { startDate: '2027-05-01', endDate: '2027-05-04' });
+  assert.deepEqual(await dates(), ['2027-05-01', '2027-05-02', '2027-05-03', '2027-04-01'], 'moving the trip moves its days, not a date set by hand');
+
+  await patch(`${trip}/days/${repeated.id}`, { dayNumber: 5 });
+  assert.deepEqual(await dates(), ['2027-05-01', '2027-05-02', '2027-04-01', '2027-05-05'], 'a renumbered day moves too');
+  await patch(`${trip}/days/${own.id}`, { date: null });
+  await patch(trip, { startDate: null, endDate: null });
+  assert.deepEqual(await dates(), [undefined, undefined, undefined, undefined]);
+});

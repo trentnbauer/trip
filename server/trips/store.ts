@@ -512,9 +512,17 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const deleteTrip = db.prepare('DELETE FROM trips WHERE id = ?');
 
   const insertDay = db.prepare('INSERT INTO trip_days (id, trip_id, day_number, date, start_location, end_location, notes) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const selectDay = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? AND id = ?');
+  // A day without a date of its own takes it from the trip's start date, so it follows when the trip moves.
+  const tripDate = "date(t.start_date, (d.day_number - 1) || ' days')";
+  const dayColumns = `d.id, d.trip_id, d.day_number, COALESCE(d.date, ${tripDate}) AS date, d.start_location, d.end_location, d.notes
+    FROM trip_days d JOIN trips t ON t.id = d.trip_id`;
+  const selectDay = db.prepare(`SELECT ${dayColumns} WHERE d.trip_id = ? AND d.id = ?`);
+  const selectOwnDate = db.prepare('SELECT date FROM trip_days WHERE id = ?');
   const selectDayById = db.prepare('SELECT id FROM trip_days WHERE id = ?');
-  const selectDays = db.prepare('SELECT * FROM trip_days WHERE trip_id = ? ORDER BY day_number ASC, id ASC');
+  const selectDays = db.prepare(`SELECT ${dayColumns} WHERE d.trip_id = ? ORDER BY d.day_number ASC, d.id ASC`);
+  // Forgets saved dates that only repeat the trip's own, before the trip or the day moves.
+  const followTripDates = db.prepare(`UPDATE trip_days AS d SET date = NULL
+    WHERE d.trip_id = ? AND d.date = (SELECT ${tripDate} FROM trips t WHERE t.id = d.trip_id)`);
   const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ? WHERE trip_id = ? AND id = ?');
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
   const deleteDaysForTrip = db.prepare('DELETE FROM trip_days WHERE trip_id = ?');
@@ -695,6 +703,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     },
     update(trip) {
       if (selectTrip.get(trip.id)) createRevisionSnapshot(trip.id, 'Before trip update');
+      followTripDates.run(trip.id);
       const result = updateTrip.run(
         trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
         JSON.stringify(trip.startLocation), trip.endLocation ? JSON.stringify(trip.endLocation) : null,
@@ -717,7 +726,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       insertDay.run(day.id, day.tripId, day.dayNumber, day.date ?? null,
         day.startLocation ? JSON.stringify(day.startLocation) : null,
         day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes);
-      return day;
+      return fromDayRow(selectDay.get(tripId, day.id) as TripDayRow);
     },
     getDay(tripId, dayId) {
       const row = selectDay.get(tripId, dayId) as TripDayRow | undefined;
@@ -727,8 +736,13 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return (selectDays.all(tripId) as TripDayRow[]).map(fromDayRow);
     },
     updateDay(day) {
-      if (selectDay.get(day.tripId, day.id)) createRevisionSnapshot(day.tripId, 'Before trip day update');
-      const result = updateDay.run(day.dayNumber, day.date ?? null,
+      const current = selectDay.get(day.tripId, day.id) as TripDayRow | undefined;
+      if (current) createRevisionSnapshot(day.tripId, 'Before trip day update');
+      followTripDates.run(day.tripId);
+      const ownDate = current && selectOwnDate.get(day.id) as { date: string | null } | undefined;
+      // A day that takes its date from the trip keeps doing so when only its number changes.
+      const date = ownDate?.date === null && day.date === current?.date ? null : day.date ?? null;
+      const result = updateDay.run(day.dayNumber, date,
         day.startLocation ? JSON.stringify(day.startLocation) : null,
         day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, day.tripId, day.id);
       return Number(result.changes) > 0;

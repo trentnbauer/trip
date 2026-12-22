@@ -26,7 +26,6 @@ test('stores original GPX and parsed measurements in Trip database', t => {
   assert.equal(created.pointCount, 2);
   assert.equal(created.distanceMetres, parsed.distanceMetres);
   assert.deepEqual(Buffer.from(tracks.get(trip.id, created.id)!.data), gpx);
-  assert.equal(tracks.latest(trip.id)?.id, created.id);
 });
 
 test('track originals are included in backups and cascade with trips', t => {

@@ -11,7 +11,6 @@ export interface StoredTripTrack extends TripTrackMetadata { data: Uint8Array }
 export interface TripTrackStore {
   create(tripId: string, data: Uint8Array, parsed: ParsedGpxTrack): TripTrackMetadata;
   list(tripId: string): TripTrackMetadata[];
-  latest(tripId: string): TripTrackMetadata | undefined;
   get(tripId: string, trackId: string): StoredTripTrack | undefined;
   delete(tripId: string, trackId: string): boolean;
   close(): void;
@@ -55,8 +54,6 @@ export function openTripTrackStore(databasePath: string): TripTrackStore {
   const select = db.prepare('SELECT * FROM trip_tracks WHERE trip_id = ? AND id = ?');
   const list = db.prepare(`SELECT id, trip_id, point_count, segment_count, distance_metres, started_at, ended_at, duration_seconds, uploaded_at
     FROM trip_tracks WHERE trip_id = ? ORDER BY uploaded_at DESC, id ASC`);
-  const latest = db.prepare(`SELECT id, trip_id, point_count, segment_count, distance_metres, started_at, ended_at, duration_seconds, uploaded_at
-    FROM trip_tracks WHERE trip_id = ? ORDER BY uploaded_at DESC, id ASC LIMIT 1`);
   const remove = db.prepare('DELETE FROM trip_tracks WHERE trip_id = ? AND id = ?');
   return {
     create(tripId, data, parsed) {
@@ -66,10 +63,6 @@ export function openTripTrackStore(databasePath: string): TripTrackStore {
       return fromRow(select.get(tripId, id) as TrackRow);
     },
     list(tripId) { return (list.all(tripId) as Omit<TrackRow, 'data'>[]).map(row => fromRow({ ...row, data: new Uint8Array() })); },
-    latest(tripId) {
-      const row = latest.get(tripId) as Omit<TrackRow, 'data'> | undefined;
-      return row ? fromRow({ ...row, data: new Uint8Array() }) : undefined;
-    },
     get(tripId, trackId) {
       const row = select.get(tripId, trackId) as TrackRow | undefined;
       return row ? { ...fromRow(row), data: row.data } : undefined;

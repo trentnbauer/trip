@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import { buildTripCompletionOutcome, type TripCompletionInput } from './completion.ts';
 import type { TripCompletionStore } from './completion-store.ts';
-import type { TripTrackStore } from './track-store.ts';
+import type { TripTrackMetadata, TripTrackStore } from './track-store.ts';
 import type { TripStore } from './store.ts';
 import type { TripSnapshot } from './model.ts';
 
@@ -35,6 +35,22 @@ function snapshotOf(trips: TripStore, tripId: string): TripSnapshot | undefined 
 }
 function phase(state: { startedAt?: string; completedAt?: string }): 'planned' | 'underway' | 'completed' {
   return state.completedAt ? 'completed' : state.startedAt ? 'underway' : 'planned';
+}
+
+/**
+ * The whole drive from a trip's tracks (newest first). Driving mode saves one a day, so they are added up; where two
+ * cover the same time the longer one counts, so a drive recorded twice isn't doubled.
+ * shortcut: tracks without times can't be compared, so the newest is used only when no track has times.
+ */
+export function drivenTracks(tracks: TripTrackMetadata[]): { distanceMetres: number; startedAt?: string; endedAt?: string } | undefined {
+  const at = Date.parse, kept: Array<TripTrackMetadata & { startedAt: string; endedAt: string }> = [];
+  const timed = tracks.filter((track): track is typeof kept[number] => !!track.startedAt && !!track.endedAt);
+  if (!timed.length) return tracks[0];
+  for (const track of timed.sort((a, b) => b.distanceMetres - a.distanceMetres)) {
+    if (!kept.some(other => at(track.startedAt) < at(other.endedAt) && at(other.startedAt) < at(track.endedAt))) kept.push(track);
+  }
+  kept.sort((a, b) => at(a.startedAt) - at(b.startedAt));
+  return { distanceMetres: kept.reduce((sum, track) => sum + track.distanceMetres, 0), startedAt: kept[0].startedAt, endedAt: kept.at(-1)!.endedAt };
 }
 
 /** Completion routes run after normal sign-in middleware and never alter the planned stop list. */
@@ -75,15 +91,15 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
       if (!snapshot) { send(res, 404, { error: tl('Trip not found.') }); return true; }
       const body = await readBody(req) as TripCompletionInput;
       const completedAt = body.completedAt ?? new Date().toISOString();
-      const latestTrack = tracks?.latest(tripId);
+      const driven = drivenTracks(tracks?.list(tripId) ?? []);
       // The start reading was taken when the trip started; finishing only asks for the one at the end.
       const fromStart = body.endOdometer !== undefined && body.startOdometer === undefined && state.startOdometer !== undefined
         ? { startOdometer: state.startOdometer, odometerUnit: state.odometerUnit } : {};
       const input: TripCompletionInput = {
         ...fromStart, ...body, completedAt,
-        ...(body.trackDistanceMetres === undefined && latestTrack ? { trackDistanceMetres: latestTrack.distanceMetres } : {}),
-        ...(body.actualStartedAt || state.startedAt || latestTrack?.startedAt ? { actualStartedAt: body.actualStartedAt ?? state.startedAt ?? latestTrack?.startedAt } : {}),
-        actualEndedAt: body.actualEndedAt ?? latestTrack?.endedAt ?? completedAt,
+        ...(body.trackDistanceMetres === undefined && driven ? { trackDistanceMetres: driven.distanceMetres } : {}),
+        ...(body.actualStartedAt || state.startedAt || driven?.startedAt ? { actualStartedAt: body.actualStartedAt ?? state.startedAt ?? driven?.startedAt } : {}),
+        actualEndedAt: body.actualEndedAt ?? driven?.endedAt ?? completedAt,
       };
       const outcome = buildTripCompletionOutcome(snapshot, input);
       const revision = trips.createRevision(tripId, 'Trip completed');

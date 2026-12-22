@@ -25,7 +25,7 @@ Below the open trip are your finished trips, newest first, with:
 
 - totals for distance, days, places and money spent;
 - **Show everywhere you've been on the map**;
-- *On this day*, for days that carry a date from an earlier year;
+- *On this day*, for days of dated trips from an earlier year;
 - a search across the notes of all finished trips.
 
 A trip appears here once it is [marked done](On-the-road).

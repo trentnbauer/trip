@@ -210,8 +210,10 @@ export class Auth {
     }
     if (this.disabled) throw new HttpError(400, tx('Sign-in is turned off on this server (AUTH_DISABLE).'));
     const body = await readBody(req);
-    const name = field(body, 'name', 254), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
-    if (this.turnstile?.siteKey && this.turnstile.secret && await this.turnstile.required()) {
+    // Someone signed in already passed the sign-in challenge, and the change-password form can't show another.
+    const me = path === '/api/auth/password' ? this.userFor(req) : undefined;
+    const name = me?.name ?? field(body, 'name', 254), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
+    if (!me && this.turnstile?.siteKey && this.turnstile.secret && await this.turnstile.required()) {
       const error = await (this.turnstile.verify || verifyTurnstile)(fetch, this.turnstile.secret, address, body.turnstileToken);
       if (error === TURNSTILE_UNAVAILABLE && !this.turnstile.blockWhenUnavailable) console.warn('Trip: Cloudflare Turnstile could not be reached; letting sign-in through (TURNSTILE_FAILURE_ACTION=pass).');
       else if (error) {
@@ -253,7 +255,6 @@ export class Auth {
       return;
     }
     if (path === '/api/auth/password') {
-      const me = this.userFor(req);
       if (!me) throw new HttpError(401, tx('Sign in first.'));
       const found = this.store.getUserSecrets(me.email ?? me.name);
       if (!found || !verifySecret(field(body, 'currentPassword', 200), found.passwordHash)) { this.fail(keys); throw new HttpError(401, tx('Your current password doesn’t match.')); }

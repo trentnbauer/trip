@@ -209,6 +209,20 @@ test('Turnstile is required only while the configured security fail-over is acti
   } finally { done(); }
 });
 
+test('changing your password needs no Turnstile challenge once signed in', async () => {
+  const { call, done } = await setup({ turnstile: {
+    siteKey: 'public-site-key', secret: 'private-secret', required: async () => true,
+    verify: async (_request, _secret, _ip, token) => token === 'valid-token' ? '' : 'That didn’t check out. Try again.',
+  } });
+  try {
+    const { cookie } = await call('/api/auth/setup', { body: { name: 'ada@example.com', newPassword: pw('a'), turnstileToken: 'valid-token' } });
+    const change = { name: 'ada@example.com', currentPassword: pw('a'), newPassword: pw('b') };
+    assert.equal((await call('/api/auth/password', { body: change })).status, 403, 'signed out, the challenge still comes first');
+    assert.equal((await call('/api/auth/password', { cookie, body: { ...change, currentPassword: pw('c') } })).status, 401);
+    assert.equal((await call('/api/auth/password', { cookie, body: change })).status, 200);
+  } finally { done(); }
+});
+
 test('Turnstile is not requested when CrowdSec or Fail2Ban is healthy', async () => {
   const { call, auth, done } = await setup({ turnstile: {
     siteKey: 'public-site-key', secret: 'private-secret', required: async () => false,

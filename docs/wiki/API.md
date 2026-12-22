@@ -122,7 +122,7 @@ Trip days belong to a trip and have a unique `dayNumber` within that trip.
 - `GET /api/trips/{tripId}/days` returns `{ "days": [...] }`.
 - `POST /api/trips/{tripId}/days` creates a day and returns `201 Created`, a `Location` header and `{ "day": ... }`.
 
-A day can include `dayNumber`, an optional `date`, optional `startLocation` and `endLocation`, and `notes`. The owning `tripId` is taken from the URL, not the request body.
+A day can include `dayNumber`, an optional `date` (without one, the day answers with the trip's `startDate` plus its place in the trip), optional `startLocation` and `endLocation`, and `notes`. The owning `tripId` is taken from the URL, not the request body.
 
 ### Retrieve, update and delete a trip day
 
@@ -130,7 +130,7 @@ A day can include `dayNumber`, an optional `date`, optional `startLocation` and 
 - `PATCH /api/trips/{tripId}/days/{dayId}` updates only supplied fields.
 - `DELETE /api/trips/{tripId}/days/{dayId}` returns `204 No Content`.
 
-Set `date`, `startLocation` or `endLocation` to `null` in a PATCH request to clear that optional field. The server controls the trip and day IDs.
+Set `date`, `startLocation` or `endLocation` to `null` in a PATCH request to clear that optional field; a day whose `date` is cleared goes back to following the trip. The server controls the trip and day IDs.
 
 A day number already used by another day in the same trip returns `409 Conflict`.
 
