@@ -80,9 +80,9 @@ test('says which optional parts are on, so the page can leave out their buttons'
   await new Promise<void>(resolve => server.once('listening', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const features = async () => ((await (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/releases`)).json()) as { features: unknown }).features;
-  assert.deepEqual(await features(), { ai: false, garage: false });
+  assert.deepEqual(await features(), { ai: false, garage: false, photos: false });
   options = { providers: { itinerary: {} }, garageAdmin: { status: () => ({ enabled: true }) } } as unknown as typeof options;
-  assert.deepEqual(await features(), { ai: false, garage: true }, 'AI ideas need places too');
-  options = { providers: { itinerary: {}, places: {} } } as unknown as typeof options;
-  assert.deepEqual(await features(), { ai: true, garage: false });
+  assert.deepEqual(await features(), { ai: false, garage: true, photos: false }, 'AI ideas need places too');
+  options = { providers: { itinerary: {}, places: {}, photos: {} } } as unknown as typeof options;
+  assert.deepEqual(await features(), { ai: true, garage: false, photos: true });
 });

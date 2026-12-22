@@ -96,6 +96,12 @@ Results are candidate places, not a complete or authoritative directory. OSM tag
 
 Public Overpass instances have shared capacity and apply resource/load-shedding limits; policies and limits vary by instance. Configure an endpoint whose terms and capacity suit the deployment, keep queries geographically bounded, and consider a self-hosted or contracted service for sustained usage. See the [Overpass public-instance guidance](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) and [Overpass QL settings](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL).
 
+## Wikimedia Commons photos adapter
+
+`CommonsPhotosProvider` in `server/providers/commons-photos.ts` finds up to three photos of a named place, for `POST /api/providers/photos` with `{ "label", "latitude", "longitude" }`. It searches Commons for the name as a phrase among photos taken within 5 km. Photos titled after the place come first; ones that only mention it are used when there are none. A photo without a licence, or with an address outside `wikimedia.org`, is left out.
+
+Commons can answer HTTP 200 with an error inside, such as "Search is currently too busy". That is tried three times and then reported as a failure. Answers are cached for 24 hours. The app asks for one stop at a time, as [Wikimedia's API etiquette](https://www.mediawiki.org/wiki/API:Etiquette) asks.
+
 ## Runtime configuration
 
 The production entry point (`server/index.ts`) calls `createProvidersFromEnv()` and injects the resulting adapters into the HTTP handler. Configuration is read from environment variables:
@@ -106,9 +112,10 @@ The production entry point (`server/index.ts`) calls `createProvidersFromEnv()` 
 - `AI_BASE_URL` and `AI_MODEL` together enable OpenAI-compatible itinerary suggestions.
 - `AI_API_KEY` is optional and is used only as a bearer token for the AI endpoint.
 - `PROVIDER_USER_AGENT` is required if either Nominatim or Overpass is enabled.
+- `PROVIDER_USER_AGENT` also turns on place photos from Wikimedia Commons, unless `COMMONS_DISABLE` is `true`.
 - `AI_PROVIDER_NAME` optionally sets the AI provider identifier in response metadata.
 
-Unset values disable the corresponding adapter. No public endpoint is selected automatically. Incomplete AI configuration or missing required User-Agent settings cause startup to fail rather than silently disabling a partially configured provider.
+Unset values disable the corresponding adapter. No public endpoint is selected automatically, except Wikimedia Commons for place photos. Incomplete AI configuration or missing required User-Agent settings cause startup to fail rather than silently disabling a partially configured provider.
 
 See [Environment variables](Environment-variables) for the deployment settings. Provider configuration is process-local; caches and Nominatim/Overpass rate limiters are not shared across multiple replicas.
 

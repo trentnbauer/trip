@@ -101,6 +101,20 @@ export interface WeatherProvider {
   forecast(at: Coordinates, date: string): Promise<ProviderResponse<DayWeather | null>>;
 }
 
+/** A freely licensed photo, with the credit its licence asks to be shown. */
+export interface PlacePhoto {
+  thumbUrl: string;
+  /** The photo's own page, with its full licence and size. */
+  pageUrl: string;
+  title: string;
+  author?: string;
+  license: string;
+}
+export interface PhotosProvider {
+  /** At most 3 photos of a named place, taken near it. */
+  photos(name: string, at: Coordinates): Promise<ProviderResponse<PlacePhoto[]>>;
+}
+
 export interface AiStopCandidate {
   /** ID of a provider-sourced place or an existing saved stop; AI must not invent place identifiers. */
   placeId: string;

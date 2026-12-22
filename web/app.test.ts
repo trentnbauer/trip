@@ -927,6 +927,34 @@ test('the next person to sign in on a browser never gets the last one\'s setting
   assert.deepEqual(mia, {}); assert.doesNotMatch(browser['trip-prefs']!, /Ada/);
 });
 
+test('an AI draft shows each stop\'s photos with their credit, and can ask again after a failure', async () => {
+  const note: any = { isConnected: true, textContent: '', insertAdjacentHTML() {}, querySelector: () => ({ addEventListener(_: string, f: () => Promise<void>) { note.retry = f; } }) };
+  const place = (id: string, name: string, extra = {}) => ({ id, name, location: { label: name, latitude: 1, longitude: 2 }, ...extra });
+  const rock = place('a', 'Rock'), lunch = { ...place('b', 'Daylesford', { eateries: 9 }), name: 'Lunch in Daylesford' };
+  const boxes = [{ dataset: { placePhotos: 'a' }, innerHTML: '' }, { dataset: { placePhotos: 'b' }, innerHTML: '' }];
+  const asked: string[] = [];
+  let down = true;
+  const { loadDraftPhotos } = await inApp('// Photos of a draft\'s stops', 'function renderAiDraft(', ['loadDraftPhotos'], {
+    $: () => note, state: { placePhotos: new Map() }, featureOn: () => true, featureOff: () => false, json: (_: string, body: unknown) => ({ body }), document: { querySelectorAll: () => boxes },
+    esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, v: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => v[key]),
+    api: async (_: string, o: any) => {
+      asked.push(o.body.label);
+      if (o.body.label === 'Rock' && down) throw new Error('busy');
+      return { data: [{ thumbUrl: 'https://thumb.wikimedia.org/a.jpg', pageUrl: 'https://commons.wikimedia.org/a', title: 'A', author: '<b>Sam', license: 'CC BY 2.0' }] };
+    },
+  });
+  await loadDraftPhotos([rock, lunch]);
+  assert.deepEqual(asked, ['Rock', 'Daylesford'], 'a meal in a town is pictured by the town');
+  assert.equal(boxes[0].innerHTML, '');
+  assert.match(boxes[1].innerHTML, /&lt;b>Sam, CC BY 2\.0/);
+  assert.match(note.textContent, /couldn’t be loaded/);
+  down = false;
+  await note.retry();
+  assert.deepEqual(asked, ['Rock', 'Daylesford', 'Rock'], 'only the one that failed is asked for again');
+  assert.match(boxes[0].innerHTML, /thumb\.wikimedia\.org/);
+  assert.match(note.textContent, /Wikimedia Commons/);
+});
+
 test('planning a new trip with AI keeps what the New trip dialog had filled in', async () => {
   const at = (label: string, latitude: number) => ({ label, latitude, longitude: 146 });
   const run = async (given: unknown, brief: object, home: unknown = null) => {

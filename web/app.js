@@ -6,7 +6,7 @@ const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key]
   for(const a of ['placeholder','aria-label','title'])document.querySelectorAll('body ['+a+']').forEach(el=>{const t=el.getAttribute(a).trim();if(/\p{L}/u.test(t))el.setAttribute(a,tl(t));});
 })();
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), fuel: new Map(), unsealed: new Map(), photos: [], addPin: false /* or the day the next map click adds a stop to */, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), placePhotos: new Map(), fuel: new Map(), unsealed: new Map(), photos: [], addPin: false /* or the day the next map click adds a stop to */, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' }; // i18n: labels
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
@@ -266,6 +266,8 @@ function googleMapsStopUrl(stop){
   url.searchParams.set('query',stop.location.latitude+','+stop.location.longitude);
   return url.toString();
 }
+// By name around its position, so Google shows the place itself with its photos, not a bare pin.
+const googleMapsPlaceUrl=(name,at)=>'https://www.google.com/maps/search/'+encodeURIComponent(name)+'/@'+at.latitude+','+at.longitude+',15z';
 function googleMapsRouteUrls(day){
   const entries=state.stops.get(day.id)||[];
   if(!state.trip)return[];
@@ -1213,7 +1215,7 @@ async function loadGarage(){try{adminState.garage=await api('/api/admin/garage/s
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
 async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security,adminState.tunnel,adminState.env]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status'),api('/api/admin/tunnel'),api('/api/admin/env')]);[adminState.garage,adminState.sso]=await Promise.all([api('/api/admin/garage/status').catch(()=>null),api('/api/admin/sso').catch(()=>null)]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
-async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>/^(TURNSTILE|CROWDSEC|FAIL2BAN)_/.test(k))){adminState.security=await api('/api/admin/security/status');renderAdmin();}if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();if(Object.keys(values).some(k=>/^(AI|GARAGE|OVERPASS)_|^PROVIDER_/.test(k)))loadAppInfo();if(Object.keys(values).some(k=>/^(OAUTH|ACCESS)_/.test(k))){adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();}toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
+async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>/^(TURNSTILE|CROWDSEC|FAIL2BAN)_/.test(k))){adminState.security=await api('/api/admin/security/status');renderAdmin();}if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();if(Object.keys(values).some(k=>/^(AI|GARAGE|OVERPASS|COMMONS)_|^PROVIDER_/.test(k)))loadAppInfo();if(Object.keys(values).some(k=>/^(OAUTH|ACCESS)_/.test(k))){adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();}toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
 function renderAdmin(){
   const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
   const lock=v=>v.locked?'<p class="lock-note">🔒 '+esc(tl('Set by {key}. The environment wins on restart.',{key:v.key}))+'</p>':'';
@@ -1267,7 +1269,8 @@ function renderAdmin(){
         +(a.lastError?'<div class="set-row"><div><strong>'+esc(tl('Last problem'))+'</strong><div class="hint">'+esc(tl('{message} ({date})',{message:a.lastError.message,date:when(a.lastError.at)}))+'</div></div></div>':''):''));
   }else if(adminState.section==='maps'){
     html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,key.split('_')[0]+'_DISABLE',s[key].set&&(!['geocoding','places'].includes(provider)||s.PROVIDER_USER_AGENT.set),serverList(s[key]))).join('');
-    html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim and Overpass ask every app to name itself and give a contact. Required for location search and places. Saving it fills in the public servers for any card that is empty.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
+    html+=card('Place photos','Up to three photos of each stop in an AI draft, from Wikimedia Commons (free, no key). The names and positions of the stops are sent there, and each person\'s browser loads the photos from it. Needs Identify this app below.','COMMONS_DISABLE',s.PROVIDER_USER_AGENT.set,''); // i18n: labels
+    html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim, Overpass and Wikimedia ask every app to name itself and give a contact. Required for location search, places and place photos. Saving it fills in the public servers for any card that is empty.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
   }else if(adminState.section==='security'){
      const sec=adminState.security||{provider:'off'},crowd=sec.provider==='crowdsec',fail=sec.provider==='fail2ban',setUp=crowd||fail?sec.provider:sec.available;
      const when=value=>value?new Date(value).toLocaleString():'—';
@@ -1789,6 +1792,25 @@ function bindAiTrip(given={}){
     }catch(err){error.textContent=err.message;button.disabled=false;button.textContent=tl('Try again');}
   });
 }
+// Photos of a draft's stops, from Wikimedia Commons. Kept by place: a list once known, false after a failure.
+const photoName=place=>place.eateries?place.location.label:place.name; // "Lunch in Daylesford" is pictured by the town
+const photoKey=place=>photoName(place)+'|'+place.location.latitude+','+place.location.longitude;
+const placePhotosHtml=place=>(state.placePhotos.get(photoKey(place))||[]).map(p=>'<a class="ai-photo" href="'+esc(p.pageUrl)+'" target="_blank" rel="noopener noreferrer"><img src="'+esc(p.thumbUrl)+'" alt="'+esc(p.title)+'" loading="lazy" referrerpolicy="no-referrer"><small>'+esc(p.author?tl('{author}, {license}',{author:p.author,license:p.license}):p.license)+'</small></a>').join('');
+async function loadDraftPhotos(places){
+  const note=$('ai-photo-note');if(!featureOn('photos')||!note)return;
+  const missing=places.filter(place=>!state.placePhotos.get(photoKey(place)));
+  if(missing.length)note.textContent=tl('Looking for photos of each stop…');
+  // One at a time, as Wikimedia asks of apps. Stops when the draft is closed or drawn again.
+  for(const place of missing){
+    try{state.placePhotos.set(photoKey(place),(await api('/api/providers/photos',json('POST',{label:photoName(place).slice(0,200),latitude:place.location.latitude,longitude:place.location.longitude}))).data||[]);}
+    catch(err){if(featureOff(err)){if(note.isConnected)note.textContent='';return;}state.placePhotos.set(photoKey(place),false);}
+    if(!note.isConnected)return;
+    document.querySelectorAll('[data-place-photos]').forEach(box=>{if(box.dataset.placePhotos===place.id)box.innerHTML=placePhotosHtml(place);});
+  }
+  const failed=places.some(place=>state.placePhotos.get(photoKey(place))===false),any=places.some(place=>state.placePhotos.get(photoKey(place))?.length);
+  note.textContent=failed?tl('Some photos couldn’t be loaded.'):any?tl('Photos are from Wikimedia Commons and may show something near the stop.'):tl('Wikimedia Commons has no photos of these stops. Google Maps may have some.');
+  if(failed){note.insertAdjacentHTML('beforeend',' <button type="button" class="text-button">'+esc(tl('Try again'))+'</button>');note.querySelector('button').addEventListener('click',()=>loadDraftPhotos(places));}
+}
 function renderAiDraft(data){
   const request=state.aiRequest;state.aiDraft=data;
   const places=new Map((data.candidates||[]).map(place=>[place.id,place]));
@@ -1806,7 +1828,7 @@ function renderAiDraft(data){
       const timeLabel=time?esc(fmtHm(hm(time.arrivalTime))+' – '+fmtHm(hm(time.departureTime))):'Schedule unavailable';
       const visit=time?time.visitDurationMinutes+' min visit':'Duration not scheduled';
       const hoursLabel=hours?hours.status:'unknown';
-      return '<article class="ai-stop"><span class="ai-stop-number">'+(index+1)+'</span><div class="ai-stop-main"><strong>'+esc(place.name)+'</strong><p>'+esc(categories[place.category]||place.category||'Stop')+' · '+visit+(place.eateries?' · '+esc(tl('{n} places to eat',{n:place.eateries})):'')+visitedBeforeBadge(data.visitedBefore?.[placeId])+'</p><small>'+timeLabel+' · Opening hours: '+esc(hoursLabel)+'</small>'+(removable(placeId)?'<div class="stop-actions"><button type="button" class="mini-button danger" data-draft-remove="'+esc(placeId)+'" aria-label="'+esc(tl('Remove {place} from the draft',{place:place.name}))+'">'+esc(tl('Remove'))+'</button></div>':'')+'</div></article>';
+      return '<article class="ai-stop"><span class="ai-stop-number">'+(index+1)+'</span><div class="ai-stop-main"><strong>'+esc(place.name)+'</strong><p>'+esc(categories[place.category]||place.category||'Stop')+' · '+visit+(place.eateries?' · '+esc(tl('{n} places to eat',{n:place.eateries})):'')+visitedBeforeBadge(data.visitedBefore?.[placeId])+'</p><small>'+timeLabel+' · Opening hours: '+esc(hoursLabel)+'</small>'+(place.location?'<div class="ai-photos" data-place-photos="'+esc(placeId)+'">'+placePhotosHtml(place)+'</div>':'')+'<div class="ai-stop-links">'+(place.location?'<a class="mini-button" href="'+esc(googleMapsPlaceUrl(photoName(place),place.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(place)}))+'">'+esc(tl('Google Maps'))+'</a>':'')+(removable(placeId)?'<button type="button" class="mini-button danger" data-draft-remove="'+esc(placeId)+'" aria-label="'+esc(tl('Remove {place} from the draft',{place:place.name}))+'">'+esc(tl('Remove'))+'</button>':'')+'</div></div></article>';
     }).join('');
     return '<section class="ai-day"><div class="ai-day-heading"><strong>Day '+day.dayNumber+'</strong>'+(schedule?'<span>'+esc(fmtHm(hm(schedule.startTime))+' – '+fmtHm(hm(schedule.finishTime)))+'</span>':'<span>'+esc(tl('Schedule unavailable'))+'</span>')+'</div>'+stops+'</section>';
   }).join('')||'<div class="empty-state">'+esc(tl('The AI provider did not return any itinerary days.'))+'</div>';
@@ -1823,9 +1845,10 @@ function renderAiDraft(data){
     routeSummary+
     (unresolved.length?'<div class="ai-warning"><strong>Unresolved required stops</strong><ul>'+unresolved.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul></div>':'')+
     (warnings?'<div class="ai-warning"><strong>Review these notes</strong><ul>'+warnings+'</ul></div>':'')+
-    daysHtml+
+    '<p id="ai-photo-note" class="hint" role="status"></p>'+daysHtml+
     '<p class="ai-apply-note">'+esc(applyNote)+'</p>'+
     '<p id="ai-draft-error" class="form-error" role="alert"></p><div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">Regenerate</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
+  loadDraftPhotos((data.suggestion?.days||[]).filter(day=>!data.redoDay||day.dayNumber===data.redoDay).flatMap(day=>day.placeIds||[]).map(id=>places.get(id)).filter(place=>place?.location));
   $('ai-regenerate').addEventListener('click',async()=>{
     const button=$('ai-regenerate'),apply=$('ai-apply'),{tripId,prompt,params}=request;
     button.disabled=apply.disabled=true;button.textContent=tl('Thinking…');$('ai-draft-error').textContent='';
