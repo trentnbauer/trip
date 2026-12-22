@@ -576,13 +576,13 @@ function showAuth(mode){
   $('auth-title').textContent=tl(m.title);$('auth-hint').textContent=m.hint?tl(m.hint):'';$('auth-submit').textContent=tl(m.submit);$('auth-error').textContent='';
   $('auth-fields').innerHTML=m.fields.map(([k,l,t,ac,optional])=>'<label><span class="label">'+esc(tl(l))+'</span><input class="set-field'+(k==='setupCode'?' mono':'')+'" name="'+k+'" type="'+t+'" autocomplete="'+ac+'"'+(optional?'':' required')+(t==='password'&&k==='newPassword'?' minlength="10"':'')+' spellcheck="false"></label>').join('');
   $('auth-switch').classList.toggle('hidden',!m.other);if(m.other)$('auth-switch').textContent=tl(m.other[1]);
-  $('auth-view').classList.remove('hidden');$('auth-fields').querySelector('input').focus();
+  document.body.classList.add('signed-out');$('auth-view').classList.remove('hidden');$('auth-fields').querySelector('input').focus();
 }
 async function submitAuth(e){
   e.preventDefault();const form=$('auth-form');
   if(!form.checkValidity()){form.reportValidity();return;}
   const body=Object.fromEntries(new FormData(form));if(turnstileToken)body.turnstileToken=turnstileToken;const button=$('auth-submit');button.disabled=true;
-  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');applyMe();loadAppInfo();await loadTrips();}
+  try{const r=await api('/api/auth/'+authMode,json('POST',body));me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await loadTrips();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
@@ -742,6 +742,7 @@ async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
   if(!r.user){showAuth(r.needsSetup?'setup':'login');return;}
+  document.body.classList.remove('signed-out');
   loadAppInfo();
   await loadTrips();
 }
@@ -1479,7 +1480,7 @@ $('security-refresh')?.addEventListener('click',async()=>{try{adminState.securit
    $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}});
    $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
    $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
-document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('Could not load trips: {error}',{error:error.message}))+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
+document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){document.body.classList.remove('signed-out');$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('Could not load trips: {error}',{error:error.message}))+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
 function openGoogleMaps(){
   if(!state.trip){showDrawer('Google Maps','<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
   const days=state.days.map((day,i)=>{const urls=googleMapsRouteUrls(day);return '<div class="history-item"><strong>'+esc(tl('Day {n}',{n:i+1}))+(day.date?' · '+esc(fmtDate(day.date)):'')+'</strong>'+(urls.length?'<div class="gmaps-links">'+urls.map((u,j)=>'<a class="secondary-button" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(urls.length>1?tl('Part {n} ↗',{n:j+1}):tl('Open day ↗'))+'</a>').join('')+'</div>':'<p>'+esc(tl('No stops on this day yet.'))+'</p>')+'</div>';}).join('');

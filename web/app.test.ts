@@ -417,3 +417,11 @@ test('looking back maps the stops marked visited, or every stop when none were',
   assert.deepEqual(names([{ stops: [stop('A'), stop('B')] }]), ['A', 'B']);
   assert.deepEqual(names([]), []);
 });
+
+test('the app stays hidden until sign-in is confirmed, so nothing shows before the sign-in screen', () => {
+  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  assert.match(html, /<body class="signed-out">/, 'hidden from the first paint');
+  assert.match(css, /body\.signed-out \.app-shell>:not\(\.auth-view\)\{visibility:hidden\}/);
+  const boot = source.slice(source.indexOf('async function boot(){'));
+  assert.ok(boot.indexOf("showAuth(") < boot.indexOf("classList.remove('signed-out')"), 'shown only after the user is known');
+});
