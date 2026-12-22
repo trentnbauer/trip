@@ -195,3 +195,28 @@ test('stops keep their place details, which are validated and can be cleared', a
   const cleared = await (await fetch(item, json({ details: null }, 'PATCH'))).json() as { stop: { details?: unknown } };
   assert.equal(cleared.stop.details, undefined);
 });
+
+test('a stop moves to the end of another day of the same trip, keeping its visit', async t => {
+  const { base, collection, store, dayId } = await startApi(t);
+  const tripId = store.list()[0].id, second = store.createDay(tripId, { dayNumber: 2, notes: '' });
+  const other = store.createDay(store.duplicateTrip(tripId)!.id, { dayNumber: 9, notes: '' });
+  const add = async (url: string, name: string) => (await (await fetch(url, json(stopInput(name)))).json() as { stop: { id: string } }).stop.id;
+  const target = `${base}/api/trips/${tripId}/days/${second.id}/stops`;
+  const there = await add(target, 'Already there'), moving = await add(collection, 'Moving'), staying = await add(collection, 'Staying');
+  await fetch(`${collection}/${moving}/visited`, json({ visited: true }, 'PATCH'));
+
+  for (const day of [other.id, 'nowhere', 5, null]) assert.equal((await fetch(`${collection}/${moving}`, json({ dayId: day }, 'PATCH'))).status, 400, String(day));
+  assert.equal((await fetch(`${collection}/${moving}`, json({ dayId: second.id, name: '' }, 'PATCH'))).status, 400, 'a bad edit moves nothing');
+  assert.equal(store.listDayStops(dayId).length, 2);
+
+  const moved = await fetch(`${collection}/${moving}`, json({ dayId: second.id, name: 'Moved' }, 'PATCH'));
+  assert.equal(moved.status, 200);
+  const body = await moved.json() as { association: { tripDayId: string; order: number; visitedAt?: string }; stop: { name: string } };
+  assert.deepEqual([body.stop.name, body.association.tripDayId, body.association.order], ['Moved', second.id, 2]);
+  assert.ok(body.association.visitedAt);
+  assert.deepEqual(store.listDayStops(dayId).map(x => x.stop.id), [staying]);
+  assert.deepEqual(store.listDayStops(second.id).map(x => x.stop.id), [there, moving]);
+  assert.equal((await fetch(`${target}/${moving}`, json({ dayId: second.id }, 'PATCH'))).status, 200, 'its own day is no move');
+  store.addStopToDay(dayId, there, 9);
+  assert.equal((await fetch(`${target}/${there}`, json({ dayId }, 'PATCH'))).status, 409, 'a stop is on a day once');
+});

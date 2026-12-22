@@ -1,5 +1,5 @@
 // The Pages demo's API: answers the app's requests in the browser from the sample data in demo/data.js.
-// Stops, visits, routes, the checklist and starting or finishing a trip change in memory; a reload resets them.
+// Days, stops, visits, routes, the checklist and starting or finishing a trip change in memory; a reload resets them.
 // Anything else (sign-in, new trips, settings, exports, AI) answers with a message saying the demo can't do it.
 (() => {
   const data = window.TRIP_DEMO_DATA || { fixtures: {}, version: 'dev', repo: '' };
@@ -100,6 +100,19 @@
         return reply(200, { item });
       }
     }
+    if (!rest.length && method === 'PATCH' && Object.keys(body).join() === 'endDate') { Object.assign(trip(t), body, { updatedAt: now() }); return reply(200, { trip: trip(t) }); }
+    const days = fx[tripPath(t) + '/days']?.days;
+    // A day takes its date from the trip's start date and its number.
+    const number = (day, n) => { day.dayNumber = n; delete day.date; if (trip(t).startDate) day.date = new Date(Date.parse(trip(t).startDate) + (n - 1) * 864e5).toISOString().slice(0, 10); return day; };
+    if (rest[0] === 'days' && rest.length === 1 && method === 'POST') {
+      const day = number({ id: id(), tripId: t, notes: '' }, days.length + 1);
+      days.push(day); fx[dayPath(t, day.id) + '/stops'] = { stops: [] }; fx[dayPath(t, day.id) + '/route-legs'] = { routeLegs: [] };
+      return reply(201, { day });
+    }
+    if (rest[0] === 'days' && rest.length === 2 && method === 'DELETE' && days.some(x => x.id === rest[1])) {
+      days.splice(days.findIndex(x => x.id === rest[1]), 1); days.forEach((x, i) => number(x, i + 1));
+      return reply(204);
+    }
     if (rest[0] !== 'days' || !rest[1] || !stopsOf(t, rest[1])) return refuse();
     const d = rest[1], stops = stopsOf(t, d), entry = stops.find(x => x.stop.id === rest[3]);
     const renumber = () => stops.forEach((x, i) => { x.association.order = i + 1; });
@@ -124,9 +137,13 @@
     }
     if (method === 'DELETE') { stops.splice(stops.indexOf(entry), 1); renumber(); return reply(204); }
     if (method === 'PATCH') {
-      const { details, ...changes } = body;
+      const { details, dayId, ...changes } = body;
       Object.assign(entry.stop, changes);
       if (details === null) delete entry.stop.details; else if (details) entry.stop.details = details;
+      if (dayId && stopsOf(t, dayId)) {
+        stops.splice(stops.indexOf(entry), 1); renumber();
+        entry.association.tripDayId = dayId; entry.association.order = stopsOf(t, dayId).push(entry);
+      }
       return reply(200, entry);
     }
     return refuse();

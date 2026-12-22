@@ -122,13 +122,14 @@ test('sign-in screen covers first setup, sign-in and setup codes, and a 401 brin
   assert.match(source, /\/api\/admin\/users/);
 });
 
-test('new trips pick places by search, start from home, and ask for no dates', () => {
+test('new trips pick places by search, start from home, and make a day for each date', () => {
   assert.match(source, /function bindPlacePicker/);
   assert.match(source, /placePickerHtml\('start'/);
   assert.match(source, /data-pick-lat/);
   assert.match(source, /bindPlacePicker\('start',prefs\.home\|\|null\)/, 'the starting place is filled in from home');
   const newTrip = source.slice(source.indexOf('function openNewTrip'), source.indexOf('function dayForNewStop'));
-  assert.doesNotMatch(newTrip, /startDate|endDate/, 'no date fields on the new-trip form');
+  assert.match(newTrip, /label:'Start date \(optional\)'/);
+  assert.match(newTrip, /for\(let n=1;n<=days;n\+\+\)/);
   assert.doesNotMatch(source, /label:'Start latitude',required:true,type:'number',step:'any',placeholder/);
 });
 
@@ -593,7 +594,7 @@ test('town and highway economy weigh each leg by its average speed', async () =>
 test('the Plan menu chooses the trip\'s Garage car through the trip link API', () => {
   assert.match(html, /id="car-button"/);
   assert.match(source, /\/garage-vehicle'/);
-  assert.match(source, /json\('PUT',\{carId:\$\('car-id'\)\.value,distanceUnit,volumeUnit\}\)/);
+  assert.match(source, /json\('PUT',\{carId:id,distanceUnit,volumeUnit\}\)/);
 });
 
 test('the left panel plans and drives the trip, and the right toolbar keeps the journal, sharing and settings', () => {
@@ -729,4 +730,47 @@ test('the journal shows every photo, and a finished trip on the days it was driv
   assert.equal(drivenDate(day, 1, visited('2027-03-04T09:00:00'), life), '2027-03-04', 'when its stops were visited');
   assert.equal(drivenDate(day, 1, visited('2027-03-20T09:00:00'), life), '2027-03-03', 'not when they were ticked off later at home');
   assert.equal(drivenDate(day, 5, [], life), '', 'a day the trip never reached');
+});
+
+test('dates cover both their ends, and the wrong way round or a mistyped year is refused', async () => {
+  const { daySpan, checkSpan } = await run(['daySpan', 'checkSpan'], 'const daySpan=', 'const dayLabel=');
+  assert.equal(daySpan('2026-12-22', '2026-12-25'), 4);
+  assert.equal(daySpan('2026-12-22', '2026-12-22'), 1);
+  assert.equal(daySpan('2026-12-22', ''), 0);
+  assert.equal(checkSpan('', ''), 0);
+  assert.throws(() => checkSpan('2026-12-25', '2026-12-22'), /before start date/);
+  assert.throws(() => checkSpan('2026-12-22', '2027-12-25'), /369 days/);
+});
+
+test('adding or removing a day keeps the end date in step only when the dates matched before', async () => {
+  const sent: any[] = [];
+  const state: any = { trip: { id: 't', startDate: '2026-12-30', endDate: '2026-12-31' }, days: [1, 2, 3] };
+  const { moveEndDate } = await run(['daySpan'], 'const daySpan=', 'const dayLabel=', {}).then(async ({ daySpan }) =>
+    run(['moveEndDate'], 'async function moveEndDate(', 'async function addDay(', { daySpan, state, json: (_m: string, b: object) => b, api: async (_p: string, b: object) => { sent.push(b); } }));
+  assert.equal(await moveEndDate(2), '2027-01-01');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ endDate: '2027-01-01' }]);
+  assert.equal(await moveEndDate(5), '', 'dates that never matched are left alone');
+  assert.equal(sent.length, 1);
+});
+
+test('driving mode asks for a route with the trip\'s road setting and the tolls setting', async () => {
+  const asked: any[] = [];
+  const state = { trip: { preferences: { roadSurface: 'sealed_only' } }, legs: new Map() }, prefs = { avoidTolls: true };
+  const { ensureDriveRoute } = await run(['ensureDriveRoute'], 'async function ensureDriveRoute(', '// Called for every compass reading', { state, prefs, drive: {}, window: {}, Date, renderDrive() {}, json: (_m: string, b: object) => b, api: async (_p: string, b: object) => { asked.push(b); return null; } });
+  await ensureDriveRoute({ latitude: 1, longitude: 2 }, { id: 's', location: {} }, { id: 'd' });
+  assert.deepEqual(JSON.parse(JSON.stringify([asked[0].options, asked[0].relax])), [{ avoidTolls: true, roadSurface: 'sealed_only' }, true]);
+});
+
+test('one of the person\'s own vehicles can replace the trip\'s Garage car, and raises the road setting it needs', async () => {
+  const calls: string[] = [], saved: Record<string, string> = { 'trip-fuel:t': '{"vehicleId":"garage","economy":9}' }, toasts: string[] = [];
+  const state: any = { trip: { id: 't', preferences: { roadSurface: 'any' } }, car: { linked: true } };
+  const { useOwnVehicle } = await run(['useOwnVehicle'], 'async function useOwnVehicle(', 'async function openFuelEstimate(', {
+    state, carBase: () => '/car', render() {}, toast: (m: string) => toasts.push(m), $: () => ({ classList: { add() {} } }), strictestSurface: () => 'sealed_only',
+    localStorage: { getItem: (k: string) => saved[k], setItem: (k: string, v: string) => { saved[k] = v; } }, json: (method: string, body: object) => ({ method, body }),
+    api: async (path: string, o: any) => { calls.push(o.method + ' ' + path); return o.method === 'DELETE' ? { linked: false } : { trip: { preferences: { roadSurface: 'sealed_only' } } }; } });
+  await useOwnVehicle({ id: 'v', name: 'Van' }, true);
+  assert.deepEqual(calls, ['DELETE /car', 'PATCH /api/trips/t']);
+  assert.equal(state.trip.preferences.roadSurface, 'sealed_only');
+  assert.equal(saved['trip-fuel:t'], '{"vehicleId":"v"}', 'figures typed for the last car are dropped');
+  assert.match(toasts[0], /Van needs sealed roads/);
 });

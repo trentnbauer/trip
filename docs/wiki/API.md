@@ -128,7 +128,7 @@ A day can include `dayNumber`, an optional `date` (without one, the day answers 
 
 - `GET /api/trips/{tripId}/days/{dayId}` returns `{ "day": ... }`.
 - `PATCH /api/trips/{tripId}/days/{dayId}` updates only supplied fields.
-- `DELETE /api/trips/{tripId}/days/{dayId}` returns `204 No Content`.
+- `DELETE /api/trips/{tripId}/days/{dayId}` removes the day and its stops, moves every later day's `dayNumber` down by one, and returns `204 No Content`.
 
 Set `date`, `startLocation` or `endLocation` to `null` in a PATCH request to clear that optional field; a day whose `date` is cleared goes back to following the trip. The server controls the trip and day IDs.
 
@@ -201,7 +201,7 @@ A nearby coordinate is required. Radius is limited to 100–20,000 metres and th
 }
 ```
 
-OSRM can only honour `roadSurface: "any"`, and `avoidTolls: true` only where the server supports it (the bundled one does, the public ones don't). Valhalla can also leave out unpaved roads. A preference no configured server can honour returns `422`.
+OSRM can only honour `roadSurface: "any"`, and `avoidTolls: true` only where the server supports it (the bundled one does, the public ones don't). Valhalla can also leave out unpaved roads. A preference no configured server can honour returns `422`. Add `"relax": true` beside `options` to get the nearest route instead: the road surface is dropped first, then tolls.
 
 ### Provider configuration
 

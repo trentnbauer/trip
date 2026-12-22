@@ -275,3 +275,20 @@ test('POST /api/providers/weather checks the date and answers the forecast', asy
     await new Promise<void>((resolve, reject) => withWeather.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test('POST /api/providers/route with relax drops only what the server cannot promise', async () => {
+  const asked: string[] = [];
+  const strict = createServer(createHandler({ providers: { routing: { route: async (from, to, options) => {
+    asked.push(`${options.roadSurface} ${options.avoidTolls}`);
+    if (options.roadSurface !== 'any') throw new UnsupportedProviderCapabilityError('No road surfaces here.');
+    return providers.routing.route(from, to, options);
+  } } } }));
+  await new Promise<void>(resolve => strict.listen(0, '127.0.0.1', resolve));
+  try {
+    const post = (extra: object) => fetch(`http://127.0.0.1:${(strict.address() as AddressInfo).port}/api/providers/route`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ from: { label: 'A', latitude: -37.8, longitude: 144.9 }, to: { label: 'B', latitude: -37.9, longitude: 145 }, options: { avoidTolls: true, roadSurface: 'sealed_only' }, ...extra }) });
+    assert.equal((await post({})).status, 422);
+    assert.equal((await post({ relax: true })).status, 200);
+    assert.deepEqual(asked, ['sealed_only true', 'sealed_only true', 'any true'], 'tolls are still avoided');
+  } finally { await new Promise<void>(resolve => strict.close(() => resolve())); }
+});

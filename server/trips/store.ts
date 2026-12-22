@@ -87,12 +87,15 @@ export interface TripStore {
   getDay(tripId: string, dayId: string): TripDay | undefined;
   listDays(tripId: string): TripDay[];
   updateDay(day: TripDay): boolean;
+  /** Removes the day with its stops; the days after it move up by one. */
   deleteDay(tripId: string, dayId: string): boolean;
   createStop(input: Omit<Stop, 'id'>): Stop;
   getStop(id: string): Stop | undefined;
   updateStop(stop: Stop): boolean;
   deleteStop(id: string): boolean;
   addStopToDay(tripDayId: string, stopId: string, order: number): TripDayStop;
+  /** Puts a stop at the end of another day of the same trip, still marked visited if it was. */
+  moveStopToDay(tripDayId: string, stopId: string, toDayId: string): TripDayStop | undefined;
   setStopVisited(tripDayId: string, stopId: string, visited: boolean): TripDayStop | undefined;
   listDayStops(tripDayId: string): Array<{ association: TripDayStop; stop: Stop }>;
   reorderDayStops(tripDayId: string, orderedStopIds: readonly string[]): TripDayStop[];
@@ -525,6 +528,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     WHERE d.trip_id = ? AND d.date = (SELECT ${tripDate} FROM trips t WHERE t.id = d.trip_id)`);
   const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ? WHERE trip_id = ? AND id = ?');
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
+  const setDayNumber = db.prepare('UPDATE trip_days SET day_number = ? WHERE id = ?');
   const deleteDaysForTrip = db.prepare('DELETE FROM trip_days WHERE trip_id = ?');
 
   const insertStop = db.prepare('INSERT INTO stops (id, place_id, name, category, location, description, duration_minutes, notes, origin, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
@@ -535,6 +539,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const insertAssociation = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, locked) VALUES (?, ?, ?, ?, 0)');
   const insertAssociationSnapshot = db.prepare('INSERT INTO trip_day_stops (id, trip_day_id, stop_id, visit_order, planned_arrival, planned_departure, visited_at, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   const updateAssociationSchedule = db.prepare('UPDATE trip_day_stops SET visit_order = ?, planned_arrival = ?, planned_departure = ? WHERE trip_day_id = ? AND stop_id = ?');
+  // Planned times belong to the day the stop leaves.
+  const moveAssociation = db.prepare('UPDATE trip_day_stops SET trip_day_id = ?, visit_order = ?, planned_arrival = NULL, planned_departure = NULL WHERE trip_day_id = ? AND stop_id = ?');
   const updateAssociationVisited = db.prepare('UPDATE trip_day_stops SET visited_at = ? WHERE trip_day_id = ? AND stop_id = ?');
   const selectAssociations = db.prepare('SELECT * FROM trip_day_stops WHERE trip_day_id = ? ORDER BY visit_order ASC, id ASC');
   const deleteAssociation = db.prepare('DELETE FROM trip_day_stops WHERE trip_day_id = ? AND stop_id = ?');
@@ -748,9 +754,21 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return Number(result.changes) > 0;
     },
     deleteDay(tripId, dayId) {
-      if (!selectDay.get(tripId, dayId)) return false;
+      const removed = selectDay.get(tripId, dayId) as TripDayRow | undefined;
+      if (!removed) return false;
       createRevisionSnapshot(tripId, 'Before trip day deletion');
-      return Number(deleteDay.run(tripId, dayId).changes) > 0;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        followTripDates.run(tripId);
+        deleteDay.run(tripId, dayId);
+        // Lowest first, so each number is free by the time a day takes it.
+        for (const day of selectDays.all(tripId) as TripDayRow[]) if (day.day_number > removed.day_number) setDayNumber.run(day.day_number - 1, day.id);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return true;
     },
     createStop(input) {
       const stop: Stop = {
@@ -794,6 +812,15 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       };
       insertAssociation.run(association.id, tripDayId, stopId, order);
       return association;
+    },
+    moveStopToDay(tripDayId, stopId, toDayId) {
+      const from = selectTripIdForAssociation.get(tripDayId, stopId) as { trip_id: string } | undefined;
+      const to = selectTripIdForDay.get(toDayId) as { trip_id: string } | undefined;
+      if (!from || from.trip_id !== to?.trip_id) return undefined;
+      const order = Math.max(0, ...(selectAssociations.all(toDayId) as TripDayStopRow[]).map(row => row.visit_order)) + 1;
+      createRevisionSnapshot(from.trip_id, 'Before stop moved to another day');
+      moveAssociation.run(toDayId, order, tripDayId, stopId);
+      return (selectAssociations.all(toDayId) as TripDayStopRow[]).map(fromAssociationRow).find(item => item.stopId === stopId);
     },
     setStopVisited(tripDayId, stopId, visited) {
       if (typeof visited !== 'boolean') throw new TypeError('Visited state must be a boolean.');

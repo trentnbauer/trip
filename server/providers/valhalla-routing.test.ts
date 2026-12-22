@@ -65,3 +65,9 @@ test('Valhalla servers are asked before OSRM ones, which take over when Valhalla
     assert.deepEqual([...new Set(asked)], ['valhalla.example', 'osrm.example']);
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('"Prefer unsealed" does not leave unpaved roads out', async () => {
+  const { provider, asked } = valhalla(() => ok());
+  await provider.route(from, to, { avoidTolls: false, roadSurface: 'unsealed_preferred' });
+  assert.deepEqual(asked, [{}]);
+});

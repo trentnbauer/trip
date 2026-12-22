@@ -49,7 +49,7 @@ export class ValhallaRoutingProvider implements RoutingProvider {
   private async ask(from: Location, to: Location, options: RouteOptions, alternates: number): Promise<Answer> {
     validateLocation(from, 'Origin');
     validateLocation(to, 'Destination');
-    const sealed = options.roadSurface !== 'any';
+    const sealed = options.roadSurface === 'sealed_only' || options.roadSurface === 'sealed_preferred';
     try { return await this.request(from, to, options.avoidTolls, sealed, alternates); }
     catch (error) {
       if (options.roadSurface !== 'sealed_preferred' || error instanceof UnsupportedProviderCapabilityError) throw error;
