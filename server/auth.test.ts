@@ -268,6 +268,8 @@ test('a trip is seen only by its owner, the people it is shared with, and admins
     assert.equal((await call(`/api/trips/${id}/sharing`, { cookie: cat.cookie })).body.people, undefined, 'only sharers see the list of people');
     assert.equal((await call(`/api/trips/${id}/days`, { cookie: dan.cookie, body: { dayNumber: 1, notes: '' } })).status, 201);
     assert.equal((await call(`/api/trips/${id}/sharing`, { method: 'PUT', cookie: dan.cookie, body: { shares: [] } })).status, 403, 'editors cannot reshare');
+    assert.equal((await call(`/api/trips/${id}`, { method: 'DELETE', cookie: dan.cookie })).status, 403, 'editors cannot delete the trip');
+    assert.equal((await call(`/api/trips/${id}`, { cookie: dan.cookie })).status, 200, 'and it is still there');
 
     // Saving the sharing of an old trip makes it private to whoever saved it.
     assert.equal((await call(`/api/trips/${old.id}/sharing`, { method: 'PUT', cookie: cat.cookie, body: { shares: [] } })).status, 200);

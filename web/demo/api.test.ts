@@ -115,3 +115,10 @@ test('anything else says it is switched off in the demo', async () => {
     assert.match(answer.body.error, /demo/);
   }
 });
+
+test('the demo deletes a sample trip until the page is reloaded', async () => {
+  // Last in the file: the trip stays gone for the tests after it.
+  const ids = (await call('/api/trips')).body.trips.map((t: { id: string }) => t.id);
+  assert.equal((await call('/api/trips/' + encodeURIComponent(ids[0]), 'DELETE')).status, 204);
+  assert.deepEqual((await call('/api/trips')).body.trips.map((t: { id: string }) => t.id), ids.slice(1));
+});
