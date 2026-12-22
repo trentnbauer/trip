@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
+import type { Trip } from './model.ts';
 import type { AppUser, TripStore } from './store.ts';
 import { accessTo } from './sharing.ts';
 import { parseTripCreate } from './validation.ts';
@@ -7,6 +8,8 @@ import { parseTripUpdate } from './update-validation.ts';
 import { parseTripDayCreate } from './day-validation.ts';
 import { parseTripDayUpdate } from './day-update-validation.ts';
 import { buildDaySchedule } from './schedule.ts';
+import type { TripPhotoStore } from './photo-store.ts';
+import { automaticTimeZone, tripTimeZone } from './trip-zone.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -72,6 +75,7 @@ export async function handleTripApi(
   garageCars: () => Record<string, { id: string; label: string }> = () => ({}),
   /** When each trip that is under way was started, by trip ID. */
   started: () => Record<string, string> = () => ({}),
+  photos?: TripPhotoStore,
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (pathname !== '/api/trips' && !pathname.startsWith('/api/trips/')) return false;
@@ -83,11 +87,12 @@ export async function handleTripApi(
   try {
     if (pathname === '/api/trips') {
       if (req.method === 'GET') {
-        if (!user) { sendJson(res, 200, { trips: store.list(), summaries: store.listTripSummaries(), garageCars: garageCars(), started: started() }); return true; }
+        const zones = (trips: Trip[]) => Object.fromEntries(trips.map(trip => [trip.id, automaticTimeZone(trip)]));
+        if (!user) { const trips = store.list(); sendJson(res, 200, { trips, timeZones: zones(trips), summaries: store.listTripSummaries(), garageCars: garageCars(), started: started() }); return true; }
         const sharing = store.listTripSharing(), access: Record<string, string> = {};
         const trips = store.list().filter(trip => { const a = sharing.has(trip.id) ? accessTo(sharing.get(trip.id)!, user) : undefined; if (a) access[trip.id] = a; return !!a; });
         const own = <T>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([id]) => access[id]));
-        sendJson(res, 200, { trips, summaries: own(store.listTripSummaries()), access, garageCars: own(garageCars()), started: own(started()),
+        sendJson(res, 200, { trips, timeZones: zones(trips), summaries: own(store.listTripSummaries()), access, garageCars: own(garageCars()), started: own(started()),
           unowned: trips.filter(trip => sharing.get(trip.id)!.ownerId === null).map(trip => trip.id) });
         return true;
       }
@@ -291,7 +296,9 @@ export async function handleTripApi(
         sendJson(res, 404, { error: tl('Not found') });
         return true;
       }
-      sendJson(res, 200, { trip: store.get(id) });
+      const updated = store.get(id)!;
+      if (tripTimeZone(updated) !== tripTimeZone(existing)) photos?.forgetZonedPlacements(id);
+      sendJson(res, 200, { trip: updated });
       return true;
     }
     if (req.method === 'DELETE') {

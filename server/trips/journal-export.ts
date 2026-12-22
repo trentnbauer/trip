@@ -7,13 +7,12 @@ import type { Location } from './model.ts';
 import type { TripPhotoStore } from './photo-store.ts';
 import { esc, nearHome, page } from './share-link.ts';
 import type { TripStore } from './store.ts';
+import { tripTimeZone } from './trip-zone.ts';
 
 const km = (metres: number) => (metres / 1000).toFixed(metres < 10000 ? 1 : 0) + ' km';
-/** The date of a moment in a time zone, as YYYY-MM-DD; the server's own zone when none or an unknown one is given. */
-function dayFormat(timeZone?: string): (iso: string) => string {
-  let format: Intl.DateTimeFormat;
-  try { format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }); }
-  catch { format = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }); }
+/** The date of a moment in a time zone, as YYYY-MM-DD. */
+function dayFormat(timeZone: string): (iso: string) => string {
+  const format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
   return iso => format.format(new Date(iso));
 }
 function distanceText(outcome?: TripCompletionOutcome): string {
@@ -30,7 +29,7 @@ const PRINT = '<style>img{width:100%;aspect-ratio:1;object-fit:cover;border-radi
  * GET /api/trips/:id/journal/export.html: the trip's journal as one self-contained page to keep or send, with photo
  * thumbnails embedded. It never holds photo coordinates (thumbnails carry no EXIF), and with ?home=hide it leaves out
  * where the trip starts and ends and any stop within 300 m of those places. A finished trip shows its real dates and
- * distance, in the trip's time zone, else the one the browser gives as ?tz=.
+ * distance, in the trip's time zone.
  */
 export function handleJournalExport(req: IncomingMessage, res: ServerResponse, journals?: JournalStore, photos?: TripPhotoStore, trips?: TripStore, completions?: TripCompletionStore): boolean {
   const url = new URL(req.url ?? '/', 'http://localhost');
@@ -45,11 +44,11 @@ export function handleJournalExport(req: IncomingMessage, res: ServerResponse, j
   if (!trip) { fail(404, tl('Trip not found.')); return true; }
   const hideHome = url.searchParams.get('home') === 'hide';
   const private_ = (l: Location) => hideHome && nearHome(trip, l);
-  const zone = trip.preferences.timeZone;
+  const zone = tripTimeZone(trip);
   const outcome = completions?.get(tripId).outcome;
-  const localDay = dayFormat(zone ?? url.searchParams.get('tz') ?? undefined);
+  const localDay = dayFormat(zone);
   const actual = outcome?.actualStartedAt ? { start: localDay(outcome.actualStartedAt), end: localDay(outcome.actualEndedAt ?? outcome.completedAt) } : undefined;
-  const clock = zone ? new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : undefined;
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const entries = journals.list(tripId), pictures = photos.list(tripId);
   const days = trips.listDays(tripId).sort((a, b) => a.dayNumber - b.dayNumber);
   const img = (p: typeof pictures[number]) => {
@@ -71,7 +70,7 @@ export function handleJournalExport(req: IncomingMessage, res: ServerResponse, j
     const metres = trips.listRouteLegs(day.id).reduce((n, l) => n + l.distanceMetres, 0);
     const shown = pictures.filter(p => photoDay(p) === day.id).map(img).filter(Boolean);
     return `<section><h2>${esc(tl('Day {n}', { n: day.dayNumber }))}</h2><p class="muted">${esc([dates[index], metres ? tl('Planned route: {distance}', { distance: km(metres) }) : ''].filter(Boolean).join(' · '))}</p>`
-      + (stops.length ? `<ol>${stops.map(({ stop, association }) => `<li>${esc(stop.name)}${association.visitedAt && clock ? ` <span class="muted">${esc(tl('visited {time}', { time: clock.format(new Date(association.visitedAt)) }))}</span>` : ''}</li>`).join('')}</ol>` : '')
+      + (stops.length ? `<ol>${stops.map(({ stop, association }) => `<li>${esc(stop.name)}${association.visitedAt ? ` <span class="muted">${esc(tl('visited {time}', { time: clock.format(new Date(association.visitedAt)) }))}</span>` : ''}</li>`).join('')}</ol>` : '')
       + (shown.length ? `<div class="photos">${shown.join('')}</div>` : '')
       + entries.filter(n => n.dayId === day.id).map(note).join('') + '</section>';
   });

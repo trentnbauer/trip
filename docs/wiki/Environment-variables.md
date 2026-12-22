@@ -8,7 +8,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `TRIP_PORT` | `3000` | The port on this machine. Other devices on your network can reach it. |
 | `OSRM_VER` | `v26.11.0-debian` | The routing service's version: a `-debian` tag from v26.7 on. |
 | `OSRM_REGION` | `australia-oceania/australia` | The roads the bundled routing service uses: a [Geofabrik](https://download.geofabrik.de) path, or an `https://` link to a `.osm.pbf` file. `off` turns it off. See [Self-hosting maps](Self-hosting-maps). |
-| `TZ` | `Etc/UTC` | Time zone, for times in logs and schedules. |
+| `TZ` | `Etc/UTC` | Time zone, for times in logs and schedules, and for trips whose starting place has no time zone of its own. |
 | `APP_SECRET_KEY` | empty | Encrypts every API key, secret and token the app stores. Generate one with `openssl rand -hex 32` and keep it here, **outside the data volume**, so a copy of the data alone cannot read the secrets. Empty: a random key is made on first start and kept as `secret.key` in the data volume, with a warning in the log. Never in the env export, a backup or a log. |
 | `AUTH_DISABLE` | `false` | `true` turns sign-in off, so **everyone who can reach Trip is an admin**. Only for getting back in; see [Signing in](Signing-in). |
 | `ALLOW_ENV_EXPORT` | `true` | `false` locks off the env file download in Admin settings. |

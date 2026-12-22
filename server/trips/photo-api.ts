@@ -9,6 +9,7 @@ import type { TripStore } from './store.ts';
 import type { TripTrackStore } from './track-store.ts';
 import { gpxSegments } from './gpx.ts';
 import { photoInstant, trackPositionAt } from './photo-track.ts';
+import { tripTimeZone } from './trip-zone.ts';
 
 const MAX_BYTES = 20 * 1024 * 1024;
 export const MAX_PHOTOS_PER_TRIP = 2000;
@@ -62,7 +63,7 @@ function visitedStops(trips: TripStore, tripId: string) {
 function placeFromTrack(photos: TripPhotoStore, trips: TripStore, tracks: TripTrackStore | undefined, tripId: string): void {
   const waiting = photos.list(tripId).filter(photo => photo.placementMethod === 'unassigned' && photo.latitude === undefined && photo.takenAt);
   if (!waiting.length || !tracks) return;
-  const timeZone = trips.get(tripId)?.preferences.timeZone, stops = visitedStops(trips, tripId), placed = new Set<string>();
+  const trip = trips.get(tripId), timeZone = trip && tripTimeZone(trip), stops = visitedStops(trips, tripId), placed = new Set<string>();
   const timed = waiting.flatMap(photo => { const time = photoInstant(photo.takenAt, timeZone); return time === undefined ? [] : [{ photo, time }]; });
   for (const { id, startedAt, endedAt } of tracks.list(tripId)) {
     if (!startedAt || !endedAt) continue;

@@ -63,7 +63,7 @@ test('downloads the journal as one page, leaving out home and every photo positi
 test('the page shows photos that fit no day, and a finished trip\'s real dates and distance', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'trip-journal-export-')), path = join(dir, 'trips.sqlite');
   const trips = openTripStore(path), journals = openJournalStore(path), photos = openTripPhotoStore(path), completions = openTripCompletionStore(path);
-  const parsed = parseTripCreate({ name: 'Coast', startDate: '2027-01-10', endDate: '2027-01-11', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 }, preferences: { timeZone: 'Australia/Melbourne' } });
+  const parsed = parseTripCreate({ name: 'Coast', startDate: '2027-01-10', endDate: '2027-01-11', startLocation: { label: 'Home', latitude: -37.8, longitude: 144.9 } });
   if (!parsed.ok) throw new Error('Test trip input is invalid.');
   const trip = trips.create(parsed.value);
   for (const [dayNumber, date] of [[1, '2027-01-10'], [2, '2027-01-11']] as const) trips.createDay(trip.id, { dayNumber, date, startLocation: null, endLocation: null, notes: '' });

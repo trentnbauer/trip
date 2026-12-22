@@ -43,7 +43,7 @@ These need a sign-in session, or an [API key](API) under `/api/v1`.
 | POST | `/api/trips/:id/journal` | Creates a note: `body` (required), `title` (up to 120 characters), `dayId`, `occurredAt`. |
 | PATCH, DELETE | `/api/trips/:id/journal/:entryId` | Changes or deletes a note. |
 | GET | `/api/trips/:id/journal/timeline` | A day-by-day view of notes, stops, photos and route totals. Notes and photos with no day are listed separately. |
-| GET | `/api/trips/:id/journal/export.html` | The downloaded copy. `?home=hide` leaves out the start and end. `?tz=Australia/Melbourne` is the time zone for a finished trip's dates when the trip has none set. |
+| GET | `/api/trips/:id/journal/export.html` | The downloaded copy. `?home=hide` leaves out the start and end. |
 | GET, POST | `/api/trips/:id/costs` | Lists or adds costs: `category` (`fuel`, `food`, `accommodation`, `entry` or `other`), `amount`, and optional `dayId`, `note` and `fillUp`. |
 | PUT, DELETE | `/api/trips/:id/costs/:costId` | Replaces a cost (send every field, as when adding one) or removes it. |
 
