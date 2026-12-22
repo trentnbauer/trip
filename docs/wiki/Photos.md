@@ -1,0 +1,37 @@
+# Photos
+
+Open **Journal › 📷 Photos** and choose **＋ Add photos**. Trip takes JPEG, PNG and WebP, up to 20 MB each. HEIC isn't supported, so set an iPhone to share or save as JPEG. A trip can hold 2,000 photos, and the server 20 GiB in all.
+
+## Where photos go on the map
+
+| The photo has | What happens |
+|---|---|
+| GPS from the camera | It goes on the map where it was taken. Within 250 m of a stop you've visited, it is added to that stop. |
+| A time but no GPS | It goes where your latest [recorded track](GPX) was at that time. |
+| Neither | It stays off the map until you choose **Pin on map** and click the spot. |
+
+Cameras often record the time without a time zone. Set the trip's **time zone** in Trip settings so Trip can match those photos to the track. Photos you've already uploaded are placed once it's set.
+
+Photos close together share one pin with a count. Zoom in to separate them.
+
+## Privacy
+
+- The original file is kept as uploaded, **including its GPS position**. Everyone who can open the trip can open the originals, even people who can only view it.
+- Read-only links never show photos. A [downloaded journal](Trip-Journal) has small copies with no location in them.
+- Removing a photo wipes it from the database. Backups made earlier still have it until they are deleted.
+
+## API
+
+These need a sign-in session, or an [API key](API) under `/api/v1`. Send the image itself as the request body, with its `Content-Type`; multipart forms aren't supported.
+
+| Method | Route | What it does |
+|---|---|---|
+| GET | `/api/trips/:id/photos` | Lists the photos' details. |
+| POST | `/api/trips/:id/photos` | Uploads one image. Optional `x-trip-day-id` and `x-trip-stop-id` headers attach it to a day and stop. |
+| GET | `/api/trips/:id/photos/:photoId` | One photo's details. |
+| PATCH | `/api/trips/:id/photos/:photoId` | Pins it: `{ "latitude": …, "longitude": … }`. |
+| GET | `/api/trips/:id/photos/:photoId/original` | The original image. |
+| GET | `/api/trips/:id/photos/:photoId/thumbnail` | A WebP copy, 640 px at most on its longest side. |
+| DELETE | `/api/trips/:id/photos/:photoId` | Deletes the photo. |
+
+The file type is checked from the file's contents, not its name. Past the limits an upload answers 413.

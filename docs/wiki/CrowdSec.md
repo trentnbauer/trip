@@ -37,7 +37,7 @@ Trip exposes a unified, read-only recent activity feed at `GET /api/admin/securi
 
 A normalized provider health summary is available at `GET /api/admin/security/health`. It reports provider enablement, engine reachability, CrowdSec machine authentication, auth-log ingestion (`fresh`, `stale`, `no_events`, or `not_configured`), the latest event timestamp, active ban count, and machine-readable degradation reasons. Ingestion is marked stale when the latest recorded auth event is older than 24 hours; this is an activity signal, not proof that the log collector itself is stopped.
 
-The initial Trip integration covers failed sign-ins and enforcement of CrowdSec ban decisions. Garage's CAPTCHA challenge flow, request-flood and scanner detection are not yet ported.
+**Admin settings › Security** shows the connection, the machine login, the last event and the last ban. You can block an address there, or unblock one. If CrowdSec stops answering, [Turnstile](Turnstile) can take over at sign-in.
 
 
 ## HTTP flood and probe signals

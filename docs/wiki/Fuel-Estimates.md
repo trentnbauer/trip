@@ -1,23 +1,24 @@
 # Fuel estimates
 
-The backend exposes a pure fuel-estimation function for calculating approximate fuel use and cost from a route distance and user-supplied vehicle and fuel inputs.
+**Get ready › Fuel** works out how much fuel or electricity a trip needs and what it costs, before the trip starts. It needs routes between your stops.
 
-## Inputs
+1. Pick a vehicle from [Settings](Settings), or the trip's [Garage](Garage) car, which fills in its economy and the last price paid.
+2. Check the economy and enter the price per litre, or per kWh for an electric vehicle.
+3. Press **Estimate fuel**.
 
-- `distanceMetres`: route distance in metres, normally summed from stored route legs.
-- `consumptionLitresPer100Km`: the vehicle's average fuel consumption in litres per 100 km.
-- `fuelPricePerLitre`: the assumed fuel price per litre, in the currency selected by the caller.
+What you enter is remembered for that trip, in this browser.
 
-All inputs must be finite and non-negative. Consumption must be greater than zero.
+- **Town and highway economy:** if a vehicle has both, each leg is weighed by its average speed. Under 60 km/h counts as town.
+- **Economy units:** litres per 100 km, miles per gallon (US or UK), or a kWh unit for electric vehicles.
+- **It is an estimate.** It uses the planned route's distance and leaves out traffic, hills, load, driving style and idling. Trip doesn't look up fuel prices.
 
-## Calculation
+What you really spent goes in the [Journal](Trip-Journal) as fuel costs.
+
+## The sum
 
 ```
-distanceKm = distanceMetres / 1000
-estimatedLitres = distanceKm * consumptionLitresPer100Km / 100
-estimatedCost = round(estimatedLitres * fuelPricePerLitre, 2)
+litres = distance in km × litres per 100 km ÷ 100
+cost   = litres × price per litre, rounded to 2 decimals
 ```
 
-The calculation does not fetch vehicle data from Garage or current fuel prices. Callers must supply the values, and should present the result as an estimate rather than a quote. It does not account for traffic, terrain, load, driving style, idling, fuel reserve or changes in fuel price.
-
-The function returns the unrounded distance and fuel volume, with cost rounded to two decimal places.
+Apps can use `POST /api/trips/{id}/fuel-estimate`; see [API](API).
