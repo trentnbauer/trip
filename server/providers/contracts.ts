@@ -102,6 +102,20 @@ export interface AiItineraryRequest {
   lockedStops: Array<{ placeId: string; dayNumber: number; order: number }>;
   /** The one day being redone: its lockedStops keep their order, but stops may go before, between and after them. */
   flexibleDay?: number;
+  /** How many days the trip has, for trips without dates. */
+  dayCount?: number;
+  /** What the traveller asked for in their own words, e.g. "plan my lunch and dinner for each day". */
+  request?: string;
+}
+
+/** A whole trip described in one sentence, turned into what Trip needs to set it up. */
+export interface TripBrief {
+  name: string;
+  /** The place to head for, as it would be typed into a search; empty for a trip with no single destination. */
+  destination: string;
+  days: number;
+  /** True when the trip ends back where it started. */
+  returnToStart: boolean;
 }
 
 export interface AiSuggestedDay {
@@ -119,6 +133,7 @@ export interface AiItinerarySuggestion {
 
 export interface ItinerarySuggestionProvider {
   suggest(input: AiItineraryRequest): Promise<ProviderResponse<AiItinerarySuggestion>>;
+  brief?(prompt: string): Promise<TripBrief>;
 }
 
 /** Minimal runtime check for provider envelopes before their metadata is persisted or exposed. */

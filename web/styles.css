@@ -204,3 +204,4 @@ path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff
 .perm-row.zone{grid-template-columns:90px 130px minmax(0,1fr)}
 /* Driving mode fades between light and dark instead of flashing. */
 html.driving .drive-view,html.driving .drive-view *{transition:background-color 1.2s,color 1.2s,border-color 1.2s,filter 1.2s}
+.ai-examples{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 4px}.ai-examples .pill-button{font-size:12px;padding:5px 10px}.ai-split{border:0;border-top:1px solid var(--line);margin:18px 0}#ai-prompt,#ai-trip-prompt{width:100%;resize:vertical;font:inherit}

@@ -231,3 +231,10 @@ test('requires a cache when a cache TTL is configured', () => {
     cacheTtlMs: 1000,
   }), /cache is required/i);
 });
+
+test('a trip brief is checked before it is used', async () => {
+  const { parseTripBrief } = await import('./openai-compatible.ts');
+  assert.deepEqual(parseTripBrief({ name: ' Coast ', destination: 'Lorne', days: 3, returnToStart: false }), { name: 'Coast', destination: 'Lorne', days: 3, returnToStart: false });
+  for (const bad of [null, { name: '', destination: '', days: 1, returnToStart: true }, { name: 'a', destination: '', days: 0, returnToStart: true }, { name: 'a', destination: '', days: 31, returnToStart: true }, { name: 'a', destination: '', days: 1.5, returnToStart: true }, { name: 'a', destination: '', days: 2, returnToStart: 'yes' }])
+    assert.throws(() => parseTripBrief(bad));
+});

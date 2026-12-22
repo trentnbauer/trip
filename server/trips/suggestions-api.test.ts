@@ -610,3 +610,33 @@ test('redoes one day: its untouched AI stops are replaced, hand-made stops stay 
   const bad = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?redoDay=9', { method: 'POST' });
   assert.equal(bad.status, 400, 'only a saved day can be redone');
 });
+
+test('passes the traveller’s request, extra search spots and the day count to the AI', async t => {
+  const { origin, tripId, captured, capturedPlaceSearch } = await startSuggestionApi(t);
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt: '  plan my lunch and dinner for each day ', near: [{ latitude: -38.15, longitude: 144.36 }] }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(captured()?.request, 'plan my lunch and dinner for each day');
+  assert.ok(capturedPlaceSearch()?.categories?.includes('dinner'));
+  for (const body of [{ prompt: 'x'.repeat(501) }, { prompt: 'ok', extra: 1 }, { near: [{ latitude: 91, longitude: 0 }] }, []]) {
+    const bad = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(bad.status, 400, JSON.stringify(body));
+  }
+});
+
+test('a trip brief turns one sentence into a name, destination and number of days', async t => {
+  let asked = '';
+  const { origin } = await startSuggestionApi(t, { itinerary: {
+    suggest: async () => { throw new Error('not used'); },
+    brief: async prompt => { asked = prompt; return { name: 'Geelong weekend', destination: 'Geelong, Victoria', days: 2, returnToStart: true }; },
+  } });
+  const post = (body: unknown) => fetch(origin + '/api/ai/trip-brief', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const ok = await post({ prompt: '2 day road trip from home to Geelong and back to home' });
+  assert.equal(ok.status, 200);
+  assert.deepEqual((await ok.json() as { brief: unknown }).brief, { name: 'Geelong weekend', destination: 'Geelong, Victoria', days: 2, returnToStart: true });
+  assert.equal(asked, '2 day road trip from home to Geelong and back to home');
+  assert.equal((await post({ prompt: ' ' })).status, 400);
+  assert.equal((await post({ prompt: 'a', near: [] })).status, 400);
+});
