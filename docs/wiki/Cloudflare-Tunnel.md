@@ -31,10 +31,27 @@ Trip only changes DNS records it made. If the hostname already has another recor
 | **Trip's users** (`users`) | Cloudflare asks for an email address and sends a one-time PIN. Only people with a Trip account get through. Adding or removing someone, or changing their email, updates Cloudflare. |
 | **Public** (`public`, the default) | Anyone can open Trip's sign-in page. |
 
-- **Trip's own sign-in always applies.** Passing Cloudflare's login doesn't sign you in to Trip, so *Trip's users* means two steps.
+- **Trip's own sign-in still applies.** *Trip's users* means signing in twice, unless you turn on [Cloudflare sign-in](#cloudflare-sign-in).
 - [Read-only trip links](Sharing-trips) under `/shared` always get through, as they are for people without an account. Trip checks each link itself.
 - With *Trip's users*, other apps using the [API](API) also need a Cloudflare Access service token.
 - With *Public*, consider [CrowdSec](CrowdSec), [Fail2Ban](Fail2Ban) or [Turnstile](Turnstile).
+
+## Cloudflare sign-in
+
+People who signed in to Cloudflare Access to reach Trip can be signed in to Trip too, without a password.
+
+1. Set **Allowed users** to **Trip's users**, so that Cloudflare asks people who they are.
+2. Open **Admin settings › Sign-in › Cloudflare sign-in** and enter your **team domain**, such as `team.cloudflareaccess.com`. It is the address of the Cloudflare page that asks people to sign in.
+3. Open Trip at its public address. **Your visit now** should say who Cloudflare says you are.
+
+The switch on that card, or `ACCESS_SIGNIN_DISABLE=true`, turns it off again. Passwords always keep working, including on your own network, where nobody passes through Cloudflare.
+
+- **Who gets in:** only people added under **People & roles**, matched by email. It never creates an account.
+- **How it is checked:** Access signs a token for each request. Trip checks the signature against your team's keys, and that the token is for your team, for Trip's application and still in date. Trip ignores anything that fails, so nobody can sign in by claiming to be someone.
+- **Signing out of Trip** doesn't sign you out of Cloudflare. The sign-in page then has a **Continue as** button, and a new tab signs you in again. On a shared computer, also open `/cdn-cgi/access/logout` at Trip's address.
+- **An Access application you made yourself** also needs its **Application Audience (AUD) tag**. In Cloudflare, open the application and copy it from **Additional settings**. Only use login methods that check email addresses, because the email decides whose account opens.
+
+**Last problem** on the card says why a token was refused. Cloudflare sign-in is tested against a stand-in that signs tokens the way Cloudflare documents, not against real Cloudflare.
 
 ## Using a tunnel you made yourself
 
