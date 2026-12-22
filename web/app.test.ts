@@ -41,7 +41,7 @@ test('AI ideas shows one text field, for the open trip or for a new one', async 
   const el = { addEventListener() {} };
   const run = async (trip: unknown, given?: unknown) => {
     const { openAi } = await inApp('// given: what the New trip dialog had filled in', '// The request is kept, so Regenerate', ['openAi'], {
-      state: { trip, days: [], stops: new Map() }, prefs: { home: null, dayStart: '09:00', visitMinutes: 45, photoMinutes: 60 }, AI_EXAMPLES: [], AI_TRIP_EXAMPLES: [],
+      state: { trip, days: [], stops: new Map() }, prefs: { home: null, dayStart: '09:00', visitMinutes: 45, photoMinutes: 60 }, AI_EXAMPLES: [], AI_TRIP_EXAMPLES: [], toHours: Number, HOURS_INPUT: '',
       $: () => el, tl: (text: string) => text, esc: (text: string) => text, chips: () => '', bindAiTrip() {}, bindAiExamples() {}, showDrawer: (_: string, body: string) => { shown.push(body); },
     });
     openAi(given);
@@ -745,7 +745,7 @@ test('a failed answer always says something, and only a missing service turns a 
   assert.equal(ctx.featureOff(await fail(503, { error: 'Not answering.' })), false);
   assert.equal(ctx.featureOff(await fail(503, { error: 'Not set up.', notConfigured: true })), true);
   assert.equal((await fail(400, { error: 'Validation failed', issues: [{ path: 'durationMinutes', message: 'Must be a whole number between 0 and 1440.' }, { path: 'preferences.interests[2]', message: 'Choose a supported interest.' }] })).message,
-    'Visit duration (minutes): Must be a whole number between 0 and 1440. Interests: Choose a supported interest.');
+    'Visit duration: Must be a whole number between 0 and 1440. Interests: Choose a supported interest.');
 });
 
 test('the journal shows every photo, and a finished trip on the days it was driven', async () => {
@@ -854,7 +854,15 @@ test('fuel is priced per US gallon beside US MPG, and kept per litre', async () 
 test('interests are tick boxes, and new stops start with the default visit', () => {
   assert.match(source, /name:'interests',label:'Interests',type:'checks'/);
   assert.doesNotMatch(source, /Unknown interests/);
-  assert.match(source, /value:s\?\.durationMinutes\?\?defaultVisit\(\)/);
+  assert.match(source, /value:toHours\(s\?\.durationMinutes\?\?defaultVisit\(\)\)/);
+});
+
+test('lengths are typed in hours, and saved minutes survive the round trip', async () => {
+  const { toHours, toMinutes } = await inApp('// Lengths are typed in hours', 'function fmtMinutes(', ['toHours', 'toMinutes'], {});
+  assert.equal(toMinutes('3.5'), 210); assert.equal(toMinutes('2.75'), 165);
+  assert.equal(toHours(45), 0.75);
+  for (let m = 0; m <= 1440; m++) assert.equal(toMinutes(String(toHours(m))), m);
+  assert.doesNotMatch(source, /label:'[^']*\(minutes\)'|step="5"/, 'no field asks for minutes');
 });
 
 // The settings code with a stand-in account, browser storage and server.

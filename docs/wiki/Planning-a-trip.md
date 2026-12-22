@@ -39,7 +39,7 @@ From here you can edit it, open it in Google Maps, mark it visited or remove it.
 
 A stop you marked visited on another trip shows **Visited before** in the list, and its details say when and on which trip. Trip knows it is the same place when both stops came from the same search result, or have the same name within 300 m of each other. Only trips you can open count: yours, ones shared with you, and ones open to everyone.
 
-**Edit** changes the name, day, category, visit length, address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
+**Edit** changes the name, day, category, visit length (in hours), address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
 
 ## Routes and warnings
 
@@ -70,7 +70,7 @@ An unfinished checklist doesn't stop you starting.
 ## Trip settings
 
 - **Name, dates, start and destination.**
-- **Driving:** a daily target and maximum, and which roads to use. *Sealed roads only* and *Prefer sealed roads* need a Valhalla routing server. A vehicle that needs sealed roads raises this setting to match.
+- **Driving:** a daily target and maximum in hours (`3.5` or `2.75` work), and which roads to use. *Sealed roads only* and *Prefer sealed roads* need a Valhalla routing server. A vehicle that needs sealed roads raises this setting to match.
 - **Time zone:** needed to place photos that have no GPS. See [Photos](Photos).
 - **Interests, exclusions, required stops and meal times:** used by [AI ideas](AI-Suggestions). Interests are tick boxes. Meal times also set when a day warns that it has no food stop.
 - **Import places:** adds stops from a GPX, KML or CSV file, such as a list exported from Google Maps. Up to 10 MB and 200 places at a time. Places with no location in the file are left out.
