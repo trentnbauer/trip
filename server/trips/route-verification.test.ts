@@ -111,3 +111,14 @@ test('a road-surface preference the router can’t honour falls back to plain ro
   const only = await verifySuggestionRoutes({ ...trip, preferences: { ...trip.preferences, roadSurface: 'sealed_only' } }, [], suggestion, places, router);
   assert.equal(only.status, 'unsupported');
 });
+
+test('a router that refuses to avoid tolls, as public OSRM servers do, still gives a complete draft', async () => {
+  const router: RoutingProvider = {
+    route: async (from, to, options) => {
+      if (options.roadSurface !== 'any' || options.avoidTolls) throw new UnsupportedProviderCapabilityError('unsupported');
+      return { data: { distanceMetres: 1000, durationSeconds: 60, provider: 'test-router', calculatedAt: metadata.retrievedAt, geometry: { type: 'LineString', coordinates: [[from.longitude, from.latitude], [to.longitude, to.latitude]] } }, metadata } as never;
+    },
+  };
+  const result = await verifySuggestionRoutes({ ...trip, preferences: { ...trip.preferences, roadSurface: 'sealed_preferred' } }, [], suggestion, places, router);
+  assert.equal(result.status, 'complete');
+});
