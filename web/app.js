@@ -195,6 +195,22 @@ function mealNote(day){
   const missing=missingMeals(entries,state.legs.get(day.id)||[],dayStartMin(day),mealWindows(state.trip.preferences));
   return missing.map(([meal,from,to])=>'<div class="leg-warn day-weather-warn" role="note">'+esc(meal==='lunch'?tl('No food stop at lunchtime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}):tl('No food stop at dinnertime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}))+' <button class="text-button" data-add-stop="'+esc(day.id)+'" data-meal="'+meal+'" aria-label="'+esc(meal==='lunch'?tl('Add a lunch stop'):tl('Add a dinner stop'))+'">'+esc(tl('＋ Add stop'))+'</button></div>').join('');
 }
+// What's wrong with getting to a stop at this time on this day (minutes after its midnight), going by its opening hours; '' when it's open or they aren't known.
+function closedText(stop,day,arrive){
+  if(!day.date||!Number.isFinite(arrive)||!stop.details?.openingHours)return '';
+  const later=Math.floor(arrive/1440),at=arrive-later*1440,date=new Date(Date.parse(day.date+'T00:00:00Z')+later*864e5).toISOString().slice(0,10),open=openTimes(stop.details.openingHours,date);
+  // A place to stay only has to be open when you get there.
+  const leave=at+(stop.category==='accommodation'?0:stop.durationMinutes),now=open?.find(([from,to])=>at>=from&&at<to);
+  if(!open||now&&leave<=now[1])return '';
+  if(!open.length)return tl('Closed all day on {weekday}.',{weekday:new Date(date+'T00:00:00').toLocaleDateString(undefined,{weekday:'long'})});
+  if(now)return tl('Closes at {time}, before your visit ends.',{time:fmtHm(now[1])});
+  const next=open.find(([from])=>from>at);
+  return next?tl('Closed when you get there. It opens at {time}.',{time:fmtHm(next[0])}):tl('Closed when you get there. It closes at {time}.',{time:fmtHm(open.at(-1)[1])});
+}
+function closedNote({stop,association},day,arrive){
+  const text=association.visitedAt||state.lifecycle?.outcome?'':closedText(stop,day,arrive);
+  return text?'<span class="leg-warn" role="note">⚠ '+esc(text)+'</span>':'';
+}
 // "No car for this trip" rules out the Garage ones, so none of them stands in as the default.
 function tripVehicle(){if(window.tripShared)return;let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}const all=state.car?.declined?prefs.vehicles.filter(v=>!v.garageId):prefs.vehicles;return all.find(v=>v.id===id)||(state.car?.linked&&all.find(v=>v.garageId===state.car.carId))||all[0];}
 function rangeWarning(leg){
@@ -258,7 +274,7 @@ async function saveOffline(progress){
   await navigator.serviceWorker.register('/sw.js');
   const cache=await caches.open(OFFLINE);
   // Straight from the server, past any older copy the browser still has.
-  await cache.addAll(['/','/app.js','/polyline.js','/map.js','/styles.css','/phone.css','/admin-panels.js','/admin-panels.css'].map(path=>new Request(path,{cache:'reload'})));
+  await cache.addAll(['/','/app.js','/polyline.js','/hours.js','/map.js','/styles.css','/phone.css','/admin-panels.js','/admin-panels.css'].map(path=>new Request(path,{cache:'reload'})));
   await cache.addAll(['https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js','https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css','/api/auth/me','/api/trips',base+'/days',...state.days.flatMap(d=>[base+'/days/'+encodeURIComponent(d.id)+'/stops',base+'/days/'+encodeURIComponent(d.id)+'/route-legs'])]);
   for(const path of ['/lifecycle','/journal','/costs'])await cache.add(base+path).catch(()=>{});
   let done=0,saved=0,bytes=0;const queue=[...tiles];
@@ -621,7 +637,7 @@ function renderSidebar(){
       if(incoming)html.push(legRow(incoming,day));
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
-      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta">'+(plannedStop(times[i].planned,s.durationMinutes)?'<strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · ':'')+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(bookingText(s)?'<div class="stop-meta">'+esc(bookingText(s))+'</div>':'')+lateNote(entry,times[i].planned)+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
+      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta">'+(plannedStop(times[i].planned,s.durationMinutes)?'<strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · ':'')+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(bookingText(s)?'<div class="stop-meta">'+esc(bookingText(s))+'</div>':'')+lateNote(entry,times[i].planned)+closedNote(entry,day,times[i].planned)+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     // On a day with no stops this is the whole day's drive, from where the day before ended.
@@ -977,7 +993,7 @@ function stopPopup(day,index,photos){
   const place=stopPlace(stop),google=photos&&googleOn();
   const looking=photos&&!google&&featureOn('photos')&&!state.placePhotos.get(photoKey(place)),ids='="'+esc(stop.id)+'" data-day-id="'+esc(day.id)+'">';
   if(looking)findPhotos(place);
-  return '<div class="stop-popup"><strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+(plannedStop(planned,stop.durationMinutes)?' · '+plannedStop(planned,stop.durationMinutes):''))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span>'
+  return '<div class="stop-popup"><strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+(plannedStop(planned,stop.durationMinutes)?' · '+plannedStop(planned,stop.durationMinutes):''))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span>'+closedNote(entry,day,planned)
     +(google?googleSmall(place):photos?'<div class="ai-photos'+(looking?' loading':'')+'" data-place-photos="'+esc(stop.id)+'">'+placePhotosHtml(place)+'</div>':'')
     +'<div class="popup-actions"><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Google Maps'))+'</a>'+(viewOnly()?'':'<button type="button" class="mini-button" data-popup-edit'+ids+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-popup-remove'+ids+esc(tl('Remove'))+'</button>')+'</div></div>';
 }
@@ -2161,7 +2177,7 @@ function stopDetailsHtml(stop,association,day,visitedBefore){
     +(stop.category==='photography'&&day.date&&sunTimes(day.date,stop.location)?row('Light',esc(sunTimes(day.date,stop.location))):'')
     +row('Address',esc(d.address||stop.location.label))
     // A read-only link has none of these, and doesn't say so.
-    +(window.tripShared?'':row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>'):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>'))
+    +(window.tripShared?'':row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>')+closedNote({stop,association},day,arrive):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>'))
     +(d.website?row('Website','<a href="'+esc(d.website)+'" target="_blank" rel="noopener noreferrer">'+esc(d.website.replace(/^https?:\/\//,''))+'</a>'):'')
     +(stop.description?row('About',esc(stop.description)):'')
     +(stop.notes?row('Notes',esc(stop.notes)):'')
@@ -2335,7 +2351,7 @@ function openStopEditor(existing,dayId,coords,leg,meal){
     if(places.status==='rejected'&&!featureOff(places.reason))results.insertAdjacentHTML('beforeend','<p class="muted" role="status">'+esc(tl('Shops, cafés and sights couldn’t be searched just now, so only addresses are listed.'))+'</p>');
     if(addresses.status==='rejected'&&!featureOff(addresses.reason))results.insertAdjacentHTML('beforeend','<p class="muted" role="status">'+esc(tl('Addresses couldn’t be searched just now, so only places are listed.'))+'</p>');
     results.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>{const p=placeList[Number(b.dataset.place)];selectedPlace=p;details=placeDetails(p,places.value.metadata);clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=meal&&FOOD_STOPS.has(p.category)?meal:p.category;suggestVisit();choose(p.location,p.address||p.location.label);}));
-    results.querySelectorAll('[data-address]').forEach(b=>b.addEventListener('click',()=>{const a=addressList[Number(b.dataset.address)];selectedPlace=null;details={address:a.label,source:{provider:addresses.value.metadata?.provider||'nominatim',...(a.providerPlaceId?{providerPlaceId:a.providerPlaceId}:{}),...(addresses.value.metadata?.retrievedAt?{verifiedAt:addresses.value.metadata.retrievedAt}:{})}};clearPlaceReference=true;if(!$('f-name').value.trim())$('f-name').value=a.label.split(',')[0];choose(a,a.label);}));
+    results.querySelectorAll('[data-address]').forEach(b=>b.addEventListener('click',()=>{const a=addressList[Number(b.dataset.address)];selectedPlace=null;details={address:a.label,...(a.openingHours?{openingHours:a.openingHours}:{}),source:{provider:addresses.value.metadata?.provider||'nominatim',...(a.providerPlaceId?{providerPlaceId:a.providerPlaceId}:{}),...(addresses.value.metadata?.retrievedAt?{verifiedAt:addresses.value.metadata.retrievedAt}:{})}};clearPlaceReference=true;if(!$('f-name').value.trim())$('f-name').value=a.label.split(',')[0];choose(a,a.label);}));
   };
   $('place-search-button').addEventListener('click',search);
   $('place-search-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search();}});
@@ -3579,7 +3595,7 @@ function todayPlan(){
   const rows=entries.map((e,i)=>{
     const x=times[i],when=x.visited?tl('Visited'):x.late?tl('{time}, planned {planned}',{time:fmtHm(x.arrive),planned:fmtHm(x.planned)}):fmtHm(x.arrive);
     const nextHtml=x!==next?'':'<div class="today-next"><strong>'+esc(nowMin!=null&&x.leaveBy<=nowMin?tl('Leave now'):tl('Leave by {time}',{time:fmtHm(x.leaveBy)}))+'</strong><div class="today-actions"><a class="primary-button" href="'+esc(googleNavUrl(e.stop.location))+'" target="_blank" rel="noopener noreferrer">↗ '+esc(tl('Navigate'))+'</a><button class="secondary-button" data-today-visited="'+esc(e.stop.id)+'" data-day-id="'+esc(day.id)+'">✓ '+esc(tl('Mark visited'))+'</button></div></div>';
-    return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+'</span>'+nextHtml+'</li>';
+    return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+closedNote(e,day,x.arrive)+'</span>'+nextHtml+'</li>';
   }).join('');
   const note=isToday?'':'<p class="muted">'+esc(tl('No day of this trip is today, so this is the next day with stops left.'))+'</p>';
   return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':'')};

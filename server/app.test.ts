@@ -65,7 +65,7 @@ test('keeps the health endpoint independent of the web app', async () => {
 
 test('the page asks for each local script and stylesheet by its contents, so an old cached copy is never run with it', async () => {
   const html = await (await fetch(origin)).text();
-  for (const path of ['/app.js', '/polyline.js', '/styles.css', '/phone.css', '/admin-panels.js', '/admin-panels.css']) {
+  for (const path of ['/app.js', '/polyline.js', '/hours.js', '/styles.css', '/phone.css', '/admin-panels.js', '/admin-panels.css']) {
     const asset = Buffer.from(await (await fetch(origin + path)).arrayBuffer());
     const version = createHash('sha256').update(asset).digest('hex').slice(0, 12);
     assert.ok(html.includes(`"${path}?v=${version}"`), path);

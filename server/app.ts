@@ -188,6 +188,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
       '/journal': { file: '../web/index.html', type: 'text/html; charset=utf-8' }, // a car's page in Garage opens /journal?car=<id>
       '/app.js': { file: '../web/app.js', type: 'text/javascript; charset=utf-8' },
       '/polyline.js': { file: '../web/polyline.js', type: 'text/javascript; charset=utf-8' },
+      '/hours.js': { file: '../web/hours.js', type: 'text/javascript; charset=utf-8' },
       '/map.js': { file: '../web/map.js', type: 'text/javascript; charset=utf-8' },
       '/styles.css': { file: '../web/styles.css', type: 'text/css; charset=utf-8' },
       '/phone.css': { file: '../web/phone.css', type: 'text/css; charset=utf-8' },
