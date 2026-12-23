@@ -337,3 +337,12 @@ test('route-matrix gives drive times, from straight lines when no routing server
   }
   for (const body of [{ points: points.slice(1), options }, { points: Array(51).fill(points[0]), options }, { points: [points[0], { latitude: 99, longitude: 0 }], options }, { points }, []]) assert.equal((await ask(table, body)).status, 400);
 });
+
+test('POST /api/providers/google-maps-link reads a link, and says what is wrong with one it can\'t use', async () => {
+  const send = async (body: unknown) => { const r = await fetch(origin + '/api/providers/google-maps-link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() as any }; };
+  assert.deepEqual(await send({ link: 'https://www.google.com/maps/dir/Geelong/-38.3,144.3/' }), { status: 200, body: { places: [{ name: 'Geelong', latitude: -37.8, longitude: 144.9 }, { name: '', latitude: -38.3, longitude: 144.3 }], skipped: 0 } });
+  for (const link of [undefined, '', 5, 'x'.repeat(9000), 'https://example.com/maps/place/x']) assert.equal((await send({ link })).status, 400);
+  const list = await send({ link: 'https://www.google.com/maps/placelists/list/abc' });
+  assert.equal(list.status, 422);
+  assert.match(list.body.error, /saved list/);
+});

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { failureReason, ProviderPausedError } from './request.ts';
 import { tl } from '../../lib/i18n.ts';
+import { locatePlaces, readMapsLink, type MapsLink } from './google-maps-link.ts';
 import type { Coordinates, Location, Place, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
 import { straightLineMetres, STRAIGHT_LINE, STRAIGHT_LINE_SPEED } from '../trips/route-refresh.ts';
 import { asNearAsPossible, isProviderResponse, routeAsNearAsPossible, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PhotosProvider, type PlacesProvider, type PlacesSearch, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
@@ -183,7 +184,22 @@ async function driveTimes(body: unknown, routing?: RoutingProvider): Promise<Pro
   };
 }
 
-/** Handles POST /api/providers/{geocode,places,route,route-alternatives,route-matrix,unsealed-roads,fuel-stations,weather,photos}. Providers are injected by the server configuration. */
+/** The places a Google Maps share link points to, each with a name (empty for a bare pin) and a position. */
+async function placesFromLink(body: unknown, geocoding?: GeocodingProvider) {
+  if (!isRecord(body) || typeof body.link !== 'string' || !body.link.trim() || body.link.length > 8000) throw new RequestError(400, tl('Validation failed: {field}', { field: 'link' }));
+  let link: MapsLink | undefined;
+  try { link = await readMapsLink(body.link); }
+  catch (error) {
+    logProviderFailure('google-maps-link', error);
+    throw new RequestError(503, tl('Google Maps isn’t answering right now. Try again in a minute.'));
+  }
+  if (!link) throw new RequestError(400, tl('That isn’t a Google Maps link. In Google Maps, choose Share, then Copy link.'));
+  if (link.kind === 'list') throw new RequestError(422, tl('That link is a saved list, and Google doesn’t put a list’s places in its link. Share the places one at a time, or import the list as a file.'));
+  if (link.kind === 'unknown') throw new RequestError(422, tl('That link doesn’t point to a place or directions. Share a place or a route from Google Maps instead.'));
+  return locatePlaces(link.places, geocoding);
+}
+
+/** Handles POST /api/providers/{google-maps-link,geocode,places,route,route-alternatives,route-matrix,unsealed-roads,fuel-stations,weather,photos}. Providers are injected by the server configuration. */
 export async function handleProviderApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -191,6 +207,7 @@ export async function handleProviderApi(
 ): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   const operation = pathname === '/api/providers/geocode' ? 'geocode'
+    : pathname === '/api/providers/google-maps-link' ? 'google-maps-link'
     : pathname === '/api/providers/places' ? 'places'
       : pathname === '/api/providers/route' ? 'route'
         : pathname === '/api/providers/route-alternatives' ? 'route-alternatives'
@@ -205,8 +222,8 @@ export async function handleProviderApi(
     res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
-  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? providers.places : operation === 'weather' ? providers.weather : operation === 'photos' ? providers.photos : providers.routing;
-  if (!provider && operation !== 'route-matrix') {
+  const provider = operation === 'geocode' || operation === 'google-maps-link' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? providers.places : operation === 'weather' ? providers.weather : operation === 'photos' ? providers.photos : providers.routing;
+  if (!provider && operation !== 'route-matrix' && operation !== 'google-maps-link') {
     const message = operation === 'geocode' ? tl('Geocoding provider is not configured on this server.')
       : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? tl('Places provider is not configured on this server.')
       : operation === 'weather' ? tl('Weather provider is not configured on this server.')
@@ -217,6 +234,7 @@ export async function handleProviderApi(
   }
   try {
     const body = await readJsonBody(req);
+    if (operation === 'google-maps-link') { sendJson(res, 200, await placesFromLink(body, providers.geocoding)); return true; }
     let result: ProviderResponse<unknown>;
     if (operation === 'geocode') result = await providers.geocoding!.search(parseGeocodingInput(body));
     else if (operation === 'places') result = await searchPlaces(providers.places!, parsePlacesInput(body), isRecord(body) && body.foodTowns === true);

@@ -969,7 +969,7 @@ function setTheme(choice){try{localStorage.setItem('trip-theme',choice);}catch{}
 function savePref(key,value){prefs[key]=value;prefsEdits++;try{localStorage.setItem('trip-prefs',JSON.stringify(prefs));}catch{}applyAccent();if(state.trip)renderSidebar();
   if(accountPrefs()&&ACCOUNT_PREFS.includes(key)){if(!prefsSync.unsent.includes(key))prefsSync.unsent.push(key);keepPrefsSync();pushPrefs();}}
 // Settings saved to the account. How driving mode looks, and the theme, stay with each device.
-const ACCOUNT_PREFS=['distance','currency','accent','fuelPrice','dueMargin','dayStart','visitMinutes','photoMinutes','maxDrivingHours','maxLegHours','sealed','avoidTolls','lunchStart','lunchEnd','dinnerStart','dinnerEnd','garageUnits','home','vehicles','packingLists','packingHidden'];
+const ACCOUNT_PREFS=['distance','currency','accent','fuelPrice','dueMargin','dayStart','visitMinutes','photoMinutes','maxDrivingHours','maxLegHours','sealed','avoidTolls','lunchStart','lunchEnd','dinnerStart','dinnerEnd','garageUnits','home','vehicles','packingLists','packingHidden','savedPlaces'];
 // user: whose settings this browser holds; unsent: changes the account hasn't got yet, such as those made with no signal.
 const prefsSync={user:'',unsent:[]};
 try{const v=JSON.parse(localStorage.getItem('trip-prefs-sync')||'{}');if(typeof v.user==='string'&&Array.isArray(v.unsent))Object.assign(prefsSync,{user:v.user,unsent:v.unsent.filter(k=>ACCOUNT_PREFS.includes(k))});}catch{}
@@ -1989,7 +1989,7 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   // selectedPlace: a provider place (keeps its place record); providerPlaceId: from a place or an address. Moving the pin drops both.
   let selectedPlace=null,clearPlaceReference=false,providerPlaceId=s?.location.providerPlaceId,details=s?.details||null;
   const where=s?'📍 '+s.location.label:coords?'📍 '+tl('The point you clicked on the map'):'';
-  const html='<div class="place-search"><label for="place-search-query">'+esc(tl('Find a place or an address'))+'</label><div class="place-search-row"><input id="place-search-query" type="search" placeholder="'+esc(tl('Shop, café, lookout, street or town'))+'" autocomplete="off"><button id="place-search-button" type="button" class="secondary-button">'+esc(tl('Search'))+'</button></div>'+(s?'':'<button type="button" id="pick-on-map" class="text-button">'+esc(tl('Pick the place on the map instead'))+'</button>')+'<div id="place-search-results" class="place-search-results"></div><p id="stop-where" class="pick-chosen">'+esc(where)+'</p></div>'
+  const html='<div class="place-search"><label for="place-search-query">'+esc(tl('Find a place or an address'))+'</label><div class="place-search-row"><input id="place-search-query" type="search" placeholder="'+esc(tl('Shop, café, lookout, street or town'))+'" autocomplete="off"><button id="place-search-button" type="button" class="secondary-button">'+esc(tl('Search'))+'</button></div>'+(s?'':'<button type="button" id="pick-on-map" class="text-button">'+esc(tl('Pick the place on the map instead'))+'</button>')+'<div id="place-search-results" class="place-search-results"></div>'+(s?'':'<div id="saved-places"></div>')+'<p id="stop-where" class="pick-chosen">'+esc(where)+'</p></div>'
     +fields([
       {name:'name',label:'Stop name',required:true,value:s?.name||''},
       {name:'dayId',label:'Day',type:'select',value:day.id,options:state.days.map((d,i)=>({value:d.id,label:dayLabel(d,i)}))},
@@ -2020,6 +2020,7 @@ function openStopEditor(existing,dayId,coords,leg,meal){
     if(state.filter!=='all'&&state.filter!==v.dayId)state.filter='all';
     if(moved)refreshLegs(day.id);
     if(rerouted){refreshLegs(v.dayId);fitRoute();}else render();
+    if(!s&&savedPlaces().some(x=>x.id===body.placeId))await forgetPlace(body.placeId);
     toast(moved?tl('Stop moved to day {n}',{n:state.days.findIndex(d=>d.id===v.dayId)+1}):s?'Stop updated':'Stop added');
   },html);
   if(!s&&featureOn('ai')){
@@ -2047,13 +2048,29 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;details=null;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
   for(const id of ['f-latitude','f-longitude'])$(id).addEventListener('input',moved);
   const choose=(location,label)=>{$('f-latitude').value=location.latitude;$('f-longitude').value=location.longitude;$('f-label').value=label;providerPlaceId=location.providerPlaceId;$('stop-where').textContent='📍 '+label;results.innerHTML='';$('editor-error').textContent='';};
+  // Places saved from AI ideas, nearest to the map's centre first.
+  const mapCentre=()=>{const c=state.map?.gl.getCenter();return c?{latitude:c.lat,longitude:c.lng}:{latitude:state.trip.startLocation.latitude,longitude:state.trip.startLocation.longitude};};
+  const showSaved=(open=false)=>{
+    const list=nearestFirst(savedPlaces(),mapCentre(),MAX_SAVED_PLACES),box=$('saved-places');
+    box.innerHTML=list.length?'<details'+(open?' open':'')+'><summary>'+esc(tl('Saved for another trip ({n})',{n:list.length}))+'</summary><div class="place-search-results">'+list.map((p,i)=>'<div class="saved-place"><button type="button" class="place-result" data-saved="'+i+'"><strong>'+esc(p.name)+'</strong><span>'+esc(tl(categories[p.category]||p.category))+'</span><small>'+esc([tl('{distance} away',{distance:fmtDist(p.metres,0)}),p.details?.address||p.location.label].join(' · '))+'</small></button><button type="button" class="icon-button" data-saved-remove="'+i+'" aria-label="'+esc(tl('Remove {place} from your saved places',{place:p.name}))+'">×</button></div>').join('')+'</div></details>':'';
+    box.querySelectorAll('[data-saved]').forEach(b=>b.addEventListener('click',()=>{
+      const p=list[Number(b.dataset.saved)];
+      selectedPlace=p;details=p.details||null;clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=p.category;$('f-visitHours').value=toHours(p.durationMinutes);
+      choose(p.location,p.details?.address||p.location.label);box.firstChild.open=false;
+    }));
+    box.querySelectorAll('[data-saved-remove]').forEach(b=>b.addEventListener('click',async()=>{
+      const p=list[Number(b.dataset.savedRemove)];
+      if(!await askConfirm('Remove saved place?',tl('{place} is removed from the places you saved for another trip. This can’t be undone.',{place:p.name})))return;
+      await forgetPlace(p.id);if(box.isConnected){showSaved(true);$('place-search-query').focus();}
+    }));
+  };
+  if(!s)showSaved();
   // Places (Overpass) near the map's centre and addresses (Nominatim) together; either service may be off.
   const search=async()=>{
     const query=$('place-search-query').value.trim();if(!query)return;
     const button=$('place-search-button');button.disabled=true;results.innerHTML='<p class="muted">'+esc(tl('Searching…'))+'</p>';
-    const center=state.map?.gl.getCenter()||{lat:state.trip.startLocation.latitude,lng:state.trip.startLocation.longitude};
     const [places,addresses]=await Promise.allSettled([
-      api('/api/providers/places',json('POST',{query,near:{latitude:center.lat,longitude:center.lng},radiusMetres:20000,interests:state.trip.preferences.interests,limit:10})),
+      api('/api/providers/places',json('POST',{query,near:mapCentre(),radiusMetres:20000,interests:state.trip.preferences.interests,limit:10})),
       api('/api/providers/geocode',json('POST',{query,limit:5}))]);
     button.disabled=false;
     const placeList=places.status==='fulfilled'?places.value.data||[]:[],addressList=addresses.status==='fulfilled'?addresses.value.data||[]:[];
@@ -2484,7 +2501,7 @@ const ideaDays=()=>Math.max(state.days.length,...state.ideas.days.map(d=>d.dayNu
 const ideaPlan=i=>state.ideas.leg?'':'<div class="idea-plan">'+(ideaDays()>1?'<label>'+esc(tl('Add to'))+' <select data-idea-day>'+Array.from({length:ideaDays()},(_,n)=>'<option value="'+(n+1)+'"'+(ideaDay(state.ideas.stops[i])===n+1?' selected':'')+'>'+esc(tl('Day {n}',{n:n+1}))+'</option>').join('')+'</select></label>':'')+'<div data-idea-when>'+ideaWhen(i)+'</div></div>';
 const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-card" data-idea="'+i+'"><strong><span role="img" aria-label="'+esc(tl('Suggested by AI'))+'">✦</span> '+esc(p.name)+'</strong><p>'+esc(categories[p.category]||p.category)+' · '+esc(tl('{time} visit',{time:fmtMinutes(durationMinutes*60)}))+(p.eateries?' · '+esc(tl('{n} places to eat',{n:p.eateries})):'')+visitedBeforeBadge(visitedBefore)+'</p>'+ideaPlan(i)
   +'<div class="ai-photos'+(featureOn('photos')&&!state.placePhotos.has(photoKey(p))?' loading':'')+'" data-place-photos="'+esc(p.id)+'">'+placePhotosHtml(p)+'</div><a href="'+esc(googleMapsPlaceUrl(photoName(p),p.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(p)}))+'">'+esc(tl('Google Maps'))+'</a>'
-  +'<p class="form-error" role="alert"></p><div class="idea-actions"><button type="button" class="secondary-button" data-idea-dismiss>'+esc(tl('Dismiss'))+'</button><button type="button" class="primary-button" data-idea-add>'+esc(tl('Add to trip'))+'</button></div></div>';
+  +'<p class="form-error" role="alert"></p><div class="idea-actions"><button type="button" class="secondary-button" data-idea-dismiss>'+esc(tl('Dismiss'))+'</button><button type="button" class="primary-button" data-idea-add>'+esc(tl('Add to trip'))+'</button><button type="button" class="secondary-button" data-idea-later>'+esc(tl('Save for another trip'))+'</button></div></div>';
 // The day's number is on the pin when there are several, in that day's colour.
 const ideaPin=stop=>'<div class="map-pin idea-pin">✦'+(!state.ideas.leg&&ideaDays()>1?'<i style="background:'+colours[(ideaDay(stop)-1)%colours.length]+'">'+ideaDay(stop)+'</i>':'')+'</div>';
 // found: the stops, and each day's plan with the saved stops and the ideas in order. leg, from and to when they are for one drive.
@@ -2536,16 +2553,33 @@ function dropIdea(i){
   const box=$('map').getBoundingClientRect();
   if([...ideas.left].some(n=>{const r=ideas.pins[n].marker.getElement().getBoundingClientRect();return r.left<box.left||r.right>box.right||r.top<box.top||r.bottom>box.bottom;}))fitIdeas();
 }
+// Cut to the lengths a stop can have.
+const ideaStop=({place:p,durationMinutes})=>({name:p.name.slice(0,120),category:p.category,durationMinutes,location:{...p.location,label:p.location.label.slice(0,300)},...(p.description?{description:p.description}:{}),details:placeDetails(p)});
+// Places kept for another trip, newest last, each a stop's fields under its place's id. Add stop lists them on every trip.
+const MAX_SAVED_PLACES=200; // as in server/preferences.ts
+const savedPlaces=()=>Array.isArray(prefs.savedPlaces)?prefs.savedPlaces:[];
+// The whole list is saved at once, so what another device changed is fetched first.
+async function changeSavedPlaces(change){await syncPrefs().catch(()=>{});savePref('savedPlaces',change(savedPlaces()));}
+const forgetPlace=id=>changeSavedPlaces(list=>list.filter(x=>x.id!==id));
+async function saveIdeaForLater(i,card){
+  const ideas=state.ideas,s=ideas.stops[i],{id}=s.place;
+  if(savedPlaces().length>=MAX_SAVED_PLACES&&!savedPlaces().some(x=>x.id===id)){card.querySelector('.form-error').textContent=tl('You have {n} saved places, which is the most Trip keeps. Remove one in Add stop first.',{n:MAX_SAVED_PLACES});return;}
+  ideas.saving=true;
+  await changeSavedPlaces(list=>[...list.filter(x=>x.id!==id),{id,...ideaStop(s)}]);
+  ideas.saving=false;
+  if(state.ideas===ideas)dropIdea(i);
+  toast('Saved for another trip');
+}
 // Saves an idea as a stop. Throws when nothing was saved; otherwise gives its day and what went wrong after that, if anything.
 async function saveIdea(ideas,i){
-  const {tripId}=ideas,s=ideas.stops[i],{place:p,durationMinutes}=s,n=ideaDay(s),path=()=>'/api/trips/'+encodeURIComponent(tripId)+'/days/'+encodeURIComponent(day.id);
+  const {tripId}=ideas,s=ideas.stops[i],{place:p}=s,n=ideaDay(s),path=()=>'/api/trips/'+encodeURIComponent(tripId)+'/days/'+encodeURIComponent(day.id);
   let day=ideas.days.find(d=>d.dayNumber===n),made=false,problem;
   if(!day)ideas.days.push(day={dayNumber:n,id:state.days[n-1]?.id,stops:[]});
   if(!state.days.some(d=>d.id===day.id)){await growDays(n);if(state.trip?.id!==tripId)throw new Error(tl('Another trip was opened, so this wasn’t added.'));day.id=state.days[n-1].id;}
   if(day.startTime){await api(path(),json('PATCH',{startTime:day.startTime}));day.startTime='';if(state.trip?.id!==tripId)throw new Error(tl('Another trip was opened, so this wasn’t added.'));}
   const before=ideaPlace(ideas,i,day);
   try{
-    const [id]=await insertStops(day.id,before?{toStopId:before}:undefined,[{placeId:p.id,name:p.name,category:p.category,durationMinutes,location:p.location,...(p.description?{description:p.description}:{}),notes:'',details:placeDetails(p)}],()=>{made=true;});
+    const [id]=await insertStops(day.id,before?{toStopId:before}:undefined,[{placeId:p.id,...ideaStop(s),notes:''}],()=>{made=true;});
     ideas.added.set(i,id);
     // The next idea is placed among the stops as they are now.
     const {stops}=await api(path()+'/stops');
@@ -2587,7 +2621,7 @@ async function addAllIdeas(){
 document.addEventListener('click',e=>{
   const card=e.target.closest?.('[data-idea]');if(!card||!state.ideas||state.ideas.saving)return;
   const i=Number(card.dataset.idea);
-  if(e.target.closest('[data-idea-dismiss]'))dropIdea(i);else if(e.target.closest('[data-idea-add]'))addIdea(i,card);
+  if(e.target.closest('[data-idea-dismiss]'))dropIdea(i);else if(e.target.closest('[data-idea-later]'))saveIdeaForLater(i,card);else if(e.target.closest('[data-idea-add]'))addIdea(i,card);
 });
 document.addEventListener('change',e=>{
   const card=e.target.matches?.('[data-idea-day]')&&e.target.closest('[data-idea]');if(!card||!state.ideas)return;
@@ -2917,6 +2951,23 @@ function openImport(){
       try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:defaultVisit(category),location:{label:p.name,latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
       if(added){refreshLegs(dayId);await selectTrip(state.trip.id);}toast(tl('Stops added: {n}.',{n:added}));});
   });
+  $('import-file').addEventListener('change',async()=>{const file=$('import-file').files[0];if(!file)return;asked++;
+    if(file.size>MAX_IMPORT_BYTES){say(tl('This file is over 10 MB, the most Trip can import.'));return;}
+    let found;try{found=placesFromFile(await file.text(),file.name);}catch{found={places:[],skipped:0};}
+    if(!found.places.length){say(tl('No places with a location were found in this file.'));return;}
+    showImport(found.places,found.skipped);
+  });
+}
+/** The places found, to tick, and the day and category to add them with. */
+function showImport(places,skipped){
+  $('import-preview').innerHTML='<form id="import-form"><p class="muted">'+esc(tl('Places found: {n}.',{n:places.length}))+(skipped?' '+esc(tl('Left out, with no location: {n}.',{n:skipped})):'')+'</p>'
+    +places.map((p,i)=>'<label class="checklist-item"><span><input type="checkbox" data-import="'+i+'" checked> '+esc(p.approximate?tl('{name} (approximate position)',{name:p.name}):p.name)+'</span></label>').join('')
+    +'<div class="import-options"><select id="import-day" aria-label="'+esc(tl('Day'))+'">'+state.days.map((d,i)=>'<option value="'+esc(d.id)+'">'+esc(tl('Day {n}',{n:i+1}))+'</option>').join('')+'</select><select id="import-category" aria-label="'+esc(tl('Category'))+'">'+Object.entries(categories).map(([v,l])=>'<option value="'+v+'">'+esc(tl(l))+'</option>').join('')+'</select></div>'
+    +'<button class="primary-button">'+esc(tl('Add the ticked places'))+'</button></form>';
+  $('import-form').addEventListener('submit',async e=>{e.preventDefault();const dayId=$('import-day').value,category=$('import-category').value,base='/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops';
+    const chosen=[...document.querySelectorAll('[data-import]:checked')].map(b=>places[Number(b.dataset.import)]);let added=0;
+    try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:defaultVisit(category),location:{label:p.name,latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
+    if(added){refreshLegs(dayId);await selectTrip(state.trip.id);}toast(tl('Stops added: {n}.',{n:added}));});
 }
 // Each segment is its own line, so a gap in a recording (the phone asleep) shows as a break, not a straight line across.
 function gpxPoints(text){
