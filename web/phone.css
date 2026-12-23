@@ -57,7 +57,7 @@
 .stop-card{align-items:center;padding:4px 4px 4px 12px}.stop-card .stop-actions{display:none}
 .stop-title{font-size:var(--text-md);align-items:center}.stop-meta,.stop-notes{margin-top:0;font-size:var(--text-md)}
 .stop-main{position:relative;padding:8px 92px 8px 0}
-.stop-order>.muted{display:none}.stop-order{position:absolute;right:0;top:50%;transform:translateY(-50%);gap:0}.stop-order .mini-button{width:44px;height:44px;font-size:var(--text-lg)}
+.stop-order{position:absolute;right:0;top:50%;transform:translateY(-50%);gap:0}.stop-order .mini-button{width:44px;height:44px;font-size:var(--text-lg)}
 .view-only .stop-main{padding-right:8px}
 
 /* The map's own controls and credit ride on the sheet. */
