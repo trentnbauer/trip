@@ -1148,6 +1148,31 @@ test('a drive longer than the most in 1 go asks for a stop in between', async ()
   assert.match(source, /longDriveNote\(leg,day\)/);
 });
 
+test('a stop that is closed when you get there says so', async () => {
+  await import('./hours.js');
+  const { openTimes } = globalThis as any, tl = (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+  const state: any = {}, clock = (m: number) => `${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, '0')}`;
+  const { closedNote } = await inApp('function closedText(', '// "No car for this trip"', ['closedNote'], { state, openTimes, tl, esc: String, fmtHm: clock });
+  const friday = { date: '2027-03-12' };
+  const note = (hours: string | undefined, arrive: number, { minutes = 60, category = 'attraction', day = friday as object, visitedAt = undefined as string | undefined } = {}) =>
+    closedNote({ stop: { durationMinutes: minutes, category, details: hours ? { openingHours: [hours] } : undefined }, association: { visitedAt } }, day, arrive).replace(/<[^>]*>/g, '');
+  const hours = 'Mo-Fr 09:00-12:00,13:00-17:00';
+  assert.equal(note(hours, 540), '');
+  assert.equal(note(hours, 960), '', 'leaves as it closes');
+  assert.equal(note(hours, 480), '⚠ Closed when you get there. It opens at 9:00.');
+  assert.equal(note(hours, 720), '⚠ Closed when you get there. It opens at 13:00.', 'closed over lunch');
+  assert.equal(note(hours, 990), '⚠ Closes at 17:00, before your visit ends.');
+  assert.equal(note(hours, 1020), '⚠ Closed when you get there. It closes at 17:00.');
+  assert.equal(note('Sa-Su 09:00-17:00', 600), '⚠ Closed all day on Friday.');
+  assert.equal(note('Sa 00:00-03:00', 1500), '', 'a day that runs past midnight is into Saturday');
+  assert.equal(note(hours, 1500), '⚠ Closed all day on Saturday.');
+  assert.equal(note(hours, 990, { category: 'accommodation' }), '', 'a place to stay only has to be open on arrival');
+  for (const [what, text] of Object.entries({ 'no hours': note(undefined, 480), unreadable: note('by appointment', 480), 'no date': note(hours, 480, { day: {} }), 'no times': note(hours, NaN), visited: note(hours, 480, { visitedAt: 'x' }) })) assert.equal(text, '', what);
+  state.lifecycle = { outcome: {} };
+  assert.equal(note(hours, 480), '', 'the trip is done');
+  assert.equal(source.match(/\+closedNote\((?:entry|e|\{stop,association\}),day,/g)?.length, 4, 'in the itinerary, the stop\'s details, its popup and today\'s plan');
+});
+
 test('a day on the road over a meal with no food stop at the time says so', async () => {
   const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
   const { missingMeals } = await inApp('const FOOD_STOPS=', 'function mealNote(', ['missingMeals'], { todayTimes });
@@ -1173,6 +1198,7 @@ test('a stop\'s popup on the map gives its day and the itinerary\'s planned time
   const looked: string[] = [], known = new Map<string, unknown>(), photo = await inApp('// Photos of stops, from', 'async function findPhotos(', ['photoKey'], { esc: String });
   Object.assign(state, { placePhotos: known });
   const { stopPopup } = await inApp('function stopPopup(', 'function renderMap(', ['stopPopup'], {
+    closedNote: () => '<closed>',
     ...times, state, featureOn: () => true, googleOn: () => google, googleSmall: (place: any) => 'GOOGLE ' + place.name, photoKey: photo.photoKey, placePhotosHtml: () => '', findPhotos: (place: any) => looked.push(place.name), viewOnly: () => viewing, categories: { photo: 'Photography' }, dayStartMin: () => 540, googleMapsStopUrl: () => '#',
     esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, values: any = {}) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]),
   });
