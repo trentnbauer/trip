@@ -532,7 +532,7 @@ function renderSidebar(){
       if(incoming)html.push(legRow(incoming,day));
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
-      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta">'+(plannedStop(times[i].planned,s.durationMinutes)?'<strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · ':'')+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
+      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta">'+(plannedStop(times[i].planned,s.durationMinutes)?'<strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · ':'')+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(bookingText(s)?'<div class="stop-meta">'+esc(bookingText(s))+'</div>':'')+lateNote(entry,times[i].planned)+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     // On a day with no stops this is the whole day's drive, from where the day before ended.
@@ -2037,10 +2037,13 @@ function stopDetailsHtml(stop,association,day,visitedBefore){
   const d=stop.details||{},src=d.source;
   const checked=src?.verifiedAt?new Date(src.verifiedAt).toLocaleDateString():'';
   const row=(label,value)=>'<div class="detail-row"><dt>'+esc(tl(label))+'</dt><dd>'+value+'</dd></div>';
-  const when=tl('Day {n}',{n:day.dayNumber})+(day.date?' · '+new Date(day.date+'T00:00').toLocaleDateString():'')+(day.untimed?'':' · '+tl('arrive {time}',{time:fmtHm(todayTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(x=>x.stopId===stop.id)?.planned??dayStartMin(day))}));
+  const arrive=todayTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(x=>x.stopId===stop.id)?.planned??dayStartMin(day);
+  const when=tl('Day {n}',{n:day.dayNumber})+(day.date?' · '+new Date(day.date+'T00:00').toLocaleDateString():'')+(day.untimed?'':' · '+tl('arrive {time}',{time:fmtHm(arrive)}));
   const origin={manual:'Added by hand',generated:'Suggested by AI ideas',imported:'Imported'}[stop.origin]||'Added by hand';
   return '<p class="muted">'+esc(iconFor[stop.category]||'•')+' '+esc(tl(categories[stop.category]||stop.category))+' · '+esc(tl('{minutes} min visit',{minutes:stop.durationMinutes}))+'</p><dl class="stop-details">'
-    +row('When',esc(when))
+    +row('When',esc(when)+lateNote({stop,association},arrive))
+    +(stop.mustArriveBy?row('Must be there by',esc(fmtHm(hm(stop.mustArriveBy)))):'')
+    +(stop.bookingReference?row('Booking reference',esc(stop.bookingReference)):'')
     +(stop.category==='photography'&&day.date&&sunTimes(day.date,stop.location)?row('Light',esc(sunTimes(day.date,stop.location))):'')
     +row('Address',esc(d.address||stop.location.label))
     // A read-only link has none of these, and doesn't say so.
@@ -2132,6 +2135,8 @@ function openStopEditor(existing,dayId,coords,leg,meal){
       {name:'dayId',label:'Day',type:'select',value:day.id,options:state.days.map((d,i)=>({value:d.id,label:dayLabel(d,i)}))},
       {name:'category',label:'Category',type:'select',value:s?.category||meal||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},
       {name:'visitHours',label:'Visit duration (hours)',type:'hours',required:true,value:toHours(s?.durationMinutes??defaultVisit(meal))},
+      {name:'mustArriveBy',label:'Must be there by (optional)',type:'time',value:s?.mustArriveBy||''},
+      {name:'bookingReference',label:'Booking reference (optional)',value:s?.bookingReference||''},
       {name:'label',label:'Address',value:s?.location.label||'',placeholder:tl('Street address or a short description')},
       {name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}])
     +'<details class="pick-manual field full"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><div class="pick-coords"><input id="f-latitude" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(s?.location.latitude??coords?.lat??'')+'" placeholder="'+esc(tl('Latitude'))+'" aria-label="'+esc(tl('Latitude'))+'"><input id="f-longitude" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(s?.location.longitude??coords?.lng??'')+'" placeholder="'+esc(tl('Longitude'))+'" aria-label="'+esc(tl('Longitude'))+'"></div></details>';
@@ -2145,6 +2150,7 @@ function openStopEditor(existing,dayId,coords,leg,meal){
       location:{label:v.label.trim()||v.name,latitude:Number(v.latitude),longitude:Number(v.longitude),...(providerPlaceId?{providerPlaceId}:{})},
       ...(selectedPlace?.description?{description:selectedPlace.description}:!clearPlaceReference&&s?.description?{description:s.description}:{}),
       notes:v.notes||'',
+      ...Object.fromEntries(['mustArriveBy','bookingReference'].filter(k=>v[k].trim()||s?.[k]).map(k=>[k,v[k].trim()||null])),
       ...(details?{details}:s?.details?{details:null}:{})
     };
     await stopMoves;
@@ -3424,6 +3430,14 @@ const hm=t=>{const [h,m]=String(t||'').split(':').map(Number);return Number.isIn
 const fmtHm=m=>new Date(2000,0,1,0,Math.round(m)).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 // When a stop is planned and how long for; a stop with no length has only an arrival time.
 const plannedStop=(planned,minutes)=>Number.isNaN(planned)?(minutes?fmtMinutes(minutes*60):''):fmtHm(planned)+(minutes?' – '+fmtHm(planned+minutes)+' · '+fmtMinutes(minutes*60):'');
+// "Must be there by": what is wrong when a stop is reached after its fixed time, else ''. A visited stop, or a trip that is over, has nothing left to warn about.
+function lateNote({stop,association},arrive){
+  const by=hm(stop.mustArriveBy);
+  if(by===null||!(arrive>by)||association.visitedAt||state.lifecycle?.outcome)return '';
+  return '<span class="leg-warn" role="note">⚠ '+esc(tl('You get there at {arrive}, {late} too late.',{arrive:fmtHm(arrive),late:fmtMinutes((arrive-by)*60)}))+'</span>';
+}
+// A stop's fixed time and booking reference, on one line.
+const bookingText=stop=>[stop.mustArriveBy&&tl('Be there by {time}',{time:fmtHm(hm(stop.mustArriveBy))}),stop.bookingReference&&tl('Booking {reference}',{reference:stop.bookingReference})].filter(Boolean).join(' · ');
 function todayTimes(entries,legs,startMin,nowMin){
   const legMin=new Map(legs.map(l=>[l.toStopId,Math.ceil(l.durationSeconds/60)]));
   let plan=startMin,expect=nowMin;
@@ -3433,7 +3447,7 @@ function todayTimes(entries,legs,startMin,nowMin){
     if(association.visitedAt)return {stopId:stop.id,visited:true,planned,arrive:planned};
     const arrive=expect==null?planned:Math.max(planned,expect+drive);
     if(expect!=null)expect=arrive+stop.durationMinutes;
-    return {stopId:stop.id,planned,arrive,leaveBy:arrive-drive,late:arrive-planned>=5};
+    return {stopId:stop.id,planned,arrive,leaveBy:Math.min(arrive,hm(stop.mustArriveBy)??arrive)-drive,late:arrive-planned>=5};
   });
 }
 // The day to drive now: its stops with their times, and the next one with Navigate and Mark visited. Used by the Today drawer and the phone's Drive view.
@@ -3445,7 +3459,7 @@ function todayPlan(){
   const rows=entries.map((e,i)=>{
     const x=times[i],when=x.visited?tl('Visited'):x.late?tl('{time}, planned {planned}',{time:fmtHm(x.arrive),planned:fmtHm(x.planned)}):fmtHm(x.arrive);
     const nextHtml=x!==next?'':'<div class="today-next"><strong>'+esc(nowMin!=null&&x.leaveBy<=nowMin?tl('Leave now'):tl('Leave by {time}',{time:fmtHm(x.leaveBy)}))+'</strong><div class="today-actions"><a class="primary-button" href="'+esc(googleNavUrl(e.stop.location))+'" target="_blank" rel="noopener noreferrer">↗ '+esc(tl('Navigate'))+'</a><button class="secondary-button" data-today-visited="'+esc(e.stop.id)+'" data-day-id="'+esc(day.id)+'">✓ '+esc(tl('Mark visited'))+'</button></div></div>';
-    return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+'</span>'+nextHtml+'</li>';
+    return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+'</span>'+nextHtml+'</li>';
   }).join('');
   const note=isToday?'':'<p class="muted">'+esc(tl('No day of this trip is today, so this is the next day with stops left.'))+'</p>';
   return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':'')};
@@ -3607,7 +3621,7 @@ function renderNav(pos,points,g,stop,eta,here){
   if(after)$('drive-then').textContent=after.name?tl('Then {action} onto {road}',{action:turnText(after,stop.name).toLowerCase(),road:after.name}):tl('Then {action}',{action:turnText(after,stop.name).toLowerCase()});
   const arrive=eta?new Date(Date.now()+eta*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):null;
   $('drive-time').textContent=here?tl('You\'re here'):eta?(eta<3600?tl('{n} min',{n:Math.max(1,Math.round(eta/60))}):fmtMinutes(eta)):fmtDist(g.remaining,g.remaining<10000?1:0);
-  $('drive-sub').textContent=here?stop.name:[eta?fmtDist(g.remaining,g.remaining<10000?1:0):null,arrive,stop.name].filter(Boolean).join(' · ');
+  $('drive-sub').textContent=here?stop.name:[eta?fmtDist(g.remaining,g.remaining<10000?1:0):null,arrive,stop.name,stop.mustArriveBy&&tl('Be there by {time}',{time:fmtHm(hm(stop.mustArriveBy))})].filter(Boolean).join(' · ');
 }
 function renderDrive(){
   if($('drive-view').classList.contains('hidden'))return;

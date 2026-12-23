@@ -46,7 +46,7 @@ Returns a GPX 1.1 attachment with ordered stop routes grouped by day. When store
 
 `GET /api/trips/{tripId}/exports/itinerary.json`
 
-Returns a versioned `trip-itinerary` JSON document containing trip preferences and locations, dated days, ordered stops, visit state, planned times, route estimates and stored route geometry. The format includes `formatVersion: 1` so a future importer can distinguish schema revisions. The internal database trip ID and revision history are not exported. The optional `days` parameter selects which days to include.
+Returns a versioned `trip-itinerary` JSON document containing trip preferences and locations, dated days, ordered stops, visit state, planned times, route estimates and stored route geometry. The format includes `formatVersion: 1` so a future importer can distinguish schema revisions. A stop's notes, booking reference and the time to be there by are in it too, so take care who you send it to; the other formats have the notes but not the booking. The internal database trip ID and revision history are not exported. The optional `days` parameter selects which days to include.
 
 
 ## iCalendar export

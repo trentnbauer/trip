@@ -514,6 +514,27 @@ test('today view keeps planned times, and a late start moves later stops but nev
   assert.deepEqual(times(760).slice(1).map((t: any) => [t.arrive, t.late]), [[820, true], [910, true]]);
 });
 
+test('a stop reached after the time you must be there says how late, and leaving is timed for it', async () => {
+  const tl = (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+  const { fmtMinutes } = await inApp('function fmtMinutes(', '\n', ['fmtMinutes']);
+  const state: any = {};
+  const { todayTimes, lateNote, bookingText, fmtHm } = await inApp('const hm=', '// The day to drive now', ['todayTimes', 'lateNote', 'bookingText', 'fmtHm'], { fmtMinutes, tl, esc: String, state });
+  const entry = (mustArriveBy?: string, visitedAt?: string) => ({ stop: { id: 'b', durationMinutes: 60, mustArriveBy }, association: { visitedAt } });
+  const late = lateNote(entry('10:30'), 660);
+  assert.ok(late.includes(tl('You get there at {arrive}, {late} too late.', { arrive: fmtHm(660), late: '30m' })), late);
+  assert.equal(lateNote(entry('11:00'), 660), '', 'on time to the minute');
+  assert.equal(lateNote(entry(), 660), '', 'no fixed time');
+  assert.equal(lateNote(entry('10:30', '2027-01-01T11:00:00Z'), 660), '', 'already visited');
+  assert.equal(lateNote(entry('10:30'), NaN), '', 'a day without times');
+  state.lifecycle = { outcome: {} };
+  assert.equal(lateNote(entry('10:30'), 660), '', 'the trip is over');
+  // An hour's drive from 10:00 gets there at 11:00; to be there by 10:30 it has to start at 9:30.
+  const leaveBy = (by?: string) => todayTimes([entry(by)], [{ toStopId: 'b', durationSeconds: 3600 }], 600, null)[0].leaveBy;
+  assert.deepEqual([leaveBy(), leaveBy('12:00'), leaveBy('10:30')], [600, 600, 570]);
+  assert.equal(bookingText({ mustArriveBy: '10:30', bookingReference: 'QX7' }), `Be there by ${fmtHm(630)} · Booking QX7`);
+  assert.equal(bookingText({}), '');
+});
+
 test('a stop says when it is planned and how long for', async () => {
   const { fmtMinutes } = await inApp('function fmtMinutes(', '\n', ['fmtMinutes']);
   const { plannedStop, fmtHm } = await inApp('const hm=', 'function todayTimes(', ['plannedStop', 'fmtHm'], { fmtMinutes });

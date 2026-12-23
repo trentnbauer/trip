@@ -81,6 +81,10 @@ export function parseStopCreate(input: unknown): ValidationResult<StopCreateInpu
     issues.push({ path: 'description', message: 'Must be a string of at most 2000 characters.' });
   if (input.notes !== undefined && (typeof input.notes !== 'string' || input.notes.length > 4000))
     issues.push({ path: 'notes', message: 'Must be a string of at most 4000 characters.' });
+  if (input.mustArriveBy !== undefined && (typeof input.mustArriveBy !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.mustArriveBy)))
+    issues.push({ path: 'mustArriveBy', message: 'Must be a time as HH:mm.' });
+  if (input.bookingReference !== undefined && !shortText(input.bookingReference, 100))
+    issues.push({ path: 'bookingReference', message: 'Must be between 1 and 100 characters.' });
   const details = input.details === undefined ? undefined : parseStopDetails(input.details, issues);
   if (issues.length || !location || !name || typeof input.category !== 'string' || !CATEGORIES.has(input.category as StopCategory)
     || !Number.isInteger(input.durationMinutes)) return { ok: false, issues };
@@ -95,6 +99,8 @@ export function parseStopCreate(input: unknown): ValidationResult<StopCreateInpu
       durationMinutes: input.durationMinutes as number,
       ...(typeof input.notes === 'string' ? { notes: input.notes } : {}),
       ...(details ? { details } : {}),
+      ...(typeof input.mustArriveBy === 'string' ? { mustArriveBy: input.mustArriveBy } : {}),
+      ...(typeof input.bookingReference === 'string' ? { bookingReference: input.bookingReference.trim() } : {}),
     },
   };
 }
