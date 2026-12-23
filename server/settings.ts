@@ -7,6 +7,7 @@ import { tl, tlog, tx } from '../lib/i18n.ts';
 import { envBool } from './env.ts';
 import { audienceTag, teamDomain } from './access.ts';
 import { safeIssuer } from './oidc.ts';
+import type { SavedChecks } from './providers/saved-checks.ts';
 import { replyExcerpt } from './providers/request.ts';
 import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
@@ -178,8 +179,8 @@ export class SettingsService {
   readonly providers: ProviderApiOptions = {};
   /** Why a configured service is off, e.g. an address saved without its model. */
   problems: string[] = [];
-  private store: SettingsStore; private env: ProviderEnvironment; private box: SecretBox;
-  constructor(store: SettingsStore, env: ProviderEnvironment, box: SecretBox) { this.store = store; this.env = env; this.box = box; this.reload(); }
+  private store: SettingsStore; private env: ProviderEnvironment; private box: SecretBox; private savedChecks?: SavedChecks;
+  constructor(store: SettingsStore, env: ProviderEnvironment, box: SecretBox, savedChecks?: SavedChecks) { this.savedChecks = savedChecks; this.store = store; this.env = env; this.box = box; this.reload(); }
 
   views() { return resolveSettings(this.env, this.store.listAppSettings(), this.box).views; }
 
@@ -211,7 +212,7 @@ export class SettingsService {
     const next: ProviderApiOptions = {}, problems: string[] = [];
     const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => effective[k]).map(k => [k, effective[k]]));
     for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), { ...pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY'), AI_LOG: this.env.AI_LOG, DATA_DIR: this.env.DATA_DIR }]) {
-      try { Object.assign(next, createProvidersFromEnv(part)); }
+      try { Object.assign(next, createProvidersFromEnv(part, this.savedChecks)); }
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }
     // Wikimedia Commons is one public service with no address to fill in, but it asks every app to say who it is.

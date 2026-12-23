@@ -8,6 +8,7 @@ import { envBool } from '../env.ts';
 import { join, resolve } from 'node:path';
 import { OpenMeteoWeatherProvider } from './open-meteo-weather.ts';
 import type { ProviderApiOptions } from './api.ts';
+import type { SavedChecks } from './saved-checks.ts';
 import type { RoutingProvider } from './contracts.ts';
 
 export type ProviderEnvironment = Record<string, string | undefined>;
@@ -44,7 +45,7 @@ function value(env: ProviderEnvironment, key: string): string | undefined {
  * Builds only the providers explicitly configured by environment variables.
  * No public service endpoint is selected automatically.
  */
-export function createProvidersFromEnv(env: ProviderEnvironment = process.env): ProviderApiOptions {
+export function createProvidersFromEnv(env: ProviderEnvironment = process.env, saved?: SavedChecks): ProviderApiOptions {
   const nominatim = splitServers(env.NOMINATIM_BASE_URL), overpass = splitServers(env.OVERPASS_ENDPOINT), osrm = splitServers(env.OSRM_BASE_URL), valhalla = splitServers(env.VALHALLA_BASE_URL), weather = splitServers(env.WEATHER_BASE_URL);
   const aiBaseUrl = value(env, 'AI_BASE_URL');
   const aiModel = value(env, 'AI_MODEL');
@@ -64,7 +65,7 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env): 
 
   return {
     ...(nominatim.length ? { geocoding: firstThatAnswers(nominatim.map(baseUrl => new NominatimGeocodingProvider({ baseUrl, userAgent: userAgent! }))) } : {}),
-    ...(overpass.length ? { places: firstThatAnswers(overpass.map((endpoint, i) => new OverpassPlacesProvider({ endpoint, userAgent: userAgent!, hasFallback: i < overpass.length - 1 }))) } : {}),
+    ...(overpass.length ? { places: firstThatAnswers(overpass.map((endpoint, i) => new OverpassPlacesProvider({ endpoint, userAgent: userAgent!, hasFallback: i < overpass.length - 1, saved }))) } : {}),
     // Valhalla first: it can leave out unpaved roads, which OSRM can't. OSRM servers are next if it doesn't answer.
     ...(valhalla.length || osrm.length ? { routing: firstThatAnswers<RoutingProvider>([
       ...valhalla.map(baseUrl => new ValhallaRoutingProvider({ baseUrl })), ...osrm.map(baseUrl => new OsrmRoutingProvider({ baseUrl }))]) } : {}),

@@ -47,8 +47,10 @@ export interface BoundingBox { south: number; west: number; north: number; east:
 export interface UnsealedRoad { surface: string; name?: string; points: Array<[number, number]> }
 export interface PlacesProvider {
   search(input: PlacesSearch): Promise<ProviderResponse<Place[]>>;
-  /** Optional: unsealed roads in an area (driving mode), or within 1 km of a path of [latitude, longitude] points (a day's route). */
-  unsealedRoads?(area: BoundingBox | Array<[number, number]>): Promise<ProviderResponse<UnsealedRoad[]>>;
+  /** Optional: unsealed roads in an area (driving mode). */
+  unsealedRoads?(area: BoundingBox): Promise<ProviderResponse<UnsealedRoad[]>>;
+  /** Optional: unsealed roads within 1 km of each path of [latitude, longitude] points (a day's drives); null for a path that couldn't be checked while others could. */
+  unsealedAlong?(paths: Array<Array<[number, number]>>): Promise<ProviderResponse<Array<UnsealedRoad[] | null>>>;
   /** Optional: fuel stations (or, with kind 'charging', charging stations) within 3 km of a path of [latitude, longitude] points, as [latitude, longitude]. */
   fuelStations?(path: Array<[number, number]>, kind?: 'fuel' | 'charging'): Promise<ProviderResponse<Array<[number, number]>>>;
 }

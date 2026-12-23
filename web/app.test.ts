@@ -541,19 +541,21 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
 });
 
 test('each drive on unsealed roads is marked in the itinerary with its own distance', async () => {
-  const day = { id: 'd' }, legs = [{ calculatedAt: 'now', distanceMetres: 9000 }, { calculatedAt: 'now', distanceMetres: 8000 }];
+  const day = { id: 'd' }, legs = [{ geometry: 'line', calculatedAt: 'now', distanceMetres: 9000 }, { geometry: 'line', calculatedAt: 'now', distanceMetres: 8000 }];
   const state = { trip: { preferences: { roadSurface: 'sealed_preferred' } }, legs: new Map([['d', legs]]), unsealed: new Map<string, unknown>() };
   const app = await inApp('const unsealedKey=', '// Weather per day', ['unsealedKey', 'unsealedNote', 'unsealedLegNote'], {
-    state, strictestSurface: (surface: string) => surface, tripVehicle: () => null, esc: String, fmtDist: (m: number) => m + ' m',
+    state, checkNote: String, strictestSurface: (surface: string) => surface, tripVehicle: () => null, esc: String, fmtDist: (m: number) => m + ' m',
     tl: (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
   });
-  const known = (...metres: number[]) => { state.unsealed.clear(); state.unsealed.set(app.unsealedKey(day, legs), metres); return legs.map(leg => app.unsealedLegNote(leg, day)); };
+  const known = (...metres: Array<number | null>) => { state.unsealed.clear(); state.unsealed.set(app.unsealedKey(day, legs), metres); return legs.map(leg => app.unsealedLegNote(leg, day)); };
   assert.deepEqual(legs.map(leg => app.unsealedLegNote(leg, day)), ['', ''], 'nothing before the check answers');
   const [sealed, gravel] = known(0, 5000);
   assert.equal(sealed, '');
   assert.match(gravel, /leg-warn.*5000 m on unsealed roads/);
   assert.deepEqual(known(0, 500), ['', ''], 'too little for the day to mention');
   assert.ok(known(600, 600).every(Boolean), 'short stretches show when together they earn the day its note');
+  assert.match(known(5000, null)[0], /5000 m on unsealed roads/, 'a drive that could not be checked hides nothing about the others');
+  assert.match(app.unsealedNote(day), /5000 m of this day.*check every drive/);
   state.trip.preferences.roadSurface = 'any';
   assert.match(known(0, 5000)[1], /leg-note/, 'no warning when the trip takes any road');
   const before = app.unsealedKey(day, legs);

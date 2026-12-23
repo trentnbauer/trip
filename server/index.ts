@@ -9,6 +9,7 @@ import { openTripPhotoStore } from './trips/photo-store.ts';
 import { openTripTrackStore } from './trips/track-store.ts';
 import { openTripGarageVehicleStore } from './trips/garage-vehicle-store.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
+import { openSavedChecks } from './providers/saved-checks.ts';
 import { Auth } from './auth.ts';
 import { envBool, securityIntegrations } from './env.ts';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -40,7 +41,7 @@ const completionStore = openTripCompletionStore(databasePath);
 const photoStore = openTripPhotoStore(databasePath);
 const trackStore = openTripTrackStore(databasePath);
 const garageVehicleStore = openTripGarageVehicleStore(databasePath);
-const settings = new SettingsService(tripStore, process.env, createSecretBox());
+const settings = new SettingsService(tripStore, process.env, createSecretBox(), openSavedChecks(join(dirname(databasePath), 'route-checks.sqlite')));
 const backupConfig: BackupSchedulerConfig = { ...parseBackupSchedulerConfig([
   '--interval-hours=' + (settings.effective().BACKUP_INTERVAL_HOURS || '24'),
   '--retention-days=' + (settings.effective().BACKUP_RETENTION_DAYS || '30'),
