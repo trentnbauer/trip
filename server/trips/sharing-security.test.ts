@@ -196,12 +196,12 @@ test('a read-only link holds only the fields it shows', async t => {
   const { store, call, makeTrip, bob } = await setup(t);
   const id = await makeTrip(bob.cookie, 'Coast </script> {data}'), url = '/api/trips/' + id;
   const day = store.createDay(id, { dayNumber: 1, notes: 'DAYNOTE' });
-  const stop = store.createStop({ name: 'Lorne', category: 'rest', durationMinutes: 5, location: { label: 'Lorne', latitude: -38.54, longitude: 143.97, providerPlaceId: 'PROVIDERID' }, notes: 'STOPNOTE', description: 'ABOUTTEXT', details: { address: 'x', website: 'https://example.com/SITE', source: { provider: 'test' } }, origin: 'manual' });
+  const stop = store.createStop({ name: 'Lorne', category: 'rest', durationMinutes: 5, location: { label: 'Lorne', latitude: -38.54, longitude: 143.97, providerPlaceId: 'PROVIDERID' }, notes: 'STOPNOTE', mustArriveBy: '19:47', bookingReference: 'BOOKINGREF', description: 'ABOUTTEXT', details: { address: 'x', website: 'https://example.com/SITE', source: { provider: 'test' } }, origin: 'manual' });
   store.addStopToDay(day.id, stop.id, 1);
   await call('PATCH', `${url}/days/${day.id}/stops/${stop.id}/visited`, bob.cookie, { visited: true });
   await call('POST', url + '/journal', bob.cookie, { body: 'DIARY' });
   const html = (await call('GET', (await call('POST', url + '/share-link', bob.cookie, {})).body.path)).text;
-  for (const secret of ['DAYNOTE', 'STOPNOTE', 'ABOUTTEXT', 'SITE', 'PROVIDERID', 'DIARY', 'visitedAt', 'bob@example.com', 'Bob', id, stop.id]) assert.equal(html.includes(secret), false, secret);
+  for (const secret of ['DAYNOTE', 'STOPNOTE', 'BOOKINGREF', '19:47', 'ABOUTTEXT', 'SITE', 'PROVIDERID', 'DIARY', 'visitedAt', 'bob@example.com', 'Bob', id, stop.id]) assert.equal(html.includes(secret), false, secret);
   assert.equal(sharedData(html).answers['/api/trips'].trips[0].name, 'Coast </script> {data}', 'a name can’t end the page’s data early');
 });
 
