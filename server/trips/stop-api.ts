@@ -58,6 +58,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
+/** PATCH /api/trips/{id}/stops: a new order for the stops of several days at once, which can move them between those days. */
+async function handleTripOrder(req: IncomingMessage, res: ServerResponse, rawTripId: string, store?: TripStore): Promise<void> {
+  if (!store) { sendJson(res, 503, { error: tl('Trip storage is unavailable') }); return; }
+  let tripId: string;
+  try { tripId = decodeURIComponent(rawTripId); } catch { sendJson(res, 400, { error: tl('Invalid trip ID') }); return; }
+  if (!store.get(tripId)) { sendJson(res, 404, { error: tl('Not found') }); return; }
+  if (req.method !== 'PATCH') { methodNotAllowed(res, ['PATCH']); return; }
+  try {
+    const body = await readJsonBody(req);
+    if (!isRecord(body) || Object.keys(body).some(key => key !== 'days') || !Array.isArray(body.days)
+      || body.days.some(day => !isRecord(day) || Object.keys(day).some(key => key !== 'dayId' && key !== 'orderedStopIds')
+        || typeof day.dayId !== 'string' || !Array.isArray(day.orderedStopIds) || day.orderedStopIds.some(id => typeof id !== 'string'))) {
+      throw new RequestError(400, tl('Invalid stop order'));
+    }
+    const days = body.days as Array<{ dayId: string; orderedStopIds: string[] }>;
+    try { store.reorderTripStops(tripId, days); }
+    catch (error) {
+      if (error instanceof TypeError || error instanceof RangeError) throw new RequestError(400, tl('Invalid stop order'));
+      throw error;
+    }
+    sendJson(res, 200, { days: days.map(({ dayId }) => ({ dayId, stops: store.listDayStops(dayId) })) });
+  } catch (error) {
+    if (!(error instanceof RequestError)) throw error;
+    sendJson(res, error.status, { error: error.message });
+  }
+}
+
 /** Handles stop and day-stop association routes, independently of the trip and day collection handlers. */
 export async function handleTripStopApi(
   req: IncomingMessage,
@@ -69,6 +96,7 @@ export async function handleTripStopApi(
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
+  if (parts.length === 2 && parts[1] === 'stops') { await handleTripOrder(req, res, parts[0], store); return true; }
   if (parts.length !== 4 && parts.length !== 5 && parts.length !== 6) return false;
   if (parts[1] !== 'days' || parts[3] !== 'stops' || (parts.length === 6 && parts[5] !== 'visited')) return false;
   if (!store) {

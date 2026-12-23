@@ -116,6 +116,14 @@ test('days are added and removed, and a stop moves between them, in memory', asy
   assert.deepEqual((await call(base)).body.days.map((d: any) => d.dayNumber), Array.from({ length: count }, (_, i) => i + 1));
 });
 
+test('the demo puts the stops of several days in a new order', async () => {
+  const trip = (await call('/api/trips')).body.trips.find((x: any) => x.name === 'Coast and hills weekend'), days = (await call(`/api/trips/${trip.id}/days`)).body.days;
+  const ids = async (day: any) => (await call(`/api/trips/${trip.id}/days/${day.id}/stops`)).body.stops.map((x: any) => x.stop.id);
+  const [one, two] = [await ids(days[0]), await ids(days[1])];
+  assert.equal((await call(`/api/trips/${trip.id}/stops`, 'PATCH', { days: [{ dayId: days[0].id, orderedStopIds: [two[0], ...one] }, { dayId: days[1].id, orderedStopIds: two.slice(1) }] })).status, 200);
+  assert.deepEqual([await ids(days[0]), await ids(days[1])], [[two[0], ...one], two.slice(1)]);
+});
+
 test('Share with people opens in the demo', async () => {
   const id = (await call('/api/trips')).body.trips[0].id;
   const answer = await call('/api/trips/' + encodeURIComponent(id) + '/sharing');

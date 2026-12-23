@@ -441,16 +441,17 @@ function renderSidebar(){
     // On a day with no stops this is the whole day's drive, from where the day before ended.
     const returnLeg=legs.find(leg=>leg.fromStopId===last?.id&&!leg.toStopId);
     if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(samePlace(returnLeg.toLocation,trip.startLocation)?tl('Return'):tl('To {place}',{place:shortPlace(returnLeg.toLocation)}))+' · '+legSummary(returnLeg)+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+tollNote(returnLeg)+unsealedLegNote(returnLeg,day)+'</div>');
-    if(!query)html.push('<div class="list-adds"><button class="dashed-button" data-add-stop="'+esc(day.id)+'">'+esc(tl('＋ Add stop'))+'</button>'+(idx===state.days.length-1?addDayButton:'')+(canReorder(day)?'<button class="dashed-button" data-best-order="'+esc(day.id)+'" aria-label="'+esc(tl('Best order for day {n}',{n:idx+1}))+'">'+esc(tl('⇅ Best order'))+'</button>':'')+'</div>');
+    if(!query)html.push('<div class="list-adds"><button class="dashed-button" data-add-stop="'+esc(day.id)+'">'+esc(tl('＋ Add stop'))+'</button>'+(idx===state.days.length-1?addDayButton:'')+(canReorder([day])?'<button class="dashed-button" data-best-order="'+esc(day.id)+'" aria-label="'+esc(tl('Best order for day {n}',{n:idx+1}))+'">'+esc(tl('⇅ Best order'))+'</button>':'')+'</div>');
     if(!query)html.push(dayEndRow('⚑',day,ends.to,returnLeg?tl('End · {time}',{time:fmtHm((last?times.at(-1).planned+last.durationMinutes:dayStartMin(day))+Math.ceil(returnLeg.durationSeconds/60))}):tl('End')));
     if(last&&!query&&state.days.indexOf(day)<state.days.length-1)html.push('<div class="stay-row">'+(last.category==='accommodation'
       ?'🛏 '+esc(tl('Staying at {place}',{place:last.name}))+' <button class="text-button" data-stay="'+esc(day.id)+'">'+esc(tl('Change'))+'</button>'
       :'<button class="text-button" data-stay="'+esc(day.id)+'">🛏 '+esc(tl('Where to stay tonight'))+'</button>')+'</div>');
   }
+  if(state.filter==='all'&&!query&&state.days.length>1&&canReorder(state.days))html.push('<div class="list-adds"><button class="dashed-button" data-best-order="">'+esc(tl('⇅ Best order for the whole trip'))+'</button></div>');
   $('stop-list').innerHTML=(html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>')
     +(state.days.length?'':'<div class="list-adds">'+addDayButton+'</div>');
   $('stop-list').querySelectorAll('[data-add-stop]').forEach(b=>b.addEventListener('click',()=>b.dataset.meal?addMeal(b.dataset.addStop,b.dataset.meal):openStopEditor(undefined,b.dataset.addStop)));
-  $('stop-list').querySelectorAll('[data-best-order]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;try{await openBestOrder(b.dataset.bestOrder);}catch(err){toast(err.message);}b.disabled=false;}));
+  $('stop-list').querySelectorAll('[data-best-order]').forEach(b=>b.addEventListener('click',async()=>{const label=b.textContent;b.disabled=true;b.textContent=tl('Working it out…');try{await openBestOrder(b.dataset.bestOrder);}catch(err){toast(err.message);}b.disabled=false;b.textContent=label;}));
   $('add-day')?.addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
   $('add-missing-days')?.addEventListener('click',async()=>{try{checkSpan(trip.startDate,trip.endDate);await growDays(span);await loadTrips();toast('Days added');}catch(err){toast(err.message);}});
   $('change-dates')?.addEventListener('click',openTripSettings);
@@ -1975,57 +1976,73 @@ function placeStop(dayId,id,toDayId,beforeId){
   return stopMoves;
 }
 function moveStop(dayId,id,direction){const ids=(state.stops.get(dayId)||[]).map(x=>x.stop.id),next=ids.indexOf(id)+direction;if(next<0||next>=ids.length)return;return placeStop(dayId,id,dayId,ids[direction<0?next:next+1]);}
-// The order of a day's stops with the least driving. points[0] is where the day starts and point `end`, if any, where it goes afterwards.
-// stops: {at: its point, visit: minutes, window: [from, to] for a meal, pinned: it keeps its place in the day}. drive[i][j]: minutes between points.
-// Each minute a meal is reached outside its time weighs as much as five of driving, so lunch stays lunch without sending anyone across the map.
-function routeOf(stops,drive,startMin,end){
-  let from=0,driving=0,visits=0,off=0;
-  for(const s of stops){
-    driving+=drive[from][s.at];
-    if(s.window){const now=startMin+driving+visits;off+=Math.max(0,s.window[0]-now,now-s.window[1]);}
-    visits+=s.visit;from=s.at;
-  }
-  if(end!=null)driving+=drive[from][end];
-  return {stops,driving,off,cost:driving+5*off};
+// How a plan for one or more days works out. Each day has fixed stops first (head) and last (tail), with its list of free ones between them.
+// A day starts at the point `start`, or where the day before ended, and finishes at `end` if it has one. drive[i][j]: minutes between points.
+// Each minute a meal is reached outside its time, or a day goes over its limits, weighs as much as five of driving, so lunch stays lunch without sending anyone across the map.
+function routeOf(days,lists,drive,each){
+  let from=0,driving=0,cost=0;
+  const long=days.map((day,d)=>{
+    if(day.start!=null)from=day.start;
+    let clock=day.startMin,drove=0,off=0;
+    const go=(at,visit,stop)=>{
+      const minutes=drive[from][at];each?.(d,{stop,from,at,visit,leave:clock,arrive:clock+minutes});
+      drove+=minutes;clock+=minutes;
+      if(stop?.window)off+=Math.max(0,stop.window[0]-clock,clock-stop.window[1]);
+      clock+=visit;from=at;
+    };
+    for(const list of [day.head,lists[d],day.tail])for(const s of list)go(s.at,s.visit,s);
+    if(day.end!=null)go(day.end,0);
+    driving+=drove;
+    cost+=5*(off+Math.max(0,drove-day.maxDrive)+Math.max(0,clock-day.finish)+Math.max(0,clock-day.startMin-day.maxLong));
+    if(day.keep&&!day.head.length&&!lists[d].length&&!day.tail.length)cost+=1000; // a day with stops isn't emptied
+    return clock-day.startMin;
+  });
+  // Of two plans with much the same driving, the one with the more even days.
+  const open=long.filter((_,d)=>!days[d].closed),mean=open.reduce((n,x)=>n+x,0)/open.length;
+  return {lists,driving,cost:driving+cost+.1*open.reduce((n,x)=>n+Math.abs(x-mean),0),long};
 }
-function bestOrder(stops,drive,startMin,end){
-  const free=stops.filter(s=>!s.pinned),route=order=>{let i=0;return routeOf(stops.map(s=>s.pinned?s:order[i++]),drive,startMin,end);};
-  // Moves any run of stops anywhere else, either way round, for as long as that helps.
-  const improve=order=>{
-    let best=route(order);
-    for(let better=true;better;){
-      better=false;
-      const from=order;
-      for(let i=0;i<from.length;i++)for(let j=i+1;j<=from.length;j++){
-        const run=from.slice(i,j),rest=[...from.slice(0,i),...from.slice(j)],turned=run.toReversed();
-        for(let k=0;k<=rest.length;k++)for(const part of run.length>1?[run,turned]:[run]){
-          const next=[...rest.slice(0,k),...part,...rest.slice(k)],r=route(next);
-          if(r.cost<best.cost-.01){best=r;order=next;better=true;}
-        }
-      }
-    }
+// The plan with the least driving found from a starting one. Over and over, a few stops near each other are taken out and put back
+// where each costs the least, and the result is kept if it is no worse. loose: stops that still need a place. A stop with a day stays on it.
+function bestPlan(days,drive,lists,loose=[],rounds=150){
+  const until=performance.now()+10*rounds; // a slow phone gets a good order rather than a long wait
+  let seed=1;const random=()=>(seed=seed*16807%2147483647)/2147483647;
+  const insert=(plan,s)=>{
+    let best;
+    days.forEach((day,d)=>{
+      if(day.closed||(s.day??d)!==d)return;
+      for(let k=0;k<=plan.lists[d].length;k++){const r=routeOf(days,plan.lists.with(d,plan.lists[d].toSpliced(k,0,s)),drive);if(!best||r.cost<best.cost)best=r;}
+    });
     return best;
   };
-  // Also tried from each stop first and then always the nearest one, since one starting order can lead to a dead end.
-  const nearest=first=>{const left=free.filter(s=>s!==first),order=[first];while(left.length){const at=order.at(-1).at;left.sort((a,b)=>drive[at][a.at]-drive[at][b.at]);order.push(left.shift());}return order;};
-  return [free,...free.map(nearest)].map(improve).reduce((a,b)=>b.cost<a.cost-.01?b:a);
-}
-// Where a day's route is at a time, as the crow flies between its points.
-function placeAt(stops,points,drive,startMin,end,when){
-  let from=0,clock=startMin;
-  for(const {at,visit} of end==null?stops:[...stops,{at:end,visit:0}]){
-    const minutes=drive[from][at];
-    if(clock+minutes>=when){const share=minutes?Math.max(0,(when-clock)/minutes):1,a=points[from],b=points[at];return {latitude:a.latitude+(b.latitude-a.latitude)*share,longitude:a.longitude+(b.longitude-a.longitude)*share};}
-    clock+=minutes+visit;from=at;
-    if(clock>=when)break;
+  let best=loose.reduce(insert,routeOf(days,lists,drive));
+  const all=best.lists.flat();
+  for(let i=Math.min(4000,rounds*all.length);i>0&&performance.now()<until;i--){
+    const first=all[Math.floor(random()*all.length)],near=new Map(all.map(s=>[s,s===first?-1:drive[first.at][s.at]*(.5+random())]));
+    const out=[...all].sort((a,b)=>near.get(a)-near.get(b)).slice(0,1+Math.floor(random()*Math.min(8,all.length))),order=new Map(out.map(s=>[s,random()]));
+    const next=out.sort((a,b)=>order.get(a)-order.get(b)).reduce(insert,{lists:best.lists.map(list=>list.filter(s=>!order.has(s)))});
+    if(next.cost<=best.cost)best=next;
   }
-  return {latitude:points[from].latitude,longitude:points[from].longitude};
+  return best;
 }
-const ORDER_STOPS=15; // more would take seconds to work out; with places to eat to compare it stays under the 50 points the server takes
+// Where a plan is on one of its days at a time, as the crow flies between its points.
+function placeAt(days,lists,points,drive,on,when){
+  let place;
+  routeOf(days,lists,drive,(d,{from,at,visit,leave,arrive})=>{
+    if(d!==on||place?.found)return;
+    const a=points[from],b=points[at],share=arrive>leave?Math.min(1,Math.max(0,(when-leave)/(arrive-leave))):1;
+    place={found:arrive+visit>=when,latitude:a.latitude+(b.latitude-a.latitude)*share,longitude:a.longitude+(b.longitude-a.longitude)*share};
+  });
+  return {latitude:place.latitude,longitude:place.longitude};
+}
+const ORDER_POINTS=50; // places the server compares at once
 const MEAL_DETOUR=10; // minutes of driving a meal has to cost before Trip asks about it
-// Visited stops are behind you and a place to stay is where a day starts or ends, so neither moves.
-function pinnedStops(entries){const done=entries.findLastIndex(e=>e.association.visitedAt);return entries.map((e,i)=>i<=done||e.stop.category==='accommodation');}
-const canReorder=day=>{const entries=state.stops.get(day.id)||[];return !state.lifecycle?.outcome&&pinnedStops(entries).filter(pinned=>!pinned).length>1;};
+// Visited stops are behind you and a place to stay is where a day starts or ends, so neither moves, nor does anything before them.
+function splitStops(entries){
+  const night=entries.at(-1)?.stop.category==='accommodation',last=entries.length-(night?1:0);
+  const from=1+entries.findLastIndex((e,i)=>e.association.visitedAt||(i<last&&e.stop.category==='accommodation'));
+  return {head:entries.slice(0,from),free:entries.slice(from,Math.max(from,last)),tail:entries.slice(Math.max(from,last))};
+}
+const canReorder=days=>!state.lifecycle?.outcome&&days.reduce((n,day)=>n+splitStops(state.stops.get(day.id)||[]).free.length,0)>1;
 // Where a day sets off from, and where the driving goes after its last stop: its end, else on to the next day's first stop.
 function dayRouteEnds(idx){
   const {trip,days,stops}=state;
@@ -2034,53 +2051,77 @@ function dayRouteEnds(idx){
   for(let i=idx+1;i<days.length&&!to;i++){if(days[i].startLocation)return {from:from||trip.startLocation};to=stops.get(days[i].id)?.[0]?.stop.location||days[i].endLocation;}
   return {from:from||trip.startLocation,to:to||trip.endLocation||trip.startLocation};
 }
-// Works out the best order for a day and shows it. Nothing changes until it is accepted, and a meal only moves to a place that was picked here.
+// Works out the best order for a day, or without one for the whole trip, and shows it. Nothing changes until it is accepted,
+// and a meal only moves to a place that was picked here. Across the trip, stops can change day, but each meal keeps its own.
 async function openBestOrder(dayId){
   await stopMoves;
-  const trip=state.trip,idx=state.days.findIndex(d=>d.id===dayId),day=state.days[idx],entries=state.stops.get(dayId)||[];
-  if(!day||!canReorder(day))return;
-  if(entries.length>ORDER_STOPS)throw new Error(tl('This works for days with up to {n} stops.',{n:ORDER_STOPS}));
-  const {from,to}=dayRouteEnds(idx),startMin=dayStartMin(day),windows=new Map(mealWindows(trip.preferences).map(([meal,...times])=>[meal,times]));
-  const pinned=pinnedStops(entries),points=[from,...entries.map(e=>e.stop.location),...(to?[to]:[])],end=to?points.length-1:null;
+  const trip=state.trip,whole=!dayId,chosenDays=state.days.filter(d=>whole||d.id===dayId);
+  if(!trip||!canReorder(chosenDays))return;
+  const windows=new Map(mealWindows(trip.preferences).map(([meal,...times])=>[meal,times])),points=[],entries=[];
+  const pointOf=location=>{const at=points.findIndex(p=>samePlace(p,location));return at<0?points.push(location)-1:at;};
+  const lastVisited=state.days.findLastIndex(d=>(state.stops.get(d.id)||[]).some(e=>e.association.visitedAt)),underWay=state.lifecycle?.phase==='underway';
+  const lists=[],days=chosenDays.map((day,d)=>{
+    const idx=state.days.indexOf(day),last=idx===state.days.length-1,list=state.stops.get(day.id)||[];
+    // Days behind you stay as they were.
+    const closed=whole&&(idx<lastVisited||(underWay&&day.date<localToday())),parts=closed?{head:list,free:[],tail:[]}:splitStops(list);
+    const {from,to}=whole?{from:day.startLocation||(idx?null:trip.startLocation),to:day.endLocation||(last?trip.endLocation||trip.startLocation:null)}:dayRouteEnds(idx);
+    const start=from?pointOf(from):null;
+    const stopsOf=part=>part.map(({stop})=>{entries.push({stop,d});const window=windows.get(stop.category);return {id:stop.id,at:pointOf(stop.location),visit:stop.durationMinutes,window,...(window?{day:d}:{})};});
+    const head=stopsOf(parts.head);lists.push(stopsOf(parts.free));const tail=stopsOf(parts.tail);
+    return {id:day.id,n:idx+1,start,end:to?pointOf(to):null,startMin:dayStartMin(day),head,tail,closed,keep:list.length>0,maxDrive:whole?trip.preferences.dailyDrivingMaxMinutes:Infinity,finish:whole?windows.get('dinner')[1]:Infinity,maxLong:Infinity};
+  });
+  if(points.length>ORDER_POINTS)throw new Error(tl('This works for up to {n} places at a time.',{n:ORDER_POINTS}));
   let drive,rough;
   const measure=async()=>{
     const r=await api('/api/providers/route-matrix',json('POST',{points:points.map(({latitude,longitude})=>({latitude,longitude})),options:{avoidTolls:Boolean(prefs.avoidTolls),roadSurface:trip.preferences.roadSurface}}));
     drive=r.data.map(row=>row.map(seconds=>seconds/60));rough=r.metadata.provider==='straight-line';
   };
   await measure();
+  // No day gets longer than the longest one is now, or everything would end up on one day.
+  if(whole){const longest=Math.max(...routeOf(days,lists,drive).long);for(const day of days)day.maxLong=longest;}
   // swaps: the place picked for a meal, by its stop; found: the places offered for it, with their point.
-  const stops=entries.map(({stop},i)=>({id:stop.id,at:i+1,visit:stop.durationMinutes,window:windows.get(stop.category),pinned:pinned[i]})),swaps=new Map(),found=new Map();
-  const now=routeOf(stops,drive,startMin,end),movable=stops.filter(s=>s.window&&!s.pinned);
-  const solve=(changes=swaps,without)=>bestOrder(stops.filter(s=>s!==without).map(s=>changes.has(s.id)?{...s,at:changes.get(s.id).at}:s),drive,startMin,end);
-  const kept=solve(new Map());
-  const detours=movable.map(s=>({s,extra:kept.driving-solve(new Map(),s).driving})).filter(d=>d.extra>=MEAL_DETOUR);
-  const stopOf=id=>entries.find(e=>e.stop.id===id).stop;
-  // A minute or two is within the guess, so the order stays as it is.
-  const chosen=()=>{const best=solve();return !swaps.size&&best.cost>now.cost-2?now:best;};
-  if(chosen()===now&&!detours.length){toast('These stops are already in the best order');return;}
+  const now=routeOf(days,lists,drive),kept=bestPlan(days,drive,lists),swaps=new Map(),found=new Map();
+  const swapped=changes=>kept.lists.map(list=>list.map(s=>changes.has(s.id)?{...s,at:changes.get(s.id).at}:s));
+  const without=(changes,id)=>bestPlan(days,drive,swapped(changes).map(list=>list.filter(s=>s.id!==id)),[],15);
+  const solve=()=>swaps.size?bestPlan(days,drive,swapped(swaps),[],50):kept;
+  const detours=lists.flat().filter(s=>s.window).map(s=>({s,extra:kept.driving-without(swaps,s.id).driving})).filter(d=>d.extra>=MEAL_DETOUR);
+  const entryOf=id=>entries.find(e=>e.stop.id===id),stopOf=id=>entryOf(id).stop;
+  // A few minutes are within the guess, so the order stays as it is.
+  const better=()=>{const best=solve();return !swaps.size&&best.cost>now.cost-5?now:best;};
+  if(better()===now&&!detours.length){toast('These stops are already in the best order');return;}
   let plan;
   const mealName=place=>place.eateries?place.category==='dinner'?tl('Dinner in {town}',{town:place.location.label}):tl('Lunch in {town}',{town:place.location.label}):place.name;
-  openEditor(tl('Best order for day {n}',{n:idx+1}),[],async()=>{
-    const path='/api/trips/'+encodeURIComponent(trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',orderedStopIds=plan.stops.map(s=>s.id);
-    for(const [id,{place,metadata}] of swaps)await api(path+'/'+encodeURIComponent(id),json('PATCH',{placeId:place.id,name:mealName(place),location:place.location,description:place.description||null,details:placeDetails(place,metadata)}));
-    if(orderedStopIds.some((id,i)=>id!==stops[i].id))await api(path,json('PATCH',{orderedStopIds}));
-    await refreshLegs(dayId);
-    if(state.trip?.id===trip.id)await selectTrip(trip.id);
+  openEditor(whole?tl('Best order for the whole trip'):tl('Best order for day {n}',{n:days[0].n}),[],async()=>{
+    const path='/api/trips/'+encodeURIComponent(trip.id),idsOf=(day,list)=>[...day.head,...list,...day.tail].map(s=>s.id);
+    const changed=days.map((day,d)=>({dayId:day.id,orderedStopIds:idsOf(day,plan.lists[d]),before:idsOf(day,lists[d])})).filter(x=>x.orderedStopIds.join()!==x.before.join()).map(({dayId,orderedStopIds})=>({dayId,orderedStopIds}));
+    for(const [id,{place,metadata}] of swaps)await api(path+'/days/'+encodeURIComponent(days[entryOf(id).d].id)+'/stops/'+encodeURIComponent(id),json('PATCH',{placeId:place.id,name:mealName(place),location:place.location,description:place.description||null,details:placeDetails(place,metadata)}));
+    if(changed.length)await api(path+'/stops',json('PATCH',{days:changed}));
+    if(state.trip?.id===trip.id){
+      await selectTrip(trip.id);
+      const redo=new Set([...changed.map(x=>x.dayId),...[...swaps.keys()].map(id=>days[entryOf(id).d].id)]);
+      for(const day of days)if(redo.has(day.id)&&state.trip?.id===trip.id)await refreshLegs(day.id);
+      if(state.trip?.id===trip.id)render();
+    }
     toast('Stops put in the best order');
-  },'<div class="field full best-order"><p id="best-summary" role="status"></p><ol class="today-list" id="best-stops"></ol>'+detours.map(({s},i)=>'<fieldset class="best-meal" data-meal-detour="'+i+'"></fieldset>').join('')+'</div>');
+  },'<div class="field full best-order"><p id="best-summary" role="status"></p><div id="best-stops"></div>'+detours.map((_,i)=>'<fieldset class="best-meal" data-meal-detour="'+i+'"></fieldset>').join('')+'</div>');
   const show=()=>{
-    plan=chosen();
+    plan=better();
     const saved=Math.round(now.driving-plan.driving),time=fmtMinutes(Math.abs(saved)*60);
-    $('best-summary').textContent=(plan===now?tl('Your stops are already in the best order.'):saved>0?tl('Saves about {time} of driving: {after} instead of {before}.',{time,after:fmtMinutes(plan.driving*60),before:fmtMinutes(now.driving*60)}):saved<0?tl('Reaches your meals nearer mealtime, for about {time} more driving.',{time}):tl('Reaches your meals nearer mealtime, with the same driving.'))
+    $('best-summary').textContent=(plan===now?tl('Your stops are already in the best order.'):saved>0?tl('Saves about {time} of driving: {after} instead of {before}.',{time,after:fmtMinutes(plan.driving*60),before:fmtMinutes(now.driving*60)}):saved<0?tl('Suits your mealtimes and day lengths better, for about {time} more driving.',{time}):tl('Suits your mealtimes and day lengths better, with the same driving.'))
       +(rough?' '+tl('No routing server answered, so this is worked out from straight lines.'):'');
-    let clock=startMin,at=0;
-    $('best-stops').innerHTML=plan.stops.map(s=>{clock+=drive[at][s.at];const row='<li class="today-stop"><span class="today-time">'+esc(fmtHm(clock))+'</span><span class="today-name">'+esc(swaps.has(s.id)?mealName(swaps.get(s.id).place):stopOf(s.id).name)+'</span></li>';clock+=s.visit;at=s.at;return row;}).join('');
+    const rows=days.map(()=>[]);
+    routeOf(days,plan.lists,drive,(d,{stop:s,arrive})=>{
+      if(!s)return;
+      const was=entryOf(s.id).d;
+      rows[d].push('<li class="today-stop"><span class="today-time">'+esc(fmtHm(arrive))+'</span><span class="today-name">'+esc(swaps.has(s.id)?mealName(swaps.get(s.id).place):stopOf(s.id).name)+(was===d?'':' <small>'+esc(tl('from day {n}',{n:days[was].n}))+'</small>')+'</span></li>');
+    });
+    $('best-stops').innerHTML=days.map((day,d)=>day.closed?'':(whole?'<h3>'+esc(tl('Day {n}',{n:day.n}))+'</h3>':'')+(rows[d].length?'<ol class="today-list">'+rows[d].join('')+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')).join('');
     $('editor-submit').textContent=tl('Use this order');$('editor-submit').disabled=plan===now;
   };
   const showMeal=(box,{s,extra},message='')=>{
     const stop=stopOf(s.id),lunch=stop.category==='lunch',offers=found.get(s.id),values={place:stop.name,time:fmtMinutes(Math.round(extra)*60)};
     const choice=(value,name,note,checked)=>'<label><input type="radio" name="best-meal-'+esc(s.id)+'" value="'+value+'" '+(checked?'checked':'')+'><span><strong>'+esc(name)+'</strong><small>'+esc(note)+'</small></span></label>';
-    box.innerHTML='<legend>'+esc(lunch?tl('Change lunch?'):tl('Change dinner?'))+'</legend><p>'+esc(tl('{place} adds about {time} of driving.',values))+'</p>'
+    box.innerHTML='<legend>'+esc(whole?lunch?tl('Change lunch on day {n}?',{n:days[s.day].n}):tl('Change dinner on day {n}?',{n:days[s.day].n}):lunch?tl('Change lunch?'):tl('Change dinner?'))+'</legend><p>'+esc(tl('{place} adds about {time} of driving.',values))+'</p>'
       +(offers?.length?choice('',tl('Keep {place}',values),tl('Where you planned it'),true)+offers.map((o,i)=>choice(i,mealName(o.place),(o.place.eateries?tl('{n} places to eat',{n:o.place.eateries})+' · ':'')+tl('Saves about {time} of driving',{time:fmtMinutes(o.saves*60)}))).join('')
         :offers?'<p class="muted" role="status">'+esc(tl('Nothing closer to the route was found, so it stays where it is.'))+'</p>'
         :'<button type="button" class="secondary-button">'+esc(lunch?tl('Find lunch closer to the route'):tl('Find dinner closer to the route'))+'</button><p class="form-error" role="alert">'+esc(message)+'</p>');
@@ -2096,15 +2137,15 @@ async function openBestOrder(dayId){
   };
   // Up to three places to eat near where the day is at that mealtime without this one, best first.
   const offersFor=async(s,meal)=>{
-    const without=solve(swaps,s),near=placeAt(without.stops,points,drive,startMin,end,(s.window[0]+s.window[1])/2),base=solve();
+    const base=solve(),rest=without(swaps,s.id),near=placeAt(days,rest.lists,points,drive,s.day,(s.window[0]+s.window[1])/2);
     const {data,metadata}=await api('/api/providers/places',json('POST',{query:'',near,radiusMetres:20000,categories:[meal],foodTowns:true,limit:30}));
     const away=p=>Math.hypot(p.location.latitude-near.latitude,(p.location.longitude-near.longitude)*Math.cos(near.latitude*Math.PI/180));
     // Towns with a choice of places first, as AI ideas plans meals.
-    const pool=data.filter(p=>p.eateries||p.category===meal||p.category==='cafe').sort((a,b)=>Boolean(b.eateries)-Boolean(a.eateries)||away(a)-away(b)).slice(0,10);
+    const pool=data.filter(p=>p.eateries||p.category===meal||p.category==='cafe').sort((a,b)=>Boolean(b.eateries)-Boolean(a.eateries)||away(a)-away(b)).slice(0,Math.min(10,ORDER_POINTS-points.length));
     if(!pool.length)return [];
     const first=points.length;points.push(...pool.map(p=>p.location));
     try{await measure();}catch(err){points.length=first;throw err;}
-    return pool.map((p,i)=>{const place={...p,category:meal},at=first+i,r=solve(new Map(swaps).set(s.id,{at}));return {place,metadata,at,cost:r.cost,saves:Math.round(base.driving-r.driving)};})
+    return pool.map((p,i)=>{const at=first+i,r=bestPlan(days,drive,rest.lists,[{...s,at}],15);return {place:{...p,category:meal},metadata,at,cost:r.cost,saves:Math.round(base.driving-r.driving)};})
       .filter(o=>o.saves>=5&&o.cost<base.cost).sort((a,b)=>a.cost-b.cost).slice(0,3);
   };
   show();document.querySelectorAll('[data-meal-detour]').forEach((box,i)=>showMeal(box,detours[i]));
@@ -2116,7 +2157,7 @@ function dropRow(rows,y){return rows.find(r=>{const b=r.getBoundingClientRect();
   const list=$('stop-list'),panel=$('itinerary');
   const start=()=>{
     const d=stopDrag;d.on=true;
-    d.rows=[...list.querySelectorAll('[data-stop],.list-adds')].filter(r=>r!==d.card);
+    d.rows=[...list.querySelectorAll('[data-stop],.list-adds:has([data-add-stop])')].filter(r=>r!==d.card);
     list.setPointerCapture(d.pointer);list.classList.add('sorting');d.card.classList.add('dragged');
     // A small copy goes along beside the pointer, above a finger, so it doesn't cover where the stop lands.
     d.ghost=document.createElement('div');d.ghost.className='stop-ghost';d.ghost.style.cssText=d.card.style.cssText;
