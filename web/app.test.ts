@@ -424,10 +424,55 @@ test('places import from CSV rows and Google Maps links, never asking for coordi
   // A Google Maps saved list: Title, Note, URL; coordinates only in some links.
   assert.deepEqual(read('Title,Note,URL\nLookout,,https://www.google.com/maps/search/-38.2701,144.6623\nCafé,good,https://www.google.com/maps/place/Cafe/data=!4m2!3m1!1s0x0\nBeach,,"https://www.google.com/maps/search/-38.3,144.7"'), [
     { name: 'Lookout', latitude: -38.2701, longitude: 144.6623, notes: '' },
-    { name: 'Café', latitude: null, longitude: null, notes: 'good' },
+    { name: 'Café', latitude: null, longitude: null, notes: 'good', link: 'https://www.google.com/maps/place/Cafe/data=!4m2!3m1!1s0x0' },
     { name: 'Beach', latitude: -38.3, longitude: 144.7, notes: '' },
   ]);
+  // Google Takeout: the list's description first, an empty row after the header, and things that aren't on a map.
+  assert.deepEqual(read('Places to see, one day\n\nTitle,Note,URL,Tags,Comment\n,,,,\nBridge,,https://www.google.com/maps/place/Bridge/data=!4m2!3m1!1s0x6b12ae665e892fdd:0x1,,\nShoes,,https://shop.example/shoes,,\n'), [
+    { name: 'Bridge', latitude: null, longitude: null, notes: '', link: 'https://www.google.com/maps/place/Bridge/data=!4m2!3m1!1s0x6b12ae665e892fdd:0x1' },
+    { name: 'Shoes', latitude: null, longitude: null, notes: '' },
+  ]);
+  assert.equal(source.match(/\$\('import-link-form'\)\.addEventListener/g)?.length, 1, 'a pasted link can be imported too');
+  assert.equal(source.match(/\$\('import-file'\)\.addEventListener/g)?.length, 1, 'one handler reads the file');
   assert.match(source, /id="import-file"[^>]*accept="\.gpx,\.kml,\.csv"/);
+});
+
+test('places a file gives only as links are looked up one by one, and a failing service stops the looking', async () => {
+  const asked: string[] = [];
+  const { locateLinked } = await inApp('async function locateLinked(', 'function openImport(', ['locateLinked'], {
+    json: (_: string, body: unknown) => body,
+    api: async (_: string, { link }: { link: string }) => {
+      asked.push(link);
+      if (link === 'bad') throw Object.assign(new Error('bad'), { status: 422 });
+      if (link === 'down') throw Object.assign(new Error('down'), { status: 503 });
+      return { places: link === 'unknown' ? [] : [{ name: 'x', latitude: 1, longitude: 2, approximate: true }], skipped: 0 };
+    },
+  });
+  const run = async (links: Array<string | undefined>, progress = (): unknown => undefined) => JSON.parse(JSON.stringify(await locateLinked(links.map((link, i) => ({ name: 'p' + i, notes: '', latitude: 5, longitude: 6, ...(link ? { link } : {}) })), progress)));
+  const found = await run(['bad', undefined, 'unknown', 'good', 'down', 'good', undefined]);
+  assert.deepEqual(found.places.map((p: any) => [p.name, p.latitude, p.approximate]), [['p1', 5, undefined], ['p3', 1, true], ['p6', 5, undefined]]);
+  assert.deepEqual(asked.splice(0), ['bad', 'unknown', 'good', 'down']);
+  assert.equal(await run(['good'], () => false), null, 'closing the panel stops it');
+  assert.equal(asked.length, 0);
+});
+
+test('imported places can be kept for another trip, never past the most Trip keeps', async () => {
+  const toasts: string[] = [];
+  let saved: any[] = [{ id: 'old' }];
+  const { saveImported } = await inApp('async function saveImported(', '// Each segment is its own line', ['saveImported'], {
+    MAX_SAVED_PLACES: 3, savedPlaces: () => saved, changeSavedPlaces: async (change: (list: any[]) => any[]) => { saved = change(saved); },
+    defaultVisit: () => 45, toast: (t: string) => toasts.push(t), tl: (t: string) => t,
+  });
+  const place = (name: string) => ({ name, label: name + ' (approximate position)', latitude: 1, longitude: 2, notes: 'n'.repeat(900) });
+  await saveImported([place('a'), place('b')], 'cafe');
+  await saveImported([place('a'), place('b')], 'cafe');
+  assert.equal(saved.map(p => p.name).join(), ',a,b', 'imported again, a place is replaced');
+  const { parseStopCreate } = await import('../server/trips/stop-validation.ts');
+  const { id, ...stop } = JSON.parse(JSON.stringify(saved[1]));
+  assert.ok(id.length <= 500 && parseStopCreate(stop).ok);
+  await saveImported([place('c')], 'cafe');
+  assert.equal(saved.length, 3);
+  assert.match(toasts.at(-1)!, /room for/);
 });
 
 test('an imported map file with its own document type or entities is refused before it is parsed', async () => {

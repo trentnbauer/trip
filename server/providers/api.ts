@@ -194,7 +194,7 @@ async function placesFromLink(body: unknown, geocoding?: GeocodingProvider) {
     throw new RequestError(503, tl('Google Maps isn’t answering right now. Try again in a minute.'));
   }
   if (!link) throw new RequestError(400, tl('That isn’t a Google Maps link. In Google Maps, choose Share, then Copy link.'));
-  if (link.kind === 'list') throw new RequestError(422, tl('That link is a saved list, and Google doesn’t put a list’s places in its link. Share the places one at a time, or import the list as a file.'));
+  if (link.kind === 'list') throw new RequestError(422, tl('That link is a saved list, and Google doesn’t put a list’s places in its link. Share the places one at a time, or import the list as a file, as described below.'));
   if (link.kind === 'unknown') throw new RequestError(422, tl('That link doesn’t point to a place or directions. Share a place or a route from Google Maps instead.'));
   return locatePlaces(link.places, geocoding);
 }

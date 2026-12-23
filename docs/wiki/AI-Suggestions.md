@@ -35,7 +35,7 @@ The times assume you add the ideas before it too, and move earlier when you dism
 
 An added stop is like any other. Move, edit or remove it in the trip list, where you also set when each day starts. If your request says when you leave, the day's start time is set when you add its first idea.
 
-**Save for another trip** takes the idea off this map and keeps the place for you. On any trip, press **＋ Add stop** or **＋ Stop** and open **Saved for another trip**: your places are listed there, nearest to the middle of the map first. Select one to fill in the form, then add it like any other stop. It leaves the list once it is added; the **×** beside it removes it without adding it. Up to 200 places are kept, with your [Settings](Settings), so they are on every device you sign in on and nobody else sees them.
+**Save for another trip** takes the idea off this map and keeps the place for you. On any trip, press **＋ Add stop** or **＋ Stop** and open **Saved for another trip**: your places are listed there, nearest to the middle of the map first. Select one to fill in the form, then add it like any other stop. It leaves the list once it is added; the **×** beside it removes it without adding it. Up to 200 places are kept, with your [Settings](Settings), so they are on every device you sign in on and nobody else sees them. You can also fill the list from Google Maps, with [Import places](Planning-a-trip#trip-settings).
 
 Select a road on the map, then **✦ Find stops on this drive**, for stops along that drive or a short way off it. Say what you want, such as "a café" or a place by name, or leave it empty for the AI's pick.
 
