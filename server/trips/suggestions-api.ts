@@ -6,6 +6,7 @@ import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayStop } 
 import type { ApplyItineraryDayInput, AppUser, TripStore } from './store.ts';
 import { isProviderResponse, type AiItineraryRequest, type AiPlaceIdea, type AiPlaceIdeasRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodedLocation, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
 import { logProviderFailure, searchPlaces } from '../providers/api.ts';
+import { ProviderHttpError } from '../providers/openai-compatible.ts';
 import { restoreKeptStops, validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
 import { decodePolyline } from '../exports/gpx.ts';
 import { asMeal, fitDays } from './day-fit.ts';
@@ -233,8 +234,16 @@ async function readRequest(prompt: string, providers: ItinerarySuggestionProvide
   }
   return { brief, destinations, alreadyOnTrip, warnings };
 }
+/** What went wrong when the AI service gave no answer at all, for the traveller. Undefined when it did answer, but not usably. */
+function aiTrouble(error: unknown): string | undefined {
+  if (error instanceof Error && error.name === 'TimeoutError') return tl('The AI service took too long to answer.');
+  if (!(error instanceof ProviderHttpError)) return undefined;
+  if (error.status === 429) return tl('The AI service was asked too often, or its free allowance is used up.');
+  if (error.status >= 500) return tl('The AI service is too busy right now.');
+  return tl('The AI service refused the request (HTTP {status}). An admin can check its model and key in Admin settings.', { status: error.status });
+}
 /** Places the AI knows itself, each found on the map near the drive and handed to onFound as it is. An extra: without them the plan uses the places service alone. */
-async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceIdeasRequest, onFound: (place: Place) => void = () => {}): Promise<{ places: Place[]; notFound: string[] }> {
+async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceIdeasRequest, onFound: (place: Place) => void = () => {}): Promise<{ places: Place[]; notFound: string[]; trouble?: string }> {
   const { itinerary, geocoding } = providers;
   if (!itinerary?.ideas || !geocoding) return { places: [], notFound: [] };
   let ideas: AiPlaceIdea[] = [];
@@ -246,9 +255,17 @@ async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceI
     } catch (error) { logProviderFailure('AI ideas, towns along the drive', error); return point; }
   }));
   // Asked twice at most: with the places service down this is all there is, and one bad answer is common.
+  let trouble: string | undefined;
   for (let tries = 0; tries < 2 && !ideas.length; tries++) {
+    trouble = undefined;
     try { ideas = await itinerary.ideas({ ...input, near }); }
-    catch (error) { logProviderFailure('AI ideas, places the AI knows', error); }
+    catch (error) {
+      logProviderFailure('AI ideas, places the AI knows', error);
+      trouble = aiTrouble(error);
+      // A busy service may answer a moment later. One that took a minute, or said no, is not asked again.
+      if (trouble && !(error instanceof ProviderHttpError && error.status >= 500)) break;
+      if (trouble && !tries) await new Promise(resolve => setTimeout(resolve, 2000));
+    }
   }
   const notFound: string[] = [];
   const places = await Promise.all(ideas.map(async ({ name, town, category }, i): Promise<Place[]> => {
@@ -277,7 +294,7 @@ async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceI
     onFound(place);
     return [place];
   }));
-  return { places: places.flat(), notFound };
+  return { places: places.flat(), notFound, ...(trouble ? { trouble } : {}) };
 }
 /**
  * A point on each side of the straight line between two places, so that stops can be found along two different ways.
@@ -358,7 +375,7 @@ async function handleTripBrief(req: IncomingMessage, res: ServerResponse, provid
     if (error instanceof RequestError) sendJson(res, error.status, { error: error.message });
     else {
       logProviderFailure('AI trip brief', error);
-      sendJson(res, 503, { error: tl('The AI service didn’t answer with a usable trip. Try saying where to go and for how many days.') });
+      sendJson(res, 503, { error: aiTrouble(error) ?? tl('The AI service didn’t answer with a usable trip. Try saying where to go and for how many days.') });
     }
   }
 }
@@ -662,6 +679,7 @@ export async function handleItinerarySuggestionApi(
     };
     const onlyKnown = () => tl('The places service didn’t answer, so these are only places the AI knows itself. Try again in a few minutes for more.');
     const unplaced = (names: string[]) => new RequestError(tl('The places service didn’t answer, and the AI’s own suggestions couldn’t be placed on the map nearby: {places}. Search for one by name in Add stop, or try again in a few minutes.', { places: names.join(', ') }), 503);
+    const neither = (trouble: string) => new RequestError(trouble + ' ' + tl('The places service didn’t answer either, so there is nothing to show. Try again in a few minutes.'), 503);
     const { brief, destinations, alreadyOnTrip, warnings: requestWarnings } = await readRequest(onePart ? '' : prompt, providers, [
       trip.startLocation, trip.endLocation, ...days.flatMap(day => [day.startLocation, day.endLocation]),
     ].filter(location => location !== undefined), savedStops);
@@ -732,7 +750,7 @@ export async function handleItinerarySuggestionApi(
       if (isValidPlace(place) && !excluded(place, exclusions) && !MEAL_MINUTES[place.category] && ofKinds(place, kinds) && (kinds.length || place.category !== 'accommodation')
         && searchCenters.some(center => straightLineMetres({ label: '', ...center }, place.location) < 30_000)) showEarly(place);
     };
-    const ownPlaces = onePart ? { places: [], notFound: [] } : aiPlaces(providers, {
+    const ownPlaces = onePart ? { places: [], notFound: [], trouble: undefined } : aiPlaces(providers, {
       ...(prompt ? { request: prompt } : {}),
       start: trip.startLocation, end: trip.endLocation ?? trip.startLocation,
       goingTo: [...new Set([...(differentWayBack ? [turningStop?.name ?? turningPoint!.label] : []), ...destinations.map(place => place.name), ...alreadyOnTrip.map(stop => stop.name)])], alreadyOnTrip: [...savedStops, ...shown].map(stop => stop.name),
@@ -752,10 +770,10 @@ export async function handleItinerarySuggestionApi(
         return undefined;
       }
     }));
-    const { places: known, notFound } = await ownPlaces;
+    const { places: known, notFound, trouble } = await ownPlaces;
     named.places.push(...known); named.notFound.push(...notFound);
     // A plan can be made from part of the drive, or from the AI's own places alone, and says so; with nothing found anywhere there is no plan.
-    if (searchError && !found.some(Boolean) && !known.length && !destinations.length) throw notFound.length ? unplaced(notFound) : searchError;
+    if (searchError && !found.some(Boolean) && !known.length && !destinations.length) throw notFound.length ? unplaced(notFound) : trouble ? neither(trouble) : searchError;
     if (searchError) requestWarnings.push(!found.some(Boolean) ? onlyKnown() : tl('The places service didn’t answer for part of the drive, so stops may be missing there. Try again in a few minutes.'));
     for (const place of destinations) candidates.set(place.id, { placeId: place.id, place, area: 'destination' });
     for (const item of found) {
@@ -942,7 +960,7 @@ export async function handleItinerarySuggestionApi(
         const names = [...new Set([...own.places.map(place => place.name), ...own.notFound])];
         // Counts only: the log says why nothing came up, without saying where the trip goes.
         if (!have.length) console.warn(`Trip AI ideas along a drive: the AI named ${names.length}, ${own.notFound.length} not found on the map, ${own.places.filter(place => !suitsOwn(place)).length} not along the drive; ${found.filter(Boolean).length} of ${found.length} places searches answered.`);
-        if (!options.size && !have.length) throw found.some(Boolean) ? nothing() : own.places.length ? new RequestError(around ? tl('The places service didn’t answer, and none of the AI’s own suggestions are close enough: {places}. Zoom out and select the map again to look further, or try again in a few minutes.', { places: names.join(', ') }) : tl('The places service didn’t answer, and none of the AI’s own suggestions suit this drive: {places}. Say what kind of stop you want, or try again in a few minutes.', { places: names.join(', ') }), 503) : names.length ? unplaced(names) : new RequestError(tl('The places service didn’t answer, and the AI gave no suggestions of its own. Try again in a minute.'), 503);
+        if (!options.size && !have.length) throw found.some(Boolean) ? nothing() : own.places.length ? new RequestError(around ? tl('The places service didn’t answer, and none of the AI’s own suggestions are close enough: {places}. Zoom out and select the map again to look further, or try again in a few minutes.', { places: names.join(', ') }) : tl('The places service didn’t answer, and none of the AI’s own suggestions suit this drive: {places}. Say what kind of stop you want, or try again in a few minutes.', { places: names.join(', ') }), 503) : names.length ? unplaced(names) : own.trouble ? neither(own.trouble) : new RequestError(tl('The places service didn’t answer, and the AI gave no suggestions of its own. Try again in a minute.'), 503);
         if (!found.some(Boolean)) requestWarnings.push(onlyKnown());
         if (wanted <= 0 || !options.size || stream?.closed) return have;
         const outside = [...options.values()].filter(({ place }) => !breaksUp(place));
@@ -1217,7 +1235,7 @@ export async function handleItinerarySuggestionApi(
       finish(error.status, { error: error.message });
     } else {
       logProviderFailure('AI ideas, ' + asking, error);
-      finish(503, { error: asking === 'places' ? tl('The places service isn’t answering right now. Try again in a minute.') : tl('The AI service didn’t answer with a usable plan. Try again in a minute.') });
+      finish(503, { error: asking === 'places' ? tl('The places service isn’t answering right now. Try again in a minute.') : [aiTrouble(error) ?? tl('The AI service didn’t answer with a usable plan.'), tl('Try again in a few minutes.')].join(' ') });
     }
     return true;
   }

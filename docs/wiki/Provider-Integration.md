@@ -137,6 +137,7 @@ The production entry point (`server/index.ts`) calls `createProvidersFromEnv()` 
 - `PROVIDER_USER_AGENT` is required if either Nominatim or Overpass is enabled.
 - `PROVIDER_USER_AGENT` also turns on place photos from Wikimedia Commons, unless `COMMONS_DISABLE` is `true`.
 - `VICTORIA_ROADS_API_KEY` adds closed roads to the Victorian warnings, which are on unless `ROAD_ALERTS_DISABLE` is `true`.
+- `AI_BACKUP_BASE_URL`, `AI_BACKUP_MODEL` and `AI_BACKUP_API_KEY` optionally name a second AI service, asked when the first doesn't answer.
 - `AI_PROVIDER_NAME` optionally sets the AI provider identifier in response metadata.
 
 Unset values disable the corresponding adapter. No public endpoint is selected automatically, except Wikimedia Commons for place photos and the State of Victoria's fires and floods. Incomplete AI configuration or missing required User-Agent settings cause startup to fail rather than silently disabling a partially configured provider.

@@ -65,9 +65,11 @@ This has been tested against copies of the two services, not yet the live ones f
 ## Filling in AI ideas
 
 1. Pick a **Provider**. *OpenAI-compatible* fills in `https://api.openai.com/v1` and model `gpt-6.2-sol`; change the address for OpenRouter, Groq, LM Studio and similar. Small models name fewer places that are really along your road. OpenAI switches `gpt-4o-mini`, the earlier default, off on 14 January 2027. *Ollama (local)* fills in `http://localhost:11434/v1` and `llama3.1`. In Docker, use the address of the machine running Ollama instead of `localhost`.
-2. Check the **Model** is one your service offers. **Shown as** is only the name Trip shows.
+2. Check the **Model** is one your service offers. You can list several with commas between them, such as `gemini-3.8-flash, gemini-3.5-flash-lite` for Google's Gemini API: the next one is asked when one is busy or doesn't answer within 30 seconds. **Shown as** is only the name Trip shows.
 3. Paste the **API key** (not needed for Ollama). If you paste the key first, the provider's address and model are filled in for you.
 4. Press **Test**. The switch comes on once the address and model are set. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip*, and places the AI knows itself, need **Location search**.
+
+**When the AI is busy.** Trip asks the models in order: first those under **Model**, then those of the **Backup AI service**, which has its own address and key and is sent the same requests and trip places. It moves on when a model is overloaded, out of free allowance, gone, or silent for 30 seconds, and when a service refuses its key. A model that failed is asked last for the next 5 minutes. The last one gets a full minute. The [AI log](AI-Suggestions#the-ai-log) shows which model gave each answer.
 
 ## Filling in Security
 
