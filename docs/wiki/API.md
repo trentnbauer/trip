@@ -203,6 +203,10 @@ A nearby coordinate is required. Radius is limited to 100–20,000 metres and th
 
 OSRM can only honour `roadSurface: "any"`, and `avoidTolls: true` only where the server supports it (the bundled one does, the public ones don't). Valhalla can also leave out unpaved roads. A preference no configured server can honour returns `422`. `POST /api/providers/route-alternatives` gives each route its own `tollMetres` (left out when the server doesn't say) and `tollAt`, the middle of each toll road as `[latitude, longitude]`. Add `"relax": true` beside `options` to get the nearest route instead: the road surface is dropped first, then tolls.
 
+`POST /api/providers/route-matrix` with `{ "points": [{ "latitude", "longitude" }, …], "options": { "avoidTolls", "roadSurface" } }` gives the driving seconds between every two of 2 to 50 points: `data[i][j]` is from point `i` to point `j`. A preference the server can't honour is dropped, and without a routing server the answer comes from straight lines, with `metadata.provider` set to `straight-line`.
+
+`POST /api/providers/places` also takes `"foodTowns": true`, which adds towns with several places to eat, each with `eateries` set to how many.
+
 ### Provider configuration
 
 The servers come from [Admin settings](Admin-settings) or the [environment](Environment-variables). An endpoint whose service isn't set up returns `503`.
