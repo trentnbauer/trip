@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CommonsPhotosProvider, parseCommonsPhotos } from './commons-photos.ts';
+import { openSavedChecks } from './saved-checks.ts';
 
 const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status });
 // Shaped like a real answer for Hanging Rock, Victoria (December 2026).
@@ -57,4 +58,22 @@ test('asked to slow down, it waits as long as Wikimedia says before asking again
   const provider = new CommonsPhotosProvider({ userAgent: 'trip test', request: { sleep: async ms => { waits.push(ms); }, fetchImpl: async () => answers.shift()! } });
   assert.equal((await provider.photos('Rock', at)).data.length, 1);
   assert.deepEqual(waits, [12_000, 10_000]);
+});
+
+test('photos found once are kept across a restart, also when there are none, but not a failure', async () => {
+  const saved = openSavedChecks(':memory:')!;
+  let requests = 0, down = true;
+  const start = () => new CommonsPhotosProvider({ userAgent: 'trip test', saved, request: { maxRetries: 0, fetchImpl: async url => {
+    requests++;
+    return down ? json({}, 400) : json(answer(...(String(url).includes('Rock') ? [page(1, 'Rock.jpg')] : [])));
+  } } });
+  await assert.rejects(start().photos('Rock', at));
+  down = false;
+  const first = await start().photos('Rock', at);
+  await start().photos('Nowhere', at);
+  assert.equal(requests, 3);
+  assert.deepEqual(await start().photos('Rock', at), first);
+  assert.deepEqual((await start().photos('Nowhere', at)).data, []);
+  assert.equal(requests, 3);
+  saved.close();
 });

@@ -70,7 +70,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `TURNSTILE_FAILURE_ACTION` | `pass` | When Cloudflare can't be reached: `pass` lets sign-in through, `block` refuses it. |
 | `TURNSTILE_DISABLE` | `false` | `true` turns [Turnstile](Turnstile) off, as if no keys were set. Use it to get back in. |
 | `NOMINATIM_DISABLE`, `OVERPASS_DISABLE`, `VALHALLA_DISABLE`, `OSRM_DISABLE`, `WEATHER_DISABLE` | `false` | `true` turns off location search, places, Valhalla routing, OSRM routing or the weather, and keeps its servers saved. |
-| `COMMONS_DISABLE` | `false` | `true` turns off the Wikimedia Commons photos with [AI ideas](AI-Suggestions). |
+| `COMMONS_DISABLE` | `false` | `true` turns off the Wikimedia Commons photos of stops, on the map and with [AI ideas](AI-Suggestions). |
 | `AI_DISABLE` | `false` | `true` turns AI ideas off and keeps its settings. |
 | `AI_LOG` | `false` | `true` writes every AI request and answer to `ai-log.jsonl` in the data folder, to see why it suggested what it did. The file holds your trips' places. Above 10 MB it is moved to `ai-log.jsonl.1`, replacing the last one. Not in backups. |
 | `GARAGE_DISABLE` | `false` | `true` disconnects [Garage](Garage) and keeps its address and key. |

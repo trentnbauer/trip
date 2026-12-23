@@ -76,6 +76,8 @@
     if (p === '/api/providers/route-matrix') return reply(200, { data: body.points.map(a => body.points.map(b => Math.round(distance(a, b) / (60000 / 3600)))), metadata: { provider: 'straight-line', retrievedAt: now() } });
     // Sample weather so the demo shows the feature; it is not a real forecast.
     if (p === '/api/providers/weather') { const n = Number(String(body.date).slice(8, 10)) % 5; return reply(200, { data: { date: body.date, code: [1, 3, 61, 0, 80][n], maxC: 22 + n, minC: 12 + n / 2, rainChance: [10, 20, 70, 0, 60][n] }, metadata: { provider: 'sample', retrievedAt: new Date().toISOString() } }); }
+    // The sample stops are made up, so there are no photos of them.
+    if (p === '/api/providers/photos') return reply(200, { data: [], metadata: { provider: 'sample', retrievedAt: now() } });
     if (parts[2] !== 'trips' || !parts[3] || !trip(parts[3])) return refuse();
     const t = parts[3], rest = parts.slice(4);
     if (rest.length === 1 && ['start', 'complete', 'reopen'].includes(rest[0]) && method === 'POST') return lifecycle(t, rest[0], body);
