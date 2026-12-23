@@ -1070,7 +1070,7 @@ function hoverRoad(at){
 function selectRoad(at){
   if(state.alt)return;
   const found=roadsAt(at,state.drives||[]);
-  if(!found.length)return;
+  if(!found.length){askAround(at);return;}
   const name=(id,location)=>{
     for(const day of state.days){const list=state.stops.get(day.id)||[],i=list.findIndex(x=>x.stop.id===id);if(i>=0)return (i+1)+'. '+list[i].stop.name;}
     return shortPlace(location);
@@ -1084,18 +1084,32 @@ function selectRoad(at){
   const rows=found.map((d,i)=>'<div class="road-drive"><span class="alt-swatch" style="background:'+roadColour(i)+'"></span><div><strong>'+esc(tl('{from} → {to}',{from:name(d.fromStopId,d.from),to:name(d.toStopId,d.to)}))+'</strong><small>'+esc(tl('Day {n}',{n:state.days.indexOf(d.day)+1})+when(d))+'</small>'+(d.leg?'<small>'+esc(legSummary(d.leg))+'</small>':'')+(d.leg&&canAsk?'<button type="button" class="text-button" data-road-find="'+i+'">'+esc(tl('✦ Find stops on this drive'))+'</button>':'')+'</div></div>');
   state.map.closePopup(); // a road picked before clears itself first
   showRoad(found);
-  state.roadPopup=state.map.popup(at,rows.join(''),{padding:phone.matches?mapPadding():{top:90,left:400,bottom:20,right:20},
+  state.roadPopup=state.map.popup(at,rows.join('')+(canAsk?'<div class="road-drive"><span class="alt-swatch" style="visibility:hidden"></span><button type="button" class="text-button" data-road-around>'+esc(tl('✦ Find places around here'))+'</button></div>':''),{padding:phone.matches?mapPadding():{top:90,left:400,bottom:20,right:20},
     onClose:()=>{state.roadPopup=null;state.roadOff?.();}});
   const popup=state.roadPopup;
   popup.getElement().querySelectorAll('[data-road-find]').forEach(b=>b.addEventListener('click',()=>{
     const d=found[b.dataset.roadFind],box=popup.getElement().querySelector('.maplibregl-popup-content');
-    box.querySelectorAll('[data-road-find]').forEach(x=>x.remove());
-    box.insertAdjacentHTML('beforeend',stopAskHtml(name(d.fromStopId,d.from),name(d.toStopId,d.to)));
+    box.querySelectorAll('[data-road-find],.road-drive:has([data-road-around])').forEach(x=>x.remove());
+    box.insertAdjacentHTML('beforeend',stopAskHtml(tl('Stops between {from} and {to}, on the way or a short detour.',{from:name(d.fromStopId,d.from),to:name(d.toStopId,d.to)})));
     popup.setLngLat(popup.getLngLat()); // it grew, so it is placed again
     bindStopAsk(prompt=>pickAiStops(d.day.id,d.leg,prompt));
     $('stop-ask-prompt').focus({preventScroll:true});
   }));
+  popup.getElement().querySelector('[data-road-around]')?.addEventListener('click',()=>{popup.remove();askAround(at);});
   $('stop-list').querySelector('.on-road')?.scrollIntoView({block:'center',behavior:'smooth'});
+}
+// Selecting the map away from any road or pin offers to ask the AI what is around there. With a popup open, it only closes that.
+function askAround(at){
+  if(!state.trip||!featureOn('ai')||viewOnly()||$('map').querySelector('.maplibregl-popup:not(.map-tip)'))return;
+  const metres=aroundMetres(at);
+  state.roadPopup=state.map.popup(at,stopAskHtml(tl('✦ Ask AI what is within about {distance} of here.',{distance:fmtDist(metres).replace(/[.,]0(?= )/,'')}),tl('What are you looking for? (optional)'),tl('Find places'),tl('Waterfalls, a café, a playground')),{padding:phone.matches?mapPadding():{top:90,left:400,bottom:20,right:20},onClose:()=>{state.roadPopup=null;}});
+  bindStopAsk(prompt=>lookForIdeas(openIdeas({tripId:state.trip.id,prompt,params:{radiusMetres:String(metres)},around:{latitude:at[0],longitude:at[1]}})));
+  if(!window.matchMedia('(pointer:coarse)').matches)$('stop-ask-prompt').focus({preventScroll:true}); // on a phone the keyboard would cover the map
+}
+// How far around a spot to look: about what the map shows, from 5 km for a town to the 20 km one search reaches.
+function aroundMetres([latitude]){
+  const box=$('map'),pixel=40075016*Math.cos(latitude*Math.PI/180)/(512*2**state.map.gl.getZoom());
+  return Math.round(Math.min(20,Math.max(5,Math.min(box.clientWidth,box.clientHeight)/2*pixel/1000)))*1000;
 }
 // Outlines both ends of each picked drive in the itinerary, in that drive's colour. An end that isn't a stop, or is on a day not shown, is the day's own start or end row.
 function markRoadStops(){
@@ -2674,8 +2688,8 @@ function openAi(given=null){
   });
 }
 const aiPath=(tripId,params)=>'/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+new URLSearchParams({startTime:prefs.dayStart,visitDurationMinutes:String(prefs.visitMinutes),photographyVisitDurationMinutes:String(prefs.photoMinutes),...params});
-// Asks what to stop for on one drive selected on the map.
-const stopAskHtml=(from,to)=>'<form id="stop-ask" class="ai-controls"><p>'+esc(tl('Stops between {from} and {to}, on the way or a short detour.',{from,to}))+'</p><label>'+esc(tl('What kind of stop? (optional)'))+'<input id="stop-ask-prompt" maxlength="200" autocomplete="off" placeholder="'+esc(tl('A lookout, a café, or a place by name'))+'"></label><button class="primary-button" type="submit">'+esc(tl('Find stops'))+'</button></form>';
+// Asks what to look for, on one drive or around one spot selected on the map.
+const stopAskHtml=(where,question=tl('What kind of stop? (optional)'),button=tl('Find stops'),example=tl('A lookout, a café, or a place by name'))=>'<form id="stop-ask" class="ai-controls"><p>'+esc(where)+'</p><label>'+esc(question)+'<input id="stop-ask-prompt" maxlength="200" autocomplete="off" placeholder="'+esc(example)+'"></label><button class="primary-button" type="submit">'+esc(button)+'</button></form>';
 function bindStopAsk(find){$('stop-ask').addEventListener('submit',event=>{event.preventDefault();find($('stop-ask-prompt').value.trim());});}
 // Looks for stops along one drive. Each waits as a pin on the map, to be added or dismissed there.
 function pickAiStops(dayId,leg,prompt){
@@ -2703,10 +2717,10 @@ async function lookForIdeas(ideas){
   ideas.problem='';countIdeas();
   try{
     await mapRun;if(!here())return; // a stop just added changes the drives to look along
-    const {tripId,prompt,params,leg,dayId}=ideas;
+    const {tripId,prompt,params,leg,dayId,around}=ideas;
     const answer=await api(aiPath(tripId,params),{...json('POST',{
       ...(prompt?{prompt}:{}),...(had?{shown:ideas.stops.slice(-200).map(({place:p})=>({name:p.name,latitude:p.location.latitude,longitude:p.location.longitude}))}:{}),
-      ...(leg?{between:{dayNumber:state.days.findIndex(d=>d.id===dayId)+1,afterStopId:leg.fromStopId||null,...(leg.toStopId?{beforeStopId:leg.toStopId}:{})}}:{})}),
+      ...(around?{around}:{}),...(leg?{between:{dayNumber:state.days.findIndex(d=>d.id===dayId)+1,afterStopId:leg.fromStopId||null,...(leg.toStopId?{beforeStopId:leg.toStopId}:{})}}:{})}),
       headers:{accept:'text/event-stream'},signal:looking.signal});
     let finished=false;
     for await(const event of eventsOf(answer)){
@@ -2755,7 +2769,7 @@ function ideaPlace(ideas,i,day){
 }
 function ideaWhen(i){
   const s=state.ideas.stops[i];
-  if(planAt(state.ideas,i,state.ideas.days.find(d=>d.dayNumber===s.dayNumber))<0)return '<p>'+esc(state.ideas.looking&&!state.ideas.days.length?tl('The AI is still working out the times. Added now, it goes where it adds the least driving on that day.'):tl('Goes where it adds the least driving on that day.'))+'</p>';
+  if(planAt(state.ideas,i,state.ideas.days.find(d=>d.dayNumber===s.dayNumber))<0)return '<p>'+esc(state.ideas.looking&&!state.ideas.days.length&&!state.ideas.around?tl('The AI is still working out the times. Added now, it goes where it adds the least driving on that day.'):tl('Goes where it adds the least driving on that day.'))+'</p>';
   const {after,freed}=ideaBefore(state.ideas,i),arrive=s.arrivalTime?Math.round((hm(s.arrivalTime)-freed)/5)*5:null,more=s.extraDrivingMinutes;
   return (arrive===null?'':'<p><strong>'+esc(fmtHm(arrive)+' – '+fmtHm(arrive+s.durationMinutes))+'</strong></p>')
     +'<p>'+esc((after?tl('After {place}',{place:after}):tl('First stop of the day'))+(more===undefined?'':' · '+(more>1?tl('{time} more driving',{time:fmtMinutes(more*60)}):tl('on the way'))))+'</p>'
@@ -2768,7 +2782,7 @@ const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-ca
   +'<p class="form-error" role="alert"></p><div class="idea-actions"><button type="button" class="secondary-button" data-idea-dismiss>'+esc(tl('Dismiss'))+'</button><button type="button" class="primary-button" data-idea-add>'+esc(tl('Add to trip'))+'</button><button type="button" class="secondary-button" data-idea-later>'+esc(tl('Save for another trip'))+'</button></div></div>';
 // The day's number is on the pin when there are several, in that day's colour.
 const ideaPin=stop=>'<div class="map-pin idea-pin">✦'+(!state.ideas.leg&&ideaDays()>1?'<i style="background:'+colours[(ideaDay(stop)-1)%colours.length]+'">'+ideaDay(stop)+'</i>':'')+'</div>';
-// request: what is asked for, and for one drive also its leg, day and ends.
+// request: what is asked for, and for one drive also its leg, day and ends, or around, the spot to look near.
 function openIdeas(request){
   closeIdeas();closeAlternatives();closeRoad();$('drawer').classList.add('hidden');
   // days: the plan, once there is one. pins, stops and added share their numbers.
@@ -2780,7 +2794,9 @@ function openIdeas(request){
   $('ideas-done').addEventListener('click',()=>{if(ideas.looking&&ideas.left.size){ideas.looking.abort();ideas.looking=null;countIdeas();}else closeIdeas();});
   bar.classList.remove('hidden');document.body.classList.add('has-ideas');countIdeas();
   if(state.map){
-    ideas.layer=state.map.group();fitIdeas();
+    ideas.layer=state.map.group();
+    if(ideas.around)ideas.layer.line(circle(ideas.around,Number(ideas.params.radiusMetres)),{colour:'--accent',width:2,grow:1,opacity:.8,dash:[3,3]});
+    fitIdeas();
     // Once someone moves the map or opens a pin, new pins leave it where it is.
     for(const touch of ['pointerdown','wheel'])$('map').addEventListener(touch,()=>{ideas.touched=true;},{once:true,passive:true});
   }else showDrawer('AI ideas',''); // no WebGL, no pins
@@ -2815,7 +2831,7 @@ function planIdeas(ideas,{ideas:planned,stops,days,warnings=[]},known=0){
     const {leg}=ideas,around=(state.stops.get(ideas.dayId)||[]).filter(x=>![...ideas.added.values()].includes(x.stop.id)).map(x=>({stopId:x.stop.id})),before=around.findIndex(x=>x.stopId===leg.toStopId);
     around.splice(before<0?around.length:before,0,...at.map(idea=>({idea})));
     ideas.days=[{dayNumber:state.days.findIndex(d=>d.id===ideas.dayId)+1,id:ideas.dayId,stops:around}];
-  }else if(!known){
+  }else if(!known&&!ideas.around){
     // Days are kept by id, since their numbers move when one is removed. A start time is only set when it is not the day's own already.
     ideas.days=days.map(d=>{const saved=state.days[d.dayNumber-1];return {...d,id:saved?.id,startTime:d.startTime&&d.startTime!==(saved?.startTime||prefs.dayStart)?d.startTime:'',stops:d.stops.map(x=>x.idea===undefined?x:{idea:at[x.idea]})};});
     // Pins and an open card now have their day and time.
@@ -2837,24 +2853,27 @@ function keepIdeasInView(ideas){
   const box=$('map').getBoundingClientRect();
   if([...ideas.left].some(n=>{const r=ideas.pins[n].marker.getElement().getBoundingClientRect();return r.left<box.left||r.right>box.right||r.top<box.top||r.bottom>box.bottom;}))fitIdeas();
 }
-// Brings the drive, or the whole trip, and its remaining ideas into view.
+// The points of a circle on the map.
+const circle=({latitude,longitude},metres)=>Array.from({length:73},(_,i)=>{const turn=i*Math.PI/36,north=metres/111195;return [latitude+north*Math.cos(turn),longitude+north*Math.sin(turn)/Math.cos(latitude*Math.PI/180)];});
+// Brings the drive, the area asked about or the whole trip, and its remaining ideas into view.
 function fitIdeas(){
-  const {layer,leg}=state.ideas,padding=mapPadding(),{startLocation,endLocation}=state.trip;
+  const {layer,leg,around}=state.ideas,padding=mapPadding(),{startLocation,endLocation}=state.trip;
   // The sheet may still be on its way down, so its height is taken from where it is going.
   if(phone.matches){tripSheet.snap('peek');padding.bottom=tripSheet.height('peek')+$('ideas-bar').offsetHeight+60;}
   else padding.bottom=$('ideas-bar').offsetHeight+52;
-  state.map.fit([...layer.points,...(leg?[]:state.layers.points),...(leg?[leg.fromLocation,leg.toLocation]:[startLocation,endLocation].filter(Boolean)).map(l=>[l.latitude,l.longitude])],{padding,maxZoom:13});
+  state.map.fit([...layer.points,...(leg||around?[]:state.layers.points),...(leg?[leg.fromLocation,leg.toLocation]:around?[]:[startLocation,endLocation].filter(Boolean)).map(l=>[l.latitude,l.longitude])],{padding,maxZoom:13});
 }
 function countIdeas(){
-  const {left,leg,from,to,looking,problem,stops}=state.ideas,n=left.size,values={n,from,to,trip:state.trip.name},all=ideasToAdd(state.ideas).length;
-  $('ideas-text').textContent=looking?n===0?leg?tl('Looking for stops between {from} and {to}…',values):tl('Looking for ideas for {trip}…',values)
+  const {left,leg,around,from,to,looking,problem,stops}=state.ideas,n=left.size,values={n,from,to,trip:state.trip.name},all=ideasToAdd(state.ideas).length;
+  $('ideas-text').textContent=looking?n===0?leg?tl('Looking for stops between {from} and {to}…',values):around?tl('Looking for places in the circle…'):tl('Looking for ideas for {trip}…',values)
       :n===1?tl('1 found so far, and still looking. Select its ✦ pin to see it.'):tl('{n} found so far, and still looking. Select a ✦ pin to see it.',values)
     :n===0?problem?'':stops.length?tl('That was the last idea.'):tl('No ideas were found.')
     :leg?n===1?tl('1 AI idea between {from} and {to}. Select its ✦ pin to add or dismiss it.',values):tl('{n} AI ideas between {from} and {to}. Select a ✦ pin to add or dismiss it.',values)
+    :around?n===1?tl('1 AI idea in the circle. Select its ✦ pin to add or dismiss it.'):tl('{n} AI ideas in the circle. Select a ✦ pin to add or dismiss it.',values)
     :n===1?tl('1 AI idea for {trip}. Select its ✦ pin to add or dismiss it.',values):tl('{n} AI ideas for {trip}. Select a ✦ pin to add or dismiss it.',values);
   $('ideas-problem').textContent=problem||'';
   $('ideas-bar').classList.toggle('looking',Boolean(looking));
-  $('ideas-all').textContent=all<n?tl('Add the {n} that fit together',{n:all}):tl('Add all {n}',values);$('ideas-all').classList.toggle('hidden',Boolean(leg||looking)||all<2);
+  $('ideas-all').textContent=all<n?tl('Add the {n} that fit together',{n:all}):tl('Add all {n}',values);$('ideas-all').classList.toggle('hidden',Boolean(leg||around||looking)||all<2);
   $('ideas-more').textContent=problem?tl('Try again'):tl('More ideas');$('ideas-more').classList.toggle('hidden',Boolean(looking));
   $('ideas-done').textContent=looking?tl('Stop looking'):tl('Done');
 }
