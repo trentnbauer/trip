@@ -1713,7 +1713,7 @@ test('a dragged stop lands before the first row whose middle is below the pointe
   assert.deepEqual([-50, 29, 31, 170, 900].map(y => dropRow(rows, y).top), [0, 0, 100, 200, 200]);
 });
 
-const bestOrderCode = () => inApp('// How a plan for one or more days works out.', 'const ORDER_POINTS=', ['routeOf', 'bestPlan', 'placeAt'], { performance });
+const bestOrderCode = () => inApp('// How far a visit is from fitting', 'const ORDER_POINTS=', ['routeOf', 'bestPlan', 'placeAt', 'closedMinutes'], { performance });
 const grid = (points: number[][]) => points.map(a => points.map(b => Math.hypot(a[0] - b[0], a[1] - b[1])));
 const planDay = (day: object = {}) => ({ start: null, end: null, startMin: 540, head: [], tail: [], closed: false, keep: true, maxDrive: Infinity, maxLeg: Infinity, finish: Infinity, maxLong: Infinity, ...day });
 
@@ -1759,6 +1759,21 @@ test('a stop with a fixed time is reached by then, whatever that costs in drivin
   assert.deepEqual(ids(900), [1, 2, 3], 'being early is no reason to drive around');
 });
 
+test('places are visited while they are open, on another day if need be', async () => {
+  const { bestPlan, routeOf, closedMinutes } = await bestOrderCode();
+  const open = [[600, 720], [780, 1020]], fit = (arrive: number, visit: number, hours?: number[][]) => closedMinutes(hours, arrive, arrive + visit);
+  assert.deepEqual([fit(610, 60, open), fit(800, 60, open), fit(700, 30, open), fit(590, 60, open), fit(1020, 10, open), fit(600, 60, []), fit(600, 60)], [0, 0, 10, 40, 40, 300, 0]);
+  const drive = grid([[0, 0], [10, 0], [30, 0], [50, 0]]), stop = (at: number, more: object = {}) => ({ id: at, at, visit: 60, ...more });
+  const ids = (days: object[], lists: object[][]) => plain(bestPlan(days, drive, lists).lists.map((list: any[]) => list.map(s => s.id)));
+  // The first one on the way only opens at 11.
+  assert.deepEqual(ids([planDay({ start: 0, end: 3 })], [[stop(1), stop(2)]]), [[1, 2]]);
+  assert.deepEqual(ids([planDay({ start: 0, end: 3 })], [[stop(1, { open: [[[660, 1020]]] }), stop(2)]]), [[2, 1]]);
+  // Closed on day 1, open on day 2.
+  assert.ok(ids([planDay({ start: 0, end: 0 }), planDay({ start: 0, end: 0 })], [[stop(1, { open: [[], [[540, 1020]]] }), stop(2)], [stop(3)]])[1].includes(1));
+  const cost = (night: boolean) => routeOf([planDay({ start: 0 })], [[stop(1, { night, open: [[[540, 560]]] })]], drive).cost;
+  assert.deepEqual([cost(true), cost(false)], [10, 260], 'a place to stay only has to be open on arrival');
+});
+
 test('across days, fixed stops, meals and days behind you stay, and no day is emptied or overfilled', async () => {
   const { bestPlan, routeOf } = await bestOrderCode();
   const at = (id: string, point: number, more: object = {}) => ({ id, at: point, visit: 60, ...more });
@@ -1790,11 +1805,11 @@ test('Best order changes nothing until accepted, and a meal only when another pl
     const element = () => ({ textContent: '', innerHTML: '', disabled: false });
     const byId: Record<string, any> = {};
     const state = { trip: { id: 't', startLocation: at(0), preferences: { roadSurface: 'any', dailyDrivingMaxMinutes: 300 }, ...extra.trip }, days: second ? [{ id: 'd' }, { id: 'e' }] : [{ id: 'd' }], stops: new Map([['d', entries], ['e', second]]), lifecycle: null };
-    const app = await inApp('// How a plan for one or more days works out.', '// Where a dragged stop lands: before', ['openBestOrder', 'splitStops'], {
+    const app = await inApp('// How far a visit is from fitting', '// Where a dragged stop lands: before', ['openBestOrder', 'splitStops'], {
       performance, localToday: () => '2026-12-23', render() {}, samePlace: (a: any, b: any) => a.latitude === b.latitude && a.longitude === b.longitude,
       hm: (t?: string) => t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null, lateNote: ({ stop }: any, arrive: number) => stop.mustArriveBy && arrive > Number(stop.mustArriveBy.slice(0, 2)) * 60 ? ' late' : '',
       state, stopMoves: Promise.resolve(), prefs: { avoidTolls: true }, dayStartMin: () => 540, mealWindows: () => [['lunch', 660, 840], ['dinner', 1020, 1200]],
-      tl: (text: string, v: any = {}) => text.replace(/\{(\w+)\}/g, (_, k) => v[k]), esc: String, fmtHm: String, fmtMinutes: (s: number) => Math.round(s / 60) + 'm', toast: (text: string) => toasts.push(text), json: (_: string, body: unknown) => body, placeDetails: () => ({}),
+      tl: (text: string, v: any = {}) => text.replace(/\{(\w+)\}/g, (_, k) => v[k]), esc: String, fmtHm: String, fmtMinutes: (s: number) => Math.round(s / 60) + 'm', toast: (text: string) => toasts.push(text), json: (_: string, body: unknown) => body, placeDetails: () => ({}), openTimes: (hours: any) => hours, closedNote: ({ stop }: any, day: any, arrive: number) => stop.details?.openingHours?.every(([from, to]: number[]) => arrive < from || arrive >= to) ? ' closed ' + day.id : '',
       api: async (path: string, body: any) => {
         if (path.endsWith('route-matrix')) { asked.push(body); return { data: grid(body.points.map((p: any) => [p.longitude, p.latitude])).map(row => row.map(m => m * 60)), metadata: { provider: 'test' } }; }
         if (path.endsWith('places')) { asked.push(body); return { data: [{ id: 'p', name: 'Daylesford', category: 'lunch', eateries: 9, location: { label: 'Daylesford', latitude: 1, longitude: 60 } }], metadata: {} }; }
@@ -1841,6 +1856,11 @@ test('Best order changes nothing until accepted, and a meal only when another pl
   const ferry = await run([mixed[1], booked(mixed[0], { mustArriveBy: '10:00' })], { trip: { endLocation: at(110) } });
   assert.deepEqual(ferry.saved[0], ['stops', { days: [{ dayId: 'd', orderedStopIds: ['far', 'near'] }] }]);
   assert.match(ferry.list, /far late/, 'as early as it can be, and still marked when that is too late');
+  const museum = (...hours: number[][]) => booked(mixed[1], { details: { openingHours: hours } });
+  const hours = await run([museum([660, 1020]), mixed[2]], { trip: { endLocation: at(110) } });
+  assert.deepEqual(hours.saved[0], ['stops', { days: [{ dayId: 'd', orderedStopIds: ['mid', 'near'] }] }], 'the museum opens at 11');
+  assert.doesNotMatch(hours.list, /closed/);
+  assert.match((await run([mixed[0], museum([1, 2])], { trip: { endLocation: at(110) } })).list, /near closed d/, 'what no order can fix is marked');
   const trip2 = await run([stop('east', 'beach', at(90)), stop('Motel', 'accommodation', at(100))], { second: [stop('west', 'beach', at(10)), stop('mid', 'beach', at(60, 5))], trip: { endLocation: at(100, 50) } });
   assert.deepEqual(trip2.saved, [['stops', { days: [{ dayId: 'd', orderedStopIds: ['west', 'mid', 'Motel'] }, { dayId: 'e', orderedStopIds: ['east'] }] }], 'legs d', 'legs e']);
   assert.match(trip2.list, /Day 1[\s\S]*west <small>from day 2[\s\S]*Motel[\s\S]*Day 2[\s\S]*east <small>from day 1/);

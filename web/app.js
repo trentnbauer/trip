@@ -2265,9 +2265,13 @@ function placeStop(dayId,id,toDayId,beforeId){
   });
 }
 function moveStop(dayId,id,direction){const ids=(state.stops.get(dayId)||[]).map(x=>x.stop.id),next=ids.indexOf(id)+direction;if(next<0||next>=ids.length)return;return placeStop(dayId,id,dayId,ids[direction<0?next:next+1]);}
+// How far a visit is from fitting a day's opening hours, in minutes: with half an hour on top when it's closed on arrival, and at most 300, as on a day it's closed. 0 when they aren't known.
+function closedMinutes(open,arrive,leave){
+  return open?Math.min(300,...open.map(([from,to])=>arrive<from?30+from-arrive:arrive<to?Math.max(0,leave-to):30+leave-to)):0;
+}
 // How a plan for one or more days works out. Each day has fixed stops first (head) and last (tail), with its list of free ones between them.
 // A day starts at the point `start`, or where the day before ended, and finishes at `end` if it has one. drive[i][j]: minutes between points.
-// Each minute a meal is reached outside its time, a drive is over the most in 1 go, or a day goes over its limits, weighs as much as five of driving, so lunch stays lunch without sending anyone across the map.
+// Each minute a meal is reached outside its time, a visit is outside opening hours, a drive is over the most in 1 go, or a day goes over its limits, weighs as much as five of driving, so lunch stays lunch without sending anyone across the map.
 function routeOf(days,lists,drive,each){
   let from=0,driving=0,cost=0;
   const long=days.map((day,d)=>{
@@ -2277,6 +2281,7 @@ function routeOf(days,lists,drive,each){
       const minutes=drive[from][at];each?.(d,{stop,from,at,visit,leave:clock,arrive:clock+minutes});
       drove+=minutes;clock+=minutes;off+=Math.max(0,minutes-day.maxLeg);
       if(stop?.window)off+=Math.max(0,stop.window[0]-clock,clock-stop.window[1]);
+      if(stop?.open)off+=closedMinutes(stop.open[d],clock,clock+(stop.night?0:visit)); // a place to stay only has to be open when you get there
       // A fixed time comes before all of that. Being hours early only breaks ties: it weighs less than driving, or the day would drive around to fill them.
       if(stop?.by!=null)off+=Math.max(0,10*(clock-stop.by),.1*(stop.by-60-clock));
       clock+=visit;from=at;
@@ -2349,6 +2354,7 @@ async function openBestOrder(dayId){
   const trip=state.trip,whole=!dayId,chosenDays=state.days.filter(d=>whole||d.id===dayId);
   if(!trip||!canReorder(chosenDays))return;
   const windows=new Map(mealWindows(trip.preferences).map(([meal,...times])=>[meal,times])),points=[],entries=[],maxLeg=trip.preferences.maxLegMinutes||Infinity;
+  const openOn=hours=>hours?.length?chosenDays.map(day=>openTimes(hours,day.date)):undefined; // worked out once, as thousands of orders are tried
   const pointOf=location=>{const at=points.findIndex(p=>samePlace(p,location));return at<0?points.push(location)-1:at;};
   const lastVisited=state.days.findLastIndex(d=>(state.stops.get(d.id)||[]).some(e=>e.association.visitedAt)),underWay=state.lifecycle?.phase==='underway';
   const lists=[],days=chosenDays.map((day,d)=>{
@@ -2361,7 +2367,7 @@ async function openBestOrder(dayId){
       entries.push({stop,association,d});
       // A booking is for that day and that place, and a booked meal is eaten when it is booked for.
       const by=hm(stop.mustArriveBy),booked=by!==null||Boolean(stop.bookingReference),meal=windows.get(stop.category),window=meal&&by!==null?[by-60,by]:meal;
-      return {id:stop.id,at:pointOf(stop.location),visit:stop.durationMinutes,window,by,booked,...(window||booked?{day:d}:{})};
+      return {id:stop.id,at:pointOf(stop.location),visit:stop.durationMinutes,window,by,booked,open:openOn(stop.details?.openingHours),night:stop.category==='accommodation',...(window||booked?{day:d}:{})};
     });
     const head=stopsOf(parts.head);lists.push(stopsOf(parts.free));const tail=stopsOf(parts.tail);
     return {id:day.id,n:idx+1,start,end:to?pointOf(to):null,startMin:dayStartMin(day),head,tail,closed,keep:list.length>0,maxLeg,maxDrive:whole?trip.preferences.dailyDrivingMaxMinutes:Infinity,finish:whole?windows.get('dinner')[1]:Infinity,maxLong:Infinity};
@@ -2377,7 +2383,7 @@ async function openBestOrder(dayId){
   if(whole){const longest=Math.max(...routeOf(days,lists,drive).long);for(const day of days)day.maxLong=longest;}
   // swaps: the place picked for a meal, by its stop; found: the places offered for it, with their point.
   const now=routeOf(days,lists,drive),kept=bestPlan(days,drive,lists),swaps=new Map(),found=new Map();
-  const swapped=changes=>kept.lists.map(list=>list.map(s=>changes.has(s.id)?{...s,at:changes.get(s.id).at}:s));
+  const swapped=changes=>kept.lists.map(list=>list.map(s=>changes.has(s.id)?{...s,at:changes.get(s.id).at,open:changes.get(s.id).open}:s));
   const without=(changes,id)=>bestPlan(days,drive,swapped(changes).map(list=>list.filter(s=>s.id!==id)),[],15);
   const solve=()=>swaps.size?bestPlan(days,drive,swapped(swaps),[],50):kept;
   const detours=lists.flat().filter(s=>s.window&&!s.booked).map(s=>({s,extra:kept.driving-without(swaps,s.id).driving})).filter(d=>d.extra>=MEAL_DETOUR);
@@ -2408,8 +2414,8 @@ async function openBestOrder(dayId){
     routeOf(days,plan.lists,drive,(d,{stop:s,leave,arrive})=>{
       const long=Math.round(arrive-leave)>maxLeg&&!days[d].closed?'<span class="leg-warn" role="note">⚠ '+esc(tl('{time} of driving in 1 go',{time:fmtMinutes((arrive-leave)*60)}))+'</span>':'';
       if(!s){if(long)rows[d].push('<li class="today-stop"><span class="today-time">'+esc(fmtHm(arrive))+'</span><span class="today-name">'+esc(tl('End of the day'))+long+'</span></li>');return;}
-      const was=entryOf(s.id).d;
-      rows[d].push('<li class="today-stop"><span class="today-time">'+esc(fmtHm(arrive))+'</span><span class="today-name">'+esc(swaps.has(s.id)?mealName(swaps.get(s.id).place):stopOf(s.id).name)+(was===d?'':' <small>'+esc(tl('from day {n}',{n:days[was].n}))+'</small>')+lateNote(entryOf(s.id),arrive)+long+'</span></li>');
+      const entry=entryOf(s.id),was=entry.d,swap=swaps.get(s.id),stop=swap?{...entry.stop,details:placeDetails(swap.place,swap.metadata)}:entry.stop;
+      rows[d].push('<li class="today-stop"><span class="today-time">'+esc(fmtHm(arrive))+'</span><span class="today-name">'+esc(swap?mealName(swap.place):stop.name)+(was===d?'':' <small>'+esc(tl('from day {n}',{n:days[was].n}))+'</small>')+lateNote(entry,arrive)+closedNote({...entry,stop},chosenDays[d],arrive)+long+'</span></li>');
     });
     $('best-stops').innerHTML=days.map((day,d)=>day.closed?'':(whole?'<h3>'+esc(tl('Day {n}',{n:day.n}))+'</h3>':'')+(rows[d].length?'<ol class="today-list">'+rows[d].join('')+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')).join('');
     $('editor-submit').textContent=tl('Use this order');$('editor-submit').disabled=plan===now;
@@ -2441,7 +2447,7 @@ async function openBestOrder(dayId){
     if(!pool.length)return [];
     const first=points.length;points.push(...pool.map(p=>p.location));
     try{await measure();}catch(err){points.length=first;throw err;}
-    return pool.map((p,i)=>{const at=first+i,r=bestPlan(days,drive,rest.lists,[{...s,at}],15);return {place:{...p,category:meal},metadata,at,cost:r.cost,saves:Math.round(base.driving-r.driving)};})
+    return pool.map((p,i)=>{const at=first+i,open=openOn(p.openingHours),r=bestPlan(days,drive,rest.lists,[{...s,at,open}],15);return {place:{...p,category:meal},metadata,at,open,cost:r.cost,saves:Math.round(base.driving-r.driving)};})
       .filter(o=>o.saves>=5&&o.cost<base.cost).sort((a,b)=>a.cost-b.cost).slice(0,3);
   };
   show();document.querySelectorAll('[data-meal-detour]').forEach((box,i)=>showMeal(box,detours[i]));
