@@ -111,9 +111,75 @@ test('route refresh allows tolls only when the person turned Avoid tolls off', (
   assert.match(source, /'\/route-legs\/refresh'\+\(prefs\.avoidTolls\?'':'\?tolls=allow'\)/);
 });
 
-test('map uses a basemap that needs no API key', () => {
-  assert.match(source, /tile\.openstreetmap\.org/);
-  assert.doesNotMatch(source, /basemaps\.cartocdn\.com/);
+test('map uses a basemap that needs no API key, light and dark', () => {
+  const map = readFileSync(new URL('./map.js', import.meta.url), 'utf8');
+  assert.match(map, /https:\/\/tiles\.openfreemap\.org/);
+  assert.match(map, /styles\/liberty/);
+  assert.match(map, /styles\/dark/);
+});
+
+/** web/map.js on a stand-in for MapLibre that keeps the style and the lines it is given. */
+async function openMap(style: object, theme: string) {
+  const { runInNewContext } = await import('node:vm');
+  const shown: any = { data: null }, handlers: Record<string, Function[]> = {}, root = { dataset: { theme } };
+  let observed = () => {};
+  class Map {
+    constructor(o: any) { shown.style = o.style; }
+    on(name: string, f: Function) { (handlers[name] ??= []).push(f); }
+    getSource() { return { setData: (data: any) => { shown.data = data; } }; }
+    setStyle(next: any) { shown.style = next; }
+    getLayer(id: string) { return shown.style.layers.find((l: any) => l.id === id); }
+    setLayoutProperty(id: string, key: string, value: string) { (this.getLayer(id).layout)[key] = value; }
+  }
+  const window: any = { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} };
+  runInNewContext(readFileSync(new URL('./map.js', import.meta.url), 'utf8'), {
+    window, maplibregl: { Map }, document: { documentElement: root }, queueMicrotask, console,
+    requestAnimationFrame() {},
+    getComputedStyle: () => ({ getPropertyValue: (name: string) => ' value-of' + name }),
+    MutationObserver: class { constructor(f: () => void) { observed = f; } observe() {} },
+    fetch: async (url: string) => { shown.asked = url; return { ok: true, json: async () => structuredClone(style) }; },
+  });
+  const map = window.tripMap({}, {}), settle = () => new Promise(r => setTimeout(r, 5));
+  await settle();
+  return { map, shown, settle, theme: async (next: string) => { root.dataset.theme = next; observed(); await settle(); } };
+}
+const SAMPLE_STYLE = { version: 8, sources: { omt: { type: 'vector' } }, layers: [
+  { id: 'river-name', type: 'symbol', source: 'omt' }, { id: 'road', type: 'line', source: 'omt', 'source-layer': 'transportation' },
+  { id: 'house', type: 'fill', source: 'omt', 'source-layer': 'building', maxzoom: 14 }, { id: 'house-3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building' },
+  { id: 'town-name', type: 'symbol', source: 'omt' }] };
+
+test('the trip is drawn over every road and under the names, though a style has a name among its roads', async () => {
+  const { shown } = await openMap(SAMPLE_STYLE, 'dark');
+  assert.match(shown.asked, /styles\/dark$/);
+  assert.deepEqual(shown.style.layers.map((l: any) => l.id), ['river-name', 'road', 'house', 'trip-buildings', 'trip-edge', 'trip-line', 'trip-dash', 'town-name']);
+});
+
+test('the map follows the theme, keeps the trip\'s lines, and raises buildings only when asked', async () => {
+  const { map, shown, settle, theme } = await openMap(SAMPLE_STYLE, 'light');
+  const day = map.group(), other = map.group();
+  day.line([[-37.5, 143.8], [-36.7, 144.2]], { colour: '--accent' });
+  other.line([[-37, 144], [-37, 145]], { colour: '#123456', opacity: .5 });
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(shown.data.features[0].geometry.coordinates)), [[143.8, -37.5], [144.2, -36.7]], 'MapLibre wants the longitude first');
+  assert.equal(shown.data.features[0].properties.colour, 'value-of--accent');
+  await theme('dark');
+  assert.match(shown.asked, /styles\/dark$/);
+  assert.equal(shown.style.sources.trip.data.features.length, 2);
+  const visibility = () => shown.style.layers.find((l: any) => l.id === 'trip-buildings').layout.visibility;
+  assert.equal(visibility(), 'none');
+  map.buildings(true);
+  assert.equal(visibility(), 'visible');
+  await theme('light');
+  assert.equal(visibility(), 'visible', 'the choice outlives a new style');
+  other.fade(true);
+  await settle();
+  assert.equal(shown.data.features[1].properties.opacity, .2);
+  day.show(false);
+  await settle();
+  assert.equal(shown.data.features.map((f: any) => f.properties.colour).join(), '#123456');
+  day.show(true); other.remove();
+  await settle();
+  assert.equal(shown.data.features.length, 1);
 });
 
 test('settings screen is reachable and saves personal preferences in the browser', () => {
@@ -299,7 +365,7 @@ test('a recorded GPX track can be uploaded, drawn on the map and removed', () =>
   assert.match(source, /id="track-button"/);
   assert.match(source, /method:'POST',body:file,headers:\{'content-type':'application\/gpx\+xml'\}/);
   assert.match(source, /getElementsByTagName\('trkpt'\)/);
-  assert.match(source, /className:'track-line'/);
+  assert.match(source, /colour:'--track'/);
   assert.match(source, /data-remove-track/);
 });
 
@@ -330,7 +396,6 @@ test('a leg offers other routes, drawn on the map, and picking one saves it as t
   assert.match(source, /'\/api\/providers\/route-alternatives'/);
   assert.match(source, /altButton\(incoming,day\)/);
   assert.match(source, /json\('PUT',\{legs:next\}\)/);
-  assert.match(source, /className:'alt-line'/);
   assert.match(source, /ALT_COLOURS=\['#2f63e0','#d9480f','#f2c200'\]/, 'route 3 is yellow: green is the first day\'s own route');
 });
 
@@ -410,10 +475,11 @@ test('offline trip keeps the tiles under the route, with no gaps, and the area a
   const z13 = tiles.filter((t) => t.startsWith('13/')).map((t) => t.split('/').map(Number));
   const xs = [...new Set(z13.map((t) => t[1]))].sort((a, b) => a - b);
   assert.equal(xs.length, xs[xs.length - 1] - xs[0] + 1, 'every column along a 220 km leg is there');
-  assert.equal(tiles.filter((t) => t.startsWith('15/')).length, 9);
+  assert.equal(routeTiles([], [[-38.38, 142.48]], 5000).length, 9, 'around a stop, at 14, the closest zoom there is');
+  assert.ok(!tiles.some((t) => t.startsWith('15/')));
   assert.equal(new Set(tiles).size, tiles.length);
   assert.equal(routeTiles([[[-37.81, 144.96], [-38.38, 142.48]]], [], 10).length, 10, 'capped');
-  assert.ok(routeTiles([[[-37.81, 144.96], [-38.38, 142.48]]], [], 10).every((t) => t.startsWith('6/') || t.startsWith('7/') || t.startsWith('8/') || t.startsWith('9/')), 'low zooms are kept first');
+  assert.ok(routeTiles([[[-37.81, 144.96], [-38.38, 142.48]]], [], 10).every((t) => Number(t.split('/')[0]) < 10), 'low zooms are kept first');
 });
 
 test('no fuel nearby finds the longest stretch of a route with no station close to it', async () => {
@@ -501,12 +567,7 @@ test('a road driven both ways counts as shared', async () => {
 });
 
 test('selecting a road finds every drive on it, and not one that only crosses nearby', async () => {
-  // Leaflet's own sum, for points that are already on the screen.
-  const pointToSegmentDistance = (p: any, a: any, b: any) => {
-    const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
-  };
-  const { drivesAt } = await inApp('function drivesAt(', 'const ROAD_COLOURS=', ['drivesAt'], { L: { LineUtil: { pointToSegmentDistance } } });
+  const { drivesAt } = await inApp('function drivesAt(', 'const ROAD_COLOURS=', ['drivesAt'], {});
   const drives = [{ id: 'out', points: [[0, 0], [100, 0]] }, { id: 'back', points: [[100, 0], [50, 0], [50, 80]] }, { id: 'cross', points: [[70, -50], [70, 50]] }];
   const at = (x: number, y: number) => [...drivesAt({ x, y }, drives, ([px, py]: number[]) => ({ x: px, y: py }), 8)].map((d: any) => d.id);
   assert.deepEqual(at(80, 2), ['out', 'back'], 'the shared road, though the crossing is close');
@@ -753,16 +814,30 @@ test('the phone layout switches at the same width in the script and the styleshe
 
 test('photo pins fill their frame whatever the photo\'s shape', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
-  // Leaflet's ".leaflet-container .leaflet-marker-pane img{width:auto}" beats a shorter selector.
-  assert.match(css, /\.leaflet-container \.photo-pin \.photo-frame img\{width:100%;height:100%;[^}]*object-fit:cover/);
+  assert.match(css, /\.photo-frame img\{width:100%;height:100%;[^}]*object-fit:cover/);
 });
 
-test('Leaflet tooltips, which are HTML, only get escaped names', () => {
-  for (const [call] of source.matchAll(/\.bindTooltip\(.{0,12}/g)) assert.match(call, /bindTooltip\(esc\(/);
+test('names from a trip reach map popups escaped, and map tips as text', () => {
+  assert.match(source, /popup:'<strong>'\+esc\(stop\.name\)/);
+  assert.match(readFileSync(new URL('./map.js', import.meta.url), 'utf8'), /tip\.setText\(line\.tip\)/);
+});
+
+test('Other routes shows only the drive being changed, and the trip comes back when it closes', async () => {
+  const calls: string[] = [], state: any = { alt: { remove: () => calls.push('choices gone') }, layers: { show: (on: boolean) => calls.push('trip ' + on) } };
+  const { closeAlternatives } = await inApp('function closeAlternatives(', '\n', ['closeAlternatives'], { state });
+  closeAlternatives(); closeAlternatives();
+  assert.deepEqual(calls, ['choices gone', 'trip true']);
+  assert.match(source, /state\.layers\.show\(false\);state\.alt=/);
+});
+
+test('an offline save takes the fonts a style names, plain or inside an expression', async () => {
+  const { styleFonts } = await inApp('function styleFonts(', '// What both of the map', ['styleFonts'], {});
+  const fonts = styleFonts({ layers: [{ layout: { 'text-font': ['Noto Sans Bold'] } }, { layout: {} }, {}, { layout: { 'text-font': ['match', ['get', 'class'], 'a', ['literal', ['Noto Sans Italic']], ['literal', ['Noto Sans Bold']]] } }] });
+  assert.deepEqual([...fonts], ['Noto Sans Bold', 'Noto Sans Italic']);
 });
 
 test('screens use the size and corner tokens from DESIGN.md, not one-off numbers', () => {
-  const own = /\.drive-|\.photo-|\.map-pin|\.compass|\.alt-swatch|leaflet/; // driving mode and map pins keep their own sizes
+  const own = /\.drive-|\.photo-|\.map-pin|\.compass|\.alt-swatch/; // driving mode and map pins keep their own sizes
   for (const file of ['./styles.css', './phone.css', './src/admin-panels.css']) {
     const css = readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const strays = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]

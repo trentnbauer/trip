@@ -64,7 +64,7 @@
 .map-controls{top:auto;right:8px;bottom:var(--above-sheet);flex-direction:column;padding:3px;border-radius:var(--r-full);backdrop-filter:none;transition:bottom .22s ease-out}
 .map-controls button{width:44px;height:44px;font-size:var(--title-sm);border-radius:50%}
 .map-controls #fit-route{padding:0;font-size:0}#fit-route::before{content:'⤢';content:'⤢'/'';font-size:var(--title-sm)}
-#map .leaflet-bottom{bottom:min(var(--sheet-h),50%)}
+#map :is(.maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right){bottom:min(var(--sheet-h),50%)}
 }
 
 /* A phone on its side: the panel stays beside the map. */

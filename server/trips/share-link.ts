@@ -37,18 +37,18 @@ const hours = (seconds: number) => { const m = Math.round(seconds / 60); return 
 
 // The map's script is under /shared/ too, so it needs no sign-in and Cloudflare Access lets it through. No token is as short as its name.
 const MAP_SCRIPT = SHARE_LINK_PREFIX + 'map.js';
-const mapScript = ['polyline.js', 'shared-map.js'].map(file => readFileSync(new URL('../../web/' + file, import.meta.url), 'utf8')).join('\n');
+const mapScript = ['polyline.js', 'map.js', 'shared-map.js'].map(file => readFileSync(new URL('../../web/' + file, import.meta.url), 'utf8')).join('\n');
 const mapScriptVersion = createHash('sha256').update(mapScript).digest('hex').slice(0, 12);
-const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet';
-const MAP_HEAD = `<link rel="stylesheet" href="${LEAFLET}.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin>
-<script defer src="${LEAFLET}.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin></script><script defer src="${MAP_SCRIPT}?v=${mapScriptVersion}"></script><style>
+const MAPLIBRE = 'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl';
+const MAP_HEAD = `<link rel="stylesheet" href="${MAPLIBRE}.css" integrity="sha256-qx5w1Z7EBGW65+cDDaLzzPKBM/1QLmK9WY7vut/XpzI=" crossorigin>
+<script defer src="${MAPLIBRE}.js" integrity="sha256-qcniqjbU1bY7Ex8nwScvGiiIPu7MDt3R4Nv65AM7x8k=" crossorigin></script><script defer src="${MAP_SCRIPT}?v=${mapScriptVersion}"></script><style>
 #map{height:min(55vh,420px);margin-top:14px;border:1px solid var(--line);border-radius:14px;isolation:isolate;font:inherit}
 .pin{box-sizing:border-box;display:grid;place-items:center;width:28px;height:28px;border:2px solid #fff;border-radius:50%;background:var(--text);color:var(--card);font-size:12px;font-weight:700;box-shadow:0 2px 8px #0005}
 .pin[style]{color:#fff}.pin.wide{width:max-content;padding:0 8px;border-radius:99px;transform:translateX(-25%)}
 .dot{display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%}
-#map .leaflet-popup-content-wrapper,#map .leaflet-popup-tip,#map .leaflet-bar a,#map .leaflet-control-attribution{background:var(--card);color:var(--text)}#map .leaflet-bar a{border-color:var(--line)}#map .leaflet-control-attribution a{color:var(--accent)}
-@media (max-width:600px){#map .leaflet-bar a{width:44px;height:44px;line-height:44px}}
-@media (prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}}
+#map .maplibregl-popup{z-index:6}#map .maplibregl-popup-content,#map .maplibregl-ctrl-group,#map .maplibregl-ctrl-attrib{background:var(--card);color:var(--text)}#map .maplibregl-popup-content{padding:12px 32px 12px 14px;border-radius:12px}#map .maplibregl-popup-tip{display:none}#map .maplibregl-ctrl-attrib a{color:var(--accent)}
+@media (max-width:600px){#map .maplibregl-ctrl-group button{width:44px;height:44px}}
+@media (prefers-color-scheme:dark){#map .maplibregl-ctrl-group button,#map .maplibregl-ctrl-attrib-button{filter:invert(1)}#map .maplibregl-ctrl-group{border:1px solid var(--line)}}
 </style>`;
 /** The same colours, in the same order, as the planner's days (colours in web/app.js). */
 const DAY_COLOURS = ['#16845b', '#3976c7', '#bd842e', '#b94f68', '#8061bb', '#238d9b'];
@@ -56,7 +56,7 @@ const DAY_COLOURS = ['#16845b', '#3976c7', '#bd842e', '#b94f68', '#8061bb', '#23
 function send(res: ServerResponse, status: number, html: string, map = false): void {
   res.writeHead(status, {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer',
-    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'${map ? ` ${LEAFLET}.css; script-src 'self' ${LEAFLET}.js; img-src data: https://tile.openstreetmap.org` : ''}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'${map ? ` ${MAPLIBRE}.css; script-src 'self' ${MAPLIBRE}.js; worker-src blob:; connect-src https://tiles.openfreemap.org; img-src data: blob:` : ''}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   }).end(html);
 }
 export const page = (title: string, body: string, head = '') => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title><style>
@@ -121,7 +121,7 @@ export function handleSharedTripPage(req: IncomingMessage, res: ServerResponse, 
     ...(loop ? [] : [{ at: at(trip.endLocation!), mark: '⚑', name: tl('Destination: {place}', { place: trip.endLocation!.label }) }]),
   ];
   const hasMap = ends.length > 0 || mapDays.some(d => d.lines.length || d.stops.length);
-  const map = hasMap ? `<div id="map" role="region" aria-label="${esc(tl('Trip map'))}" data-map="${esc(JSON.stringify({ days: mapDays, ends, zoomIn: tl('Zoom in'), zoomOut: tl('Zoom out') }))}" hidden></div>` : '';
+  const map = hasMap ? `<div id="map" role="region" aria-label="${esc(tl('Trip map'))}" data-map="${esc(JSON.stringify({ days: mapDays, ends, zoomIn: tl('Zoom in'), zoomOut: tl('Zoom out'), close: tl('Close') }))}" hidden></div>` : '';
   const dates = [trip.startDate, trip.endDate].filter(Boolean).join(' – ');
   send(res, 200, page(trip.name, `<h1>${esc(trip.name)}</h1><p class="muted">${esc([showHome ? tl('From {place}', { place: trip.startLocation.label }) : '', dates].filter(Boolean).join(' · '))}</p>`
     + map

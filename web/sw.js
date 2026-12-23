@@ -8,7 +8,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   event.respondWith(fetch(request).catch(async (error) => {
     const cache = await caches.open(CACHE), url = new URL(request.url); // the page asks for /app.js?v=…, kept as /app.js
-    const hit = await cache.match(request, { ignoreSearch: request.mode === 'navigate' || (url.origin === self.location.origin && !url.pathname.startsWith('/api/')), ignoreVary: true });
+    // A map tile's address holds that day's map version; saveOffline keeps tiles under "latest".
+    const tile = url.origin === 'https://tiles.openfreemap.org' && url.pathname.match(/^\/planet\/[^/]+(\/\d+\/\d+\/\d+\.pbf)$/);
+    const hit = await cache.match(tile ? `${url.origin}/planet/latest${tile[1]}` : request, { ignoreSearch: request.mode === 'navigate' || (url.origin === self.location.origin && !url.pathname.startsWith('/api/')), ignoreVary: true });
     if (hit) return hit;
     throw error;
   }));

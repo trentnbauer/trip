@@ -191,8 +191,8 @@ function rangeWarning(leg){
 // Offline trip: this trip's API answers, the app and the map tiles along its route go into the cache that web/sw.js falls back to
 // when there is no signal. One trip at a time, for the signed-in person; cleared on sign-out.
 const OFFLINE='trip-offline';
-// shortcut: tiles come from OpenStreetMap's servers, whose policy forbids bulk downloads, so a save stays at a few hundred; a self-hosted tile server could allow more.
-const OFFLINE_TILES=800;
+// OpenFreeMap's limits for one download (openfreemap.org/tos): 3,000 tiles, 50 MB and 4 requests at a time. Bytes are counted unpacked, so a save stays well inside.
+const OFFLINE_TILES=2900,OFFLINE_BYTES=48e6,OPENFREEMAP='https://tiles.openfreemap.org';
 const offlineInfo=()=>{try{return JSON.parse(localStorage.getItem(OFFLINE)||'null');}catch{return null;}};
 async function clearOffline(){
   try{localStorage.removeItem(OFFLINE);}catch{}
@@ -200,15 +200,32 @@ async function clearOffline(){
   for(const r of await navigator.serviceWorker?.getRegistrations?.().catch(()=>[])||[])await r.unregister().catch(()=>{});
 }
 function tileXY(lat,lon,z){const n=2**z,r=lat*Math.PI/180;return [(lon+180)/360*n,(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n];}
-// Tiles under the route at zooms 6 to 13 (a point every half tile so none is skipped), then 3×3 around each stop at 14 and 15.
+// Tiles under the route at zooms 4 to 14 (a point every half tile so none is skipped), then 3×3 around each stop at 14, the closest there is: the map draws nearer views from it.
 function routeTiles(paths,stops,max){
   const out=new Set(),add=(z,x,y)=>{const n=2**z;if(y>=0&&y<n)out.add(z+'/'+(((Math.floor(x)%n)+n)%n)+'/'+Math.floor(y));};
-  for(let z=6;z<=13;z++)for(const path of paths)for(let i=0;i<path.length;i++){
+  for(let z=4;z<=14;z++)for(const path of paths)for(let i=0;i<path.length;i++){
     const [x,y]=tileXY(path[i][0],path[i][1],z);add(z,x,y);
     if(i){const [px,py]=tileXY(path[i-1][0],path[i-1][1],z),steps=Math.ceil(Math.max(Math.abs(x-px),Math.abs(y-py))*2);for(let k=1;k<steps;k++)add(z,px+(x-px)*k/steps,py+(y-py)*k/steps);}
   }
-  for(const [lat,lon] of stops)for(const z of [14,15]){const [x,y]=tileXY(lat,lon,z);for(const dx of [-1,0,1])for(const dy of [-1,0,1])add(z,x+dx,y+dy);}
+  for(const [lat,lon] of stops){const [x,y]=tileXY(lat,lon,14);for(const dx of [-1,0,1])for(const dy of [-1,0,1])add(14,x+dx,y+dy);}
   return [...out].slice(0,max);
+}
+// The fonts a style names, as its text-font has them: a list of names, or expressions holding such lists.
+function styleFonts(style){
+  const lists=v=>!Array.isArray(v)?[]:v.length&&v[0]!=='get'&&v.every(x=>typeof x==='string')?[v.join(',')]:v.flatMap(lists);
+  return [...new Set(style.layers.flatMap(l=>lists(l.layout?.['text-font'])))];
+}
+// What both of the map's looks need besides the tiles: the style, its icons, its place list and the letters of Latin-script names.
+async function styleFiles(){
+  const files=new Set();
+  for(const name of ['liberty','dark']){
+    const url=OPENFREEMAP+'/styles/'+name,style=await fetch(url).then(r=>r.json());
+    files.add(url);
+    for(const sprite of [].concat(style.sprite||[]).map(s=>s.url||s))for(const end of ['.json','.png','@2x.json','@2x.png'])files.add(sprite+end);
+    for(const source of Object.values(style.sources))if(source.url)files.add(source.url);
+    for(const font of styleFonts(style))for(const range of ['0-255','256-511','8192-8447'])files.add(style.glyphs.replace('{fontstack}',encodeURIComponent(font)).replace('{range}',range));
+  }
+  return [...files];
 }
 async function saveOffline(progress){
   if(window.tripDemo)throw new Error(tl('The demo can\'t keep trips offline.'));
@@ -220,11 +237,17 @@ async function saveOffline(progress){
   await navigator.serviceWorker.register('/sw.js');
   const cache=await caches.open(OFFLINE);
   // Straight from the server, past any older copy the browser still has.
-  await cache.addAll(['/','/app.js','/polyline.js','/styles.css','/phone.css','/admin-panels.js','/admin-panels.css'].map(path=>new Request(path,{cache:'reload'})));
-  await cache.addAll(['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','/api/auth/me','/api/trips',base+'/days',...state.days.flatMap(d=>[base+'/days/'+encodeURIComponent(d.id)+'/stops',base+'/days/'+encodeURIComponent(d.id)+'/route-legs'])]);
+  await cache.addAll(['/','/app.js','/polyline.js','/map.js','/styles.css','/phone.css','/admin-panels.js','/admin-panels.css'].map(path=>new Request(path,{cache:'reload'})));
+  await cache.addAll(['https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js','https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css','/api/auth/me','/api/trips',base+'/days',...state.days.flatMap(d=>[base+'/days/'+encodeURIComponent(d.id)+'/stops',base+'/days/'+encodeURIComponent(d.id)+'/route-legs'])]);
   await cache.add(base+'/lifecycle').catch(()=>{});
-  let done=0,saved=0;const queue=[...tiles];
-  await Promise.all([1,2,3,4].map(async()=>{while(queue.length){const t=queue.shift();if(await cache.add('https://tile.openstreetmap.org/'+t+'.png').then(()=>true,()=>false))saved++;progress(++done,tiles.length);}}));
+  let done=0,saved=0,bytes=0;const queue=[...tiles];
+  for(const file of await styleFiles())await cache.add(file).catch(()=>{}); // a missing icon or letter doesn't spoil the map
+  // "latest" stands for the map's version of the day, which is in each tile's address; web/sw.js looks tiles up the same way.
+  await Promise.all([1,2,3,4].map(async()=>{while(queue.length&&bytes<OFFLINE_BYTES){
+    const url=OPENFREEMAP+'/planet/latest/'+queue.shift()+'.pbf';
+    try{const res=await fetch(url);if(res.ok){bytes+=(await res.clone().blob()).size;await cache.put(url,res);saved++;}}catch(err){if(err.name==='QuotaExceededError')throw err;}
+    progress(++done,tiles.length);
+  }}));
   try{localStorage.setItem('trip-last',trip.id);localStorage.setItem(OFFLINE,JSON.stringify({user:me.user?.id||'',trip:trip.id,name:trip.name,savedAt:new Date().toISOString(),tiles:saved}));}catch{}
   return saved;
 }
@@ -263,15 +286,16 @@ function routeRuns(lines){
   return runs.filter(run=>run.by===run.routes[0]);
 }
 // The lines for routes drawn together, each in its own colour. A road they share is striped in all of theirs.
-const stripedRoutes=(lines,colourOf,extra={})=>{
-  const dash=14;
-  return routeRuns(lines).flatMap(({points,routes:on})=>on.map((i,k)=>L.polyline(points,{color:colourOf(i),weight:6,opacity:.8,className:'alt-line',...extra,...(on.length>1?{lineCap:'butt',dashArray:dash+' '+dash*(on.length-1),dashOffset:String(-k*dash)}:{})})));
+const addStripedRoutes=(group,lines,colourOf,extra={})=>{
+  const dash=2.3;
+  for(const {points,routes:on} of routeRuns(lines))on.forEach((i,k)=>group.line(points,{colour:colourOf(i),width:6,opacity:.85,grow:1.5,...extra,...(on.length>1?{dash:k?[0,k*dash,dash,(on.length-1-k)*dash]:[dash,(on.length-1)*dash]}:{})}));
 };
 // The same mark stands on the map, where the toll or unsealed road is, and beside the choice's words for it.
 const WARN_MARK='<span class="warn-mark" aria-hidden="true">!</span>';
-const addWarnPin=(layer,at,title)=>L.marker(at,{icon:L.divIcon({className:'',html:'<div class="warn-mark map-warn">!</div>',iconSize:[24,24],iconAnchor:[12,12]}),title,alt:title}).bindTooltip(esc(title)).addTo(layer);
+const addWarnPin=(group,at,title)=>group.pin(at,'<div class="warn-mark map-warn">!</div>',{title,size:[24,24],order:2});
 // What a choice in Other routes says about unsealed roads: undefined while asking, false when the check failed.
 const altUnsealed=metres=>metres===undefined?esc(tl('Checking for unsealed roads…')):metres===false?esc(tl('Couldn’t check this route for unsealed roads.')):metres<100?esc(tl('No unsealed roads found.')):'<span class="leg-warn">'+WARN_MARK+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
+function closeAlternatives(){if(!state.alt)return;state.alt.remove();state.alt=null;state.layers.show(true);}
 async function openAlternatives(dayId,legId){
   const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
   const res=await api('/api/providers/route-alternatives',json('POST',{from:leg.fromLocation,to:leg.toLocation,options:{avoidTolls:false,roadSurface:'any'},maxAlternatives:3}));
@@ -280,24 +304,27 @@ async function openAlternatives(dayId,legId){
   showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p>'+(r.tollMetres>0?'<p><span class="leg-warn">'+WARN_MARK+esc(tl('Uses {distance} of toll road.',{distance:fmtDist(r.tollMetres)}))+'</span></p>':'')+(state.unsealedOff||!window.decodeTripPolyline?'':'<p data-alt-unsealed="'+i+'" role="status">'+altUnsealed()+'</p>')+'<div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
   if(state.map&&window.decodeTripPolyline){
     state.roadPopup?.remove();
-    state.alt=L.layerGroup(stripedRoutes(routes.map(r=>decodeTripPolyline(r.geometry)),i=>ALT_COLOURS[i%3])).addTo(state.map);
+    // Only this drive: its choices and its two ends, in place of the trip.
+    closeAlternatives();state.layers.show(false);state.alt=state.map.group();
+    addStripedRoutes(state.alt,routes.map(r=>decodeTripPolyline(r.geometry)),i=>ALT_COLOURS[i%3]);
+    addEndPin(state.alt,leg.fromLocation,'▶',tl('Start: {place}',{place:shortPlace(leg.fromLocation)}));addEndPin(state.alt,leg.toLocation,'⚑',tl('Destination: {place}',{place:shortPlace(leg.toLocation)}));
     routes.forEach((r,i)=>(r.tollAt||[]).forEach(at=>addWarnPin(state.alt,at,tl('Route {n}: toll road',{n:i+1}))));
-    state.map.fitBounds(L.featureGroup(state.alt.getLayers()).getBounds().pad(.15),phone.matches?mapPadding():{});
+    state.map.fit(state.alt.points,{padding:mapPadding()});
   }
-  const drawn=state.alt; // pins that arrive after the panel closed go on a layer that is no longer on the map
+  const drawn=state.alt;
   document.querySelectorAll('[data-alt-unsealed]').forEach(async p=>{
     const i=Number(p.dataset.altUnsealed),r=routes[i];
     try{
       const [found]=await unsealedOn([decodeTripPolyline(r.geometry)],r.distanceMetres);
       p.innerHTML=altUnsealed(sumMetres(found));
-      if(drawn)found.filter(s=>s.metres>=100).forEach(s=>addWarnPin(drawn,s.at,tl('Route {n}: {distance} unsealed',{n:i+1,distance:fmtDist(s.metres)})));
+      if(drawn&&drawn===state.alt)found.filter(s=>s.metres>=100).forEach(s=>addWarnPin(drawn,s.at,tl('Route {n}: {distance} unsealed',{n:i+1,distance:fmtDist(s.metres)})));
     }
     catch(err){if(featureOff(err)){state.unsealedOff=true;p.remove();}else p.innerHTML=altUnsealed(false);}
   });
   document.querySelectorAll('[data-alt-use]').forEach(b=>b.addEventListener('click',async()=>{
     const r=routes[Number(b.dataset.altUse)],keep=({id,dayId:_d,tripDayId:_t,...rest})=>rest;
     const next=legs.map(l=>l.id===legId?{...keep(l),distanceMetres:r.distanceMetres,durationSeconds:r.durationSeconds,provider:r.provider,calculatedAt:r.calculatedAt,geometry:r.geometry,tollMetres:r.tollMetres}:keep(l));
-    try{const out=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/route-legs',json('PUT',{legs:next}));state.legs.set(dayId,out.routeLegs||[]);$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;render();toast(tl('Route changed.'));}catch(err){toast(err.message);}
+    try{const out=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/route-legs',json('PUT',{legs:next}));state.legs.set(dayId,out.routeLegs||[]);$('drawer').classList.add('hidden');closeAlternatives();render();toast(tl('Route changed.'));}catch(err){toast(err.message);}
   }));
 }
 const samePlace=(a,b)=>Boolean(a&&b)&&Math.abs(a.latitude-b.latitude)<1e-6&&Math.abs(a.longitude-b.longitude)<1e-6;
@@ -485,10 +512,10 @@ async function openPhotos(failed=[]){
   $('drawer-content').querySelectorAll('[data-pin-photo]').forEach(b=>b.addEventListener('click',()=>{
     const id=b.dataset.pinPhoto;
     $('drawer').classList.add('hidden');showMap();toast(tl('Click the map where this photo was taken.'));
-    state.map.getContainer().classList.add('picking');
-    state.map.once('click',async e=>{
-      state.map.getContainer().classList.remove('picking');
-      try{await api(photoBase()+'/'+encodeURIComponent(id),json('PATCH',{latitude:e.latlng.lat,longitude:e.latlng.lng}));toast(tl('Photo pinned.'));await loadPhotos();}
+    $('map').classList.add('picking');
+    state.map.gl.once('click',async e=>{
+      $('map').classList.remove('picking');
+      try{await api(photoBase()+'/'+encodeURIComponent(id),json('PATCH',{latitude:e.lngLat.lat,longitude:e.lngLat.lng}));toast(tl('Photo pinned.'));await loadPhotos();}
       catch(err){toast(err.message);}
     });
   }));
@@ -701,40 +728,38 @@ function fuelGap(day){
 // Photos close together on screen share one framed pin: the newest, with a count. Regrouped on every zoom.
 function renderPhotoPins(){
   if(!state.photoLayer)return;
-  state.photoLayer.clearLayers();
-  const small=state.map.getZoom()<9,cell=small?48:64,groups=new Map(),dates=dayDates();
+  state.photoLayer.clear();
+  const small=state.map.gl.getZoom()<8,cell=small?48:64,groups=new Map(),dates=dayDates();
   for(const p of state.photos){
     if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude)||(state.filter!=='all'&&photoDay(p,dates)!==state.filter))continue;
-    const pt=state.map.project([p.latitude,p.longitude]),key=Math.round(pt.x/cell)+':'+Math.round(pt.y/cell);
+    const pt=state.map.flat([p.latitude,p.longitude]),key=Math.round(pt.x/cell)+':'+Math.round(pt.y/cell);
     (groups.get(key)||groups.set(key,[]).get(key)).push(p);
   }
   for(const list of groups.values()){
     list.sort((a,b)=>String(b.takenAt||b.createdAt||'').localeCompare(String(a.takenAt||a.createdAt||'')));
     const p=list[0],w=small?44:58,h=small?58:76;
-    const marker=L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'photo-pin'+(small?' small':''),html:'<span class="photo-frame"><img src="'+esc(photoUrl(p))+'" alt=""></span>'+(list.length>1?'<span class="photo-count">'+list.length+'</span>':''),iconSize:[w,h+11],iconAnchor:[w/2,h+11],popupAnchor:[0,-h-11]}),
-      title:list.length>1?tl('{n} photos here',{n:list.length}):photoAlt(p),riseOnHover:true});
-    if(list.length>1)marker.on('click',()=>state.map.fitBounds(L.latLngBounds(list.map(x=>[x.latitude,x.longitude])).pad(.5),{maxZoom:Math.max(state.map.getZoom()+2,15)}));
-    else marker.bindPopup('<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img class="photo-pop" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>')
-      .on('popupopen',()=>marker.getElement()?.classList.add('selected')).on('popupclose',()=>marker.getElement()?.classList.remove('selected'));
-    marker.addTo(state.photoLayer);
+    state.photoLayer.pin([p.latitude,p.longitude],'<span class="photo-frame"><img src="'+esc(photoUrl(p))+'" alt=""></span>'+(list.length>1?'<span class="photo-count">'+list.length+'</span>':''),{
+      className:'photo-pin'+(small?' small':''),size:[w,h+11],anchor:'bottom',order:3,title:list.length>1?tl('{n} photos here',{n:list.length}):photoAlt(p),
+      ...(list.length>1?{click:()=>state.map.fit(list.map(x=>[x.latitude,x.longitude]),{padding:mapPadding(),maxZoom:Math.max(state.map.gl.getZoom()+2,14)})}
+        :{popup:'<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img class="photo-pop" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>'})});
   }
 }
 function addEndPin(layer,location,mark,title){
   if(!Number.isFinite(location?.latitude)||!Number.isFinite(location?.longitude))return;
-  L.marker([location.latitude,location.longitude],{icon:L.divIcon({className:'',html:'<div class="map-pin end-pin'+(mark.length>1?' loop-pin':'')+'">'+mark+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title,zIndexOffset:-1000}).bindTooltip(esc(title)).addTo(layer);
+  layer.pin([location.latitude,location.longitude],'<div class="map-pin end-pin'+(mark.length>1?' loop-pin':'')+'">'+mark+'</div>',{title,order:0});
 }
+// A drive by road, and a straight line standing in for one.
+const ROAD_LINE={width:4,edge:true},GUESS_LINE={width:3,dash:[2,2.7]};
 function renderMap(){
   if(!state.map||!state.layers)return;
   state.roadPopup?.remove();state.drives=[];
-  state.layers.clearLayers();state.markers.clear();
+  state.layers.clear();state.markers.clear();
   renderPhotoPins();
-  for(const t of state.tracks)if(t.points.length)L.polyline(t.points,{className:'track-line',weight:4,opacity:.9}).bindTooltip(esc(tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)}))).addTo(state.layers);
+  for(const t of state.tracks)if(t.points.length>1)state.layers.line(t.points,{colour:'--track',opacity:.9,tip:tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)})});
   const drawLine=(points,day,dashed,drive)=>{
     if(!points||points.length<2)return;
     state.drives.push({day,points,...drive});
-    const style={color:colour(day),weight:dashed?3:4,opacity:dashed?.45:.8,className:'route-line'};
-    if(dashed)style.dashArray='6 8';
-    L.polyline(points,style).addTo(state.layers);
+    state.layers.line(points,dashed?{...GUESS_LINE,colour:colour(day),opacity:.6}:{...ROAD_LINE,colour:colour(day)});
   };
   const locationPoint=location=>{
     if(!location||!Number.isFinite(location.latitude)||!Number.isFinite(location.longitude))return null;
@@ -761,11 +786,7 @@ function renderMap(){
         }else drawLine([coords[index-1],coords[index]],day,true,{fromStopId:entries[index-1].stop.id,toStopId:stop.id});
       }
       const active=state.selected===stop.id;
-      const icon=L.divIcon({className:'',html:'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]});
-      const marker=L.marker(coords[index],{icon}).addTo(state.layers);
-      marker.bindPopup('<strong>'+esc(stop.name)+'</strong><br><span>'+esc(categories[stop.category]||stop.category)+' · '+stop.durationMinutes+' min'+(entry.association.visitedAt?' · Visited':entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span><br><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>');
-      marker.on('click',()=>{state.selected=stop.id;renderSidebar();});
-      state.markers.set(stop.id,marker);
+      state.markers.set(stop.id,state.layers.pin(coords[index],'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',{title:stop.name,click:()=>{state.selected=stop.id;renderSidebar();},popup:'<strong>'+esc(stop.name)+'</strong><br><span>'+esc(categories[stop.category]||stop.category)+' · '+stop.durationMinutes+' min'+(entry.association.visitedAt?' · Visited':entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span><br><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>'}));
     });
     // The trip's last stop still shows the way to the destination when no leg for it was saved.
     if(entries.length&&!state.days.slice(state.days.indexOf(day)+1).some(d=>state.stops.get(d.id)?.length)&&!(state.legs.get(state.days[state.days.length-1].id)||[]).some(leg=>!leg.toStopId)){
@@ -781,9 +802,11 @@ function renderMap(){
 }
 // The drives whose road passes the point selected on the map: the nearest, and any others on the same road.
 function drivesAt(point,drives,project,reach){
+  // How far p is from the straight line between a and b.
+  const apart=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);};
   const near=drives.map(drive=>{
     const line=drive.points.map(project);
-    return {drive,away:Math.min(...line.slice(1).map((b,i)=>L.LineUtil.pointToSegmentDistance(point,line[i],b)))};
+    return {drive,away:Math.min(...line.slice(1).map((b,i)=>apart(point,line[i],b)))};
   });
   const nearest=Math.min(...near.map(n=>n.away));
   return nearest>reach?[]:near.filter(n=>n.away<=nearest+3).map(n=>n.drive);
@@ -793,19 +816,18 @@ const ROAD_COLOURS=[...ALT_COLOURS,'#8061bb','#238d9b'],roadColour=i=>ROAD_COLOU
 function selectRoad(at){
   if(state.draftLayer||state.alt)return;
   const touch=window.matchMedia('(pointer:coarse)').matches;
-  const found=drivesAt(state.map.latLngToLayerPoint(at),state.drives||[],p=>state.map.latLngToLayerPoint(p),touch?16:8);
+  const found=drivesAt(state.map.flat(at),state.drives||[],p=>state.map.flat(p),touch?16:8);
   if(!found.length)return;
   const name=(id,location)=>{
     for(const day of state.days){const list=state.stops.get(day.id)||[],i=list.findIndex(x=>x.stop.id===id);if(i>=0)return (i+1)+'. '+list[i].stop.name;}
     return shortPlace(location);
   };
   const rows=found.map((d,i)=>'<div class="road-drive"><span class="alt-swatch" style="background:'+roadColour(i)+'"></span><div><strong>'+esc(tl('{from} → {to}',{from:name(d.fromStopId,d.from),to:name(d.toStopId,d.to)}))+'</strong><small>'+esc(tl('Day {n}',{n:state.days.indexOf(d.day)+1})+(d.leg?' · '+legSummary(d.leg):''))+'</small></div></div>');
-  const lines=L.layerGroup(stripedRoutes(found.map(d=>d.points),roadColour,{weight:7,opacity:1})).addTo(state.map);
-  const pad=phone.matches?mapPadding():{paddingTopLeft:[400,90],paddingBottomRight:[20,20]};
-  const popup=state.roadPopup=L.popup({autoPanPaddingTopLeft:pad.paddingTopLeft,autoPanPaddingBottomRight:pad.paddingBottomRight}).setLatLng(at).setContent(rows.join(''));
-  state.road=found;state.map.getContainer().classList.add('road-picked');
-  popup.on('remove',()=>{lines.remove();state.road=null;state.roadPopup=null;state.map.getContainer().classList.remove('road-picked');markRoadStops();});
-  popup.openOn(state.map);
+  state.map.closePopup(); // a road picked before clears itself first
+  const lines=state.map.group();addStripedRoutes(lines,found.map(d=>d.points),roadColour,{width:7,opacity:1});
+  state.road=found;state.layers.fade(true);
+  state.roadPopup=state.map.popup(at,rows.join(''),{padding:phone.matches?mapPadding():{top:90,left:400,bottom:20,right:20},
+    onClose:()=>{lines.remove();state.road=null;state.roadPopup=null;state.layers.fade(false);markRoadStops();}});
   markRoadStops();
   $('stop-list').querySelector('.on-road')?.scrollIntoView({block:'center',behavior:'smooth'});
 }
@@ -824,31 +846,29 @@ function markRoadStops(){
 function showDraftOnMap(data,fit=true,ask=()=>{}){
   hideDraftOnMap();state.roadPopup?.remove();
   if(!state.map||!state.layers)return;
-  const layer=state.draftLayer=L.featureGroup(),places=new Map((data.candidates||[]).map(place=>[place.id,place]));
+  const layer=state.draftLayer=state.map.group(),places=new Map((data.candidates||[]).map(place=>[place.id,place]));
   const at=location=>[location.latitude,location.longitude],dayColour=n=>colours[(n-1)%colours.length];
   for(const day of data.routeVerification?.days||[])for(const leg of day.segments||[]){
     const line=leg.geometry&&window.decodeTripPolyline?decodeTripPolyline(leg.geometry):[],routed=line.length>1;
-    L.polyline(routed?line:[at(leg.from),at(leg.to)],{color:dayColour(day.dayNumber),weight:routed?4:3,opacity:.8,...(routed?{}:{dashArray:'6 8'})}).addTo(layer);
-    // A wide unseen line on top, since a road is too thin to hit with a finger.
-    if(!data.redoDay||data.redoDay===day.dayNumber)L.polyline(routed?line:[at(leg.from),at(leg.to)],{weight:26,opacity:0}).bindTooltip(esc(tl('Suggest a stop between {from} and {to}',{from:places.get(leg.fromPlaceId)?.name||shortPlace(leg.from),to:places.get(leg.toPlaceId)?.name||shortPlace(leg.to)})),{sticky:true}).on('click',()=>ask(day.dayNumber+':'+(leg.toPlaceId||''))).addTo(layer);
+    layer.line(routed?line:[at(leg.from),at(leg.to)],{...(routed?ROAD_LINE:GUESS_LINE),colour:dayColour(day.dayNumber),...(!data.redoDay||data.redoDay===day.dayNumber?{tip:tl('Suggest a stop between {from} and {to}',{from:places.get(leg.fromPlaceId)?.name||shortPlace(leg.from),to:places.get(leg.toPlaceId)?.name||shortPlace(leg.to)}),click:()=>ask(day.dayNumber+':'+(leg.toPlaceId||''))}:{})});
   }
   for(const day of data.suggestion?.days||[])(day.placeIds||[]).forEach((id,index)=>{
     const place=places.get(id);if(!place)return;
-    L.marker(at(place.location),{icon:L.divIcon({className:'',html:'<div class="map-pin" style="background:'+dayColour(day.dayNumber)+'">'+(index+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title:place.name}).bindTooltip(esc(place.name)).addTo(layer);
+    layer.pin(at(place.location),'<div class="map-pin" style="background:'+dayColour(day.dayNumber)+'">'+(index+1)+'</div>',{title:place.name});
   });
   const {startLocation:from,endLocation:to}=state.trip,loop=!to||samePlace(from,to);
   addEndPin(layer,from,loop?'▶⚑':'▶',tl('Start: {place}',{place:shortPlace(from)}));
   if(!loop)addEndPin(layer,to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
-  state.layers.remove();layer.addTo(state.map);
-  if(fit&&layer.getLayers().length)state.map.fitBounds(layer.getBounds(),phone.matches?mapPadding():{paddingTopLeft:[400,100],paddingBottomRight:[400,60],maxZoom:12});
+  state.layers.show(false);
+  if(fit)state.map.fit(layer.points,{padding:mapPadding(),maxZoom:11});
 }
-function hideDraftOnMap(){if(!state.draftLayer)return;state.draftLayer.remove();state.draftLayer=null;state.layers.addTo(state.map);}
-function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){const z=Math.max(11,state.map.getZoom()),at=state.map.project(marker.getLatLng(),z).add([0,phone.matches?(drawerSheet.height('half')-SHEET_TOP)/2:0]);state.map.flyTo(state.map.unproject(at,z),z,{duration:.5});marker.openPopup();}}
+function hideDraftOnMap(){if(!state.draftLayer)return;state.draftLayer.remove();state.draftLayer=null;state.layers.show(true);}
+function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){const [lat,lng]=marker.at;state.map.gl.easeTo({center:[lng,lat],zoom:Math.max(prefs.buildings3d?15:10,state.map.gl.getZoom()),pitch:prefs.buildings3d?55:0,offset:[0,phone.matches?-(drawerSheet.height('half')-SHEET_TOP)/2:0],duration:500});marker.open(false);}}
 function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDays())for(const x of state.stops.get(d.id)||[])points.push([x.stop.location.latitude,x.stop.location.longitude]);
   // The whole trip takes in its start and destination; one day with no stops shows its drive.
   const ends=state.filter==='all'?[state.trip?.startLocation,state.trip?.endLocation]:points.length?[]:activeDays().flatMap(d=>(state.legs.get(d.id)||[]).flatMap(l=>[l.fromLocation,l.toLocation]));
   for(const l of ends)if(l)points.push([l.latitude,l.longitude]);
-  if(points.length===1)state.map.setView(points[0],11);else if(points.length>1)state.map.fitBounds(points,{...mapPadding(),maxZoom:11});}
+  state.map.fit(points,{padding:mapPadding(),maxZoom:10});}
 function fields(items){return items.map(f=>f.type==='checks'?'<fieldset class="field full checks"><legend>'+esc(tl(f.label))+'</legend>'+f.options.map(o=>'<label><input type="checkbox" name="'+f.name+'-'+o.value+'"'+(f.value.includes(o.value)?' checked':'')+'> '+esc(tl(o.label))+'</label>').join('')+'</fieldset>':'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" '+(f.type==='hours'?HOURS_INPUT:'type="'+(f.type||'text')+'"')+' '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
 // One save at a time: pressing Save again while the first is on its way does nothing, and a slow save never touches a form opened since.
 function openEditor(title,items,onSave,extraHtml=''){const form=$('editor-form'),button=$('editor-submit');let saving=false;button.disabled=false;button.textContent=tl('Save');$('editor-title').textContent=tl(title);$('stop-with-ai')?.remove();$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();const submit=form.onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;button.disabled=true;const values=Object.fromEntries(new FormData(form).entries());let problem='';try{await onSave(values);}catch(error){problem=error.message;}saving=false;if(form.onsubmit!==submit)return;button.disabled=false;if(problem)$('editor-error').textContent=problem;else $('editor').close();};}
@@ -1126,10 +1146,9 @@ function toggleEverywhere(past){
   if(state.everywhere){state.everywhere.remove();state.everywhere=null;return;}
   const places=past.flatMap(pastPlaces).filter(s=>Number.isFinite(s.location?.latitude));
   if(!places.length||!state.map){toast(tl('No places from finished trips yet.'));return;}
-  state.everywhere=L.layerGroup(places.map(s=>L.circleMarker([s.location.latitude,s.location.longitude],{radius:6,weight:2,className:'everywhere-pin'}).bindTooltip(esc(s.name)))).addTo(state.map);
-  // Keep the pins clear of the trip panel and the drawer, which sit over the map on wide screens.
-  const wide=innerWidth>900;
-  state.map.fitBounds(places.map(s=>[s.location.latitude,s.location.longitude]),{paddingTopLeft:wide?[400,100]:[30,90],paddingBottomRight:wide?[380,40]:[30,30],maxZoom:11});
+  state.everywhere=state.map.group();
+  for(const s of places)state.everywhere.pin([s.location.latitude,s.location.longitude],'<div class="everywhere-pin"></div>',{title:s.name,size:[14,14]});
+  state.map.fit(state.everywhere.points,{padding:mapPadding(),maxZoom:10});
 }
 const wholeJournal=()=>'<button type="button" class="mini-button" id="whole-journal">'+esc(tl('Show the whole journal'))+'</button>';
 const bindWholeJournal=()=>$('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
@@ -1899,7 +1918,7 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   const search=async()=>{
     const query=$('place-search-query').value.trim();if(!query)return;
     const button=$('place-search-button');button.disabled=true;results.innerHTML='<p class="muted">'+esc(tl('Searching…'))+'</p>';
-    const center=state.map?.getCenter()||{lat:state.trip.startLocation.latitude,lng:state.trip.startLocation.longitude};
+    const center=state.map?.gl.getCenter()||{lat:state.trip.startLocation.latitude,lng:state.trip.startLocation.longitude};
     const [places,addresses]=await Promise.allSettled([
       api('/api/providers/places',json('POST',{query,near:{latitude:center.lat,longitude:center.lng},radiusMetres:20000,interests:state.trip.preferences.interests,limit:10})),
       api('/api/providers/geocode',json('POST',{query,limit:5}))]);
@@ -1962,7 +1981,7 @@ async function openHistory(){
     try{await api(base+'/'+encodeURIComponent(r.id)+'/restore',{method:'POST'});await loadTrips();await openHistory();toast(tl('Version {n} restored.',{n:r.revisionNumber}));}catch(err){toast(err.message);}
   }));
 }
-function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;hideDraftOnMap();state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
+function showDrawer(title,content,extra=''){closeAlternatives();hideDraftOnMap();state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
 // Example requests, offered as one-tap chips. i18n: labels
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
 // Trip knows the drives, so it finds the longest itself; anything typed after this is what to look for there.
@@ -2539,11 +2558,11 @@ function makeSheet(el,prop,low){
 const tripSheet=makeSheet($('itinerary'),'--sheet-h','peek'),drawerSheet=makeSheet($('drawer'),'--drawer-h','closed');
 // Lowers the trip sheet so the map can be tapped.
 function showMap(){if(phone.matches)tripSheet.snap('peek');}
-// Keeps what is fitted on the map clear of the top bar and, on a phone, of the sheets.
+// Keeps what is fitted on the map clear of the top bar and the open panels, or on a phone the sheets.
 function mapPadding(){
-  if(!phone.matches)return {padding:[70,70]};
+  if(!phone.matches)return {top:100,bottom:90,left:$('itinerary').classList.contains('hidden')?70:400,right:$('drawer').classList.contains('hidden')?70:400};
   const h=$('map').clientHeight,sheet=$('drawer').classList.contains('hidden')?$('itinerary'):$('drawer');
-  return {paddingTopLeft:[40,SHEET_TOP+40],paddingBottomRight:[60,Math.min(sheet.offsetHeight,h*.62)+10]};
+  return {top:SHEET_TOP+40,left:40,bottom:Math.min(sheet.offsetHeight,h*.62)+10,right:60};
 }
 // While a trip is under way the phone's sheet has two views: Drive (what's next) and Plan (every day). It opens on Drive.
 function renderPhoneView(){
@@ -2559,7 +2578,19 @@ function renderPhoneView(){
 $('phone-views').addEventListener('click',e=>{const b=e.target.closest('button');if(b){state.phoneView=b.dataset.view;renderPhoneView();}});
 // "Leave by" and late times are worked out from the clock, so bring them up to date when the phone is picked up again.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderPhoneView();});
-function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin){if(!state.map.getContainer().classList.contains('picking'))selectRoad(e.latlng);return;}const {dayId,leg,meal}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.latlng,leg,meal);});}
+const mapWords=()=>({'Popup.Close':tl('Close'),'Map.Title':tl('Trip map'),'AttributionControl.ToggleAttribution':tl('Map credits')});
+function initMap(){
+  const failed=text=>{$('map').innerHTML='<div class="empty-state">'+esc(text)+'</div>';$('map-controls').classList.add('hidden');};
+  if(!window.maplibregl){failed(tl('The map library could not be loaded. Check your network connection.'));return;}
+  state.map=tripMap($('map'),{buildings:!!prefs.buildings3d,center:[-37.8,144.5],zoom:6,locale:mapWords()});
+  if(!state.map){failed(tl('This browser can\'t draw the map, because it has no WebGL. The rest of Trip works without it.'));return;}
+  state.layers=state.map.group();state.photoLayer=state.map.group();showBuildings();
+  state.map.gl.on('zoomend',renderPhotoPins);
+  state.map.gl.on('click',e=>{
+    if(!state.addPin){if(!$('map').classList.contains('picking'))selectRoad([e.lngLat.lat,e.lngLat.lng]);return;}
+    const {dayId,leg,meal}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.lngLat,leg,meal);
+  });
+}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
 // Plan, Memories and Share: one open at a time; a pick, a click elsewhere or Escape closes it.
@@ -2578,9 +2609,9 @@ $('ready-note').addEventListener('click',()=>openChecklist().catch(err=>toast(er
 $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',()=>openFuelEstimate().catch(err=>toast(err.message)));
 $('car-button').addEventListener('click',()=>openCar().catch(err=>toast(err.message)));$('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
-// The panel is closed from many places, so the draft leaves the map whenever it is hidden.
-new MutationObserver(()=>{if($('drawer').classList.contains('hidden'))hideDraftOnMap();}).observe($('drawer'),{attributes:true,attributeFilter:['class']});
-$('close-drawer').addEventListener('click',()=>{$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;});
+// The panel is closed from many places, so the draft and a drive's other routes leave the map whenever it is hidden.
+new MutationObserver(()=>{if($('drawer').classList.contains('hidden')){hideDraftOnMap();closeAlternatives();}}).observe($('drawer'),{attributes:true,attributeFilter:['class']});
+$('close-drawer').addEventListener('click',()=>{$('drawer').classList.add('hidden');closeAlternatives();});
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
 $('show-panel').addEventListener('click',()=>{$('itinerary').classList.remove('hidden');$('show-panel').classList.add('hidden');});
 $('theme-button').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
@@ -2590,7 +2621,10 @@ $('admin-open').addEventListener('click',()=>openAdmin().catch(err=>toast(err.me
 $('admin-back').addEventListener('click',closeAdmin);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(themeChoice()==='system')setTheme('system');});
 applyAccent();
-$('zoom-in').addEventListener('click',()=>state.map?.zoomIn());$('zoom-out').addEventListener('click',()=>state.map?.zoomOut());$('fit-route').addEventListener('click',fitRoute);
+$('zoom-in').addEventListener('click',()=>state.map?.gl.zoomIn());$('zoom-out').addEventListener('click',()=>state.map?.gl.zoomOut());
+// 3D buildings: raised and seen from an angle, or flat from above. Driving mode follows the same choice.
+function showBuildings(){$('buildings-3d').setAttribute('aria-pressed',String(!!prefs.buildings3d));state.map?.buildings(!!prefs.buildings3d);drive.map?.buildings(!!prefs.buildings3d);}
+$('buildings-3d').addEventListener('click',()=>{savePref('buildings3d',!prefs.buildings3d);showBuildings();state.map?.gl.easeTo({pitch:prefs.buildings3d?55:0,duration:500});});$('fit-route').addEventListener('click',fitRoute);
 $('editor').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeEditor));
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor();});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('drive-view').classList.contains('hidden')){closeDrive();return;}if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else closeTrips();}}});
@@ -2714,9 +2748,8 @@ async function openDrive(){
   $('drive-gps').textContent=tl('Finding you…');drive.blocked=false;
   drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
-  if(window.L&&!drive.map){drive.map=L.map('drive-map',{zoomControl:false,attributionControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(drive.map);drive.roads=L.layerGroup().addTo(drive.map);drive.layers=L.layerGroup().addTo(drive.map);}
+  if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();}
   drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;startRec(recChoice()==='yes');
-  setTimeout(()=>drive.map?.invalidateSize(),50);
   renderDrive();
   if(!recChoice()&&!window.tripDemo)await askRecord();
 }
@@ -2827,7 +2860,9 @@ function renderNav(pos,points,g,stop,eta,here){
   const ahead=points.length>1?points[Math.min(points.length-1,g.idx+3)]:null;
   const course=pos.course??(ahead&&g.idx<points.length-1?bearingTo(pos,{latitude:ahead[0],longitude:ahead[1]}):drive.heading??0);
   // North up keeps the map's own labels upright, so the arrow turns instead of the map.
-  $('drive-map').style.setProperty('--drive-turn',(prefs.driveNorthUp?0:-course)+'deg');$('drive-car').style.transform=prefs.driveNorthUp?'rotate('+course+'deg)':'';
+  $('drive-car').style.transform=prefs.driveNorthUp?'rotate('+course+'deg)':'';
+  // The padding puts you where the arrow is drawn (.drive-car in styles.css): 70% down the screen, or 55% with north up.
+  drive.map.gl.easeTo({center:[pos.longitude,pos.latitude],zoom:16,bearing:prefs.driveNorthUp?0:course,pitch:prefs.driveNorthUp?0:60,padding:{top:$('drive-map').clientHeight*(prefs.driveNorthUp?.1:.4),bottom:0,left:0,right:0},duration:800});
   $('drive-turn').classList.toggle('hidden',here||!next);
   if(next&&!here){
     const d=g.off+along(points,g.idx,next.idx),text=turnText(next,stop.name);
@@ -2865,14 +2900,14 @@ function renderDrive(){
     :mode==='nav'?(g.byRoad?tl('by road'):tl('in a straight line'))+(eta?' · '+tl('about {time}',{time:fmtMinutes(eta)}):'')
     :(g.byRoad?tl('Head {dir} for now · by road. The stop is {stopDir}.',{dir:COMPASS[Math.round(heading/45)%8],stopDir:COMPASS[Math.round(bearingTo(pos,to)/45)%8]}):tl('{dir} · in a straight line',{dir:COMPASS[Math.round(heading/45)%8]}))+(drive.heading===null?' · '+tl('north is up'):'');
   if(drive.map){
-    drive.layers.clearLayers();
+    drive.layers.clear();
     // Navigation shows the road route; compass mode keeps it rough on purpose.
     const line=points.length>1?(mode==='nav'?points:points.filter((_,i)=>i%Math.ceil(points.length/12)===0).concat([points[points.length-1]])):[[pos.latitude,pos.longitude],[to.latitude,to.longitude]];
-    L.polyline(line,{className:mode==='nav'?'drive-route':'drive-rough',weight:mode==='nav'?12:5,opacity:mode==='nav'?.95:.85,...(mode==='nav'?{}:{dashArray:'2 10'})}).addTo(drive.layers);
-    if(mode!=='nav')L.circleMarker([pos.latitude,pos.longitude],{radius:8,className:'drive-me',weight:3}).addTo(drive.layers);
-    L.marker([to.latitude,to.longitude],{icon:L.divIcon({className:'',html:'<div class="map-pin" style="background:var(--accent)">'+esc(iconFor[stop.category]||'•')+'</div>',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(drive.layers);
-    if(mode==='nav'){drive.map.setView([pos.latitude,pos.longitude],16,{animate:false});renderNav(pos,points,g,stop,eta,here);}
-    else drive.map.fitBounds(L.latLngBounds([[pos.latitude,pos.longitude],[to.latitude,to.longitude]]).pad(.25),{maxZoom:15});
+    drive.layers.line(line,mode==='nav'?{colour:colour(day),width:12,edge:true,grow:1}:{colour:'--accent',width:5,opacity:.85,dash:[.4,2],grow:1});
+    if(mode!=='nav')drive.layers.pin([pos.latitude,pos.longitude],'<div class="drive-me"></div>',{title:tl('You'),size:[20,20],order:2});
+    drive.layers.pin([to.latitude,to.longitude],'<div class="map-pin" style="background:'+(mode==='nav'?colour(day):'var(--accent)')+'">'+esc(iconFor[stop.category]||'•')+'</div>',{title:stop.name});
+    if(mode==='nav')renderNav(pos,points,g,stop,eta,here);
+    else{drive.map.gl.setPadding({top:0,bottom:0,left:0,right:0});drive.map.fit([[pos.latitude,pos.longitude],[to.latitude,to.longitude]],{padding:{top:40,bottom:40,left:40,right:40},maxZoom:14});}
     loadUnsealed(pos,to);
   }
 }
@@ -2889,8 +2924,8 @@ async function loadUnsealed(pos,to){
     const {data}=await api('/api/providers/unsealed-roads',json('POST',box));
     if(key!==drive.roadsKey)return;
     note.textContent='';
-    drive.roads.clearLayers();
-    for(const road of data||[])L.polyline(road.points,{className:'drive-unsealed',weight:4,opacity:.9}).bindTooltip(esc(road.name?tl('{name}: {surface}',{name:road.name,surface:road.surface}):road.surface)).addTo(drive.roads);
+    drive.roads.clear();
+    for(const road of data||[])drive.roads.line(road.points,{colour:'--unsealed',opacity:.9,tip:road.name?tl('{name}: {surface}',{name:road.name,surface:road.surface}):road.surface});
     $('drive-legend').classList.remove('off');
   }catch(err){
     if(key!==drive.roadsKey)return;
@@ -2909,4 +2944,4 @@ $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.
 $('drive-roads-retry').addEventListener('click',()=>{drive.roadsKey='';renderDrive();});
 $('drive-visited').addEventListener('click',driveVisited);
 
-document.querySelectorAll('[data-drive-mode]').forEach(b=>b.addEventListener('click',()=>{savePref('driveMode',b.dataset.driveMode);renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);}));
+document.querySelectorAll('[data-drive-mode]').forEach(b=>b.addEventListener('click',()=>{savePref('driveMode',b.dataset.driveMode);renderDrive();}));

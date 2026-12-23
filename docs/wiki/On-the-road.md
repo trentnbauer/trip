@@ -7,6 +7,8 @@ A trip is **planned**, then **under way**, then **done**. You move it along your
 **Trip settings › Keep offline** saves the trip and the map along its route on your phone, for places with no signal. Do it while you still have a signal.
 
 - One trip at a time, on that device only, and only when Trip is opened over HTTPS.
+- The map is saved along every drive, with more around each stop. OpenFreeMap allows 3,000 map tiles and 50 MB in one save, so a very long trip has less detail towards its end.
+- A trip saved before the map changed to OpenFreeMap keeps its old map. Save it again to get the new one.
 - Changes made with no signal are not saved.
 - Signing out removes it.
 
@@ -26,7 +28,8 @@ It opens the day dated today. If no day has that date, it opens the next day wit
 
 **▲ Drive** follows your phone's GPS to the next stop. Allow location when the browser asks; Trip must be open over HTTPS.
 
-- **Navigation** turns the map to face the way you're going, with the next turn and the time left. The place names are part of the map, so they turn with it. **N** keeps north at the top and the names upright, and the arrow turns instead. Your choice is remembered.
+- **Navigation** tilts the map and turns it to face the way you're going, with the next turn and the time left. Place names stay readable as it turns. The route is in the day's colour. **N** keeps north at the top and the map flat, and the arrow turns instead. Your choice is remembered.
+- It shows 3D buildings when **3D** is on in the [planner](Planning-a-trip#the-map).
 - **Compass** points along the road to the stop, not straight at it, and shows a rough map. Unsealed roads nearby are marked.
 - The route from where you are follows the trip's road setting and **Avoid tolls** in [Settings](Settings), as the plan does. If the routing server can't leave out unsealed or toll roads, you get the nearest route it can give.
 - **✓ Visited** marks the stop and moves to the next. **Skip** passes over it until you reload the page, without changing the plan.

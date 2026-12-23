@@ -8,14 +8,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,600&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/admin-panels.css">
   <link rel="stylesheet" href="/phone.css">
   <script>(()=>{const root=document.documentElement,saved=localStorage.getItem('trip-theme');root.dataset.theme=saved==='light'||saved==='dark'?saved:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');try{const accent=JSON.parse(localStorage.getItem('trip-prefs')||'{}').accent;if(/^#[0-9a-f]{6}$/i.test(accent)){const [r,g,b]=[1,3,5].map(i=>parseInt(accent.slice(i,i+2),16));root.style.setProperty('--accent',accent);root.style.setProperty('--accent-fg',0.299*r+0.587*g+0.114*b>150?'#0b0b0b':'#fff');}}catch{}})();</script>
-  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
   <script defer src="/polyline.js"></script>
+  <script defer src="/map.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/admin-panels.js"></script>
 </head>
@@ -74,7 +75,7 @@
       <p id="drive-then" class="drive-then"></p>
       <svg id="drive-car" class="drive-car" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 L34 35 L20 28 L6 35 Z"/></svg>
       <button id="drive-north-up" class="drive-fab drive-north-up" type="button" title="Keep north up" aria-label="Keep north up">N</button>
-      <small class="drive-attrib">© OpenStreetMap contributors</small>
+      <small class="drive-attrib">OpenFreeMap © OpenMapTiles © OpenStreetMap contributors</small>
       <div class="drive-sheet"><div><strong id="drive-time"></strong><span id="drive-sub" class="muted"></span></div><button id="drive-exit-nav" class="drive-exit">Exit</button></div>
       <p id="drive-legend" class="drive-legend"><span class="legend-line rough"></span> <span>Rough way to the stop</span> <span class="legend-line unsealed"></span> <span>Unsealed road</span> <span id="drive-roads-note" role="status"></span> <button id="drive-roads-retry" class="text-button hidden" type="button">Try again</button></p>
       <div class="drive-actions"><button id="drive-exit" class="drive-exit">Exit</button><button id="drive-skip" class="secondary-button">Skip</button><button id="drive-visited" class="primary-button">✓ Visited</button></div>
@@ -83,7 +84,7 @@
       <div class="drawer-heading"><button type="button" class="sheet-handle phone-only" aria-label="Resize this panel" aria-expanded="false"></button><div><p class="eyebrow" id="drawer-eyebrow">TRIP TOOLS</p><h2 id="drawer-title">History</h2></div><button id="close-drawer" class="icon-button" aria-label="Close">×</button></div>
       <div id="drawer-content" class="drawer-content"></div>
     </aside>
-    <div id="map-controls" class="map-controls"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit-route">Fit stops</button></div>
+    <div id="map-controls" class="map-controls"><button id="zoom-in" aria-label="Zoom in">＋</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="buildings-3d" aria-pressed="false" aria-label="3D buildings" title="3D buildings">3D</button><button id="fit-route">Fit stops</button></div>
     <section id="settings-view" class="settings-view hidden" aria-labelledby="settings-title">
       <div class="settings-frame"><div class="settings-wrap">
         <div class="settings-head"><button id="settings-back" class="pill-button">‹ Map</button><h1 id="settings-title">Settings</h1><span class="settings-kicker">Saved automatically</span><button id="admin-open" class="pill-button">Admin settings ›</button></div>

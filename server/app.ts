@@ -104,12 +104,12 @@ export const SECURITY_HEADERS: Record<string, string> = {
     "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
-    "connect-src 'self' https://unpkg.com",
+    "connect-src 'self' https://unpkg.com https://tiles.openfreemap.org",
     'frame-src https://challenges.cloudflare.com',
-    "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+    "worker-src 'self' blob:", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; '),
   'x-content-type-options': 'nosniff',
-  // Map tiles from tile.openstreetmap.org need the site's origin as Referer (their usage policy), so not no-referrer.
+  // OpenFreeMap asks web apps that save maps for offline use to send the site's origin as Referer, so not no-referrer.
   'referrer-policy': 'strict-origin-when-cross-origin',
   'x-frame-options': 'DENY',
 };
@@ -179,6 +179,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
       '/journal': { file: '../web/index.html', type: 'text/html; charset=utf-8' }, // a car's page in Garage opens /journal?car=<id>
       '/app.js': { file: '../web/app.js', type: 'text/javascript; charset=utf-8' },
       '/polyline.js': { file: '../web/polyline.js', type: 'text/javascript; charset=utf-8' },
+      '/map.js': { file: '../web/map.js', type: 'text/javascript; charset=utf-8' },
       '/styles.css': { file: '../web/styles.css', type: 'text/css; charset=utf-8' },
       '/phone.css': { file: '../web/phone.css', type: 'text/css; charset=utf-8' },
       '/admin-panels.js': { file: '../web/src/admin-panels.js', type: 'text/javascript; charset=utf-8' },
