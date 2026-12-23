@@ -326,6 +326,7 @@ test('a leg offers other routes, drawn on the map, and picking one saves it as t
   assert.match(source, /altButton\(incoming,day\)/);
   assert.match(source, /json\('PUT',\{legs:next\}\)/);
   assert.match(source, /className:'alt-line'/);
+  assert.match(source, /ALT_COLOURS=\['#2f63e0','#d9480f','#f2c200'\]/, 'route 3 is yellow: green is the first day\'s own route');
 });
 
 test('places import from CSV rows and Google Maps links, never asking for coordinates', async () => {

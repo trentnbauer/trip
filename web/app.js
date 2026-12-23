@@ -230,7 +230,7 @@ function tollNote(leg){
   return '<span class="leg-warn" role="note">'+esc(prefs.avoidTolls?tl('Uses {distance} of toll road: the routing server found no way around it.',{distance}):tl('Uses {distance} of toll road.',{distance}))+'</span>';
 }
 // Route alternatives: other ways between a leg's two ends, drawn on the map; picking one saves it as the leg.
-const ALT_COLOURS=['#2f63e0','#d9480f','#0f8a5f'];
+const ALT_COLOURS=['#2f63e0','#d9480f','#f2c200'];
 const altButton=(leg,day)=>' <button class="text-button alt-button" data-alt-leg="'+esc(leg.id)+'" data-alt-day="'+esc(day.id)+'">'+esc(tl('Other routes'))+'</button>';
 async function openAlternatives(dayId,legId){
   const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
