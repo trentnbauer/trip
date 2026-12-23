@@ -3,9 +3,8 @@ import { OverpassPlacesProvider, ROUTE_CHECK_TTL_MS } from './overpass-places.ts
 import { OsrmRoutingProvider } from './osrm-routing.ts';
 import { ValhallaRoutingProvider } from './valhalla-routing.ts';
 import { OpenAICompatibleItineraryProvider } from './openai-compatible.ts';
-import { aiLogFetch } from './ai-log.ts';
+import { aiLogFetch, aiLogFile, writeAiLog } from './ai-log.ts';
 import { envBool } from '../env.ts';
-import { join, resolve } from 'node:path';
 import { OpenMeteoWeatherProvider } from './open-meteo-weather.ts';
 import type { ProviderApiOptions } from './api.ts';
 import { ProviderResponseCache, type ProviderResponseCacheOptions } from './response-cache.ts';
@@ -80,8 +79,9 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env, s
         model: aiModel,
         ...(aiApiKey ? { apiKey: aiApiKey } : {}),
         ...(aiProviderName ? { providerName: aiProviderName } : {}),
-        ...(envBool(env.AI_LOG) ? { fetchImpl: aiLogFetch(join(env.DATA_DIR || resolve('data'), 'ai-log.jsonl')) } : {}),
+        ...(envBool(env.AI_LOG) ? { fetchImpl: aiLogFetch(aiLogFile(env)) } : {}),
       }),
+      ...(envBool(env.AI_LOG) ? { aiLog: entry => writeAiLog(aiLogFile(env), entry) } : {}),
     } : {}),
   };
 }

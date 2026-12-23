@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { AiLogEntry } from './ai-log.ts';
 import { failureReason, ProviderPausedError } from './request.ts';
 import { tl } from '../../lib/i18n.ts';
 import { locatePlaces, readMapsLink, type MapsLink } from './google-maps-link.ts';
@@ -13,6 +14,8 @@ export interface ProviderApiOptions {
   itinerary?: ItinerarySuggestionProvider;
   weather?: WeatherProvider;
   photos?: PhotosProvider;
+  /** Writes to the AI log, while it is on. */
+  aiLog?: (entry: AiLogEntry) => Promise<void>;
 }
 const MAX_BODY_BYTES = 1024 * 1024;
 const categories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);

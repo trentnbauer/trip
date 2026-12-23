@@ -12,7 +12,7 @@ The first ideas for a round trip go out one way and come back another, with stop
 
 Places you marked visited on another trip are suggested less often. They can still come up when you ask for them, when they are a required stop, or when little else fits, and are then marked **Visited before**.
 
-The AI suggests places it knows itself, from the start, the end and the road between them, as well as places the map lists nearby. Its own come first and don't need the places server to answer: when that is down, you still get them, and the notes say so. Each one it names is looked up on the map first, so this needs location search too. Ones that can't be found are named in the notes and not used.
+The AI suggests places it knows itself, from the start, the end and the road between them, as well as places the map lists nearby. Its own come first and don't need the places server to answer: when that is down, you still get them, and the notes say so. Each one it names is looked up on the map first, so this needs location search too. One the map doesn't list by name is pinned near its town instead, and its card says the position is a guess: check it in Google Maps before you add it. When the town can't be found either, it is named in the notes and not used.
 
 Trip then turns the choice into a day you could do: a sensible driving order, one lunch and one dinner at mealtimes, and an end by the end of your dinner time where it can. Stops that don't fit are left out and named in the notes. Meals are planned in a town with at least three places to eat, such as **Lunch in Daylesford**, so you can choose where to eat when you get there. A single restaurant is used only when the day passes no such town at mealtime.
 
@@ -47,11 +47,17 @@ Each idea shows up to three photos of it where [Wikimedia Commons](https://commo
 
 Your request, the trip's places, dates and settings, the names and details of nearby places and which of those you have visited before (not when, or on which trip) are sent to the AI service your admin chose. Use a local one, such as Ollama, to keep them on your network.
 
+## The AI log
+
+To see why the AI suggested what it did, an admin can turn on **AI log** in [Admin settings](Admin-settings) under **AI ideas**. **View AI log** then lists the latest searches: every place the AI named, whether it was shown, and if not, why (such as not found on the map, or too far from the road). Under each search are the AI's own answers and what it was asked. **Copy all** copies the lot.
+
+The log is off until you turn it on. It holds what everyone on this server asked for and where their trips go, never the AI key, and only admins can read it. It keeps up to about 20 MB and drops the oldest first; the page shows the latest 100 entries. Turning the switch off keeps what is already there. To clear it, delete `ai-log.jsonl` and `ai-log.jsonl.1` from the data folder.
+
 The rest of this page is for developers.
 
 ## How suggestions are limited
 
-Every place in a draft exists on the map. Candidates come from the places provider, and from the model itself: it names up to 12 places it knows, with the nearest town, and the server looks each up with the geocoder. The position always comes from the geocoder, never from the model. A name that isn't found, or is found more than 100 km from every search area, is dropped with a warning. The model then plans from the combined list and can't invent place IDs.
+Every place in a draft exists on the map. Candidates come from the places provider, and from the model itself: it names up to 12 places it knows, with the nearest town, and the server looks each up with the geocoder. The position always comes from the geocoder, never from the model. A name that isn't found, or is found more than 100 km from every search area, is put near its town with `approximate: true`, or dropped with a warning when the town isn't found. The model then plans from the combined list and can't invent place IDs.
 
 ## Request contract
 
@@ -97,7 +103,7 @@ An optional bounded in-memory provider cache can retain validated suggestions fo
 
 The server first reads the request with the AI (`visit`: up to 3 named places, `kinds`: the kinds of stop asked for, `where`: the part of the drive they are for, `differentWayBack`, `sameWayBack`, `stayMinutes` and `startTime`) and finds those places with the geocoder. Each becomes a required candidate, listed in `destinations`. If the request can't be read or a place isn't found, the draft carries a warning.
 
-The server then gathers candidates from the configured places provider around the trip's start, the named places, a point on each side of the straight line to the first of them (when it is 40 km away or more), and the day and trip ends: six areas at most. For a trip that has stops, it searches along the trip's own roads instead, or only along the part before or after the place when `where` says so. At the same time it asks the model for places it knows; that call has 30 seconds, and the draft goes ahead without it if it fails. Candidates carry an `area` (`start`, `destination`, `way 1`, `way 2`) so the AI can go one way and come back the other. The two ways are a guess from the straight line, not from real roads. It filters configured exclusions, adds saved stops as required candidates, resolves named required stops where possible, and passes only provider-backed candidate IDs to the AI adapter. The response is validated again at the HTTP boundary.
+The server then gathers candidates from the configured places provider around the trip's start, the named places, a point on each side of the straight line to the first of them (when it is 40 km away or more), and the day and trip ends: six areas at most. For a trip that has stops, it searches along the trip's own roads instead, or only along the part before or after the place when `where` says so. At the same time it asks the model for places it knows; that call has a minute, and the draft goes ahead without it if it fails. Candidates carry an `area` (`start`, `destination`, `way 1`, `way 2`) so the AI can go one way and come back the other. The two ways are a guess from the straight line, not from real roads. It filters configured exclusions, adds saved stops as required candidates, resolves named required stops where possible, and passes only provider-backed candidate IDs to the AI adapter. The response is validated again at the HTTP boundary.
 
 The endpoint returns the suggestion, candidate place records, `visitedBefore` (by place ID: the trip and date of the latest visit on another trip), source metadata and unresolved required stops. It does not persist changes. Existing stops are included as required candidates with saved-stop provenance; they are not represented as newly provider-verified places. Explicitly locked associations are also passed with their day and order position.
 

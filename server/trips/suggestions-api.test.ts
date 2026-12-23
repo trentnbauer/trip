@@ -8,6 +8,7 @@ import { createHandler } from '../app.ts';
 import { straightLineMetres } from './route-refresh.ts';
 import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
+import type { AiLogEntry } from '../providers/ai-log.ts';
 import type { Place } from './model.ts';
 import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type PlacesSearch, type RoutingProvider } from '../providers/contracts.ts';
 
@@ -22,6 +23,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
   requiredStops?: string[];
   includeSavedStop?: boolean;
   places?: PlacesProvider;
+  aiLog?: (entry: AiLogEntry) => Promise<void>;
   geocoding?: GeocodingProvider;
   itinerary?: ItinerarySuggestionProvider;
   routing?: RoutingProvider;
@@ -81,6 +83,7 @@ async function startSuggestionApi(t: { after(fn: () => void | Promise<void>): vo
     itinerary: options.itinerary ?? defaultAi,
     ...(options.routing ? { routing: options.routing } : {}),
     ...(options.geocoding ? { geocoding: options.geocoding } : {}),
+    ...(options.aiLog ? { aiLog: options.aiLog } : {}),
   } }));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
@@ -1080,8 +1083,60 @@ test('a drive with no places from anywhere blames the places service, and a fail
     store.replaceRouteLegs(dayId!, [{ order: 1, toStopId: store.listDayStops(dayId!)[0].stop.id, fromLocation: { label: 'A', latitude: -37.6, longitude: 144 }, toLocation: { label: 'B', latitude: -36.8, longitude: 144 }, distanceMetres: 90_000, durationSeconds: 4000, provider: 'test', calculatedAt: '2026-12-20T00:00:00.000Z' }]);
     return askStream(origin + '/api/trips/' + tripId + '/suggest-itinerary', { between: { dayNumber: 1, beforeStopId: store.listDayStops(dayId!)[0].stop.id } });
   };
-  assert.match((await run([]))[0].error, /places service/);
+  assert.match((await run([]))[0].error, /places service.*no suggestions of its own/);
   const [first, second] = await run(['Bridge']);
   assert.equal(first.idea.place.name, 'Bridge');
   assert.match(second.error, /AI service/);
+});
+
+test('with the places service down, places the map lacks are pinned near their town, and otherwise named in the error', async t => {
+  const run = async (spots: Record<string, ReturnType<typeof found>>, query: string, required: string[] = []) => {
+    const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+      requiredStops: required, places: down, geocoding: geocoder(spots),
+      itinerary: knowing(['Old Bridge', 'Ford'], async input => ({ data: { days: [{ dayNumber: 1, placeIds: [input.candidates[0].placeId] }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: providerMetadata })),
+    });
+    const [{ stop }] = store.listDayStops(dayId!);
+    store.replaceRouteLegs(dayId!, [{ order: 1, toStopId: stop.id, fromLocation: { label: 'A', latitude: -38.4, longitude: 144.9 }, toLocation: { label: 'B', latitude: -37.4, longitude: 144.9 }, distanceMetres: 110_000, durationSeconds: 4000, provider: 'test', calculatedAt: '2026-12-20T00:00:00.000Z' }]);
+    return askStream(origin + '/api/trips/' + tripId + '/suggest-itinerary' + query, query ? {} : { between: { dayNumber: 1, beforeStopId: stop.id } });
+  };
+  // 15 km off the road: too far for a place that is only listed there, but not for one the AI chose.
+  const town = { Town: found('Town', -37.9, 145.07) };
+  for (const [query, required] of [['', []], ['?as=ideas', ['Never found']]] as const) {
+    const events = await run(town, query, [...required]);
+    const places = events.slice(0, -1).map(event => event.idea.place);
+    assert.deepEqual(places.map(place => [place.name, place.approximate, place.location.label]), [['Old Bridge', true, 'Town'], ['Ford', true, 'Town']]);
+    assert.ok(straightLineMetres(places[0].location, places[1].location) > 100, 'both pins can be reached');
+    assert.equal(events.at(-1).done, true);
+    assert.match((await run({}, query))[0].error, /couldn’t be placed.*Old Bridge, Ford/);
+  }
+});
+
+test('the AI is asked for its own places again after one bad answer', async t => {
+  let asked = 0;
+  const { origin, tripId } = await startSuggestionApi(t, {
+    requiredStops: [], places: down, geocoding: geocoder({ 'Mill, Town': found('Mill', -37.85) }),
+    itinerary: { ...knowing([], async input => ({ data: { days: [{ dayNumber: 1, placeIds: [input.candidates[0].placeId] }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: providerMetadata })),
+      ideas: async () => { if (!asked++) throw new Error('timed out'); return [{ name: 'Mill', town: 'Town', category: 'attraction' }]; } },
+  });
+  const [first] = await askStream(origin + '/api/trips/' + tripId + '/suggest-itinerary?as=ideas');
+  assert.deepEqual([asked, first.idea?.place.name], [2, 'Mill']);
+});
+
+test('the AI log says what became of every place the AI named', async t => {
+  const log: AiLogEntry[] = [];
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+    requiredStops: [], places: down, aiLog: async entry => { log.push(entry); },
+    geocoding: geocoder({ 'Mill, Town': found('Mill', -37.9), 'Far, Town': found('Far', -37.9, 145.7), 'Depot, Town': found('Depot', -38.39) }),
+    itinerary: knowing(['Mill', 'Far', 'Depot', 'Nowhere'], async input => ({ data: { days: [{ dayNumber: 1, placeIds: [input.candidates[0].placeId] }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: providerMetadata })),
+  });
+  const [{ stop }] = store.listDayStops(dayId!);
+  store.replaceRouteLegs(dayId!, [{ order: 1, toStopId: stop.id, fromLocation: { label: 'A', latitude: -38.4, longitude: 144.9 }, toLocation: { label: 'B', latitude: -37.4, longitude: 144.9 }, distanceMetres: 110_000, durationSeconds: 4000, provider: 'test', calculatedAt: '2026-12-20T00:00:00.000Z' }]);
+  await askStream(origin + '/api/trips/' + tripId + '/suggest-itinerary', { between: { dayNumber: 1, beforeStopId: stop.id } });
+  const [entry] = log;
+  assert.ok(entry.type === 'result' && log.length === 1);
+  assert.deepEqual([entry.from, entry.to], ['A', 'B']);
+  assert.deepEqual(entry.suggestions.map(({ name, outcome }) => [name, outcome.replace(/\d+ km/, 'N km')]), [
+    ['Mill', 'Shown'], ['Far', 'Not shown: N km from the road, too far'], ['Depot', 'Not shown: too close to the start or end of the drive'],
+    ['Nowhere', 'Not shown: neither the place nor its town was found on the map near the drive'],
+  ]);
 });

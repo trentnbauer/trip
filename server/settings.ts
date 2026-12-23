@@ -69,6 +69,7 @@ export const SETTINGS = [
   { key: 'GOOGLE_MAPS_API_KEY', section: 'maps', url: false, secret: true },
   { key: 'GOOGLE_MAPS_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'AI_DISABLE', section: 'ai', url: false, secret: false },
+  { key: 'AI_LOG', section: 'ai', url: false, secret: false },
   { key: 'GARAGE_DISABLE', section: 'garage', url: false, secret: false },
   { key: 'OAUTH_DISABLE', section: 'signin', url: false, secret: false },
   { key: 'ACCESS_SIGNIN_DISABLE', section: 'signin', url: false, secret: false },
@@ -79,13 +80,13 @@ export const SETTINGS = [
   { key: 'FAIL2BAN_DISABLE', section: 'security', url: false, secret: false },
   { key: 'RATE_LIMIT_DISABLE', section: 'security', url: false, secret: false },
 ] as const;
-/** Each feature's off switch, and the settings the running app doesn't see while it is off. They stay saved. */
+/** Each feature's off switch, and the settings the running app doesn't see while it is off. They stay saved. AI_LOG is an on switch, and like the others false in the environment leaves it to the app. */
 const SWITCHES: Record<string, string[]> = {
   NOMINATIM_DISABLE: ['NOMINATIM_BASE_URL'], OVERPASS_DISABLE: ['OVERPASS_ENDPOINT'], VALHALLA_DISABLE: ['VALHALLA_BASE_URL'], OSRM_DISABLE: ['OSRM_BASE_URL'],
   WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
   SMTP_DISABLE: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM'], UPDATE_EMAIL_DISABLE: [],
-  GOOGLE_MAPS_DISABLE: ['GOOGLE_MAPS_API_KEY'], COMMONS_DISABLE: [], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
+  GOOGLE_MAPS_DISABLE: ['GOOGLE_MAPS_API_KEY'], COMMONS_DISABLE: [], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [], AI_LOG: [],
 };
 /** Settings that take one of a few words, and whole numbers with their limits. */
 const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], SMTP_SECURITY: ['starttls', 'ssl', 'none'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
@@ -213,7 +214,7 @@ export class SettingsService {
     // Each service is built on its own, so one half-filled service never turns the others off.
     const next: ProviderApiOptions = {}, problems: string[] = [];
     const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => effective[k]).map(k => [k, effective[k]]));
-    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), { ...pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY'), AI_LOG: this.env.AI_LOG, DATA_DIR: this.env.DATA_DIR }]) {
+    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), { ...pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY', 'AI_LOG'), DATA_DIR: this.env.DATA_DIR }]) {
       try { Object.assign(next, createProvidersFromEnv(part, this.savedChecks)); }
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }

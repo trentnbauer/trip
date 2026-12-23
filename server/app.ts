@@ -35,6 +35,7 @@ import { handleAdminApi, type SecretBox, type SettingsService } from './settings
 import { handleEnvExportApi } from './env-export.ts';
 import { handleBackupAdminApi, type BackupAdminService } from './backup-admin.ts';
 import { handleActivityLogApi } from './activity-log-api.ts';
+import { handleAiLogApi } from './ai-log-api.ts';
 import type { ActivityEventInput, ActivityLogStore } from './activity-log.ts';
 import type { Auth } from './auth.ts';
 import { handlePreferencesApi } from './preferences.ts';
@@ -238,6 +239,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     type: 'backup_created', summary: 'Created backup ' + backupName, metadata: { name: backupName, source: 'manual' },
   }))) return;
   if (handleActivityLogApi(req, res, options.activityLog, options.auth)) return;
+  if (await handleAiLogApi(req, res, options.settings, options.auth)) return;
   if (await handleAdminApi(req, res, options.settings, (request, keys) => logActivity(request, {
     type: 'settings_changed', summary: 'Updated settings: ' + keys.join(', '), metadata: { keys },
   }))) return;

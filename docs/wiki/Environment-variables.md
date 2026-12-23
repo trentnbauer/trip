@@ -74,7 +74,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `COMMONS_DISABLE` | `false` | `true` turns off the Wikimedia Commons photos of stops, on the map and with [AI ideas](AI-Suggestions). |
 | `GOOGLE_MAPS_DISABLE` | `false` | `true` turns off [Google Maps details](Google-Maps-Details) and keeps the key. |
 | `AI_DISABLE` | `false` | `true` turns AI ideas off and keeps its settings. |
-| `AI_LOG` | `false` | `true` writes every AI request and answer to `ai-log.jsonl` in the data folder, to see why it suggested what it did. The file holds your trips' places. Above 10 MB it is moved to `ai-log.jsonl.1`, replacing the last one. Not in backups. |
+| `AI_LOG` | `false` | `true` turns on the [AI log](AI-Suggestions#the-ai-log), which can also be switched on in Admin settings. It is `ai-log.jsonl` in the data folder and holds your trips' places. Above 10 MB it is moved to `ai-log.jsonl.1`, replacing the last one. Not in backups. |
 | `GARAGE_DISABLE` | `false` | `true` disconnects [Garage](Garage) and keeps its address and key. |
 | `OAUTH_DISABLE` | `false` | `true` turns [single sign-on](Single-sign-on) off and keeps its settings. Passwords keep working. |
 | `ACCESS_SIGNIN_DISABLE` | `false` | `true` turns [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in) off and keeps its settings. Passwords keep working. |

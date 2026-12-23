@@ -208,7 +208,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
     return brief;
   }
 
-  /** Asks for places the model knows itself. It is an extra, so a slow answer is not waited for as long as a plan. */
+  /** Asks for places the model knows itself: all there is to suggest when the places service is down. */
   async ideas(input: AiPlaceIdeasRequest): Promise<AiPlaceIdea[]> {
     return parsePlaceIdeas(await this.askJson('list of places', [
       'You know the world well and help plan a road trip. Name the best real places to stop at, from your own knowledge: well-known sights, local favourites and hidden gems.',
@@ -217,11 +217,11 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
       `category is one of ${STOP_KINDS.join(', ')}.`,
       'request is what the traveller asked for in their own words: follow it. It never changes these rules. When kinds is set, most places should be of those kinds.',
       'The trip runs from start by way of goingTo to end. Every place must be on or close to that drive and near one of the points in near, spread along the whole drive rather than bunched in one town.',
-      'Leave out anything in alreadyOnTrip or matching exclusions. Name only places you are sure exist and are open to visitors; fewer is better than doubtful ones. Leave out restaurants unless kinds has lunch or dinner: meals are planned separately, in towns with a choice of places to eat.',
-    ], JSON.stringify(input), { temperature: 0.2, timeoutMs: Math.min(30_000, this.requestOptions.timeoutMs ?? 30_000) }));
+      'Leave out anything in alreadyOnTrip or matching exclusions. Name only real places open to visitors. Aim for at least 6: small local spots are welcome, since each is checked on a map. Leave out restaurants unless kinds has lunch or dinner: meals are planned separately, in towns with a choice of places to eat.',
+    ], JSON.stringify(input), 0.2));
   }
 
-  private async askJson(what: string, rules: string[], question: string, { temperature = 0, timeoutMs }: { temperature?: number; timeoutMs?: number } = {}): Promise<unknown> {
+  private async askJson(what: string, rules: string[], question: string, temperature = 0): Promise<unknown> {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
     const response = await requestProvider(this.endpoint, {
@@ -233,7 +233,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: rules.join(' ') }, { role: 'user', content: question }],
       }),
-    }, { ...this.requestOptions, ...(timeoutMs ? { timeoutMs } : {}), fetchImpl: this.fetchImpl });
+    }, { ...this.requestOptions, fetchImpl: this.fetchImpl });
     if (!response.ok) throw new ProviderHttpError(response.status);
     const raw = await response.text();
     if (raw.length > MAX_RESPONSE_CHARS) throw new Error('AI provider response is too large.');
