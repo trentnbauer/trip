@@ -35,6 +35,11 @@ const SIGHTS: StopCategory[] = ['attraction', 'scenic_lookout', 'beach', 'photog
 const AT_PLACE_METRES = 15_000;
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const isMeal = (place: Place) => place.category === 'lunch' || place.category === 'dinner';
+/** A place to eat as one meal's stop; a town with a choice of places is named for the meal. */
+export function asMeal(place: Place, meal: 'lunch' | 'dinner'): Place {
+  const at = { town: place.location.label };
+  return { ...place, category: meal, ...(place.eateries ? { name: meal === 'lunch' ? tl('Lunch in {town}', at) : tl('Dinner in {town}', at) } : {}) };
+}
 /** A rough drive in minutes, before the router is asked: roads a third longer than the straight line, at 70 km/h. */
 const roughDrive = (a: Location, b: Location) => straightLineMetres(a, b) / 1000 * 1.3 / 70 * 60;
 const pathDrive = (points: Location[]) => points.slice(1).reduce((sum, point, i) => sum + roughDrive(points[i], point), 0);
@@ -189,8 +194,7 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
       const place = placeMeal(chosen.filter(town)) ?? placeMeal(others.filter(town)) ?? placeMeal(chosen.filter(restaurant)) ?? placeMeal(others.filter(restaurant));
       if (!place) continue;
       mealsTaken.add(place.id);
-      const at = { town: place.location.label };
-      const planned = { ...place, category: meal, ...(place.eateries ? { name: meal === 'lunch' ? tl('Lunch in {town}', at) : tl('Dinner in {town}', at) } : {}) };
+      const planned = asMeal(place, meal);
       candidates.set(place.id, { ...candidates.get(place.id)!, place: planned });
       order = order.map(item => item.id === place.id ? planned : item);
 

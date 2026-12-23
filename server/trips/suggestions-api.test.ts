@@ -845,3 +845,54 @@ test('the AI sets how long to stay, and a change to a saved stop is shown, can b
   assert.equal((await post('/apply-suggestion', { draftId: again.draftId, confirmWarnings: true })).status, 200);
   assert.deepEqual(store.listDayStops(dayId!).map(item => item.stop.durationMinutes), [90, 20]);
 });
+
+test('stops in a draft can be moved, and one can be asked for along a drive', async t => {
+  const { ask, origin, tripId, store, searches, asked } = await startBallaratTrip(t, briefFor(['Bendigo'], ['photography']), { search: async () => ({ data: [bendigo], metadata: providerMetadata }) });
+  type Draft = { draftId: string; error?: string; suggestion: { days: Array<{ placeIds: string[] }> }; savedPlaceIds: string[] };
+  const post = (path: string, body: unknown) => fetch(origin + '/api/trips/' + tripId + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const change = async (what: string, body: unknown) => { const response = await post('/suggest-itinerary/' + what, body); return { status: response.status, draft: await response.json() as Draft }; };
+  const first = await (await ask('Bendigo, with places to photograph')).json() as Draft;
+  const planned = first.suggestion.days[0].placeIds;
+  assert.ok(planned.length >= 2);
+
+  assert.equal((await change('move-stop', { draftId: first.draftId, placeId: planned[0], dayNumber: 1, position: planned.length + 1 })).status, 422);
+  assert.equal((await change('move-stop', { draftId: first.draftId, placeId: planned[0], dayNumber: 2, position: 1 })).status, 422);
+  const moved = (await change('move-stop', { draftId: first.draftId, placeId: planned[0], dayNumber: 1, position: 2 })).draft;
+  assert.deepEqual(moved.suggestion.days[0].placeIds, [planned[1], planned[0], ...planned.slice(2)]);
+  assert.equal((await change('add-stop', { draftId: moved.draftId, dayNumber: 1, beforePlaceId: 'nothing' })).status, 422);
+
+  // Taken out, it isn't offered again for the same drive.
+  const { draft: smaller } = await change('remove-stop', { draftId: moved.draftId, placeId: planned[0] });
+  const [before] = smaller.suggestion.days[0].placeIds;
+  const added = await change('add-stop', { draftId: smaller.draftId, dayNumber: 1, beforePlaceId: before });
+  assert.equal(added.status, 200, added.draft.error);
+  const ids = added.draft.suggestion.days[0].placeIds;
+  assert.equal(ids.length, planned.length);
+  assert.equal(ids[1], before, 'the new stop goes on the drive asked about');
+  assert.ok(!planned.includes(ids[0]));
+
+  assert.equal((await post('/apply-suggestion', { draftId: added.draft.draftId, confirmWarnings: true })).status, 200);
+  const [day] = store.listDays(tripId);
+  const saved = store.listDayStops(day.id).map(item => item.stop);
+  assert.deepEqual(saved.map(stop => stop.placeId), ids);
+
+  // On the saved trip: one stop along one drive, with every other stop kept.
+  const between = (extra: object) => post('/suggest-itinerary', { between: { dayNumber: 1, beforeStopId: saved[0].id, ...extra } });
+  assert.equal((await between({ beforeStopId: 'nothing' })).status, 422);
+  assert.equal((await between({ surprise: 1 })).status, 400);
+  const response = await between({});
+  const draft = await response.json() as Draft;
+  assert.equal(response.status, 200, draft.error);
+  assert.deepEqual(draft.suggestion.days[0].placeIds.slice(1), ids);
+  const [extra] = draft.suggestion.days[0].placeIds;
+  const next = `photography:${searches.length + 1}:0`;
+  await between({ skip: [next] });
+  assert.ok(asked()!.candidates.length && !asked()!.candidates.some(item => item.placeId === next), 'one turned down is not offered again');
+
+  // Saved stops may change places when the traveller moves them, and they stay the same stops.
+  const swapped = (await change('move-stop', { draftId: draft.draftId, placeId: ids[1], dayNumber: 1, position: 2 })).draft;
+  assert.equal((await post('/apply-suggestion', { draftId: swapped.draftId, confirmWarnings: true })).status, 200);
+  const after = store.listDayStops(day.id).map(item => item.stop);
+  assert.deepEqual(after.map(stop => stop.placeId), [extra, ids[1], ids[0], ...ids.slice(2)]);
+  assert.deepEqual(new Set(saved.map(stop => stop.id)), new Set(after.slice(1).map(stop => stop.id)));
+});

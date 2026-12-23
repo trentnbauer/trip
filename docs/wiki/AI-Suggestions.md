@@ -5,6 +5,7 @@
 **✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). The button is hidden until both are on. **Regenerate** on a draft runs the same request again; to change the request, open **Ask AI for ideas** again, which still has it. It can:
 
 - **Add to the open trip.** Say what you want, such as "A day trip to Bendigo with places to photograph, and a different way back" or "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Towns and landmarks you name (up to 3) are looked up on the map and the draft always goes there; one that can't be found is named in the draft's notes. This needs location search. Stops you already have stay on their day and in their order; new ones can go between them. Ask for stops "on the way there" or "on the way back" and they go only on that part of the drive.
+- **Add one stop to a drive.** Press **Suggest a stop** beside *Other routes* on any drive in the trip. It looks along the road you picked for that drive. The draft shows the trip with the new stop in it; **Suggest another** gives a different one. Only that day changes when you apply it.
 - **Redo one day**, once the trip has stops. This replaces the stops AI ideas added to that day. Stops you added or edited stay, and other days don't change.
 - **Plan a new trip** from a sentence: press **New trip**, then **✦ Plan it with AI instead**. It starts from your home unless you say where. This also needs location search. It creates the trip first, so an empty trip can be left behind if the draft then fails.
 
@@ -20,7 +21,13 @@ Each day begins at the start time shown beside it in the trip, or at the time in
 
 New stops are spread along the drive, with no more than a couple in the town you are going to. Ask for "things to do in Bendigo" to have them there instead.
 
-You always see a **draft** first, with times, driving and any warnings, and it is drawn on the map in place of the trip until you apply or close it. Press **Remove** on a new stop to take it out; the times and driving are worked out again. Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
+You always see a **draft** first, with times, driving and any warnings, and it is drawn on the map in place of the trip until you apply or close it. You can change it before you apply it, and the times and driving are worked out again each time:
+
+- **Remove** takes a new stop out.
+- **↑** and **↓** move a stop. Past the start or end of a day, a new stop goes to the day beside it. Stops already on your trip can change order but stay on their day.
+- **Suggest a stop** on a drive, or selecting its road on the map, finds one more stop along that drive or a short way off it. Say what you want, such as "a café" or a place by name, or leave it empty for the AI's pick. A stop you removed isn't suggested again for that draft.
+
+ Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
 
 Each stop in a draft shows up to three photos of it where [Wikimedia Commons](https://commons.wikimedia.org) has some, with the photographer and licence. Select a photo to open its page. Commons covers lookouts, waterfalls and towns better than cafés and small spots, and a photo can show something near the stop. **Google Maps** on a stop opens the place there, where Google has its own photos. The photos are only in the draft; they aren't saved with the trip. An admin can turn them off with the *Place photos* switch in [Admin settings](Admin-settings); while they are on, your server sends each stop's name and position to Wikimedia, and your browser loads the photos from it.
 
@@ -97,9 +104,13 @@ Models choose good places but are poor at order, clock and distance, so `fitDays
 
 `POST /api/trips/:tripId/suggest-itinerary/remove-stop` with `{ "draftId", "placeId" }` takes a new stop out and answers with a new draft, routed and timed again. For a saved stop whose length the draft changes (listed in `changedFrom` with the length it has now), it leaves that length alone instead.
 
+`POST …/suggest-itinerary/move-stop` with `{ "draftId", "placeId", "dayNumber", "position" }` moves a stop, and `POST …/suggest-itinerary/add-stop` with `{ "draftId", "dayNumber", "beforePlaceId", "prompt" }` finds one more along the drive to `beforePlaceId`, or to the end of the day without it. For a saved trip, the first endpoint takes `"between": { "dayNumber", "beforeStopId", "skip" }` in its body and does the same.
+
+A place counts as along a drive when it is within a quarter of the drive's length of the road, at least 2 km and at most 10 km, and not in the town at either end. Meals and places to stay are left out unless asked for. The model picks one. A place named in the request is used as it is, and a kind of stop with a town is looked for within 5 km of that town.
+
 ## Applying a suggestion
 
-The apply endpoint requires the draft ID returned by generation. Drafts are held in memory for 15 minutes and are invalidated by a server restart or any intervening trip revision. Every existing stop is held on its current day, in its current order, so applying a draft does not silently move a user's saved stops. New places become generated stops. When the draft has complete route estimates and day schedules, applying stores those route legs and planned arrival/departure times in the same transaction as the stop changes, with a revision snapshot taken first.
+The apply endpoint requires the draft ID returned by generation. Drafts are held in memory for 15 minutes and are invalidated by a server restart or any intervening trip revision. Every existing stop is held on its current day, in its current order unless the user moved it in the draft, so applying a draft does not silently move a user's saved stops. New places become generated stops. When the draft has complete route estimates and day schedules, applying stores those route legs and planned arrival/departure times in the same transaction as the stop changes, with a revision snapshot taken first.
 
 An unresolved required stop, incomplete routing or unavailable day schedule blocks application. A daily-driving maximum breach or a planned visit outside published opening hours requires an explicit `confirmWarnings: true` on the apply request.
 
