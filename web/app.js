@@ -136,7 +136,7 @@ function startTrip(){
       catch(err){said=tl('Trip started, but Garage wasn\'t updated: {reason}',{reason:err.message});}
     }
     await loadTrips();toast(said);
-  },'<p class="field full muted">'+esc(tl('Add the odometer reading if you want the distance you actually drove. You\'ll be asked for the end reading when you finish.'))+'</p>');
+  },'<p class="field full muted">'+esc(tl('Add the odometer reading if you want the distance you actually drove. You\'ll be asked for the end reading when you finish.'))+'</p>'+state.days.filter(drivenSoon).slice(0,1).map(day=>'<div class="field full">'+roadNote(day)+'</div>').join(''));
   if(car)$('editor-fields').insertAdjacentHTML('beforeend','<label class="field full fill-row"><input type="checkbox" name="toGarage" checked> <span>'+esc(tl('Also update {car} in Garage with this reading',{car:car.carLabel}))+'</span></label>');
 }
 function openCompleteTrip(){
@@ -627,7 +627,7 @@ function renderSidebar(){
     const entries=state.stops.get(day.id)||[];
     const legs=state.legs.get(day.id)||[];
     const removeDayButton=state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'';
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(day.untimed?'':viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+removeDayButton+'</div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(day.untimed?'':viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+removeDayButton+'</div>'+roadNote(day)+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
     const times=todayTimes(entries,legs,dayStartMin(day)),ends=dayEnds(idx);
     if(!query)html.push(dayEndRow('▶',day,ends.from,day.untimed?tl('Start'):tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
     entries.forEach((entry,i)=>{
@@ -890,6 +890,65 @@ function unsealedLegNote(leg,day){
   return '<span class="'+(wantsSealed()?'leg-warn':'leg-note')+'" role="note">〰 '+esc(unsealed==='least'?tl('About {distance} on unsealed roads, the least of the routes found.',{distance})
     :unsealed==='less'?tl('About {distance} on unsealed roads. Another route has less.',{distance}):tl('About {distance} on unsealed roads.',{distance}))+'</span>';
 }
+// Fires, floods and closed roads now on the days about to be driven, in Victoria only (server/trips/road-alerts-api.ts).
+// Safety information: it never says a way is clear, and anything that couldn't be checked says so. Each note is a [data-road-alerts] box
+// that is filled again by itself, wherever it stands (the itinerary, Today's plan, Start trip).
+const roadCheck={key:'',at:0,tried:0,data:null,busy:false,off:false};
+const ALERT_ICONS={fire:'🔥',flood:'🌊',closed:'⛔'};
+const VIC_LINKS=()=>'<a href="https://emergency.vic.gov.au/respond/" target="_blank" rel="noopener noreferrer">VicEmergency ↗</a> · <a href="https://traffic.transport.vic.gov.au/" target="_blank" rel="noopener noreferrer">VicTraffic ↗</a>';
+const inAustralia=l=>l.latitude>-44&&l.latitude<-10&&l.longitude>112&&l.longitude<154;
+// Whether a day is about to be driven: today's or tomorrow's, or once under way an earlier or undated one with stops left. The server has the last word.
+function drivenSoon(day){
+  const t=localToday(),next=new Date(Date.parse(t+'T00:00:00Z')+864e5).toISOString().slice(0,10),entries=state.stops.get(day.id)||[];
+  return day.date===t||day.date===next||(state.lifecycle?.phase==='underway'&&(!day.date||day.date<t)&&entries.some(e=>!e.association.visitedAt));
+}
+const wantsRoadCheck=()=>Boolean(state.trip)&&!window.tripShared&&!roadCheck.off&&!state.lifecycle?.outcome&&state.days.some(d=>drivenSoon(d)&&[state.trip.startLocation,...(state.stops.get(d.id)||[]).map(e=>e.stop.location)].some(inAustralia));
+const roadCheckKey=()=>[state.trip.id,state.lifecycle?.phase,...state.days.filter(drivenSoon).flatMap(d=>[d.id,...(state.stops.get(d.id)||[]).map(e=>e.stop.location.latitude+' '+e.stop.location.longitude),...(state.legs.get(d.id)||[]).map(l=>l.calculatedAt+' '+l.distanceMetres)])].join('|');
+async function checkRoads(){
+  if(!wantsRoadCheck()||roadCheck.busy||state.mapping.size)return;
+  const key=roadCheckKey(),same=roadCheck.key===key,now=Date.now();
+  // Every 10 minutes, or a minute after a failure of either feed.
+  if(same&&now-roadCheck.tried<(roadCheck.data&&roadCheck.at===roadCheck.tried&&[roadCheck.data.emergency,roadCheck.data.roads].every(x=>x?.ok!==false)?600000:60000))return;
+  if(!same)Object.assign(roadCheck,{key,data:null,at:0});
+  roadCheck.tried=now;roadCheck.busy=true;
+  try{const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/road-alerts');if(roadCheck.key===key)Object.assign(roadCheck,{data,at:now});}
+  catch(err){if(featureOff(err))roadCheck.off=true;}
+  roadCheck.busy=false;showRoadNotes();
+  if(wantsRoadCheck()&&roadCheckKey()!==key)checkRoads(); // the plan changed meanwhile
+}
+function showRoadNotes(){document.querySelectorAll('[data-road-alerts]').forEach(box=>{const day=state.days.find(d=>d.id===box.dataset.roadAlerts);box.innerHTML=day?roadNoteHtml(day):'';});}
+function roadNote(day){if(!wantsRoadCheck()||!drivenSoon(day))return '';checkRoads();return '<div class="road-alerts" role="note" data-road-alerts="'+esc(day.id)+'">'+roadNoteHtml(day)+'</div>';}
+function roadNoteHtml(day){
+  if(!wantsRoadCheck()||!drivenSoon(day))return '';
+  const line=parts=>'<p class="day-weather">'+parts.join(' ')+'</p>',retry=' <button class="text-button" data-road-retry>'+esc(tl('Try again'))+'</button>';
+  const before=esc(tl('Check before you leave:'))+' '+VIC_LINKS();
+  // An answer over half an hour old, or for a plan that has changed, says nothing about now.
+  const {data}=roadCheck,fresh=data&&roadCheck.key===roadCheckKey()&&Date.now()-roadCheck.at<1800000;
+  if(!fresh)return roadCheck.busy||state.mapping.size||roadCheck.key!==roadCheckKey()?line([esc(tl('Checking for fires, floods and closed roads…'))])
+    :line([esc(tl('Couldn’t check for fires, floods and closed roads.'))+retry,before]);
+  const found=data.days.find(d=>d.dayId===day.id);
+  if(!found)return '';
+  if(found.inVictoria==='none')return line([esc(tl('Trip only checks for fires, floods and closed roads in Victoria, so this day isn’t checked.'))]);
+  const where=a=>a.metres===undefined?tl('Covers all of Victoria.'):a.kind==='closed'?tl('On your route or right beside it.'):a.metres===0?tl('Your route goes through this area.')
+    :a.kind==='fire'?tl('About {distance} from your route, measured to the fire’s point on the official map, not its edge.',{distance:fmtDist(a.metres)}):tl('About {distance} from your route.',{distance:fmtDist(a.metres)});
+  const alerts=found.alerts.map(a=>'<div class="'+(['advice','info'].includes(a.kind)?'leg-note':'leg-warn')+' road-alert"><strong>'+(ALERT_ICONS[a.kind]||'❗')+' '+esc([a.title,a.place].filter(Boolean).join(': '))+'</strong> '+esc(where(a))+(a.detail?' '+esc(a.detail):'')
+    +(a.updated?' '+esc(tl('Updated {time}.',{time:new Date(a.updated).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})})):'')+' <a href="'+esc(a.url)+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Details'))+' ↗</a></div>').join('');
+  const {emergency,roads}=data,has=source=>found.alerts.some(a=>(a.kind==='closed')===(source==='roads')),said=[];
+  if(!emergency?.ok)said.push(esc(tl('Couldn’t fully check VicEmergency for fires and floods.')));
+  else if(!has('emergency'))said.push(esc(tl('No fires or floods listed near this route.')));
+  if(!roads)said.push(esc(tl('Closed roads aren’t checked on this server.')));
+  else if(!roads.ok)said.push(esc(tl('Couldn’t fully check for closed roads.')));
+  else if(!has('roads'))said.push(esc(tl('No closed roads listed on this route.')));
+  if(found.inVictoria==='part')said.push(esc(tl('Anything outside Victoria isn’t checked.')));
+  if(found.unmapped)said.push(esc(tl('Drives shown as a straight line are only checked at each end.')));
+  const oldest=[emergency,roads].flatMap(x=>x?.ok?x.checkedAt:[]).sort()[0];
+  if(oldest)said.push(esc(tl('Checked {time}. The official lists can be late or miss something, so this doesn’t mean the way is open.',{time:new Date(oldest).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})})));
+  if(!emergency?.ok||roads?.ok===false)said.push(retry);
+  return alerts+line(said)+line([before+' · <a href="https://www.emv.vic.gov.au/responsibilities/victorias-warning-system/emergency-data" target="_blank" rel="noopener noreferrer">'+esc(tl('Data: State of Victoria, Australia'))+'</a>']);
+}
+document.addEventListener('click',e=>{if(!e.target.closest('[data-road-retry]')||roadCheck.busy)return;roadCheck.tried=0;checkRoads();showRoadNotes();});
+setInterval(()=>{if(!document.hidden&&wantsRoadCheck()){checkRoads();if(roadCheck.data&&Date.now()-roadCheck.at>1800000)showRoadNotes();}},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&wantsRoadCheck()){checkRoads();showRoadNotes();}});
 // Weather per day, at the day's first stop. Off (and not asked again) when the server has no weather provider.
 const OUTDOOR=new Set(['photography','scenic_lookout','beach']);
 function weatherText(code){
@@ -1036,8 +1095,7 @@ function renderMap(){
       }
       const active=state.selected===stop.id;
       state.markers.set(stop.id,state.layers.pin(coords[index],'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',{title:stop.name,click:()=>{state.selected=stop.id;renderSidebar();if(phone.matches&&googleOn())tripSheet.snap('peek');},popup:pan=>stopPopup(day,index,pan!==false||!phone.matches&&!googleOn()),
-        // Google's card is tall: on a phone the itinerary makes way for it, and may still be on its way down.
-        padding:()=>phone.matches&&googleOn()?{...mapPadding(),bottom:tripSheet.height('peek')+8}:mapPadding()}));
+        padding:cardPadding}));
     });
     // The trip's last stop still shows the way to the destination when no leg for it was saved.
     if(entries.length&&!state.days.slice(state.days.indexOf(day)+1).some(d=>state.stops.get(d.id)?.length)&&!(state.legs.get(state.days[state.days.length-1].id)||[]).some(leg=>!leg.toStopId)){
@@ -1813,6 +1871,10 @@ function renderAdmin(){
       +'<p class="hint">'+esc(tl('Google gives 10,000 requests a month free. Trip counts its own and stops at that, then shows Wikimedia\'s photos until the 1st. A stop takes 2 requests the first time it is opened, and 1 after that: Google lets Trip save which place it is, but not its photos or reviews. The name and position of each stop someone opens go to Google.'))+'</p>'
       +(adminState.google?'<div class="set-row"><div><strong>'+esc(tl('Used this month'))+'</strong><div class="hint">'+esc(tl('{used} of {limit} free requests',{used:adminState.google.used.toLocaleString(),limit:adminState.google.limit.toLocaleString()}))+'</div></div></div>':'')
       +(google.set&&s.GOOGLE_MAPS_DISABLE.value?.toLowerCase()!=='true'?'<div><button type="button" class="pill-button" id="google-test">'+esc(tl('Try it'))+'</button></div><div id="google-test-card"></div>':''));
+    const roadsKey=s.VICTORIA_ROADS_API_KEY;
+    html+=card('Fires, floods and closed roads','Warns on today\'s and tomorrow\'s drives, in Victoria only, from the State of Victoria\'s own feeds. They aren\'t told where your trips go. Fires and floods need no key. Closed roads need the free key below.','ROAD_ALERTS_DISABLE',true, // i18n: labels
+      '<p class="hint">'+link('https://opendata.transport.vic.gov.au/','Make an account on Transport Victoria\'s open data site')+' '+esc(tl('and copy the API key from your profile there.'))+'</p>' // i18n: labels
+      +keyField(roadsKey,'Encrypted when saved, never shown again and left out of backups.')+testButton(roadsKey)+testLine('VICTORIA_ROADS_API_KEY')); // i18n: labels
     html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim, Overpass and Wikimedia ask every app to name itself and give a contact. Required for location search, places and place photos. Saving it fills in the public servers for any card that is empty.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
   }else if(adminState.section==='security'){
      const sec=adminState.security||{provider:'off'},crowd=sec.provider==='crowdsec',fail=sec.provider==='fail2ban',setUp=crowd||fail?sec.provider:sec.available;
@@ -1974,7 +2036,7 @@ function renderAdmin(){
   $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}finally{const current=$('security-test');if(current){current.disabled=false;current.textContent=tl('Test connection');}}});
   $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
   $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
-  const KEY_REMOVED={TURNSTILE_SECRET_KEY:'Sign-in stops asking for the challenge until you add the secret key again. This can\'t be undone.',AI_API_KEY:'AI ideas stop working with services that need a key until you add one again. This can\'t be undone.',OAUTH_CLIENT_SECRET:'The provider\'s button goes away until you add the secret again. Passwords keep working. This can\'t be undone.',SMTP_PASSWORD:'Trip stops sending email if the mail server needs a password, until you add it again. This can\'t be undone.',GOOGLE_MAPS_API_KEY:'Stops show Wikimedia\'s photos instead of Google\'s until you add a key again. This can\'t be undone.',GARAGE_API_KEY:'Trip stops reading from Garage until you add a key again. This can\'t be undone.'}; // i18n: labels
+  const KEY_REMOVED={TURNSTILE_SECRET_KEY:'Sign-in stops asking for the challenge until you add the secret key again. This can\'t be undone.',AI_API_KEY:'AI ideas stop working with services that need a key until you add one again. This can\'t be undone.',OAUTH_CLIENT_SECRET:'The provider\'s button goes away until you add the secret again. Passwords keep working. This can\'t be undone.',SMTP_PASSWORD:'Trip stops sending email if the mail server needs a password, until you add it again. This can\'t be undone.',GOOGLE_MAPS_API_KEY:'Stops show Wikimedia\'s photos instead of Google\'s until you add a key again. This can\'t be undone.',VICTORIA_ROADS_API_KEY:'Trip stops checking for closed roads until you add a key again. This can\'t be undone.',GARAGE_API_KEY:'Trip stops reading from Garage until you add a key again. This can\'t be undone.'}; // i18n: labels
   $('admin-body').querySelectorAll('[data-key-save]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.keySave,v=$('admin-body').querySelector('[data-key-input="'+key+'"]').value.trim();if(v)saveAdmin({[key]:v},$('admin-body').querySelector('[data-error="'+key+'"]'));}));
   $('admin-body').querySelectorAll('[data-key-remove]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.keyRemove;if(await askConfirm('Remove API key?',tl(KEY_REMOVED[key])))saveAdmin({[key]:null});}));
   $('email-test')?.addEventListener('click',async()=>{adminState.tests.email={pending:true};renderAdmin();try{adminState.tests.email=await api('/api/admin/email/test',{method:'POST'});}catch(err){adminState.tests.email={error:err.message};}await loadEmail();});
@@ -2215,8 +2277,8 @@ function showGooglePlace(box,place,{small=false,again=false}={}){
     if(event.source!==frame.contentWindow||event.origin!==location.origin)return;
     const {google:said,height}=event.data||{};
     if(Object.hasOwn(problems,said)){stop();instead(said);return;}
-    if(said==='size'&&small&&height>0)frame.style.height=Math.min(height,400)+'px';
     if(said==='shown'){clearTimeout(timer);status.remove();others?.classList.remove('hidden');hoursNote();}
+    if(said==='size'&&small&&height>0)frame.style.height=Math.min(height,600)+'px';
   };
   const timer=setTimeout(()=>{stop();if(frame.isConnected)instead('unreachable');},20000);
   addEventListener('message',heard);
@@ -2808,31 +2870,35 @@ function leastWay(n,location,first=0,last=Infinity){
 }
 // The saved stop an idea goes in front of; none puts it last. In the plan that is the next one after it, otherwise where it adds the least distance.
 function ideaPlace(ideas,i,day){
-  const list=dayStops(day),at=planAt(ideas,i,day),{leg}=ideas,index=id=>list.findIndex(x=>x.stop.id===id);
+  const list=dayStops(day),at=planAt(ideas,i,day),leg=ideaLeg(ideas,ideas.stops[i]),index=id=>list.findIndex(x=>x.stop.id===id);
   if(at>=0)return day.stops.slice(at+1).map(x=>x.stopId||ideas.added.get(x.idea)).find(id=>list.some(x=>x.stop.id===id));
   const last=leg?.toStopId?index(leg.toStopId):-1;
   return list[leastWay(state.days.findIndex(d=>d.id===day.id),ideas.stops[i].place.location,leg?index(leg.fromStopId)+1:0,last<0?list.length:last).at]?.stop.id;
 }
 function ideaWhen(i){
   const s=state.ideas.stops[i];
-  if(planAt(state.ideas,i,state.ideas.days.find(d=>d.dayNumber===s.dayNumber))<0)return '<p>'+esc(state.ideas.looking&&!state.ideas.days.length&&!state.ideas.around?tl('The AI is still working out the times. Added now, it goes where it adds the least driving on that day.'):tl('Goes where it adds the least driving on that day.'))+'</p>';
+  if(planAt(state.ideas,i,state.ideas.days.find(d=>d.dayNumber===s.dayNumber))<0)return '<p>'+esc(state.ideas.looking&&!state.ideas.days.length&&!state.ideas.around&&!s.kept?tl('The AI is still working out the times. Added now, it goes where it adds the least driving on that day.'):tl('Goes where it adds the least driving on that day.'))+'</p>';
   const {after,freed}=ideaBefore(state.ideas,i),arrive=s.arrivalTime?Math.round((hm(s.arrivalTime)-freed)/5)*5:null,more=s.extraDrivingMinutes;
   return (arrive===null?'':'<p><strong>'+esc(fmtHm(arrive)+' – '+fmtHm(arrive+s.durationMinutes))+'</strong></p>')
     +'<p>'+esc((after?tl('After {place}',{place:after}):tl('First stop of the day'))+(more===undefined?'':' · '+(more>1?tl('{time} more driving',{time:fmtMinutes(more*60)}):tl('on the way'))))+'</p>'
     +(s.closed&&!freed?'<p class="idea-closed">'+esc(tl('Its opening hours say it is closed then.'))+'</p>':'');
 }
 const ideaDays=()=>Math.max(state.days.length,...state.ideas.days.map(d=>d.dayNumber));
-const ideaPlan=i=>state.ideas.leg?'':'<div class="idea-plan">'+(ideaDays()>1?'<label>'+esc(tl('Add to'))+' <select data-idea-day>'+Array.from({length:ideaDays()},(_,n)=>'<option value="'+(n+1)+'"'+(ideaDay(state.ideas.stops[i])===n+1?' selected':'')+'>'+esc(tl('Day {n}',{n:n+1}))+'</option>').join('')+'</select></label>':'')+'<div data-idea-when>'+ideaWhen(i)+'</div></div>';
+// Whether an idea belongs to the one drive that is searched. One left from an earlier search can go on any day.
+const ideaLeg=(ideas,stop)=>stop.kept?null:ideas.leg;
+const ideaPlan=i=>ideaLeg(state.ideas,state.ideas.stops[i])?'':'<div class="idea-plan">'+(ideaDays()>1?'<label>'+esc(tl('Add to'))+' <select data-idea-day>'+Array.from({length:ideaDays()},(_,n)=>'<option value="'+(n+1)+'"'+(ideaDay(state.ideas.stops[i])===n+1?' selected':'')+'>'+esc(tl('Day {n}',{n:n+1}))+'</option>').join('')+'</select></label>':'')+'<div data-idea-when>'+ideaWhen(i)+'</div></div>';
 const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-card" data-idea="'+i+'"><strong><span role="img" aria-label="'+esc(tl('Suggested by AI'))+'">✦</span> '+esc(p.name)+'</strong><p>'+esc(categories[p.category]||p.category)+' · '+esc(tl('{time} visit',{time:fmtMinutes(durationMinutes*60)}))+(p.eateries?' · '+esc(tl('{n} places to eat',{n:p.eateries})):'')+visitedBeforeBadge(visitedBefore)+'</p>'+(p.approximate?'<p class="idea-closed">'+esc(tl('The map doesn’t list this place, so its pin is only a guess near {town}. Check it in Google Maps first.',{town:shortPlace(p.location)}))+'</p>':'')+ideaPlan(i)
   +(googleOn()&&state.map?googleSmall(p):'<div class="ai-photos'+(featureOn('photos')&&!state.placePhotos.has(photoKey(p))?' loading':'')+'" data-place-photos="'+esc(p.id)+'">'+placePhotosHtml(p)+'</div>')+'<a href="'+esc(googleMapsPlaceUrl(photoName(p),p.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(p)}))+'">'+esc(tl('Google Maps'))+'</a>'
   +'<p class="form-error" role="alert"></p><div class="idea-actions"><button type="button" class="secondary-button" data-idea-dismiss>'+esc(tl('Dismiss'))+'</button><button type="button" class="primary-button" data-idea-add>'+esc(tl('Add to trip'))+'</button><button type="button" class="secondary-button" data-idea-later>'+esc(tl('Save for another trip'))+'</button></div></div>';
 // The day's number is on the pin when there are several, in that day's colour.
-const ideaPin=stop=>'<div class="map-pin idea-pin">✦'+(!state.ideas.leg&&ideaDays()>1?'<i style="background:'+colours[(ideaDay(stop)-1)%colours.length]+'">'+ideaDay(stop)+'</i>':'')+'</div>';
+const ideaPin=stop=>'<div class="map-pin idea-pin">✦'+(!ideaLeg(state.ideas,stop)&&ideaDays()>1?'<i style="background:'+colours[(ideaDay(stop)-1)%colours.length]+'">'+ideaDay(stop)+'</i>':'')+'</div>';
 // request: what is asked for, and for one drive also its leg, day and ends, or around, the spot to look near.
 function openIdeas(request){
+  // Ideas nobody has acted on stay on the map. Their times belonged to the earlier search's plan, so those go.
+  const old=state.ideas,kept=old?.tripId===request.tripId?[...old.left].map(i=>{const {place,durationMinutes,visitedBefore}=old.stops[i];return {place,durationMinutes,...(visitedBefore?{visitedBefore}:{}),dayNumber:Math.min(ideaDay(old.stops[i]),state.days.length||1),kept:true};}):[];
   closeIdeas();closeAlternatives();closeRoad();$('drawer').classList.add('hidden');
   // days: the plan, once there is one. pins, stops and added share their numbers.
-  const ideas=state.ideas={...request,stops:[],days:[],left:new Set(),added:new Map(),pins:[],note:document.createElement('p'),photos:Promise.resolve()};
+  const ideas=state.ideas={...request,stops:[],days:[],left:new Set(),added:new Map(),pins:[],kept:kept.length,note:document.createElement('p'),photos:Promise.resolve()};
   const bar=$('ideas-bar');bar.innerHTML='<span class="ideas-mark" aria-hidden="true">✦</span><div><p id="ideas-text" role="status"></p><p id="ideas-problem" class="form-error" role="alert"></p><details id="ideas-notes" class="hidden"></details></div><button type="button" class="primary-button" id="ideas-all"></button><button type="button" class="secondary-button" id="ideas-more"></button><button type="button" class="secondary-button" id="ideas-done"></button>';
   ideas.note.className='hint';ideas.note.setAttribute('role','status');$('ideas-problem').after(ideas.note);
   $('ideas-all').addEventListener('click',addAllIdeas);
@@ -2842,10 +2908,12 @@ function openIdeas(request){
   if(state.map){
     ideas.layer=state.map.group();
     if(ideas.around)ideas.layer.line(circle(ideas.around,Number(ideas.params.radiusMetres)),{colour:'--accent',width:2,grow:1,opacity:.8,dash:[3,3]});
+    ideas.touched=true;kept.forEach(s=>foundIdea(ideas,s));ideas.touched=false;
     fitIdeas();
     // Once someone moves the map or opens a pin, new pins leave it where it is.
     for(const touch of ['pointerdown','wheel'])$('map').addEventListener(touch,()=>{ideas.touched=true;},{once:true,passive:true});
-  }else showDrawer('AI ideas',''); // no WebGL, no pins
+  }else{showDrawer('AI ideas','');kept.forEach(s=>foundIdea(ideas,s));} // no WebGL, no pins
+  if(kept.length)countIdeas();
   return ideas;
 }
 // Shows a new idea, or brings up to date one that is shown already, and gives its number. known: how many there were before this search; those are left as they are.
@@ -2864,7 +2932,7 @@ function foundIdea(ideas,s,known=0){
   const stop=ideas.stops[i],{latitude,longitude}=stop.place.location;
   if(moved){ideas.pins[i].remove();ideas.pins[i]=null;}
   if(!ideas.pins[i]){
-    ideas.pins[i]=ideas.layer.pin([latitude,longitude],ideaPin(stop),{title:tl('AI idea: {place}',{place:stop.place.name}),size:[36,36],order:4,popup:()=>ideaCard(stop,i),padding:mapPadding});
+    ideas.pins[i]=ideas.layer.pin([latitude,longitude],ideaPin(stop),{title:tl('AI idea: {place}',{place:stop.place.name}),size:[36,36],order:4,click:()=>{if(phone.matches&&googleOn())tripSheet.snap('peek');},popup:()=>ideaCard(stop,i),padding:cardPadding});
     if(!ideas.touched)keepIdeasInView(ideas);
   }
   return i;
@@ -2872,12 +2940,13 @@ function foundIdea(ideas,s,known=0){
 // The AI's finished answer: for the whole trip each day's plan, with the saved stops and the ideas in order, or the stops along one drive in the order it reaches them.
 // Ideas shown before that aren't in it stay as extras. A later search only adds extras, since its times don't count the ideas still waiting.
 function planIdeas(ideas,{ideas:planned,stops,days,warnings=[]},known=0){
-  const at=(planned||stops).map(s=>foundIdea(ideas,known?{...s,arrivalTime:undefined,extraDrivingMinutes:undefined}:s,known));
-  if(!known&&ideas.leg){
+  const first=known<=ideas.kept;
+  const at=(planned||stops).map(s=>foundIdea(ideas,first?s:{...s,arrivalTime:undefined,extraDrivingMinutes:undefined},known));
+  if(first&&ideas.leg){
     const {leg}=ideas,around=(state.stops.get(ideas.dayId)||[]).filter(x=>![...ideas.added.values()].includes(x.stop.id)).map(x=>({stopId:x.stop.id})),before=around.findIndex(x=>x.stopId===leg.toStopId);
     around.splice(before<0?around.length:before,0,...at.map(idea=>({idea})));
     ideas.days=[{dayNumber:state.days.findIndex(d=>d.id===ideas.dayId)+1,id:ideas.dayId,stops:around}];
-  }else if(!known&&!ideas.around){
+  }else if(first&&!ideas.around){
     // Days are kept by id, since their numbers move when one is removed. A start time is only set when it is not the day's own already.
     ideas.days=days.map(d=>{const saved=state.days[d.dayNumber-1];return {...d,id:saved?.id,startTime:d.startTime&&d.startTime!==(saved?.startTime||prefs.dayStart)?d.startTime:'',stops:d.stops.map(x=>x.idea===undefined?x:{idea:at[x.idea]})};});
     // Pins and an open card now have their day and time.
@@ -2897,29 +2966,32 @@ function ideasToAdd(ideas){
 }
 function keepIdeasInView(ideas){
   const box=$('map').getBoundingClientRect();
-  if([...ideas.left].some(n=>{const r=ideas.pins[n].marker.getElement().getBoundingClientRect();return r.left<box.left||r.right>box.right||r.top<box.top||r.bottom>box.bottom;}))fitIdeas();
+  if([...ideas.left].some(n=>{if(n<ideas.kept)return false;const r=ideas.pins[n].marker.getElement().getBoundingClientRect();return r.left<box.left||r.right>box.right||r.top<box.top||r.bottom>box.bottom;}))fitIdeas();
 }
 // The points of a circle on the map.
 const circle=({latitude,longitude},metres)=>Array.from({length:73},(_,i)=>{const turn=i*Math.PI/36,north=metres/111195;return [latitude+north*Math.cos(turn),longitude+north*Math.sin(turn)/Math.cos(latitude*Math.PI/180)];});
 // Brings the drive, the area asked about or the whole trip, and its remaining ideas into view.
 function fitIdeas(){
-  const {layer,leg,around}=state.ideas,padding=mapPadding(),{startLocation,endLocation}=state.trip;
+  const {left,stops,kept,params,leg,around}=state.ideas,padding=mapPadding(),{startLocation,endLocation}=state.trip;
   // The sheet may still be on its way down, so its height is taken from where it is going.
-  if(phone.matches){tripSheet.snap('peek');padding.bottom=tripSheet.height('peek')+$('ideas-bar').offsetHeight+60;}
-  else padding.bottom=$('ideas-bar').offsetHeight+52;
-  state.map.fit([...layer.points,...(leg||around?[]:state.layers.points),...(leg?[leg.fromLocation,leg.toLocation]:around?[]:[startLocation,endLocation].filter(Boolean)).map(l=>[l.latitude,l.longitude])],{padding,maxZoom:13});
+  if(phone.matches){tripSheet.snap('peek');padding.bottom=tripSheet.height('peek')+60;}
+  // Ideas from earlier searches may be far from here, so the map isn't zoomed out for them.
+  const found=[...left].filter(i=>i>=kept).map(i=>stops[i].place.location),ends=leg?[leg.fromLocation,leg.toLocation]:around?[]:[startLocation,endLocation].filter(Boolean);
+  state.map.fit([...(around?circle(around,Number(params.radiusMetres)):leg?[]:state.layers.points),...[...found,...ends].map(l=>[l.latitude,l.longitude])],{padding,maxZoom:13});
 }
 function countIdeas(){
-  const {left,leg,around,from,to,looking,problem,stops}=state.ideas,n=left.size,values={n,from,to,trip:state.trip.name},all=ideasToAdd(state.ideas).length;
+  // Those left from earlier searches are counted apart.
+  const {left,leg,around,from,to,looking,problem,stops,kept}=state.ideas,n=[...left].filter(i=>i>=kept).length,older=left.size-n,values={n,from,to,trip:state.trip.name},all=ideasToAdd(state.ideas).length;
   $('ideas-text').textContent=looking?n===0?leg?tl('Looking for stops between {from} and {to}…',values):around?tl('Looking for places in the circle…'):tl('Looking for ideas for {trip}…',values)
       :n===1?tl('1 found so far, and still looking. Select its ✦ pin to see it.'):tl('{n} found so far, and still looking. Select a ✦ pin to see it.',values)
-    :n===0?problem?'':stops.length?tl('That was the last idea.'):tl('No ideas were found.')
+    :n===0?problem?'':stops.length>kept?tl('That was the last idea.'):tl('No ideas were found.')
     :leg?n===1?tl('1 AI idea between {from} and {to}. Select its ✦ pin to add or dismiss it.',values):tl('{n} AI ideas between {from} and {to}. Select a ✦ pin to add or dismiss it.',values)
     :around?n===1?tl('1 AI idea in the circle. Select its ✦ pin to add or dismiss it.'):tl('{n} AI ideas in the circle. Select a ✦ pin to add or dismiss it.',values)
     :n===1?tl('1 AI idea for {trip}. Select its ✦ pin to add or dismiss it.',values):tl('{n} AI ideas for {trip}. Select a ✦ pin to add or dismiss it.',values);
+  if(older)$('ideas-text').textContent+=' '+(older===1?tl('1 from an earlier search is still on the map.'):tl('{n} from earlier searches are still on the map.',{n:older}));
   $('ideas-problem').textContent=problem||'';
   $('ideas-bar').classList.toggle('looking',Boolean(looking));
-  $('ideas-all').textContent=all<n?tl('Add the {n} that fit together',{n:all}):tl('Add all {n}',values);$('ideas-all').classList.toggle('hidden',Boolean(leg||around||looking)||all<2);
+  $('ideas-all').textContent=all<left.size?tl('Add the {n} that fit together',{n:all}):tl('Add all {n}',{n:all});$('ideas-all').classList.toggle('hidden',Boolean(leg||around||looking)||all<2);
   $('ideas-more').textContent=problem?tl('Try again'):tl('More ideas');$('ideas-more').classList.toggle('hidden',Boolean(looking));
   $('ideas-done').textContent=looking?tl('Stop looking'):tl('Done');
 }
@@ -2927,6 +2999,11 @@ function closeIdeas(){
   if(!state.ideas)return;
   if(!state.map&&state.drawer==='AI ideas')$('drawer').classList.add('hidden');
   state.ideas.looking?.abort();state.ideas.layer?.remove();state.ideas=null;$('ideas-bar').classList.add('hidden');$('ideas-bar').innerHTML='';document.body.classList.remove('has-ideas');
+}
+// A new search may have started while an idea was being saved; it isn't left waiting there.
+function forgetKept(ideas,place){
+  const now=state.ideas;if(!now||now===ideas)return;
+  const i=now.stops.findIndex(s=>s.kept&&s.place.id===place.id);if(now.left.has(i)){removeIdea(now,i);countIdeas();}
 }
 function removeIdea(ideas,i){ideas.left.delete(i);if(ideas.pins[i])ideas.pins[i].remove();else document.querySelector('[data-idea="'+i+'"]')?.remove();}
 // Takes an idea off the map once it is added or dismissed. The next one gets the keyboard's focus.
@@ -2954,7 +3031,7 @@ async function saveIdeaForLater(i,card){
   ideas.saving=true;
   await changeSavedPlaces(list=>[...list.filter(x=>x.id!==id),{id,...ideaStop(s)}]);
   ideas.saving=false;
-  if(state.ideas===ideas)dropIdea(i);
+  if(state.ideas===ideas)dropIdea(i);else forgetKept(ideas,s.place);
   toast('Saved for another trip');
 }
 // Saves an idea as a stop. Throws when nothing was saved; otherwise gives its day and what went wrong after that, if anything.
@@ -2967,7 +3044,7 @@ async function saveIdea(ideas,i){
   const before=ideaPlace(ideas,i,day);
   try{
     const [id]=await insertStops(day.id,before?{toStopId:before}:undefined,[{placeId:p.id,...ideaStop(s),notes:''}],()=>{made=true;});
-    ideas.added.set(i,id);
+    ideas.added.set(i,id);forgetKept(ideas,p);
     // The next idea is placed among the stops as they are now.
     const {stops}=await api(path()+'/stops');
     if(state.trip?.id===tripId)state.stops.set(day.id,stops);
@@ -3452,10 +3529,13 @@ const tripSheet=makeSheet($('itinerary'),'--sheet-h','peek'),drawerSheet=makeShe
 // Lowers the trip sheet so the map can be tapped.
 function showMap(){if(phone.matches)tripSheet.snap('peek');}
 // Keeps what is fitted on the map clear of the top bar and the open panels, or on a phone the sheets.
+// Google's card is tall: on a phone the itinerary makes way for it, and may still be on its way down.
+const cardPadding=()=>phone.matches&&googleOn()?{...mapPadding(),bottom:tripSheet.height('peek')+8}:mapPadding();
 function mapPadding(){
-  if(!phone.matches)return {top:100,bottom:90,left:$('itinerary').classList.contains('hidden')?70:400,right:$('drawer').classList.contains('hidden')?70:400};
+  const bar=$('ideas-bar').offsetHeight; // at the top, and 0 when hidden
+  if(!phone.matches)return {top:Math.max(100,bar?$('ideas-bar').offsetTop+bar+10:0),bottom:90,left:$('itinerary').classList.contains('hidden')?70:400,right:$('drawer').classList.contains('hidden')?70:400};
   const h=$('map').clientHeight,sheet=$('drawer').classList.contains('hidden')?$('itinerary'):$('drawer');
-  return {top:SHEET_TOP+40,left:40,bottom:Math.min(sheet.offsetHeight,h*.62)+$('ideas-bar').offsetHeight+10,right:60};
+  return {top:SHEET_TOP+(bar?bar+10:0)+40,left:40,bottom:Math.min(sheet.offsetHeight,h*.62)+10,right:60};
 }
 // While a trip is under way the phone's sheet has two views: Drive (what's next) and Plan (every day). It opens on Drive.
 function renderPhoneView(){
@@ -3628,7 +3708,7 @@ function todayPlan(){
     return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+closedNote(e,day,x.arrive)+'</span>'+nextHtml+'</li>';
   }).join('');
   const note=isToday?'':'<p class="muted">'+esc(tl('No day of this trip is today, so this is the next day with stops left.'))+'</p>';
-  return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':'')};
+  return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+roadNote(day)+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':'')};
 }
 function bindTodayVisited(box,after){box.querySelector('[data-today-visited]')?.addEventListener('click',e=>toggleStopVisited(e.currentTarget.dataset.dayId,e.currentTarget.dataset.todayVisited).then(after).catch(err=>toast(err.message)));}
 function openToday(){

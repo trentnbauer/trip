@@ -10,6 +10,7 @@ import { handleTripStopApi } from './trips/stop-api.ts';
 import { handleTripExportApi } from './trips/export-api.ts';
 import { handleTripRevisionApi } from './trips/revision-api.ts';
 import { handleTripRouteLegApi } from './trips/route-legs-api.ts';
+import { handleTripRoadAlertsApi } from './trips/road-alerts-api.ts';
 import { handleTripFuelApi } from './trips/fuel-api.ts';
 import { handleTripProgressApi } from './trips/progress-api.ts';
 import { handleTripChecklistApi } from './trips/checklist-api.ts';
@@ -251,6 +252,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore, options.photoStore)) return;
   if (await handleTripRouteLegApi(req, res, tripStore, options.providers)) return;
+  if (await handleTripRoadAlertsApi(req, res, tripStore, options.providers?.alerts, options.completionStore)) return;
   if (await handleTripFuelApi(req, res, tripStore, options.garageVehicleStore, options.garageAdmin)) return;
   if (await handleTripProgressApi(req, res, tripStore)) return;
   if (await handleTripChecklistApi(req, res, tripStore)) return;

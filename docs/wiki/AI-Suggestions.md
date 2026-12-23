@@ -25,7 +25,7 @@ New stops are spread along the drive, with no more than a couple in the town you
 
 ## Adding or dismissing ideas
 
-The form closes as soon as you ask, and the **✦** in the bar at the foot of the map pulses while the AI looks. Ideas appear as **✦ pins on the map** as they are found, over your trip, and you can open, add or dismiss each one straight away. Nothing is added until you say so. **Stop looking** keeps what was found so far. If something goes wrong, the bar says what, the pins stay, and **Try again** carries on.
+The form closes as soon as you ask, and the **✦** in the bar at the top of the map pulses while the AI looks. Ideas appear as **✦ pins on the map** as they are found, over your trip, and you can open, add or dismiss each one straight away. Nothing is added until you say so. **Stop looking** keeps what was found so far. If something goes wrong, the bar says what, the pins stay, and **Try again** carries on.
 
 For a whole trip the times come last, once the AI has planned the days. Ideas that don't fit in that plan stay on the map as extras, without a time. With several days, each pin has its day's number. Select a pin to see:
 
@@ -35,6 +35,8 @@ For a whole trip the times come last, once the AI has planned the days. Ideas th
 - **Add to trip**, **Dismiss** and **Save for another trip**.
 
 The times assume you add the ideas before it too, and move earlier when you dismiss one. They need a routing server; without one, ideas come without times. A trip set to *Sealed roads only* needs a Valhalla one.
+
+Asking again, for another drive or for the whole trip, keeps the ideas you haven't added, dismissed or saved. They stay on the map without a time, and you choose which day each goes to.
 
 **Add all** adds every idea left; when there are extras, it adds only the ones planned together. **More ideas** asks for others and leaves out every place already shown, dismissed ones too. **Done** clears the pins. Anything worth knowing, such as a place that couldn't be found, is under **notes** in the same bar. The pins are gone after a reload, so ask again to get new ones.
 

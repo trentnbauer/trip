@@ -614,11 +614,46 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
   assert.equal(spots(along, near).length, 1, 'stretches under 1 km apart share a mark');
 });
 
+test('fires and closed roads: nothing found, not checked and out of date never read as a clear road', async () => {
+  const today = new Date().toLocaleDateString('en-CA'), day = { id: 'd', date: today }, at = { latitude: -37.56, longitude: 143.85 };
+  const state = { trip: { id: 't', startLocation: at }, days: [day], stops: new Map(), legs: new Map(), mapping: new Map(), lifecycle: null };
+  let answer: () => Promise<unknown> = async () => ({});
+  const app = await inApp('const roadCheck=', '// Weather per day', ['roadCheck', 'checkRoads', 'roadNoteHtml'], {
+    state, window: {}, document: { addEventListener() {}, querySelectorAll: () => [] }, setInterval() {}, localToday: () => today,
+    featureOff: (err: { notConfigured?: boolean }) => !!err.notConfigured, api: () => answer(), esc: String, fmtDist: (m: number) => m + ' m',
+    tl: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
+  });
+  const checkedAt = new Date().toISOString(), ok = { ok: true, checkedAt }, failed = { ok: false, checkedAt };
+  const shown = async (body: object, one: object = {}) => {
+    answer = async () => ({ days: [{ dayId: 'd', inVictoria: 'all', unmapped: false, alerts: [], ...one }], ...body });
+    Object.assign(app.roadCheck, { key: '', tried: 0, data: null }); await app.checkRoads(); return app.roadNoteHtml(day) as string;
+  };
+  assert.match(app.roadNoteHtml(day), /Checking for fires/);
+  const clear = await shown({ emergency: ok, roads: ok });
+  assert.match(clear, /No fires or floods listed.*No closed roads listed.*doesn’t mean the way is open.*emergency\.vic\.gov\.au.*traffic\.transport/);
+  const noKey = await shown({ emergency: ok });
+  assert.match(noKey, /Closed roads aren’t checked on this server/); assert.doesNotMatch(noKey, /No closed roads/);
+  const broken = await shown({ emergency: failed, roads: failed });
+  assert.match(broken, /Couldn’t fully check VicEmergency.*Couldn’t fully check for closed roads/); assert.doesNotMatch(broken, /listed|Checked /);
+  assert.match(await shown({ emergency: ok, roads: ok }, { inVictoria: 'part', unmapped: true }), /outside Victoria isn’t checked.*only checked at each end/);
+  assert.match(await shown({}, { inVictoria: 'none' }), /this day isn’t checked/);
+  const warned = await shown({ emergency: ok, roads: ok }, { alerts: [{ kind: 'watch', title: 'Watch & Act', place: 'Dereel', metres: 0, url: 'https://emergency.vic.gov.au/' }] });
+  assert.match(warned, /leg-warn.*Watch & Act: Dereel.*goes through this area/); assert.doesNotMatch(warned, /No fires/);
+  app.roadCheck.at -= 31 * 60_000;
+  assert.match(app.roadNoteHtml(day), /Couldn’t check/); assert.doesNotMatch(app.roadNoteHtml(day), /listed/);
+  answer = async () => { throw new Error('offline'); };
+  Object.assign(app.roadCheck, { key: '', tried: 0, data: null }); await app.checkRoads();
+  assert.match(app.roadNoteHtml(day), /Couldn’t check for fires.*Try again.*VicEmergency/);
+  answer = async () => ({ days: [{ dayId: 'd', inVictoria: 'all', unmapped: false, alerts: [] }], emergency: ok });
+  app.roadCheck.tried = 0; await app.checkRoads(); // what Try again does
+  assert.match(app.roadNoteHtml(day), /No fires or floods listed/);
+});
+
 test('each drive on unsealed roads is marked in the itinerary with its own distance', async () => {
   const day = { id: 'd' }, legs = [{ geometry: 'line', calculatedAt: 'now', distanceMetres: 9000 }, { geometry: 'line', calculatedAt: 'now', distanceMetres: 8000 }];
   const state = { trip: { preferences: { roadSurface: 'sealed_preferred' } }, legs: new Map([['d', legs]]), mapping: new Map(), unsealed: new Map<string, unknown>() };
   let compared: { unsealed?: string } = {};
-  const app = await inApp('const unsealedKey=', '// Weather per day', ['unsealedKey', 'unsealedNote', 'unsealedLegNote'], {
+  const app = await inApp('const unsealedKey=', '// Fires, floods and closed roads now', ['unsealedKey', 'unsealedNote', 'unsealedLegNote'], {
     compareDrive: () => compared,
     state, checkNote: String, strictestSurface: (surface: string) => surface, tripVehicle: () => null, esc: String, fmtDist: (m: number) => m + ' m',
     tl: (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
@@ -1585,8 +1620,8 @@ test('an idea is saved for another trip once, leaves the map and adds no stop', 
   const app = await ideasApp({ tripId: 't', stops: [anIdea('x'), anIdea('y')], days: day });
   await app.later(0);
   assert.deepEqual([[...app.state.ideas.left], app.state.ideas.saving, app.order(), app.toasts], [[1], false, 'A B', ['Saved for another trip']]);
-  app.show({ tripId: 't', stops: [anIdea('x', 2, { durationMinutes: 90 })], days: day });
-  await app.later(0);
+  app.show({ tripId: 't', stops: [anIdea('x', 2, { durationMinutes: 90 })], days: [{ dayNumber: 1, stops: [{ idea: 0 }] }] });
+  await app.later(1); // y, from the first search, is still number 0
   assert.deepEqual(plain(app.savedPlaces().map((p: any) => [p.id, p.name, p.durationMinutes, p.location.latitude])), [['x', 'x', 90, 2]], 'saved again, it replaces the first');
   await app.forgetPlace('x');
   assert.equal(app.savedPlaces().length, 0);
@@ -1639,6 +1674,20 @@ test('an idea says when it is, and moves earlier once one before it is dismissed
   app.dropIdea(0);
   assert.match(app.ideaWhen(1), /10:20 – 10:50.*After A/);
   assert.doesNotMatch(app.ideaWhen(2), /strong/, 'no routes worked out, so no time');
+});
+
+test('a new search keeps the ideas nobody has acted on, once each, and still gets its own plan', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [anIdea('x', 2, { arrivalTime: '10:00' }), anIdea('y'), anIdea('gone')], days: [{ dayNumber: 1, stops: [{ idea: 0 }, { idea: 1 }, { idea: 2 }] }] });
+  app.dropIdea(2);
+  const first = app.state.ideas, leg = { fromStopId: 'a', toStopId: 'b', fromLocation: {}, toLocation: {} };
+  const next = app.openIdeas({ tripId: 't', params: {}, leg, dayId: 'd1', from: 'A', to: 'B' });
+  assert.deepEqual(plain([next.stops.map((s: any) => s.place.name), next.stops[0].arrivalTime ?? null]), [['x', 'y'], null]);
+  app.planIdeas(next, { stops: [anIdea('x'), anIdea('new')] }, next.stops.length);
+  assert.deepEqual(plain([[...next.left], next.days[0].stops]), [[0, 1, 2], [{ stopId: 'a' }, { idea: 0 }, { idea: 2 }, { stopId: 'b' }]]);
+  await app.add(1);
+  assert.deepEqual(plain([[...next.left], first === app.state.ideas]), [[0, 2], false]);
+  assert.match(app.elements['ideas-text'].textContent, /^1 AI idea between A and B.* 1 from an earlier search/);
+  assert.equal(app.openIdeas({ tripId: 'other', params: {} }).stops.length, 0, 'another trip starts empty');
 });
 
 test('ideas show as they arrive, can be added before the plan is ready, and stay when it fails', async () => {

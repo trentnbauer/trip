@@ -92,15 +92,32 @@
         gl.fitBounds(bounds, { padding: { top: top * down, bottom: bottom * down, left: left * across, right: right * across }, maxZoom, pitch: 0, bearing: 0, duration: placed ? 500 : 0 });
         placed = true;
       },
-      // One popup at a time, moved into view when it opens under a panel. The HTML must be escaped.
+      // One popup at a time, moved into view when it opens under a panel, and again when it grows. The HTML must be escaped.
+      // --popup-room is the height free for it, for content that scrolls when it is taller.
       popup(at, html, { padding = {}, offset, onClose, pan = true } = {}) {
         map.closePopup();
         const own = popup = new maplibregl.Popup({ offset, maxWidth: '300px', focusAfterOpen: false }).setLngLat(flip(at)).setHTML(html).addTo(gl);
         own.on('close', () => { if (popup === own) popup = null; onClose?.(); });
-        const { top = 8, bottom = 8, left = 8, right = 8 } = padding, frame = box.getBoundingClientRect(), r = own.getElement().getBoundingClientRect();
-        const past = (start, end, low, high) => start < low ? start - low : end > high ? Math.min(end - high, start - low) : 0;
-        const by = [past(r.left, r.right, frame.left + left, frame.right - right), past(r.top, r.bottom, frame.top + top, frame.bottom - bottom)];
-        if (pan && (by[0] || by[1])) gl.panBy(by, { duration: 250 });
+        const el = own.getElement(), past = (start, end, low, high) => start < low ? start - low : end > high ? Math.min(end - high, start - low) : 0;
+        const fit = () => {
+          const { top = 8, bottom = 8, left = 8, right = 8 } = typeof padding === 'function' ? padding() : padding, frame = box.getBoundingClientRect();
+          el.style.setProperty('--popup-room', Math.max(180, frame.height - top - bottom - 12) + 'px'); // 12: its tip
+          own.options.anchor = undefined; own.setLngLat(own.getLngLat()); // the side of the pin with the most room
+          const r = el.getBoundingClientRect();
+          const by = [past(r.left, r.right, frame.left + left, frame.right - right), past(r.top, r.bottom, frame.top + top, frame.bottom - bottom)];
+          if (!pan || !(Math.abs(by[0]) >= 1 || Math.abs(by[1]) >= 1)) return;
+          // It stays on that side while the map moves, or it would jump away from where it was measured.
+          own.options.anchor = /anchor-([a-z-]+)/.exec(el.className)?.[1];
+          gl.once('moveend', () => { own.options.anchor = undefined; });
+          gl.panBy(by, { duration: 250 });
+        };
+        fit();
+        // Photos arrive after it opens. Once someone moves the map themselves, it is left where they put it.
+        let height = el.offsetHeight;
+        const grown = new ResizeObserver(() => { if (el.offsetHeight > height) fit(); height = el.offsetHeight; });
+        const moved = event => { if (event.originalEvent) grown.disconnect(); };
+        grown.observe(el); gl.on('movestart', moved);
+        own.on('close', () => { grown.disconnect(); gl.off('movestart', moved); });
         return own;
       },
       closePopup() { popup?.remove(); },
@@ -115,7 +132,7 @@
           shown: true, lines: [],
           // dash: lengths of line and gap, in line widths. grow: how much thicker the line is close up.
           line(points, { colour, width = 4, opacity = 1, dash, edge = false, grow = 2, tip: text, click }) { group.lines.push({ group, points, style: { colour, width, opacity, edge, grow, ...(dash && { dash }) }, tip: text, click }); changed(); },
-          // popup: escaped HTML, or a function that gives it each time it opens (told false when the map is moved for it). padding: a function for what covers the map then. box: the pin's size, when it isn't a 28 px circle on its place.
+          // popup: escaped HTML, or a function that gives it each time it opens (told false when the map is moved for it). padding: what covers the map, as a function that is asked again when the popup grows. box: the pin's size, when it isn't a 28 px circle on its place.
           pin(at, html, { title = '', className = '', size: [w, h] = [28, 28], anchor = 'center', order = 1, click, popup: content, padding } = {}) {
             const el = document.createElement('div');
             el.className = className; el.innerHTML = html; el.title = title; el.setAttribute('aria-label', title);
@@ -123,7 +140,7 @@
             const marker = new maplibregl.Marker({ element: el, anchor }).setLngLat(flip(at)), pin = { at, marker };
             pin.open = pan => {
               el.classList.add('selected');
-              pin.popup = map.popup(at, typeof content === 'function' ? content(pan) : content, { padding: padding?.(), offset: anchor === 'bottom' ? h : h / 2, pan, onClose: () => { el.classList.remove('selected'); pin.popup = null; } });
+              pin.popup = map.popup(at, typeof content === 'function' ? content(pan) : content, { padding, offset: anchor === 'bottom' ? h : h / 2, pan, onClose: () => { el.classList.remove('selected'); pin.popup = null; } });
             };
             pin.remove = () => { pin.popup?.remove(); marker.remove(); pins.splice(pins.indexOf(pin), 1); };
             const press = () => { click?.(); if (content) pin.open(); };

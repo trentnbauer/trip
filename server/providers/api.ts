@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AiLogEntry } from './ai-log.ts';
 import { failureReason, ProviderPausedError } from './request.ts';
 import { tl } from '../../lib/i18n.ts';
+import type { VictoriaAlerts } from './victoria-alerts.ts';
 import { locatePlaces, readMapsLink, type MapsLink } from './google-maps-link.ts';
 import type { Coordinates, Location, Place, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
 import { straightLineMetres, STRAIGHT_LINE, STRAIGHT_LINE_SPEED } from '../trips/route-refresh.ts';
@@ -14,6 +15,8 @@ export interface ProviderApiOptions {
   itinerary?: ItinerarySuggestionProvider;
   weather?: WeatherProvider;
   photos?: PhotosProvider;
+  /** Fires, floods and closed roads; see trips/road-alerts-api.ts. */
+  alerts?: VictoriaAlerts;
   /** Writes to the AI log, while it is on. */
   aiLog?: (entry: AiLogEntry) => Promise<void>;
 }

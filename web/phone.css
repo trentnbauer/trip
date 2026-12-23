@@ -24,7 +24,7 @@
 .itinerary-panel{height:var(--sheet-h);overflow:auto;overscroll-behavior:contain}
 .drawer{height:var(--drawer-h);max-height:none}
 .drawer-content{flex:1;overscroll-behavior:contain}
-.dragging :is(.panel,.map-controls,.ideas-bar){transition:none}
+.dragging :is(.panel,.map-controls){transition:none}
 .panel-heading,.drawer-heading{touch-action:none;cursor:grab;user-select:none}
 .panel-heading{position:sticky;top:0;z-index:2;background:var(--surface-solid);display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:0 16px 10px}
 .panel-heading>:is(.sheet-handle,#trip-heading){grid-column:1/-1}
@@ -61,9 +61,8 @@
 .stop-order{position:absolute;right:0;top:50%;transform:translateY(-50%);gap:0}.stop-order .mini-button{width:44px;height:44px;font-size:var(--text-lg)}
 .view-only .stop-main{padding-right:8px}
 
-/* The map's own controls and credit ride on the sheet, as does the bar for AI ideas. */
-.ideas-bar{flex-wrap:wrap;left:8px;right:68px;bottom:var(--above-sheet);max-width:none;padding:8px 12px;transition:bottom .22s ease-out}
-.app-shell:has(.idea-card) .ideas-bar{display:none} /* an open card needs the room */
+/* The map's own controls and credit ride on the sheet, and the bar for AI ideas is under the top bar. */
+.ideas-bar{flex-wrap:wrap;left:8px;right:8px;top:68px;width:auto;max-width:none;padding:8px 12px}
 .ideas-bar>div{flex:1 0 calc(100% - 48px)} /* beside the 36px mark */.ideas-bar button{flex:1}
 .map-controls{top:auto;right:8px;bottom:var(--above-sheet);flex-direction:column;padding:3px;border-radius:var(--r-full);backdrop-filter:none;transition:bottom .22s ease-out}
 .map-controls button{width:44px;height:44px;font-size:var(--title-sm);border-radius:50%}
@@ -75,5 +74,5 @@
 @media(max-height:500px) and (min-width:600.02px){
 .topbar{top:8px;flex-wrap:nowrap}.map-note,.demo-banner{display:none}.panel{top:64px;bottom:8px}
 }
-@media(prefers-reduced-motion:reduce){.panel,.map-controls,.ideas-bar{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.panel,.map-controls{transition:none!important}}
 .view-only [data-today-visited]{display:none}

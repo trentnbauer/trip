@@ -12,6 +12,7 @@ import { replyExcerpt } from './providers/request.ts';
 import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
 import { CommonsPhotosProvider } from './providers/commons-photos.ts';
+import { VictoriaAlerts } from './providers/victoria-alerts.ts';
 
 /** Admin settings, named by the environment variable that sets each one. */
 export const SETTINGS = [
@@ -68,6 +69,8 @@ export const SETTINGS = [
   { key: 'COMMONS_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'GOOGLE_MAPS_API_KEY', section: 'maps', url: false, secret: true },
   { key: 'GOOGLE_MAPS_DISABLE', section: 'maps', url: false, secret: false },
+  { key: 'VICTORIA_ROADS_API_KEY', section: 'maps', url: false, secret: true },
+  { key: 'ROAD_ALERTS_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'AI_DISABLE', section: 'ai', url: false, secret: false },
   { key: 'AI_LOG', section: 'ai', url: false, secret: false },
   { key: 'GARAGE_DISABLE', section: 'garage', url: false, secret: false },
@@ -86,7 +89,7 @@ const SWITCHES: Record<string, string[]> = {
   WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
   SMTP_DISABLE: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM'], UPDATE_EMAIL_DISABLE: [],
-  GOOGLE_MAPS_DISABLE: ['GOOGLE_MAPS_API_KEY'], COMMONS_DISABLE: [], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [], AI_LOG: [],
+  GOOGLE_MAPS_DISABLE: ['GOOGLE_MAPS_API_KEY'], COMMONS_DISABLE: [], ROAD_ALERTS_DISABLE: ['VICTORIA_ROADS_API_KEY'], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [], AI_LOG: [],
 };
 /** Settings that take one of a few words, and whole numbers with their limits. */
 const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], SMTP_SECURITY: ['starttls', 'ssl', 'none'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
@@ -220,6 +223,8 @@ export class SettingsService {
     }
     // Wikimedia Commons is one public service with no address to fill in, but it asks every app to say who it is.
     if (effective.PROVIDER_USER_AGENT && !envBool(effective.COMMONS_DISABLE)) next.photos = new CommonsPhotosProvider({ userAgent: effective.PROVIDER_USER_AGENT, saved: this.savedChecks });
+    // The State of Victoria's public feeds. They are only read for a trip that is about to be driven there, and are told nothing about it.
+    if (!envBool(effective.ROAD_ALERTS_DISABLE)) next.alerts = new VictoriaAlerts({ roadsKey: effective.VICTORIA_ROADS_API_KEY });
     if (problems.join() !== this.problems.join()) for (const problem of problems) console.warn(`A provider is off: ${problem}`);
     this.problems = problems;
     for (const key of Object.keys(this.providers) as Array<keyof ProviderApiOptions>) delete this.providers[key];
@@ -311,6 +316,15 @@ export class SettingsService {
 
   /** Asks each configured address for any HTTP answer, to show whether it is reachable. Answers for the first, with every server listed. */
   async test(key: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string; servers?: Array<{ url: string; ok: boolean; status?: number; ms: number; error?: string; tolls?: boolean | 'soft'; unpaved?: boolean }> }> {
+    if (key === 'VICTORIA_ROADS_API_KEY') {
+      const roadsKey = envValue(this.env, key) ?? this.saved()[key], started = Date.now();
+      if (!roadsKey) throw new RangeError(tx('{key} is not set.', { key }));
+      try { await new VictoriaAlerts({ roadsKey }).testKey(); return { ok: true, status: 200, ms: Date.now() - started }; }
+      catch (error) {
+        const refused = error instanceof Error && /^HTTP 40[13]$/.test(error.message);
+        return { ok: false, ms: Date.now() - started, error: refused ? tl('Transport Victoria didn’t accept this key.') : connectionProblem(error) };
+      }
+    }
     const def = byKey.get(key);
     const value = def?.url ? this.views().find(v => v.key === key)?.value : undefined; // also while it is switched off
     if (!value) throw new RangeError(tx('{key} is not set.', { key }));
