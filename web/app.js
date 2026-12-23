@@ -3797,6 +3797,11 @@ function turnText(st,stopName){
   if(st.type==='roundabout turn'&&(!st.modifier||st.modifier==='straight'))return tl('Go straight at the roundabout');
   return ({left:tl('Turn left'),right:tl('Turn right'),'slight left':tl('Keep left'),'slight right':tl('Keep right'),'sharp left':tl('Turn sharp left'),'sharp right':tl('Turn sharp right'),uturn:tl('Make a U-turn')})[st.modifier]||tl('Continue');
 }
+// Only the first letter goes small mid-sentence: the text can hold a stop's name.
+function thenText(st,stopName){
+  const text=turnText(st,stopName),action=text.charAt(0).toLowerCase()+text.slice(1);
+  return st.name?tl('Then {action} onto {road}',{action,road:st.name}):tl('Then {action}',{action});
+}
 function shortDist(m){
   if(prefs.distance==='mi')return m<320?tl('{n} ft',{n:Math.max(50,Math.round(m*3.28084/50)*50)}):fmtDist(m,1);
   return m<1000?tl('{n} m',{n:Math.max(10,Math.round(m/(m<200?10:50))*(m<200?10:50))}):fmtDist(m,m<10000?1:0);
@@ -3867,7 +3872,7 @@ function renderNav(pos,points,g,stop,eta,here){
     $('drive-turn').setAttribute('aria-label',next.name?tl('{action} onto {road} in {distance}',{action:text,road:next.name,distance:shortDist(d)}):tl('{action} in {distance}',{action:text,distance:shortDist(d)}));
   }
   $('drive-then').classList.toggle('hidden',!after||here);
-  if(after)$('drive-then').textContent=after.name?tl('Then {action} onto {road}',{action:turnText(after,stop.name).toLowerCase(),road:after.name}):tl('Then {action}',{action:turnText(after,stop.name).toLowerCase()});
+  if(after)$('drive-then').textContent=thenText(after,stop.name);
   const arrive=eta?new Date(Date.now()+eta*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):null;
   $('drive-time').textContent=here?tl('You\'re here'):eta?(eta<3600?tl('{n} min',{n:Math.max(1,Math.round(eta/60))}):fmtMinutes(eta)):fmtDist(g.remaining,g.remaining<10000?1:0);
   $('drive-sub').textContent=here?stop.name:[eta?fmtDist(g.remaining,g.remaining<10000?1:0):null,arrive,stop.name,stop.mustArriveBy&&tl('Be there by {time}',{time:fmtHm(hm(stop.mustArriveBy))})].filter(Boolean).join(' · ');
