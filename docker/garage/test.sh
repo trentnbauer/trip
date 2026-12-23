@@ -27,7 +27,7 @@ for fill in '{"odometer":10000,"date":"2026-11-01","volume":30}' '{"odometer":10
   curl -fs "$garage/api/v1/cars/cicar/fuel" -H "authorization: Bearer $key" -H "$json" -d "$fill" >/dev/null || fail "could not log a fill-up"
 done
 
-port=$((20000 + RANDOM % 20000))
+port=$((20000 + RANDOM % 12000))
 (cd "$repo" && GARAGE_BASE_URL="$garage" GARAGE_API_KEY="$key" AUTH_DISABLE=true PORT="$port" DATA_DIR="$dir/data" \
   PROVIDER_USER_AGENT=trip-ci node server/index.ts >"$dir/trip.log" 2>&1) & trip_pid=$!
 trip="http://127.0.0.1:$port"

@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 const out = resolve(process.argv[2] ?? join(root, 'dist-demo'));
 const dataDir = mkdtempSync(join(tmpdir(), 'trip-demo-'));
-const port = 20000 + Math.floor(Math.random() * 20000);
+const port = 20000 + Math.floor(Math.random() * 12000);
 const base = `http://127.0.0.1:${port}`;
 
 const server = spawn(process.execPath, [join(root, 'server/index.ts')], {
