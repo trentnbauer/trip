@@ -13,8 +13,8 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&a
 const button = (href: string, text: string) => `<table ${T} width="100%" style="margin-top:20px"><tr><td align="center" valign="middle" style="background:${C.acc};border-radius:999px"><a href="${esc(href)}" style="display:block;padding:14px 28px;font:600 14px/20px ${SANS};color:${C.bg};text-decoration:none;text-align:center">${esc(text)}</a></td></tr></table>`;
 const para = (text: string) => `<div style="font-size:15px;line-height:1.6;color:${C.body}">${esc(text)}</div>`;
 
-/** The shared frame: icon, card (kicker, title, body), footer. */
-function shell(o: { subject: string; kicker: string; title: string; body: string; footer: string }): string {
+/** The shared frame: icon, card (kicker, title, body). footer: only small print, such as why someone got this; the message itself goes in the card. */
+function shell(o: { subject: string; kicker: string; title: string; body: string; footer?: string }): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;600;700&amp;family=Newsreader:wght@600&amp;display=swap" rel="stylesheet"><title>${esc(o.subject)}</title></head>
 <body style="margin:0;padding:0;background:${C.bg}">
@@ -26,7 +26,7 @@ function shell(o: { subject: string; kicker: string; title: string; body: string
 <div style="font:600 32px/1.15 ${SERIF};color:${C.fg};margin:10px 0 14px;overflow-wrap:anywhere">${esc(o.title)}</div>
 ${o.body}
 </td></tr>
-<tr><td style="padding:20px 4px 0;font-size:12px;line-height:1.6;color:${C.mut}">${esc(o.footer)}</td></tr>
+${o.footer ? `<tr><td style="padding:20px 4px 0;font-size:12px;line-height:1.6;color:${C.mut}">${esc(o.footer)}</td></tr>` : ''}
 </table></td></tr></table></body></html>`;
 }
 
@@ -37,14 +37,13 @@ ${o.body}
 export function codeEmail(kind: 'invite' | 'code' | 'reset', o: { code: string; link?: string; inviter?: string }): Email {
   const words = {
     invite: () => ({ subject: tl('You’re invited to Trip'), kicker: tl('You’re invited'), title: tl('{inviter} invited you to Trip', { inviter: o.inviter }),
-      intro: tl('Plan road trips on a map, drive them, and keep a record of where you went.'), action: tl('Accept invite'),
-      footer: tl('This invite works once, for 7 days. If you weren’t expecting it, ignore this email.') }),
+      intro: tl('Plan road trips on a map, drive them, and keep a record of where you went. This invite works once, for 7 days.'), action: tl('Accept invite'),
+      footer: tl('If you weren’t expecting this invite, ignore this email.') }),
     code: () => ({ subject: tl('Set a new Trip password'), kicker: tl('New setup code'), title: tl('Set a new password'),
-      intro: tl('{inviter} made you a new setup code. Your old password no longer works.', { inviter: o.inviter }), action: tl('Choose a password'),
-      footer: tl('This code works once, for 7 days.') }),
+      intro: tl('{inviter} made you a new setup code. Your old password no longer works. The code works once, for 7 days.', { inviter: o.inviter }), action: tl('Choose a password'), footer: undefined }),
     reset: () => ({ subject: tl('Reset your Trip password'), kicker: tl('Password reset'), title: tl('Choose a new password'),
-      intro: tl('Someone asked to reset the password for this email address.'), action: tl('Choose a password'),
-      footer: tl('This code works once, for 1 hour. If you didn’t ask for it, ignore this email: your password still works.') }),
+      intro: tl('Someone asked to reset the password for this email address. The code works once, for 1 hour.'), action: tl('Choose a password'),
+      footer: tl('If you didn’t ask for this, ignore this email: your password still works.') }),
   }[kind]();
   const how = tl('On Trip’s sign-in screen, choose “I have a setup code” and enter your email address and this code.');
   const box = `<table ${T} width="100%" style="background:${C.inset};border:1px solid ${C.line};border-radius:14px;margin-top:24px"><tr><td align="center" style="padding:22px 18px;text-align:center">
@@ -55,7 +54,7 @@ export function codeEmail(kind: 'invite' | 'code' | 'reset', o: { code: string; 
     : esc(how);
   return {
     subject: words.subject,
-    text: [words.title, words.intro, `${tl('Your setup code')}: ${o.code}`, o.link ?? how, words.footer].join('\n\n'),
+    text: [words.title, words.intro, `${tl('Your setup code')}: ${o.code}`, o.link ?? how, words.footer].filter(Boolean).join('\n\n'),
     html: shell({ ...words, body: `${para(words.intro)}${box}<div style="font-size:13px;line-height:1.6;color:${C.mut};margin-top:22px">${below}</div>` }),
   };
 }
@@ -75,6 +74,6 @@ export function updateEmail(o: { version: string; current: string; changes: stri
 }
 
 export function testEmail(): Email {
-  const subject = tl('Trip can send email'), intro = tl('This is the test email you asked for in Admin settings.'), footer = tl('Nothing else to do.');
-  return { subject, text: [intro, footer].join('\n\n'), html: shell({ subject, kicker: tl('Test email'), title: subject, body: para(intro), footer }) };
+  const subject = tl('Trip can send email'), intro = tl('This is the test email you asked for in Admin settings. Nothing else to do.');
+  return { subject, text: intro, html: shell({ subject, kicker: tl('Test email'), title: subject, body: para(intro) }) };
 }
