@@ -91,7 +91,7 @@ try {
     const tp = `/api/trips/${encodeURIComponent(t.id)}`;
     const { days } = await keep(`${tp}/days`);
     for (const d of days) { await keep(`${tp}/days/${encodeURIComponent(d.id)}/stops`); await keep(`${tp}/days/${encodeURIComponent(d.id)}/route-legs`); }
-    for (const sub of ['lifecycle', 'checklist', 'revisions', 'photos', 'journal', 'costs']) await keep(`${tp}/${sub}`);
+    for (const sub of ['lifecycle', 'checklist', 'ideas', 'revisions', 'photos', 'journal', 'costs']) await keep(`${tp}/${sub}`);
   }
   for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env', '/api/admin/sso', '/api/admin/email', '/api/admin/garage/status', '/api/admin/ai-log']) await keep(path);
 

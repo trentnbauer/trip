@@ -365,3 +365,9 @@ If the draft exceeds the configured daily driving maximum or includes a visit ou
 
 
 AI suggestion schedule warnings include meal-window misses, missing lunch/dinner stops when the day overlaps a configured meal window, and daily driving target breaches. These are preview warnings; the API never makes up meal places.
+
+## AI ideas waiting on a trip
+
+`GET /api/trips/:tripId/ideas` lists the AI ideas nobody has added or dismissed yet, as `{ "ideas": [...] }`, oldest first. Each has the fields of a stop to create (`name`, `category`, `durationMinutes`, `location`, `details` and an optional `description`), its place's `id`, the `dayNumber` it is suggested for, and optionally `approximate` and `eateries`.
+
+`PATCH /api/trips/:tripId/ideas` takes `{ "save": [idea, ...], "remove": ["place id", ...] }`, both optional and up to 100 each, and answers with the new list. Saving an idea with the same `id` replaces it. The newest 200 are kept. An idea that isn't valid refuses the whole request with `400`. It needs edit access. Ideas are not part of the itinerary, its revisions or exports.
