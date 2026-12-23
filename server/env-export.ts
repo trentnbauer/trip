@@ -101,6 +101,7 @@ export async function handleEnvExportApi(req: IncomingMessage, res: ServerRespon
       // With sign-in off anyone could download the secrets, so the download waits until it is back on.
       if (user.id === 'auth-disabled') { send(res, 403, { error: tl('Turn sign-in back on (AUTH_DISABLE) before exporting settings.') }); return true; }
       if (!enabled) { send(res, 403, { error: tl(lockedOff ? 'ALLOW_ENV_EXPORT=false locks the export off.' : 'Turn the export on first.') }); return true; }
+      settings.setEnvExport(false); // one download each time it is turned on
       console.log(`${user.name} downloaded the env file.`);
       res.writeHead(200, {
         'content-type': 'text/plain; charset=utf-8', 'content-disposition': 'attachment; filename="trip.env"',

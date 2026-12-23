@@ -294,7 +294,7 @@
  "Done": "Done",
  "Download GPX": "Download GPX",
  "Download a copy": "Download a copy",
- "Download these settings as a file to set Trip up again or move it to another server. The file holds secrets. It is made when you download it and never kept on the server, and it turns exporting off in the copy, so its secrets can only be downloaded once.": "Download these settings as a file to set Trip up again or move it to another server. The file holds secrets. It is made when you download it and never kept on the server, and it turns exporting off in the copy, so its secrets can only be downloaded once.",
+ "Download these settings as a file to set Trip up again or move it to another server. The file holds secrets. It is made when you download it and never kept on the server. Downloading it turns this off again, here and in the copy.": "Download these settings as a file to set Trip up again or move it to another server. The file holds secrets. It is made when you download it and never kept on the server. Downloading it turns this off again, here and in the copy.",
  "Download trip.env": "Download trip.env",
  "Download with them": "Download with them",
  "Drafts itineraries from real place candidates. Any OpenAI-compatible service, including local ones. Needs an address and a model.": "Drafts itineraries from real place candidates. Any OpenAI-compatible service, including local ones. Needs an address and a model.",

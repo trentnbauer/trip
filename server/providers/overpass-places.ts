@@ -142,6 +142,16 @@ function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = 
   return undefined;
 }
 
+/** Anyone can write these: only a web address is kept, with the https:// that is often left off. */
+function webAddress(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.trim() || value.length > 1900) return undefined;
+  const text = value.trim();
+  try {
+    const url = new URL(/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]|$)/.test(text) ? 'https://' + text : text);
+    return /^https?:$/.test(url.protocol) ? url.href : undefined;
+  } catch { return undefined; }
+}
+
 function parsePlaces(response: ResponseData, limit: number, requested: StopCategory[] = [], interests: string[] = []): Place[] {
   const places: Place[] = [];
   for (const raw of response.elements as Element[]) {
@@ -164,15 +174,16 @@ function parsePlaces(response: ResponseData, limit: number, requested: StopCateg
       ? fullAddress
       : [tags['addr:housenumber'], tags['addr:street'], tags['addr:suburb'], tags['addr:city'], tags['addr:postcode']]
         .filter((part): part is string => typeof part === 'string' && !!part.trim()).join(', ');
+    const website = webAddress(tags.website);
     places.push({
       id: 'overpass:' + providerPlaceId,
       name,
       category,
       location: { label: name, latitude, longitude, providerPlaceId },
-      ...(typeof tags.description === 'string' ? { description: tags.description } : {}),
-      ...(address ? { address } : {}),
-      ...(typeof tags.website === 'string' ? { website: tags.website } : {}),
-      ...(typeof tags.opening_hours === 'string' ? { openingHours: [tags.opening_hours] } : {}),
+      ...(typeof tags.description === 'string' ? { description: tags.description.slice(0, 2000) } : {}),
+      ...(address ? { address: address.slice(0, 500) } : {}),
+      ...(website ? { website } : {}),
+      ...(typeof tags.opening_hours === 'string' && tags.opening_hours.trim() ? { openingHours: [tags.opening_hours.slice(0, 300)] } : {}),
       source: { provider: 'overpass', providerPlaceId },
     });
     if (places.length >= limit) break;

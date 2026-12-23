@@ -96,15 +96,17 @@ const inlineScriptHashes = (() => {
 const versionAssets = (html: string, assets: Record<string, { file: string }>): string =>
   html.replace(/(src|href)="(\/[\w-]+\.(?:js|css))"/g, (whole, attribute: string, path: string) => assets[path]
     ? `${attribute}="${path}?v=${createHash('sha256').update(readFileSync(new URL(assets[path].file, import.meta.url))).digest('hex').slice(0, 12)}"` : whole);
+/** The one package the page loads from unpkg.com, which would otherwise serve anyone's code. */
+const MAPLIBRE = 'https://unpkg.com/maplibre-gl@5.24.1/dist/';
 /** Sent with every answer; a handler's own headers (a stricter CSP on shared pages and photos) replace these. */
 export const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
     "default-src 'self'",
-    `script-src 'self' https://unpkg.com https://challenges.cloudflare.com ${inlineScriptHashes}`.trim(),
-    "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com",
+    `script-src 'self' ${MAPLIBRE} https://challenges.cloudflare.com ${inlineScriptHashes}`.trim(),
+    `style-src 'self' 'unsafe-inline' ${MAPLIBRE} https://fonts.googleapis.com`,
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
-    "connect-src 'self' https://unpkg.com https://tiles.openfreemap.org",
+    `connect-src 'self' ${MAPLIBRE} https://tiles.openfreemap.org`,
     'frame-src https://challenges.cloudflare.com',
     "worker-src 'self' blob:", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; '),
@@ -120,7 +122,8 @@ export function createHandler(options: AppOptions = {}) {
     // shortcut: the browser's languages only; once there are accounts, use the person's saved choice first (langOf in lib/i18n.ts).
     const langs = acceptLangs(req.headers['accept-language']), l = resolveLang(undefined, langs);
     inLang(l, localeFor(l, langs), () => {
-      void route(req, res, options).catch(() => {
+      void route(req, res, options).catch(error => {
+        console.error(`${req.method} request failed:`, error); // no address: a shared link's holds its token
         if (res.headersSent) {
           res.destroy();
           return;

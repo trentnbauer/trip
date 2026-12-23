@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parseStopDetails } from '../trips/stop-validation.ts';
+import type { ValidationIssue } from '../trips/validation.ts';
 import { OverpassPlacesProvider } from './overpass-places.ts';
 
 test('queries nearby OSM elements and maps them into canonical places', async () => {
@@ -314,4 +316,20 @@ test('a search someone is waiting for goes ahead of the route checks in the queu
   const { provider, asked } = scripted([]);
   await Promise.all([provider.unsealedRoads(drive(1)), provider.unsealedRoads(drive(2)), provider.search({ query: '', near: { latitude: 0, longitude: 0 }, categories: ['fuel'] })]);
   assert.match(asked[1], /"amenity"="fuel"/);
+});
+
+test('what anyone can write on the map is trimmed to what a stop accepts, and only web addresses are kept', async () => {
+  const websites = ['www.example.test/menu', 'javascript:alert(1)', 'https://example.test/', 'call us'];
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify({ elements: websites.map((website, id) => ({ type: 'node', id, lat: -37.8, lon: 144.9, tags: { name: 'Cafe', amenity: 'cafe', website, opening_hours: 'x'.repeat(400), description: 'x'.repeat(3000), 'addr:full': 'x'.repeat(600) } })) })) },
+  });
+  const { data } = await provider.search({ query: '', near: { latitude: -37.8, longitude: 144.9 }, categories: ['cafe'], limit: 5 });
+  assert.deepEqual(data.map(p => p.website), ['https://www.example.test/menu', undefined, 'https://example.test/', undefined]);
+  for (const place of data) {
+    const issues: ValidationIssue[] = [];
+    parseStopDetails({ address: place.address, ...(place.website ? { website: place.website } : {}), openingHours: place.openingHours, source: place.source }, issues);
+    assert.deepEqual(issues, []);
+    assert.equal(place.description?.length, 2000);
+  }
 });

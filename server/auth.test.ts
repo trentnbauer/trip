@@ -438,3 +438,17 @@ test('a badly encoded address is a 400, not a server error', async () => {
   try { for (const path of ['/api/admin/users/%', '/api/trips/%zz']) assert.equal((await fetch(base + path)).status, 400); }
   finally { done(); }
 });
+
+test('a wrong password takes as long for an unknown email address as for a real one', async () => {
+  const { call, done } = await setup();
+  try {
+    await call('/api/auth/setup', { body: { name: 'ada@example.com', newPassword: pw('a') } });
+    const quickest = async (path: string, name: string, body: object) => {
+      const times: number[] = [];
+      for (let i = 0; i < 2; i++) { const from = performance.now(); assert.equal((await call(path, { body: { name, ...body } })).status, 401); times.push(performance.now() - from); }
+      return Math.min(...times);
+    };
+    const real = await quickest('/api/auth/login', 'ada@example.com', { password: pw('x') }), unknown = await quickest('/api/auth/login', 'eve@example.com', { password: pw('x') });
+    assert.ok(unknown > real / 3, `unknown ${unknown.toFixed(1)} ms, real ${real.toFixed(1)} ms`);
+  } finally { done(); }
+});

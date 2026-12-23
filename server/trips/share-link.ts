@@ -99,7 +99,7 @@ export function handleSharedTripPage(req: IncomingMessage, res: ServerResponse, 
     const saved = store!.listRouteLegs(day.id), legs = showHome ? saved : saved.filter(l => isPlace(l.fromLocation) && isPlace(l.toLocation));
     leftOut ||= legs.length < saved.length;
     const start = day.startLocation ?? previous;
-    if (stops.length) previous = stops[stops.length - 1].location;
+    previous = day.endLocation ?? stops.at(-1)?.location ?? previous;
     const title = tl('Day {n}', { n: day.dayNumber }), colour = DAY_COLOURS[(day.dayNumber - 1) % DAY_COLOURS.length];
     const lines = legs.map(l => ({ from: at(l.fromLocation), to: at(l.toLocation), ...(l.geometry ? { road: l.geometry } : {}) }));
     // A straight line to a stop with no saved drive, as in the planner.

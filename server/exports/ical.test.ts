@@ -43,3 +43,10 @@ test('rejects invalid dates and malformed scheduled times', () => {
   assert.throws(() => exportIcal([{ ...day, date: '2027-02-30' }]), /valid calendar date/i);
   assert.throws(() => exportIcal([{ ...day, stops: [{ association: { order: 1, plannedArrival: '25:00' }, stop }] }]), /valid 24-hour/i);
 });
+
+test('a stay past midnight ends the next day instead of failing the whole calendar', () => {
+  const stay = (association: object, durationMinutes: number) => exportIcal([{ ...day, stops: [{ association: { order: 1, ...association }, stop: { ...stop, durationMinutes } }] }]);
+  assert.ok(stay({ plannedArrival: '18:00' }, 900).includes('DTEND:20270313T090000'));
+  assert.ok(stay({ plannedArrival: '18:00', plannedDeparture: '09:30' }, 900).includes('DTEND:20270313T093000'));
+  assert.ok(stay({ plannedDeparture: '00:30' }, 60).includes('DTSTART:20270312T000000'));
+});

@@ -86,3 +86,15 @@ test('says which optional parts are on, so the page can leave out their buttons'
   options = { providers: { itinerary: {}, places: {}, photos: {} } } as unknown as typeof options;
   assert.deepEqual(await features(), { ai: true, garage: false, photos: true });
 });
+
+test('a request that fails unexpectedly is logged, without its address', async t => {
+  const logged: unknown[][] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => { logged.push(args); });
+  const failing = createServer(createHandler({ tripStore: { tripIdForShareLink() { throw new Error('disk problem'); } } as never })).listen(0);
+  await new Promise(resolve => failing.once('listening', resolve));
+  t.after(() => failing.close());
+  const token = 'a'.repeat(43);
+  assert.equal((await fetch(`http://127.0.0.1:${(failing.address() as { port: number }).port}/shared/${token}`)).status, 500);
+  assert.match(String(logged[0]), /disk problem/);
+  assert.doesNotMatch(String(logged[0]), new RegExp(token));
+});

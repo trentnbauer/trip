@@ -53,7 +53,7 @@ function parseTime(value: string): number {
 
 function formatDate(value: string): string { return value.replace(/-/g, ''); }
 function formatDateTime(date: string, minutes: number): string {
-  if (!Number.isInteger(minutes) || minutes < 0 || minutes >= 1440) throw new RangeError('Calendar event times must remain within the same trip day.');
+  if (minutes >= 1440) return formatDateTime(nextDate(date), minutes - 1440);
   return formatDate(date) + 'T' + String(Math.floor(minutes / 60)).padStart(2, '0') + String(minutes % 60).padStart(2, '0') + '00';
 }
 function nextDate(value: string): string {
@@ -93,11 +93,9 @@ export function exportIcal(days: readonly IcalExportDay[], options: IcalExportOp
       if (arrival || departure) {
         const arrivalMinutes = arrival ? parseTime(arrival) : undefined;
         const departureMinutes = departure ? parseTime(departure) : undefined;
-        const startMinutes = arrivalMinutes ?? (departureMinutes! - stop.durationMinutes);
-        const endMinutes = departureMinutes ?? (startMinutes + stop.durationMinutes);
-        if (startMinutes < 0 || endMinutes >= 1440 || endMinutes < startMinutes) {
-          throw new RangeError('A scheduled calendar event must fit within its trip day.');
-        }
+        const startMinutes = arrivalMinutes ?? Math.max(0, departureMinutes! - stop.durationMinutes);
+        let endMinutes = departureMinutes ?? (startMinutes + stop.durationMinutes);
+        if (endMinutes < startMinutes) endMinutes += 1440; // left the next morning, as from somewhere to sleep
         start = 'DTSTART:' + formatDateTime(day.date, startMinutes);
         end = 'DTEND:' + formatDateTime(day.date, endMinutes);
       } else {

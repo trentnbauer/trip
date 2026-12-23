@@ -130,8 +130,8 @@ test('turning it on needs a sign-in in the last 5 minutes; the file has the secr
     assert.ok(lines.includes('OSRM_BASE_URL=https://router.example.org'));
     assert.ok(!lines.some(l => l.startsWith('APP_SECRET_KEY')));
     assert.ok(lines.includes(`CLOUDFLARE_API_TOKEN=${cfToken}`) && lines.includes('CLOUDFLARE_ACCOUNT_ID=account-123'), 'the Cloudflare setup moves with the file');
-    assert.equal((await call('/api/admin/env/export', { method: 'PUT', body: { enabled: false }, cookie })).status, 200);
-    assert.equal((await call('/api/admin/env/download', { cookie })).status, 403);
+    assert.equal((await call('/api/admin/env/download', { cookie })).status, 403, 'one download each time it is turned on');
+    assert.equal((await call('/api/admin/env', { cookie })).body.enabled, false);
   } finally { done(); }
 });
 

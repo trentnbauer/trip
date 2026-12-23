@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { backupTripDatabase, resolveBackupPath, restoreTripDatabase } from './backup.ts';
 import { openTripStore } from './store.ts';
@@ -126,4 +127,21 @@ test('rejects a corrupt backup without changing the existing database', (t) => {
   const store = openTripStore(databasePath);
   assert.equal(store.get(trip.id)?.name, 'Keep this trip');
   store.close();
+});
+
+test('a backup that fails part-way leaves no file behind', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-db-partial-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const databasePath = join(directory, 'trips.sqlite'), backupPath = join(directory, 'copy.sqlite');
+  createTrip(databasePath, 'Original trip');
+  // One table is damaged, so the copy has been started by the time it fails.
+  const db = new DatabaseSync(databasePath);
+  const { page } = db.prepare("SELECT rootpage AS page FROM sqlite_master WHERE name = 'trips'").get() as { page: number };
+  const { page_size: size } = db.prepare('PRAGMA page_size').get() as { page_size: number };
+  db.close();
+  const file = openSync(databasePath, 'r+');
+  writeSync(file, Buffer.alloc(size, 0xff), 0, size, (page - 1) * size);
+  closeSync(file);
+  assert.throws(() => backupTripDatabase(databasePath, backupPath));
+  assert.equal(existsSync(backupPath), false);
 });

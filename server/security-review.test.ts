@@ -84,6 +84,7 @@ test('every answer carries the security headers, and the page can only run its o
     assert.match(csp, /frame-ancestors 'none'/);
     assert.match(csp, /script-src 'self' [^;]*'sha256-/, 'the inline theme script is allowed by hash, not unsafe-inline');
     assert.doesNotMatch(csp.split(';').find(d => d.trim().startsWith('script-src'))!, /unsafe-inline/);
+    assert.doesNotMatch(csp, /unpkg\.com(?!\/maplibre-gl@)/, 'unpkg.com serves anyone\'s code, so only the map library is allowed');
   } finally { done(); }
 });
 

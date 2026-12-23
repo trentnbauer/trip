@@ -44,8 +44,10 @@ const toHours=minutes=>Math.round(minutes/60*100)/100,toMinutes=hours=>Math.roun
 const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"';
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){state.trip=null;state.days=[];$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'); state.days=data.days||[]; state.stops.clear();state.legs.clear(); await Promise.all(state.days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);state.stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));state.legs.set(day.id,l.routeLegs||[]);}));state.lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);state.tracks=[];state.car=null;state.photos=[];render();fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function selectTrip(id){ state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
+  if(state.trip?.id!==id)return; // another trip was opened meanwhile
+  Object.assign(state,{days,stops,legs,lifecycle});state.tracks=[];state.car=null;state.photos=[];render();fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 // A finished trip shows the days it really took and how far it went; null while it's still a plan.
@@ -347,12 +349,17 @@ function googleMapsStopUrl(stop){
 }
 // By name around its position, so Google shows the place itself with its photos, not a bare pin.
 const googleMapsPlaceUrl=(name,at)=>'https://www.google.com/maps/search/'+encodeURIComponent(name)+'/@'+at.latitude+','+at.longitude+',15z';
+// Where a day sets off: its own start, else where the days before it finished, else the trip's start (as in server/trips/route-refresh.ts).
+function dayStart(idx){
+  let from=state.days[idx].startLocation;
+  for(let i=idx-1;i>=0&&!from;i--)from=state.days[i].endLocation||state.stops.get(state.days[i].id)?.at(-1)?.stop.location;
+  return from||state.trip.startLocation;
+}
 function googleMapsRouteUrls(day){
   const entries=state.stops.get(day.id)||[];
   if(!state.trip)return[];
   const dayIndex=state.days.findIndex(item=>item.id===day.id);
-  const previousEntries=dayIndex>0?(state.stops.get(state.days[dayIndex-1].id)||[]):[];
-  const start=day.startLocation||(dayIndex===0?state.trip.startLocation:previousEntries[previousEntries.length-1]?.stop.location)||entries[0]?.stop.location||state.trip.startLocation;
+  const start=dayStart(dayIndex);
   const lastStop=entries.length?entries[entries.length-1].stop:undefined;
   const end=day.endLocation||(dayIndex===state.days.length-1&&state.trip.endLocation?state.trip.endLocation:lastStop?.location);
   if(!start||!end)return[];
@@ -490,6 +497,13 @@ function dayPhotos(day){
   if(!list.length)return '';
   return '<button class="day-photos" data-open-photos title="'+esc(tl('Photos'))+'">'+list.slice(0,4).map(p=>'<img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy">').join('')+(list.length>4?'<span>+'+(list.length-4)+'</span>':'')+'</button>';
 }
+// url: the photo the next click on the map is for; none when there isn't one any more.
+function pickForPhoto(url){state.photoPin=url;$('map').classList.toggle('picking',!!url);}
+async function pinPhoto(at){
+  const url=state.photoPin;pickForPhoto(null);
+  try{await api(url,json('PATCH',{latitude:at.lat,longitude:at.lng}));toast(tl('Photo pinned.'));await loadPhotos();}
+  catch(err){toast(err.message);}
+}
 // failed: what went wrong with each photo of an upload that didn't get through.
 async function openPhotos(failed=[]){
   if(!state.trip){showDrawer(tl('Photos'),'<div class="empty-state">'+esc(tl('Create a trip before adding photos.'))+'</div>');return;}
@@ -510,14 +524,8 @@ async function openPhotos(failed=[]){
     await openPhotos(failed);
   });
   $('drawer-content').querySelectorAll('[data-pin-photo]').forEach(b=>b.addEventListener('click',()=>{
-    const id=b.dataset.pinPhoto;
+    state.addPin=false;pickForPhoto(photoBase()+'/'+encodeURIComponent(b.dataset.pinPhoto));
     $('drawer').classList.add('hidden');showMap();toast(tl('Click the map where this photo was taken.'));
-    $('map').classList.add('picking');
-    state.map.gl.once('click',async e=>{
-      $('map').classList.remove('picking');
-      try{await api(photoBase()+'/'+encodeURIComponent(id),json('PATCH',{latitude:e.lngLat.lat,longitude:e.lngLat.lng}));toast(tl('Photo pinned.'));await loadPhotos();}
-      catch(err){toast(err.message);}
-    });
   }));
   $('drawer-content').querySelectorAll('[data-remove-photo]').forEach(b=>b.addEventListener('click',async()=>{
     if(!await askConfirm('Remove this photo?',tl('The photo is deleted from the trip. It can\'t be undone.')))return;
@@ -781,8 +789,8 @@ function renderMap(){
       const hasIncoming=legs.some(leg=>leg.toStopId===stop.id);
       if(!hasIncoming){
         if(index===0){
-          const start=locationPoint(state.trip?.startLocation);
-          if(start)drawLine([start,coords[index]],day,true,{toStopId:stop.id,from:state.trip.startLocation});
+          const from=dayStart(state.days.indexOf(day)),start=locationPoint(from);
+          if(start)drawLine([start,coords[index]],day,true,{toStopId:stop.id,from});
         }else drawLine([coords[index-1],coords[index]],day,true,{fromStopId:entries[index-1].stop.id,toStopId:stop.id});
       }
       const active=state.selected===stop.id;
@@ -869,7 +877,7 @@ function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDa
   const ends=state.filter==='all'?[state.trip?.startLocation,state.trip?.endLocation]:points.length?[]:activeDays().flatMap(d=>(state.legs.get(d.id)||[]).flatMap(l=>[l.fromLocation,l.toLocation]));
   for(const l of ends)if(l)points.push([l.latitude,l.longitude]);
   state.map.fit(points,{padding:mapPadding(),maxZoom:10});}
-function fields(items){return items.map(f=>f.type==='checks'?'<fieldset class="field full checks"><legend>'+esc(tl(f.label))+'</legend>'+f.options.map(o=>'<label><input type="checkbox" name="'+f.name+'-'+o.value+'"'+(f.value.includes(o.value)?' checked':'')+'> '+esc(tl(o.label))+'</label>').join('')+'</fieldset>':'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+tl(f.label)+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+tl(o.label)+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" '+(f.type==='hours'?HOURS_INPUT:'type="'+(f.type||'text')+'"')+' '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
+function fields(items){return items.map(f=>f.type==='checks'?'<fieldset class="field full checks"><legend>'+esc(tl(f.label))+'</legend>'+f.options.map(o=>'<label><input type="checkbox" name="'+f.name+'-'+o.value+'"'+(f.value.includes(o.value)?' checked':'')+'> '+esc(tl(o.label))+'</label>').join('')+'</fieldset>':'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+esc(tl(f.label))+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+esc(tl(o.label))+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" '+(f.type==='hours'?HOURS_INPUT:'type="'+(f.type||'text')+'"')+' '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
 // One save at a time: pressing Save again while the first is on its way does nothing, and a slow save never touches a form opened since.
 function openEditor(title,items,onSave,extraHtml=''){const form=$('editor-form'),button=$('editor-submit');let saving=false;button.disabled=false;button.textContent=tl('Save');$('editor-title').textContent=tl(title);$('stop-with-ai')?.remove();$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();const submit=form.onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;button.disabled=true;const values=Object.fromEntries(new FormData(form).entries());let problem='';try{await onSave(values);}catch(error){problem=error.message;}saving=false;if(form.onsubmit!==submit)return;button.disabled=false;if(problem)$('editor-error').textContent=problem;else $('editor').close();};}
 // accept is the confirm button's label; danger styles it red with the warning icon (DESIGN.md: Removing data).
@@ -1009,7 +1017,7 @@ async function submitAuth(e){
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await pushPrefs();await api('/api/auth/logout',{method:'POST'});try{sessionStorage.setItem('trip-access','1');}catch{}await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;me.user=null;closeSettings();state.trip=null;state.trips=[];showAuth('login');}
+async function signOut(){await pushPrefs();await api('/api/auth/logout',{method:'POST'});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;location.reload();} // a fresh page: nothing of this person's trips is left for the next one
 // Trips are grouped by where they stand: under way means started, whatever the dates say; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(state.started?.[t.id])return 'now';if(!t.startDate)return 'undated';return end>=now?'upcoming':'past';}
@@ -1170,7 +1178,7 @@ async function openJournal(carId=''){
   }).join(''),tools);bindTools();
   $('everywhere')?.addEventListener('click',e=>{toggleEverywhere(past);e.target.textContent=state.everywhere?tl('Hide everywhere you\'ve been'):tl('Show everywhere you\'ve been on the map');});
   $('journal-search')?.addEventListener('input',e=>{
-    const q=e.target.value.trim().toLowerCase(),hits=q?past.flatMap(p=>p.notes.filter(n=>(n.title+' '+n.body).toLowerCase().includes(q)).map(n=>({p,n}))).slice(0,20):[];
+    const q=e.target.value.trim().toLowerCase(),hits=q?past.flatMap(p=>p.notes.filter(n=>((n.title||'')+' '+n.body).toLowerCase().includes(q)).map(n=>({p,n}))).slice(0,20):[];
     $('journal-results').innerHTML=q&&!hits.length?'<p class="muted">'+esc(tl('No notes match.'))+'</p>':hits.map(({p,n})=>'<button class="jt-note jt-hit" data-trip="'+esc(p.trip.id)+'">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body.length>160?n.body.slice(0,160)+'…':n.body)+'</p><span class="muted">'+esc(tl('{trip}, {date}',{trip:p.trip.name,date:new Date(n.occurredAt).toLocaleDateString()}))+'</span></button>').join('');
     $('journal-results').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
   });
@@ -1564,7 +1572,7 @@ function renderAdmin(){
    }else if(adminState.section==='env'){
      const e=adminState.env||{variables:[]};
      const label={same:'Same in both','different':'Different from the app','app-only':'Saved in the app only','env-only':'Set in the environment only'};
-     html+='<section class="set-card"><div class="card-top"><h3>'+esc(tl('Env file'))+'</h3><button type="button" class="switch" role="switch" id="env-toggle" aria-checked="'+!!e.enabled+'" aria-label="'+esc(tl('Env file'))+'"'+(e.lockedOff?' disabled':'')+'></button></div><p class="hint">'+esc(tl('Download these settings as a file to set Trip up again or move it to another server. The file holds secrets. It is made when you download it and never kept on the server, and it turns exporting off in the copy, so its secrets can only be downloaded once.'))+'</p>'
+     html+='<section class="set-card"><div class="card-top"><h3>'+esc(tl('Env file'))+'</h3><button type="button" class="switch" role="switch" id="env-toggle" aria-checked="'+!!e.enabled+'" aria-label="'+esc(tl('Env file'))+'"'+(e.lockedOff?' disabled':'')+'></button></div><p class="hint">'+esc(tl('Download these settings as a file to set Trip up again or move it to another server. The file holds secrets. It is made when you download it and never kept on the server. Downloading it turns this off again, here and in the copy.'))+'</p>'
        +(e.lockedOff?'<p class="lock-note">🔒 '+esc(tl('ALLOW_ENV_EXPORT=false locks the export off.'))+'</p>':(e.enabled?'<div class="person-actions"><a class="primary-button" id="env-download" href="/api/admin/env/download" download="trip.env">'+esc(tl('Download trip.env'))+'</a></div>':'')+'<p class="hint">'+esc(tl('Turning it on needs a sign-in in the last 5 minutes.'))+'</p><p class="form-error" id="env-error"></p>')+'</section>';
      html+='<section class="set-card"><h3>'+esc(tl('What the file would contain'))+'</h3><p class="hint">'+esc(tl('Secret values are never shown here, only that they are set. APP_SECRET_KEY is never exported.'))+'</p>'
        +(e.variables.length?e.variables.map(v=>'<div class="set-row env-row"><div><span class="mono">'+esc(v.key)+'</span><div class="hint">'+esc(tl(label[v.status]))+'</div></div><span class="mono env-value">'+esc(v.secret?tl('Set · hidden'):v.value)+'</span></div>').join(''):'<p class="hint">'+esc(tl('Nothing is set yet.'))+'</p>')+'</section>';
@@ -1619,6 +1627,8 @@ function renderAdmin(){
   $('admin-body').querySelectorAll('[data-switch]').forEach(b=>b.addEventListener('click',()=>saveAdmin({[b.dataset.switch]:b.getAttribute('aria-checked')==='true'?'true':null,...Object.fromEntries([...b.closest('.set-card').querySelectorAll('[data-key-input]')].filter(i=>i.value.trim()).map(i=>[i.dataset.keyInput,i.value.trim()]))})));
   $('admin-body').querySelectorAll('[data-tunnel-clear]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.tunnelClear;try{adminState.tunnel=await api('/api/admin/tunnel',json('PUT',{[key]:null}));adminState.data=await api('/api/admin/settings');renderAdmin();toast(tl('Saved token removed.'));}catch(err){toast(err.message);}}));
   $('tunnel-test')?.addEventListener('click',async()=>{const b=$('tunnel-test');b.disabled=true;try{const result=await api('/api/admin/tunnel/test',{method:'POST'});$('tunnel-error').textContent=result.ok?tl('The token works with this account.'):result.error;}catch(err){$('tunnel-error').textContent=err.message;}finally{b.disabled=false;}});
+  // The server turns exporting off as it sends the file.
+  $('env-download')?.addEventListener('click',()=>setTimeout(async()=>{try{adminState.env=await api('/api/admin/env');renderAdmin();}catch{}},1500));
   $('env-toggle')?.addEventListener('click',async()=>{try{await api('/api/admin/env/export',json('PUT',{enabled:!adminState.env.enabled}));adminState.env=await api('/api/admin/env');renderAdmin();}catch(err){$('env-error').textContent=err.message;}});
   $('tunnel-refresh')?.addEventListener('click',async()=>{try{adminState.tunnel=await api('/api/admin/tunnel');renderAdmin();}catch(err){toast(err.message);}});
   const serverValues=key=>[...$('admin-body').querySelectorAll('[data-server="'+key+'"]')].map(i=>i.value.trim());
@@ -2064,6 +2074,7 @@ function bindAiExamples(){document.querySelectorAll('[data-example]').forEach(b=
 // given: details from the New trip dialog. They win over what the AI reads in the request.
 function bindAiTrip(given={}){
   bindAiExamples();
+  let trip=null; // made once, however often it is tried again
   $('ai-trip-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const prompt=$('ai-trip-prompt').value.trim(),button=$('ai-trip-go'),error=$('ai-trip-error'),home=prefs.home;
@@ -2071,31 +2082,41 @@ function bindAiTrip(given={}){
     button.disabled=true;error.textContent='';
     const step=text=>{button.textContent=text;};
     try{
-      step(tl('Reading your trip…'));
-      const {brief}=await api('/api/ai/trip-brief',json('POST',{prompt}));
-      const find=async name=>{
-        step(tl('Finding {place}…',{place:name}));
-        const p=((await api('/api/providers/geocode',json('POST',{query:name,limit:1}))).data||[])[0];
-        if(!p)throw new Error(tl('Couldn’t find {place} on the map. Name a town or landmark near it.',{place:name}));
-        return {label:p.label,latitude:p.latitude,longitude:p.longitude};
-      };
-      const start=given.start||(brief.start?await find(brief.start):home);
-      if(!start)throw new Error(tl('Say where the trip starts, or set your home in Settings.'));
-      // With a destination filled in, a place named in the request is only somewhere to look for stops, so not finding it is fine.
-      const place=brief.destination?await find(brief.destination).catch(err=>{if(given.end)return null;throw err;}):null;
-      step(tl('Setting up the trip…'));
-      const end=given.end||(brief.returnToStart?null:place),loop=!end||samePlace(start,end),days=daySpan(given.startDate,given.endDate)||brief.days;
-      // Dirt or sealed roads asked for in the prompt, unless the first vehicle needs better roads than that.
-      const preferences=newTripPreferences(),asked={unsealed:'unsealed_preferred',sealed:'sealed_preferred'}[brief.roads];
-      if(asked)preferences.roadSurface=strictestSurface(asked,prefs.vehicles[0]);
-      const {trip}=await api('/api/trips',json('POST',{name:given.name||brief.name,...(given.startDate?{startDate:given.startDate}:{}),...(given.endDate?{endDate:given.endDate}:{}),startLocation:start,...(loop?{}:{endLocation:end}),preferences}));
-      // Out and back over several days: the middle night is spent at the destination.
-      const turn=place&&loop&&days>1?Math.ceil(days/2):0;
-      for(let n=1;n<=days;n++)await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:n,notes:'',...(n===turn?{endLocation:place}:{}),...(turn&&n===turn+1?{startLocation:place}:{})}));
+      if(!trip){
+        step(tl('Reading your trip…'));
+        const {brief}=await api('/api/ai/trip-brief',json('POST',{prompt}));
+        const find=async name=>{
+          step(tl('Finding {place}…',{place:name}));
+          const p=((await api('/api/providers/geocode',json('POST',{query:name,limit:1}))).data||[])[0];
+          if(!p)throw new Error(tl('Couldn’t find {place} on the map. Name a town or landmark near it.',{place:name}));
+          return {label:p.label,latitude:p.latitude,longitude:p.longitude};
+        };
+        const start=given.start||(brief.start?await find(brief.start):home);
+        if(!start)throw new Error(tl('Say where the trip starts, or set your home in Settings.'));
+        // With a destination filled in, a place named in the request is only somewhere to look for stops, so not finding it is fine.
+        const place=brief.destination?await find(brief.destination).catch(err=>{if(given.end)return null;throw err;}):null;
+        step(tl('Setting up the trip…'));
+        const end=given.end||(brief.returnToStart?null:place),loop=!end||samePlace(start,end),days=daySpan(given.startDate,given.endDate)||brief.days;
+        // Dirt or sealed roads asked for in the prompt, unless the first vehicle needs better roads than that.
+        const preferences=newTripPreferences(),asked={unsealed:'unsealed_preferred',sealed:'sealed_preferred'}[brief.roads];
+        if(asked)preferences.roadSurface=strictestSurface(asked,prefs.vehicles[0]);
+        ({trip}=await api('/api/trips',json('POST',{name:given.name||brief.name,...(given.startDate?{startDate:given.startDate}:{}),...(given.endDate?{endDate:given.endDate}:{}),startLocation:start,...(loop?{}:{endLocation:end}),preferences})));
+        // Out and back over several days: the middle night is spent at the destination.
+        const turn=place&&loop&&days>1?Math.ceil(days/2):0;
+        for(let n=1;n<=days;n++)await api('/api/trips/'+encodeURIComponent(trip.id)+'/days',json('POST',{dayNumber:n,notes:'',...(n===turn?{endLocation:place}:{}),...(turn&&n===turn+1?{startLocation:place}:{})}));
+      }
       await loadTrips();await selectTrip(trip.id);
       step(tl('Planning the stops…'));
       renderAiDraft(await aiDraft(trip.id,prompt));
-    }catch(err){error.textContent=err.message;button.disabled=false;button.textContent=tl('Try again');}
+    }catch(err){
+      // With the trip made and open, its own form carries on from here.
+      if(trip&&state.trip?.id===trip.id&&button.isConnected){
+        state.aiRequest={tripId:trip.id,prompt,params:{}};
+        if($('drawer').classList.contains('hidden'))toast(err.message);else{openAi();$('ai-error').textContent=err.message;}
+        return;
+      }
+      error.textContent=err.message;button.disabled=false;button.textContent=tl('Try again');
+    }
   });
 }
 // Photos of a draft's stops, from Wikimedia Commons. Kept by place: a list once known, false after a failure.
@@ -2587,8 +2608,8 @@ function initMap(){
   state.layers=state.map.group();state.photoLayer=state.map.group();showBuildings();
   state.map.gl.on('zoomend',renderPhotoPins);
   state.map.gl.on('click',e=>{
-    if(!state.addPin){if(!$('map').classList.contains('picking'))selectRoad([e.lngLat.lat,e.lngLat.lng]);return;}
-    const {dayId,leg,meal}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.lngLat,leg,meal);
+    if(!state.addPin){if(state.photoPin)pinPhoto(e.lngLat);else selectRoad([e.lngLat.lat,e.lngLat.lng]);return;}
+    pickForPhoto(null);const {dayId,leg,meal}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.lngLat,leg,meal);
   });
 }
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
@@ -2627,7 +2648,7 @@ function showBuildings(){$('buildings-3d').setAttribute('aria-pressed',String(!!
 $('buildings-3d').addEventListener('click',()=>{savePref('buildings3d',!prefs.buildings3d);showBuildings();state.map?.gl.easeTo({pitch:prefs.buildings3d?55:0,duration:500});});$('fit-route').addEventListener('click',fitRoute);
 $('editor').querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeEditor));
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor();});
-window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;if(!document.querySelector('dialog[open]')){if(!$('drive-view').classList.contains('hidden')){closeDrive();return;}if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else closeTrips();}}});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'){state.addPin=false;pickForPhoto(null);if(!document.querySelector('dialog[open]')){if(!$('drive-view').classList.contains('hidden')){closeDrive();return;}if(!$('admin-view').classList.contains('hidden'))closeAdmin();else if(!$('settings-view').classList.contains('hidden'))closeSettings();else closeTrips();}}});
 $('auth-form').addEventListener('submit',submitAuth);
 $('auth-switch').addEventListener('click',()=>showAuth(AUTH_MODES[authMode].other[0]));
 $('auth-forgot').addEventListener('click',()=>showAuth('forgot',{name:$('auth-fields').querySelector('[name=name]').value.trim()}));
