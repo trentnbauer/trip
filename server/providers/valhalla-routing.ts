@@ -95,10 +95,11 @@ export class ValhallaRoutingProvider implements RoutingProvider {
       throw new RangeError('Route alternatives must be a whole number between one and three.');
     }
     return this.alternativesCache.getOrLoad(this.providerName + ':' + createProviderEndpointScope(this.baseUrl), 'route-alternatives', { from, to, options, maxAlternatives }, async () => {
-      const routes = parseRoutes(await this.ask(from, to, options, maxAlternatives - 1)).slice(0, maxAlternatives);
+      const payload = await this.ask(from, to, options, maxAlternatives - 1);
+      const routes = parseRoutes(payload).slice(0, maxAlternatives), tollM = routes.map((_, i) => tolls(payload.routes?.[i]?.legs));
       const calculatedAt = this.now().toISOString();
       return {
-        data: routes.map(route => ({ ...route, provider: this.providerName, calculatedAt })),
+        data: routes.map((route, i) => ({ ...route, ...(tollM[i] !== undefined ? { tollMetres: tollM[i] } : {}), provider: this.providerName, calculatedAt })),
         metadata: { provider: this.providerName, retrievedAt: calculatedAt, attribution: '© OpenStreetMap contributors' },
       };
     });

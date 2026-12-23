@@ -483,6 +483,18 @@ test('each drive on unsealed roads is marked in the itinerary with its own dista
   assert.match(source, /tollNote\(returnLeg\)\+unsealedLegNote\(returnLeg,day\)/);
 });
 
+test('Other routes says which choices use toll or unsealed roads', async () => {
+  const { altUnsealed } = await inApp('const altUnsealed=', 'async function openAlternatives(', ['altUnsealed'], {
+    esc: String, fmtDist: (m: number) => m + ' m', tl: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
+  });
+  assert.match(altUnsealed(4600), /leg-warn.*About 4600 m on unsealed roads/);
+  assert.equal(altUnsealed(0), 'No unsealed roads found.');
+  assert.match(altUnsealed(undefined), /Checking/);
+  assert.match(altUnsealed(false), /Couldn’t check/, 'a failed check never reads as sealed');
+  assert.match(source, /r\.tollMetres>0\?/);
+  assert.match(source, /geometry:r\.geometry,tollMetres:r\.tollMetres\}/, 'the picked route brings its own tolls, not the old one\'s');
+});
+
 test('electric economy units become kWh per 100 km, the same way MPG becomes litres', async () => {
   const { runInNewContext } = await import('node:vm');
   const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));

@@ -165,4 +165,9 @@ test('counts the metres of steps that pass a toll intersection', async () => {
   assert.equal(tollMetres([{}]), undefined);
   const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'Ok', routes: [{ distance: 4000, duration: 300, geometry: 'g', legs }] }) } });
   assert.equal((await provider.route(origin, destination, options)).data.tollMetres, 2800);
+  const two = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async url => {
+    assert.equal(new URL(String(url)).searchParams.get('steps'), 'true', 'toll classes come with the steps');
+    return response({ code: 'Ok', routes: [{ distance: 4000, duration: 300, geometry: 'g', legs }, { distance: 5000, duration: 400, geometry: 'h', legs: [{ steps: [step(5000)] }] }] });
+  } } });
+  assert.deepEqual((await two.routeAlternatives(origin, destination, options, 2)).data.map(r => r.tollMetres), [2800, undefined], 'each alternative has its own tolls');
 });

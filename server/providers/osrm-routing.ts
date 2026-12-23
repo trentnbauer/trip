@@ -151,7 +151,7 @@ export class OsrmRoutingProvider implements RoutingProvider {
         const url = new URL(`route/v1/driving/${coordinates}`, this.baseUrl);
         url.searchParams.set('overview', 'full');
         url.searchParams.set('geometries', 'polyline');
-        url.searchParams.set('steps', 'false');
+        url.searchParams.set('steps', 'true');
         url.searchParams.set('alternatives', String(maxAlternatives));
         if (options.avoidTolls) url.searchParams.set('exclude', 'toll');
         const response = await requestProvider(url, {}, this.requestOptions);
@@ -159,10 +159,11 @@ export class OsrmRoutingProvider implements RoutingProvider {
         if (!response.ok) throw new Error(`OSRM routing request failed (HTTP ${response.status}).`);
         let payload: unknown;
         try { payload = await response.json(); } catch { throw new Error('OSRM returned invalid JSON.'); }
+        const tolls = (payload as OsrmRouteResponse).routes?.map(route => tollMetres(route?.legs)) ?? [];
         const routes = parseRoutes(payload).slice(0, maxAlternatives);
         const calculatedAt = this.now().toISOString();
         return {
-          data: routes.map(route => ({ ...route, provider: this.providerName, calculatedAt })),
+          data: routes.map((route, i) => ({ ...route, ...(tolls[i] !== undefined ? { tollMetres: tolls[i] } : {}), provider: this.providerName, calculatedAt })),
           metadata: { provider: this.providerName, retrievedAt: calculatedAt, attribution: '© OpenStreetMap contributors' },
         };
       },

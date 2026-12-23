@@ -245,20 +245,27 @@ function routeRuns(lines){
   });
   return runs.filter(run=>run.by===run.routes[0]);
 }
+// What a choice in Other routes says about unsealed roads: undefined while asking, false when the check failed.
+const altUnsealed=metres=>metres===undefined?esc(tl('Checking for unsealed roads…')):metres===false?esc(tl('Couldn’t check this route for unsealed roads.')):metres<100?esc(tl('No unsealed roads found.')):'<span class="leg-warn">〰 '+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
 async function openAlternatives(dayId,legId){
   const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
   const res=await api('/api/providers/route-alternatives',json('POST',{from:leg.fromLocation,to:leg.toLocation,options:{avoidTolls:false,roadSurface:'any'},maxAlternatives:3}));
   const routes=(res?.data||[]).filter(r=>r.geometry);
   if(!routes.length){toast(tl('No other routes were found.'));return;}
-  showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p><div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
+  showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p>'+(r.tollMetres>0?'<p><span class="leg-warn">'+esc(tl('Uses {distance} of toll road.',{distance:fmtDist(r.tollMetres)}))+'</span></p>':'')+(state.unsealedOff||!window.decodeTripPolyline?'':'<p data-alt-unsealed="'+i+'" role="status">'+altUnsealed()+'</p>')+'<div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
   if(state.map&&window.decodeTripPolyline){
     const dash=14,line=(points,i,extra)=>L.polyline(points,{color:ALT_COLOURS[i%3],weight:6,opacity:.8,className:'alt-line',...extra});
     state.alt=L.layerGroup(routeRuns(routes.map(r=>decodeTripPolyline(r.geometry))).flatMap(({points,routes:on})=>on.map((i,k)=>line(points,i,on.length>1?{lineCap:'butt',dashArray:dash+' '+dash*(on.length-1),dashOffset:String(-k*dash)}:{})))).addTo(state.map);
     state.map.fitBounds(L.featureGroup(state.alt.getLayers()).getBounds().pad(.15),phone.matches?mapPadding():{});
   }
+  document.querySelectorAll('[data-alt-unsealed]').forEach(async p=>{
+    const r=routes[Number(p.dataset.altUnsealed)];
+    try{p.innerHTML=altUnsealed((await unsealedOn([decodeTripPolyline(r.geometry)],r.distanceMetres))[0]);}
+    catch(err){if(featureOff(err)){state.unsealedOff=true;p.remove();}else p.innerHTML=altUnsealed(false);}
+  });
   document.querySelectorAll('[data-alt-use]').forEach(b=>b.addEventListener('click',async()=>{
     const r=routes[Number(b.dataset.altUse)],keep=({id,dayId:_d,tripDayId:_t,...rest})=>rest;
-    const next=legs.map(l=>l.id===legId?{...keep(l),distanceMetres:r.distanceMetres,durationSeconds:r.durationSeconds,provider:r.provider,calculatedAt:r.calculatedAt,geometry:r.geometry}:keep(l));
+    const next=legs.map(l=>l.id===legId?{...keep(l),distanceMetres:r.distanceMetres,durationSeconds:r.durationSeconds,provider:r.provider,calculatedAt:r.calculatedAt,geometry:r.geometry,tollMetres:r.tollMetres}:keep(l));
     try{const out=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/route-legs',json('PUT',{legs:next}));state.legs.set(dayId,out.routeLegs||[]);$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;render();toast(tl('Route changed.'));}catch(err){toast(err.message);}
   }));
 }
@@ -550,6 +557,11 @@ function unsealedMetres(path,roads,near=30){
 }
 // What a route check shows while it runs and when it failed. Its answers are kept by key: null while asking, false after a failure.
 const checkNote=(text,retry,key)=>'<div class="day-weather" role="status">'+esc(text)+(retry?' <button class="text-button" data-retry-check="'+retry+'" data-key="'+esc(key)+'">'+esc(tl('Try again'))+'</button>':'')+'</div>';
+// Metres on unsealed roads for each of these paths, which together are one drive of `length` metres.
+async function unsealedOn(paths,length){
+  const r=await api('/api/providers/unsealed-roads',json('POST',{path:samplePath(paths.flat(),Math.max(1000,length/190)).slice(0,200)}));
+  return paths.map(path=>unsealedMetres(samplePath(path,Math.max(100,length/3000)),r.data||[]));
+}
 // The distance is in the key because every route in one Other routes answer has the same calculatedAt.
 const unsealedKey=(day,legs)=>day.id+'|'+legs.map(l=>l.calculatedAt+' '+l.distanceMetres).join();
 const wantsSealed=()=>['sealed_preferred','sealed_only'].includes(strictestSurface(state.trip.preferences?.roadSurface,tripVehicle()));
@@ -559,9 +571,8 @@ function unsealedNote(day){
   const key=unsealedKey(day,legs),known=state.unsealed.get(key);
   if(known===undefined){state.unsealed.set(key,null);
     const paths=legs.map(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[]);
-    const length=legs.reduce((n,l)=>n+l.distanceMetres,0);
-    api('/api/providers/unsealed-roads',json('POST',{path:samplePath(paths.flat(),Math.max(1000,length/190)).slice(0,200)}))
-      .then(r=>{state.unsealed.set(key,paths.map(path=>unsealedMetres(samplePath(path,Math.max(100,length/3000)),r.data||[])));renderSidebar();})
+    unsealedOn(paths,legs.reduce((n,l)=>n+l.distanceMetres,0))
+      .then(metres=>{state.unsealed.set(key,metres);renderSidebar();})
       .catch(err=>{state.unsealed.set(key,false);if(featureOff(err))state.unsealedOff=true;renderSidebar();});
     return checkNote(tl('Checking for unsealed roads…'));}
   if(known===null)return checkNote(tl('Checking for unsealed roads…'));
