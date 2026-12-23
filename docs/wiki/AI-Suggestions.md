@@ -18,6 +18,8 @@ Each day begins at the start time shown beside it in the trip, or at the time in
 
 You always see a **draft** first, with times, driving and any warnings. Press **Remove** on a new stop to take it out; the times and driving are worked out again. Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
 
+Each stop in a draft shows up to three photos of it where [Wikimedia Commons](https://commons.wikimedia.org) has some, with the photographer and licence. Select a photo to open its page. Commons covers lookouts, waterfalls and towns better than cafés and small spots, and a photo can show something near the stop. **Google Maps** on a stop opens the place there, where Google has its own photos. The photos are only in the draft; they aren't saved with the trip. An admin can turn them off with the *Place photos* switch in [Admin settings](Admin-settings); while they are on, your server sends each stop's name and position to Wikimedia, and your browser loads the photos from it.
+
 Your request, the trip's places, dates and settings, the names and details of nearby places and which of those you have visited before (not when, or on which trip) are sent to the AI service your admin chose. Use a local one, such as Ollama, to keep them on your network.
 
 The rest of this page is for developers.

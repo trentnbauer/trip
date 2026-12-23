@@ -9,6 +9,7 @@ import { audienceTag, teamDomain } from './access.ts';
 import { safeIssuer } from './oidc.ts';
 import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
+import { CommonsPhotosProvider } from './providers/commons-photos.ts';
 
 /** Admin settings, named by the environment variable that sets each one. */
 export const SETTINGS = [
@@ -54,6 +55,7 @@ export const SETTINGS = [
   { key: 'VALHALLA_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'OSRM_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'WEATHER_DISABLE', section: 'maps', url: false, secret: false },
+  { key: 'COMMONS_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'AI_DISABLE', section: 'ai', url: false, secret: false },
   { key: 'GARAGE_DISABLE', section: 'garage', url: false, secret: false },
   { key: 'OAUTH_DISABLE', section: 'signin', url: false, secret: false },
@@ -68,7 +70,7 @@ const SWITCHES: Record<string, string[]> = {
   NOMINATIM_DISABLE: ['NOMINATIM_BASE_URL'], OVERPASS_DISABLE: ['OVERPASS_ENDPOINT'], VALHALLA_DISABLE: ['VALHALLA_BASE_URL'], OSRM_DISABLE: ['OSRM_BASE_URL'],
   WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
-  ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
+  COMMONS_DISABLE: [], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
 };
 /** Settings that take one of a few words, and whole numbers with their limits. */
 const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
@@ -200,6 +202,8 @@ export class SettingsService {
       try { Object.assign(next, createProvidersFromEnv(part)); }
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }
+    // Wikimedia Commons is one public service with no address to fill in, but it asks every app to say who it is.
+    if (effective.PROVIDER_USER_AGENT && !envBool(effective.COMMONS_DISABLE)) next.photos = new CommonsPhotosProvider({ userAgent: effective.PROVIDER_USER_AGENT });
     if (problems.join() !== this.problems.join()) for (const problem of problems) console.warn(`A provider is off: ${problem}`);
     this.problems = problems;
     for (const key of Object.keys(this.providers) as Array<keyof ProviderApiOptions>) delete this.providers[key];
@@ -376,7 +380,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         const changedKeys = service.save(body.values);
         onChange?.(req, changedKeys);
       } else if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET, PATCH' }).end(); return true; }
-      send(res, 200, { settings: service.views(), providers: Object.fromEntries(['geocoding', 'places', 'routing', 'weather', 'itinerary'].map(k => [k, k in service.providers])), problems: service.problems });
+      send(res, 200, { settings: service.views(), providers: Object.fromEntries(['geocoding', 'places', 'routing', 'weather', 'photos', 'itinerary'].map(k => [k, k in service.providers])), problems: service.problems });
       return true;
     }
     const test = /^\/api\/admin\/settings\/([A-Z_]+)\/test$/.exec(path);
