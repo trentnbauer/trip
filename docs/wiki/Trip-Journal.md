@@ -47,6 +47,8 @@ These need a sign-in session, or an [API key](API) under `/api/v1`.
 | GET, POST | `/api/trips/:id/costs` | Lists or adds costs: `category` (`fuel`, `food`, `accommodation`, `entry` or `other`), `amount`, and optional `dayId`, `note` and `fillUp`. |
 | PUT, DELETE | `/api/trips/:id/costs/:costId` | Replaces a cost (send every field, as when adding one) or removes it. |
 
+A new note or cost can name its own `id`, a UUID in lower case. Sending the same `id` again replaces that note or cost and answers 200 instead of adding another, so a request whose answer was lost is safe to repeat.
+
 `occurredAt` is an ISO 8601 time with a time zone, and defaults to the server's time. A trip or note that doesn't exist answers 404; invalid input, or a day from another trip, answers 400.
 
 Notes, costs, photos and tracks are kept in Trip's database, so backups include them.

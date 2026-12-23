@@ -83,10 +83,16 @@ Trip warns when:
 - a leg is longer than your vehicle's range (worked out from its tank size and economy), or a long stretch has no fuel station near the road (or charging station, for an electric vehicle);
 - part of the day is on unsealed roads and the trip prefers sealed ones. Each drive that uses them is marked 〰 with its distance, so you know where to try **Other routes**. A trip that doesn't prefer sealed roads shows the same distances without the warning. What is found for a drive is saved for 30 days;
 - you would reach a stop after the time you **must be there by**. It says how late, from the day's start time, the drives and the visit lengths before it;
+- a stop is closed when you get there, or closes before your visit ends, see below;
 - a leg uses a toll road;
 - rain is likely at an outdoor stop on a dated day.
 
 Apart from the time you must be there by, these need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). While a check runs, or when its service didn't answer, the day says so; **Try again** asks once more. The reason it failed is in the container's log, on a line starting `Trip provider`. A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
+
+**Closed when you get there.** On a dated day, Trip compares when you are planned to be at each stop with the stop's opening hours. The warning shows in the itinerary, on the stop's pin, in its details and in today's plan, and it follows every change you make to the day. Today's plan goes by when you will really arrive if you are running late. A place to stay only has to be open when you arrive.
+
+- The hours come from OpenStreetMap, when you add a place from search or from AI ideas. Stops pinned on the map, imported, or added from an address search before Trip read hours there have none, so there is no warning; pick the place again under **Edit** to look for them.
+- There is no warning on days without a date, or for hours Trip can't read, such as seasons or "sunrise to sunset". It doesn't know about public holidays either.
 
 **Where to stay tonight** lists places to stay within 20 km of where a day ends. The one you pick becomes the day's last stop, and the next day starts there.
 

@@ -80,6 +80,6 @@ Send:
 { "visited": true }
 ```
 
-The server records the visit timestamp in the stop's day association and creates a trip revision before changing the state. Send `{ "visited": false }` to clear it. The response is `200 OK` with the updated `association`; invalid values return `400 Bad Request`, and missing associations return `404 Not Found`.
+The server records the visit timestamp in the stop's day association and creates a trip revision before changing the state. To send a visit later than it was made, add `visitedAt`, an ISO 8601 time with a time zone; a time in the future becomes now, and a stop already marked visited keeps its time. Send `{ "visited": false }` to clear it. The response is `200 OK` with the updated `association`; invalid values return `400 Bad Request`, and missing associations return `404 Not Found`.
 
 Visited state is attached to the trip-day association, not the reusable stop record. This allows the same stop to be visited on one trip day without marking another association visited.

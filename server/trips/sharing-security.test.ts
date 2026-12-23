@@ -216,7 +216,7 @@ test('the shared page is the planner, may load only what the map needs, and its 
   assert.match(html, /id="itinerary"/);
   assert.match(html, /content="noindex"/);
   const files = [...html.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css|svg)[^"]*)"/g)].map(m => m[1]);
-  assert.deepEqual(files.map(f => f.split('?')[0]).sort(), ['app.js', 'favicon.svg', 'map.js', 'phone.css', 'polyline.js', 'shared.js', 'styles.css'].map(f => '/shared/' + f));
+  assert.deepEqual(files.map(f => f.split('?')[0]).sort(), ['app.js', 'favicon.svg', 'hours.js', 'map.js', 'phone.css', 'polyline.js', 'shared.js', 'styles.css'].map(f => '/shared/' + f));
   assert.ok(html.indexOf('/shared/shared.js') < html.indexOf('/shared/app.js'), 'the answers are there before the app asks');
   for (const file of files) assert.equal((await fetch(base + file)).status, 200, file);
 });
