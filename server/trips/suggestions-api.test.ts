@@ -112,7 +112,7 @@ test('generates a non-persistent suggestion from real candidates and preserves s
   const savedStop = request.candidates.find(candidate => candidate.place.name === 'Saved Stop');
   assert.ok(savedStop);
   assert.ok(request.requiredPlaceIds.includes(savedStop.placeId));
-  assert.deepEqual(request.lockedStops, [{ placeId: savedStop.placeId, dayNumber: 1, order: 1 }]);
+  assert.deepEqual(request.lockedStops, [{ placeId: savedStop.placeId, dayNumber: 1, order: 1, minutes: 30 }]);
   assert.ok(request.requiredPlaceIds.includes('osm:node:1'));
   assert.equal(body.candidates.some(candidate => candidate.name === 'Closed Cafe'), false);
   assert.deepEqual(body.unresolvedRequiredStops, []);
@@ -329,7 +329,6 @@ test('returns day schedules using routed travel time and configured visit durati
     ['08:40', '09:10', 30],
     ['09:20', '10:20', 60],
   ]);
-  assert.ok(body.daySchedules.warnings.some(warning => warning.includes('default visit duration of 60 minutes')));
 });
 
 
@@ -816,4 +815,33 @@ test('restaurants still come when the places service cannot count a town’s pla
   const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST' });
   assert.equal(response.status, 200);
   assert.ok(searches.includes(true) && searches.includes(undefined));
+});
+
+test('the AI sets how long to stay, and a change to a saved stop is shown, can be refused, and is saved on apply', async t => {
+  const routing: RoutingProvider = { route: async () => ({
+    data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' }, metadata: providerMetadata,
+  }) };
+  let asked: AiItineraryRequest | undefined;
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, { routing, requiredStops: [], itinerary: { suggest: async input => {
+    asked = input;
+    const saved = input.lockedStops[0].placeId;
+    return { data: { days: [{ dayNumber: 1, placeIds: [saved, 'osm:node:1'], stayMinutes: { [saved]: 90, 'osm:node:1': 20, 'osm:node:2': 'ages' } }, { dayNumber: 2, placeIds: [] }], warnings: [] } as never, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } };
+  } } });
+  const post = (path: string, body: unknown) => fetch(origin + '/api/trips/' + tripId + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  type Draft = { draftId: string; changedFrom: Record<string, number>; daySchedules: { days: Array<{ schedule: { stops: Array<{ visitDurationMinutes: number }> } }> } };
+  const lengths = (draft: Draft) => draft.daySchedules.days[0].schedule.stops.map(stop => stop.visitDurationMinutes);
+  const draft = await (await post('/suggest-itinerary', {})).json() as Draft;
+  const saved = asked!.lockedStops[0];
+  assert.equal(saved.minutes, 30, 'the AI is told the length now');
+  assert.deepEqual(lengths(draft), [90, 20]);
+  assert.deepEqual(draft.changedFrom, { [saved.placeId]: 30 });
+
+  const kept = await (await post('/suggest-itinerary/remove-stop', { draftId: draft.draftId, placeId: saved.placeId })).json() as Draft;
+  assert.deepEqual(lengths(kept), [30, 20]);
+  assert.deepEqual(kept.changedFrom, {});
+  assert.equal((await post('/suggest-itinerary/remove-stop', { draftId: kept.draftId, placeId: saved.placeId })).status, 422);
+
+  const again = await (await post('/suggest-itinerary', {})).json() as Draft;
+  assert.equal((await post('/apply-suggestion', { draftId: again.draftId, confirmWarnings: true })).status, 200);
+  assert.deepEqual(store.listDayStops(dayId!).map(item => item.stop.durationMinutes), [90, 20]);
 });

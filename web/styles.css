@@ -185,7 +185,7 @@ path.track-line{stroke:#d9480f}:root[data-theme=dark] path.track-line{stroke:#ff
 .share-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.share-row select{max-width:55%;background:var(--surface-solid);color:var(--text);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;font:var(--text-sm) var(--font)}
 #share-save{margin-top:12px}
 /* Shared with you to look at: the server refuses changes, so the planner hides the controls that make them. */
-.view-only #add-stop,.view-only #add-day,.view-only [data-remove-day],.view-only #trip-settings,.view-only #ai-button,.view-only #duplicate-trip,.view-only .stop-actions,.view-only .stop-order button,.view-only [data-stay],.view-only [data-alt-leg],.view-only #trip-lifecycle button:not(#lifecycle-drive){display:none}
+.view-only [data-add-stop],.view-only #add-day,.view-only [data-remove-day],.view-only #trip-settings,.view-only #ai-button,.view-only #duplicate-trip,.view-only .stop-actions,.view-only .stop-order button,.view-only [data-stay],.view-only [data-alt-leg],.view-only #trip-lifecycle button:not(#lifecycle-drive){display:none}
 .share-heading{margin:20px 0 4px;font-size:var(--text-md)}.share-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.danger-text,.menu-item.danger-text{color:var(--danger)}
 .share-url{flex:1;min-width:0;background:var(--surface-solid);color:var(--text);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 8px;font:var(--text-xs) ui-monospace,monospace}
 .photo-upload{display:inline-flex;align-items:center;margin-bottom:4px}.photo-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:12px}.photo-grid figure{margin:0}.photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r-md);display:block;background:var(--accent-soft)}.photo-grid figcaption{font-size:var(--text-sm);color:var(--muted);margin-top:4px}.photo-grid figcaption span{display:flex;gap:4px;flex-wrap:wrap}
@@ -221,7 +221,7 @@ html.driving .drive-view,html.driving .drive-view *{transition:background-color 
 .lifecycle .drive-wide{width:100%;height:var(--control-lg)}.lifecycle .text-button{padding:0}
 .search-row{padding:10px 14px 8px}
 .stop-order{display:inline-flex;align-items:center;gap:2px;flex:none}.stop-order .mini-button{padding:0 4px}
-.list-adds{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 4px}
+.list-adds{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin:10px 0 4px}
 .dashed-button{border:1px dashed var(--line);border-radius:var(--r-md);background:transparent;color:var(--accent);font:600 var(--text-md) var(--font);font-family:inherit;padding:10px;cursor:pointer}.dashed-button:hover{background:var(--accent-soft)}
 .panel-footer{gap:12px}.ai-bar{flex:1;min-width:0;text-align:left;border:1px solid var(--line);border-radius:var(--r-full);background:var(--accent-soft);color:var(--text);font:600 var(--text-md) var(--font);font-family:inherit;padding:9px 14px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .journal-tools,.trip-tools{display:flex;gap:8px;flex-wrap:wrap}.journal-tools{margin-bottom:12px}
@@ -268,3 +268,4 @@ input[type=checkbox]:not(.switch){width:18px;height:18px;accent-color:var(--acce
 .end-pin{background:var(--text);color:var(--surface-solid);border-color:var(--surface-solid);font-size:var(--text-sm)}
 .end-pin.loop-pin{width:max-content;padding:0 8px;border-radius:var(--r-full);transform:translateX(-25%)}
 .day-start{display:inline-flex;align-items:center;gap:8px;margin-left:8px;font-size:var(--text-xs);letter-spacing:0;text-transform:none}.day-start input{width:auto;min-height:0;padding:4px 8px;font:var(--text-sm) var(--font);background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text)}.stop-time{color:var(--text)}
+.day-end{display:flex;align-items:center;gap:12px;padding:8px 12px}.day-end strong,.day-end small{display:block}.day-end small{color:var(--muted);font-size:var(--text-sm)}.day-end-mark{display:grid;place-items:center;flex:none;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;font-size:var(--text-sm)}

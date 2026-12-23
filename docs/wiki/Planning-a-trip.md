@@ -12,8 +12,9 @@ Choose **＋ New trip** from the list of trips. It needs a name and a starting p
 
 ## Days and stops
 
+- Each day lists where it starts, its stops, and on the last day where the trip ends and when you get there. **＋ Add stop** and **＋ Add day** sit between the start and the end. A new stop goes last on that day; move it with the arrows.
 - **＋ Add day** adds a day at the end. A day starts where the one before it ended.
-- **Starts**, beside each day, is when you set off. Change it and the times on that day's stops move with it. Until you do, it is *Day starts* from your [Settings](Settings). Each stop shows when you arrive and leave, worked out from the drives and visit lengths, and the last drive shows when you get there.
+- **Starts**, beside each day, is when you set off. Change it and the times on that day's stops move with it. Until you do, it is *Day starts* from your [Settings](Settings). Each stop shows when you arrive and leave, worked out from the drives and visit lengths, and the end shows when you get there.
 - **Remove day**, beside the day's name, removes it with its stops, and later days move up by one. Photos, journal notes and costs from that day stay with the trip.
 - **＋ Add stop** opens the stop's form with the search ready: look for a place or an address, or choose **Pick the place on the map instead** and click the spot. **Day** says which day it goes on: the one you're looking at, or day 1 when all days are shown.
 - The arrows on a stop move it up or down within its day. To put it on another day, choose **Edit** and change **Day**; it goes to the end of that day.

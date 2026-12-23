@@ -127,7 +127,7 @@ export function validateAiItinerarySuggestion(
         return;
       }
       for (const key of Object.keys(day)) {
-        if (key !== 'dayNumber' && key !== 'placeIds' && key !== 'rationale') {
+        if (key !== 'dayNumber' && key !== 'placeIds' && key !== 'stayMinutes' && key !== 'rationale') {
           issues.push({ path: `${path}.${key}`, message: 'This field is not part of a suggested day.' });
         }
       }
@@ -187,11 +187,16 @@ export function validateAiItinerarySuggestion(
 
 /**
  * Puts back what the app already knows and models often drop: saved stops on their own day in their own order, and
- * places that must be visited. Everything else is left for validation to judge.
+ * places that must be visited. Visit lengths that make no sense are dropped. Everything else is left for validation to judge.
  */
 export function restoreKeptStops(request: AiItineraryRequest, input: unknown): unknown {
   if (!isRecord(input) || !Array.isArray(input.days) || !input.days.every(day => isRecord(day) && Array.isArray(day.placeIds))) return input;
-  const days = (input.days as Array<Record<string, unknown> & { placeIds: unknown[] }>).map(day => ({ ...day }));
+  const days = (input.days as Array<Record<string, unknown> & { placeIds: unknown[] }>).map(({ stayMinutes, ...day }) => ({
+    ...day,
+    ...(isRecord(stayMinutes) ? { stayMinutes: Object.fromEntries(Object.entries(stayMinutes)
+      .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] >= 10 && entry[1] <= 720)
+      .map(([id, minutes]) => [id, Math.round(minutes)])) } : {}),
+  }) as Record<string, unknown> & { placeIds: unknown[] });
   const dayFor = (dayNumber: number) => {
     let day = days.find(item => (item as Record<string, unknown>).dayNumber === dayNumber);
     if (!day) days.push(day = { dayNumber, placeIds: [] });

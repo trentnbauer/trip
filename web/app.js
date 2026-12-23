@@ -319,6 +319,7 @@ function renderSidebar(){
   $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+'</span>':'';
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'<p><button id="empty-new-trip" class="primary-button">'+esc(tl('＋ New trip'))+'</button></p></div>';$('empty-new-trip').addEventListener('click',openNewTrip);return;}
   const query=$('stop-search').value.trim().toLowerCase();
+  const addDayButton='<button id="add-day" class="dashed-button">'+esc(tl('＋ Add day'))+'</button>';
   const html=[],span=daySpan(trip.startDate,trip.endDate);
   if(state.filter==='all'&&span&&state.days.length&&span!==state.days.length&&!viewOnly()&&!state.lifecycle?.outcome)html.push('<div class="leg-warn day-count" role="note">'+esc(tl('Days in this trip: {days}. Days its dates cover: {span}.',{days:state.days.length,span}))+' '+(span>state.days.length?'<button class="text-button" id="add-missing-days">'+esc(tl('Add the missing days'))+'</button>':'<button class="text-button" id="change-dates">'+esc(tl('Change the dates'))+'</button>')+'</div>');
   for(const day of days){
@@ -329,7 +330,8 @@ function renderSidebar(){
     const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('')
       +(state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'');
     html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
-    const times=todayTimes(entries,legs,dayStartMin(day));
+    const times=todayTimes(entries,legs,dayStartMin(day)),ends=dayEnds(idx);
+    if(!query)html.push(dayEndRow('▶',ends.from,tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
     entries.forEach((entry,i)=>{
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
@@ -342,15 +344,17 @@ function renderSidebar(){
     const last=entries[entries.length-1]?.stop;
     // On a day with no stops this is the whole day's drive, from where the day before ended.
     const returnLeg=legs.find(leg=>leg.fromStopId===last?.id&&!leg.toStopId);
-    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(samePlace(returnLeg.toLocation,trip.startLocation)?tl('Return'):tl('To {place}',{place:shortPlace(returnLeg.toLocation)}))+' · '+legSummary(returnLeg)+(last?' · '+esc(tl('arrive {time}',{time:fmtHm(times.at(-1).planned+last.durationMinutes+Math.ceil(returnLeg.durationSeconds/60))})):'')+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+tollNote(returnLeg)+'</div>');
+    if(!query)html.push('<div class="list-adds"><button class="dashed-button" data-add-stop="'+esc(day.id)+'">'+esc(tl('＋ Add stop'))+'</button>'+(idx===state.days.length-1?addDayButton:'')+'</div>');
+    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(samePlace(returnLeg.toLocation,trip.startLocation)?tl('Return'):tl('To {place}',{place:shortPlace(returnLeg.toLocation)}))+' · '+legSummary(returnLeg)+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+tollNote(returnLeg)+'</div>');
+    if(!query)html.push(dayEndRow('⚑',ends.to,returnLeg?tl('End · {time}',{time:fmtHm((last?times.at(-1).planned+last.durationMinutes:dayStartMin(day))+Math.ceil(returnLeg.durationSeconds/60))}):tl('End')));
     if(last&&!query&&state.days.indexOf(day)<state.days.length-1)html.push('<div class="stay-row">'+(last.category==='accommodation'
       ?'🛏 '+esc(tl('Staying at {place}',{place:last.name}))+' <button class="text-button" data-stay="'+esc(day.id)+'">'+esc(tl('Change'))+'</button>'
       :'<button class="text-button" data-stay="'+esc(day.id)+'">🛏 '+esc(tl('Where to stay tonight'))+'</button>')+'</div>');
   }
   $('stop-list').innerHTML=(html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>')
-    +'<div class="list-adds"><button id="add-stop" class="dashed-button">'+esc(tl('＋ Add stop'))+'</button><button id="add-day" class="dashed-button">'+esc(tl('＋ Add day'))+'</button></div>';
-  $('add-stop').addEventListener('click',()=>openStopEditor());
-  $('add-day').addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
+    +(state.days.length?'':'<div class="list-adds">'+addDayButton+'</div>');
+  $('stop-list').querySelectorAll('[data-add-stop]').forEach(b=>b.addEventListener('click',()=>openStopEditor(undefined,b.dataset.addStop)));
+  $('add-day')?.addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
   $('add-missing-days')?.addEventListener('click',async()=>{try{checkSpan(trip.startDate,trip.endDate);await growDays(span);await loadTrips();toast('Days added');}catch(err){toast(err.message);}});
   $('change-dates')?.addEventListener('click',openTripSettings);
   $('stop-list').querySelectorAll('[data-remove-day]').forEach(b=>b.addEventListener('click',()=>removeDay(b.dataset.removeDay).catch(err=>toast(err.message))));
@@ -365,6 +369,14 @@ function renderSidebar(){
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
   $('stop-list').querySelectorAll('[data-up],[data-down]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();moveStop(b.dataset.dayId,b.dataset.up||b.dataset.down,b.hasAttribute('data-up')?-1:1)}));
 }
+// Where a day sets off from and where it finishes, by name. A day that ends at its last stop has no finish of its own.
+function dayEnds(idx){
+  const day=state.days[idx],place=l=>l?shortPlace(l):'';
+  let from=place(day.startLocation);
+  for(let i=idx-1;i>=0&&!from;i--)from=place(state.days[i].endLocation)||state.stops.get(state.days[i].id)?.at(-1)?.stop.name||'';
+  return {from:from||place(state.trip.startLocation),to:place(day.endLocation||(idx===state.days.length-1?state.trip.endLocation||state.trip.startLocation:null))};
+}
+function dayEndRow(mark,name,detail){return name?'<div class="day-end"><span class="day-end-mark" aria-hidden="true">'+mark+'</span><div><strong>'+esc(name)+'</strong><small>'+esc(detail)+'</small></div></div>':'';}
 // Photos: uploaded to the trip, placed on the map from the camera's GPS or pinned by hand, and shown under the day they were taken.
 const photoBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/photos';
 const photoUrl=(p,original=false)=>(p.tripId?'/api/trips/'+encodeURIComponent(p.tripId)+'/photos':photoBase())+'/'+encodeURIComponent(p.id)+(original||!p.thumbnailByteLength?'/original':'/thumbnail');
@@ -613,6 +625,10 @@ function renderPhotoPins(){
     marker.addTo(state.photoLayer);
   }
 }
+function addEndPin(layer,location,mark,title){
+  if(!Number.isFinite(location?.latitude)||!Number.isFinite(location?.longitude))return;
+  L.marker([location.latitude,location.longitude],{icon:L.divIcon({className:'',html:'<div class="map-pin end-pin'+(mark.length>1?' loop-pin':'')+'">'+mark+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title,zIndexOffset:-1000}).bindTooltip(esc(title)).addTo(layer);
+}
 function renderMap(){
   if(!state.map||!state.layers)return;
   state.layers.clearLayers();state.markers.clear();
@@ -662,10 +678,31 @@ function renderMap(){
   }
   // Where the trip starts and ends, under the stops. A loop has one pin; a single day shows them only if it is the first or last.
   const {startLocation:from,endLocation:to}=state.trip||{},loop=!to||samePlace(from,to),shows=day=>state.filter==='all'||state.filter===day?.id;
-  const endPin=(location,mark,title)=>{const at=locationPoint(location);if(at)L.marker(at,{icon:L.divIcon({className:'',html:'<div class="map-pin end-pin'+(mark.length>1?' loop-pin':'')+'">'+mark+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title,zIndexOffset:-1000}).bindTooltip(esc(title)).addTo(state.layers);};
+  const endPin=(location,mark,title)=>addEndPin(state.layers,location,mark,title);
   if(shows(state.days[0])||(loop&&shows(state.days[state.days.length-1])))endPin(from,loop?'▶⚑':'▶',loop?tl('Start and end: {place}',{place:shortPlace(from)}):tl('Start: {place}',{place:shortPlace(from)}));
   if(!loop&&shows(state.days[state.days.length-1]))endPin(to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
 }
+// A draft is drawn in place of the trip until it is applied or its panel closes.
+function showDraftOnMap(data){
+  hideDraftOnMap();
+  if(!state.map||!state.layers)return;
+  const layer=state.draftLayer=L.featureGroup(),places=new Map((data.candidates||[]).map(place=>[place.id,place]));
+  const at=location=>[location.latitude,location.longitude],dayColour=n=>colours[(n-1)%colours.length];
+  for(const day of data.routeVerification?.days||[])for(const leg of day.segments||[]){
+    const line=leg.geometry&&window.decodeTripPolyline?decodeTripPolyline(leg.geometry):[],routed=line.length>1;
+    L.polyline(routed?line:[at(leg.from),at(leg.to)],{color:dayColour(day.dayNumber),weight:routed?4:3,opacity:.8,...(routed?{}:{dashArray:'6 8'})}).addTo(layer);
+  }
+  for(const day of data.suggestion?.days||[])(day.placeIds||[]).forEach((id,index)=>{
+    const place=places.get(id);if(!place)return;
+    L.marker(at(place.location),{icon:L.divIcon({className:'',html:'<div class="map-pin" style="background:'+dayColour(day.dayNumber)+'">'+(index+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title:place.name}).bindTooltip(esc(place.name)).addTo(layer);
+  });
+  const {startLocation:from,endLocation:to}=state.trip,loop=!to||samePlace(from,to);
+  addEndPin(layer,from,loop?'▶⚑':'▶',tl('Start: {place}',{place:shortPlace(from)}));
+  if(!loop)addEndPin(layer,to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
+  state.layers.remove();layer.addTo(state.map);
+  if(layer.getLayers().length)state.map.fitBounds(layer.getBounds(),phone.matches?mapPadding():{paddingTopLeft:[400,100],paddingBottomRight:[400,60],maxZoom:12});
+}
+function hideDraftOnMap(){if(!state.draftLayer)return;state.draftLayer.remove();state.draftLayer=null;state.layers.addTo(state.map);}
 function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){const z=Math.max(11,state.map.getZoom()),at=state.map.project(marker.getLatLng(),z).add([0,phone.matches?(drawerSheet.height('half')-SHEET_TOP)/2:0]);state.map.flyTo(state.map.unproject(at,z),z,{duration:.5});marker.openPopup();}}
 function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDays())for(const x of state.stops.get(d.id)||[])points.push([x.stop.location.latitude,x.stop.location.longitude]);
   // The whole trip takes in its start and destination; one day with no stops shows its drive.
@@ -1715,7 +1752,7 @@ async function openHistory(){
     try{await api(base+'/'+encodeURIComponent(r.id)+'/restore',{method:'POST'});await loadTrips();await openHistory();toast(tl('Version {n} restored.',{n:r.revisionNumber}));}catch(err){toast(err.message);}
   }));
 }
-function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
+function showDrawer(title,content,extra=''){state.alt?.remove();state.alt=null;hideDraftOnMap();state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
 // Example requests, offered as one-tap chips. i18n: labels
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
 const AI_TRIP_EXAMPLES=['2 day road trip from home to Geelong and back','3 days from Mansfield to Dargo, camping along the way on dirt tracks','A day trip to the coast with a good lunch stop','A 4 day loop through the mountains, staying 2 nights in one town']; // i18n: labels
@@ -1789,7 +1826,7 @@ function bindAiTrip(given={}){
     }catch(err){error.textContent=err.message;button.disabled=false;button.textContent=tl('Try again');}
   });
 }
-function renderAiDraft(data){
+function renderAiDraft(data,showsMap=true){
   const request=state.aiRequest;state.aiDraft=data;
   const places=new Map((data.candidates||[]).map(place=>[place.id,place]));
   const scheduleDays=new Map((data.daySchedules?.days||[]).map(day=>[day.dayNumber,day.schedule]));
@@ -1804,9 +1841,10 @@ function renderAiDraft(data){
       const time=scheduled.get(placeId);
       const hours=openingChecks.get(placeId);
       const timeLabel=time?esc(fmtHm(hm(time.arrivalTime))+' – '+fmtHm(hm(time.departureTime))):'Schedule unavailable';
-      const visit=time?time.visitDurationMinutes+' min visit':'Duration not scheduled';
+      const was=data.changedFrom?.[placeId],length=time?fmtMinutes(time.visitDurationMinutes*60):'';
+      const visit=!time?'Duration not scheduled':was===undefined?esc(tl('{time} visit',{time:length})):'<strong>'+esc(tl('{time} visit, was {was}',{time:length,was:fmtMinutes(was*60)}))+'</strong>';
       const hoursLabel=hours?hours.status:'unknown';
-      return '<article class="ai-stop"><span class="ai-stop-number">'+(index+1)+'</span><div class="ai-stop-main"><strong>'+esc(place.name)+'</strong><p>'+esc(categories[place.category]||place.category||'Stop')+' · '+visit+(place.eateries?' · '+esc(tl('{n} places to eat',{n:place.eateries})):'')+visitedBeforeBadge(data.visitedBefore?.[placeId])+'</p><small>'+timeLabel+' · Opening hours: '+esc(hoursLabel)+'</small>'+(removable(placeId)?'<div class="stop-actions"><button type="button" class="mini-button danger" data-draft-remove="'+esc(placeId)+'" aria-label="'+esc(tl('Remove {place} from the draft',{place:place.name}))+'">'+esc(tl('Remove'))+'</button></div>':'')+'</div></article>';
+      return '<article class="ai-stop"><span class="ai-stop-number">'+(index+1)+'</span><div class="ai-stop-main"><strong>'+esc(place.name)+'</strong><p>'+esc(categories[place.category]||place.category||'Stop')+' · '+visit+(place.eateries?' · '+esc(tl('{n} places to eat',{n:place.eateries})):'')+visitedBeforeBadge(data.visitedBefore?.[placeId])+'</p><small>'+timeLabel+' · Opening hours: '+esc(hoursLabel)+'</small>'+(removable(placeId)?'<div class="stop-actions"><button type="button" class="mini-button danger" data-draft-remove="'+esc(placeId)+'" aria-label="'+esc(tl('Remove {place} from the draft',{place:place.name}))+'">'+esc(tl('Remove'))+'</button></div>':was!==undefined?'<div class="stop-actions"><button type="button" class="mini-button" data-draft-remove="'+esc(placeId)+'">'+esc(tl('Keep {time}',{time:fmtMinutes(was*60)}))+'</button></div>':'')+'</div></article>';
     }).join('');
     return '<section class="ai-day"><div class="ai-day-heading"><strong>Day '+day.dayNumber+'</strong>'+(schedule?'<span>'+esc(fmtHm(hm(schedule.startTime))+' – '+fmtHm(hm(schedule.finishTime)))+'</span>':'<span>'+esc(tl('Schedule unavailable'))+'</span>')+'</div>'+stops+'</section>';
   }).join('')||'<div class="empty-state">'+esc(tl('The AI provider did not return any itinerary days.'))+'</div>';
@@ -1826,6 +1864,9 @@ function renderAiDraft(data){
     daysHtml+
     '<p class="ai-apply-note">'+esc(applyNote)+'</p>'+
     '<p id="ai-draft-error" class="form-error" role="alert"></p><div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">Regenerate</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
+  // On a phone the panel is lowered so that the map can be seen above it.
+  if(showsMap&&phone.matches)drawerSheet.snap('half');
+  showDraftOnMap(data);
   $('ai-regenerate').addEventListener('click',async()=>{
     const button=$('ai-regenerate'),apply=$('ai-apply'),{tripId,prompt,params}=request;
     button.disabled=apply.disabled=true;button.textContent=tl('Thinking…');$('ai-draft-error').textContent='';
@@ -1836,12 +1877,12 @@ function renderAiDraft(data){
   });
   document.querySelectorAll('[data-draft-remove]').forEach(b=>b.addEventListener('click',async()=>{
     const buttons=[...document.querySelectorAll('[data-draft-remove]'),$('ai-regenerate'),$('ai-apply')],was=buttons.map(x=>x.disabled),box=$('drawer-content'),top=box.scrollTop;
-    buttons.forEach(x=>{x.disabled=true;});b.textContent=tl('Removing…');$('ai-draft-error').textContent='';
+    buttons.forEach(x=>{x.disabled=true;});const label=b.textContent;b.textContent=tl('Updating…');$('ai-draft-error').textContent='';
     try{
       const next=await api('/api/trips/'+encodeURIComponent(request.tripId)+'/suggest-itinerary/remove-stop',json('POST',{draftId:data.draftId,placeId:b.dataset.draftRemove}));
       if(state.aiDraft!==data||!b.isConnected)return;
-      renderAiDraft(next);box.scrollTop=top;
-    }catch(error){if(!b.isConnected)return;buttons.forEach((x,i)=>{x.disabled=was[i];});b.textContent=tl('Remove');$('ai-draft-error').textContent=error.message;}
+      renderAiDraft(next,false);box.scrollTop=top;
+    }catch(error){if(!b.isConnected)return;buttons.forEach((x,i)=>{x.disabled=was[i];});b.textContent=label;$('ai-draft-error').textContent=error.message;}
   }));
   $('ai-apply').addEventListener('click',()=>applyAiDraft().catch(error=>toast(error.message)));
 }
@@ -2223,6 +2264,8 @@ $('ready-note').addEventListener('click',()=>openChecklist().catch(err=>toast(er
 $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',()=>openFuelEstimate().catch(err=>toast(err.message)));
 $('car-button').addEventListener('click',()=>openCar().catch(err=>toast(err.message)));$('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
+// The panel is closed from many places, so the draft leaves the map whenever it is hidden.
+new MutationObserver(()=>{if($('drawer').classList.contains('hidden'))hideDraftOnMap();}).observe($('drawer'),{attributes:true,attributeFilter:['class']});
 $('close-drawer').addEventListener('click',()=>{$('drawer').classList.add('hidden');state.alt?.remove();state.alt=null;});
 $('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
 $('show-panel').addEventListener('click',()=>{$('itinerary').classList.remove('hidden');$('show-panel').classList.add('hidden');});

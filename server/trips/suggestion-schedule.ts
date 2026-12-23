@@ -26,10 +26,7 @@ export function buildSuggestionSchedules(
   const placeById = new Map(places.map(place => [place.id, place]));
   const routeByDay = new Map(routeVerification.days.map(day => [day.dayNumber, day]));
   const days: SuggestedDaySchedule[] = [];
-  const warnings = [tl('New suggested stops use a default visit duration of {minutes} minutes; existing saved stops retain their configured durations.', { minutes: defaultVisitDurationMinutes })];
-  if (photographyVisitDurationMinutes !== defaultVisitDurationMinutes) {
-    warnings.push(tl('Photography stops use a default visit duration of {minutes} minutes.', { minutes: photographyVisitDurationMinutes }));
-  }
+  const warnings: string[] = [];
   for (const suggestedDay of [...suggestion.days].sort((a, b) => a.dayNumber - b.dayNumber)) {
     const routeDay = routeByDay.get(suggestedDay.dayNumber);
     if (!routeDay) return { status: 'unavailable', days: [], warnings: [tl('Day schedules are unavailable because a suggested day has no route estimate.')] };

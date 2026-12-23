@@ -564,6 +564,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
 
   const insertStop = db.prepare('INSERT INTO stops (id, place_id, name, category, location, description, duration_minutes, notes, origin, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const selectStop = db.prepare('SELECT * FROM stops WHERE id = ?');
+  const setStopDuration = db.prepare('UPDATE stops SET duration_minutes = ? WHERE id = ?');
   const updateStop = db.prepare('UPDATE stops SET place_id = ?, name = ?, category = ?, location = ?, description = ?, duration_minutes = ?, notes = ?, origin = ?, details = ? WHERE id = ?');
   const deleteStop = db.prepare('DELETE FROM stops WHERE id = ?');
 
@@ -1157,6 +1158,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             let stopId: string;
             if (item.existingStopId) {
               stopId = item.existingStopId;
+              setStopDuration.run(item.durationMinutes, stopId);
               updateAssociationSchedule.run(index + 1, item.plannedArrival ?? null, item.plannedDeparture ?? null, dayId, stopId);
             } else {
               stopId = randomUUID();
