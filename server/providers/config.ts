@@ -1,5 +1,5 @@
 import { NominatimGeocodingProvider } from './nominatim-geocoding.ts';
-import { OverpassPlacesProvider } from './overpass-places.ts';
+import { OverpassPlacesProvider, ROUTE_CHECK_TTL_MS } from './overpass-places.ts';
 import { OsrmRoutingProvider } from './osrm-routing.ts';
 import { ValhallaRoutingProvider } from './valhalla-routing.ts';
 import { OpenAICompatibleItineraryProvider } from './openai-compatible.ts';
@@ -8,6 +8,7 @@ import { envBool } from '../env.ts';
 import { join, resolve } from 'node:path';
 import { OpenMeteoWeatherProvider } from './open-meteo-weather.ts';
 import type { ProviderApiOptions } from './api.ts';
+import { ProviderResponseCache, type ProviderResponseCacheOptions } from './response-cache.ts';
 import type { SavedChecks } from './saved-checks.ts';
 import type { RoutingProvider } from './contracts.ts';
 
@@ -63,12 +64,15 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env, s
     throw new Error('AI_API_KEY cannot be configured without AI_BASE_URL and AI_MODEL.');
   }
 
+  // Other routes keeps its answer as long as the unsealed road checks on it, so opening it again asks no server.
+  const alternatives = saved && { alternativesResponseCache: new ProviderResponseCache<any>({ ttlMs: ROUTE_CHECK_TTL_MS, cache: saved as ProviderResponseCacheOptions<any>['cache'] }) };
+
   return {
     ...(nominatim.length ? { geocoding: firstThatAnswers(nominatim.map(baseUrl => new NominatimGeocodingProvider({ baseUrl, userAgent: userAgent! }))) } : {}),
     ...(overpass.length ? { places: firstThatAnswers(overpass.map((endpoint, i) => new OverpassPlacesProvider({ endpoint, userAgent: userAgent!, hasFallback: i < overpass.length - 1, saved }))) } : {}),
     // Valhalla first: it can leave out unpaved roads, which OSRM can't. OSRM servers are next if it doesn't answer.
     ...(valhalla.length || osrm.length ? { routing: firstThatAnswers<RoutingProvider>([
-      ...valhalla.map(baseUrl => new ValhallaRoutingProvider({ baseUrl })), ...osrm.map(baseUrl => new OsrmRoutingProvider({ baseUrl }))]) } : {}),
+      ...valhalla.map(baseUrl => new ValhallaRoutingProvider({ baseUrl, ...alternatives })), ...osrm.map(baseUrl => new OsrmRoutingProvider({ baseUrl, ...alternatives }))]) } : {}),
     ...(weather.length ? { weather: firstThatAnswers(weather.map(baseUrl => new OpenMeteoWeatherProvider({ baseUrl }))) } : {}),
     ...(aiBaseUrl && aiModel ? {
       itinerary: new OpenAICompatibleItineraryProvider({

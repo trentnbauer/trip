@@ -22,7 +22,7 @@ Choose **＋ New trip** from the list of trips. It needs a name and a starting p
 - **⇅ Best order** puts a day's stops in the order with the least driving, see below.
 - Choosing a day shows only that day in the list and on the map. **Find a stop in this trip** searches stop names and notes.
 
-Changing stops recalculates the driving for that day and the next one with stops.
+Changing stops recalculates the driving for that day and the next one with stops. The change shows straight away. A small loading circle marks each drive still being worked out, with a rough distance and time from a straight line until its road arrives. You can keep making changes meanwhile.
 
 The last day ends with the drive to the destination, or home on a loop, even when it has no stops yet. The map marks the start with ▶ and the destination with ⚑, or both on one pin for a loop.
 
@@ -64,7 +64,7 @@ A stop you marked visited on another trip shows **Visited before** in the list, 
 
 ## Routes and warnings
 
-The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. The rest of the trip is hidden from the map until you close it. Each says how much of it is toll road (when the routing server knows) and how much is on unsealed roads, and a **!** on the map shows where. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. **＋ Stop** adds a stop into that drive; **✦ Find with AI** in its form finds some for you to pick from, see [AI suggestions](AI-Suggestions).
+The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. The rest of the trip is hidden from the map until you close it. Each says how much of it is toll road (when the routing server knows) and how much is on unsealed roads, and a **!** on the map shows where. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. Once you have opened **Other routes** for a drive, the itinerary says whether you have the **Fastest route** or a **Faster route available**, and whether yours has the least unsealed road. Trip doesn't look for other routes by itself, so a drive has no tag until then. The routes are saved for 30 days, so opening them again for the same drive asks no map server; the tags are kept in the browser you opened them in. **＋ Stop** adds a stop into that drive; **✦ Find with AI** in its form finds some for you to pick from, see [AI suggestions](AI-Suggestions).
 
 **Click a stop's pin on the map** to see its day, when you are planned to arrive and leave, photos of it where Wikimedia Commons has some, a link to Google Maps, and **Edit** and **Remove**. An admin can turn the photos off; see [Admin settings](Admin-settings).
 

@@ -175,7 +175,7 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 .drive-view[data-mode=nav] .drive-actions>*{min-height:54px}
 /* A phone on its side: the mode switch sits beside the turn card, so both clear the buttons under them. */
 @media(max-height:480px) and (min-width:560px){.drive-view[data-mode=nav] .drive-modes{left:12px;transform:none}.drive-view[data-mode=nav] .drive-turn:not(.hidden){top:var(--drive-top);left:260px}.drive-view[data-mode=nav] .drive-turn:not(.hidden)+.drive-then:not(.hidden){top:calc(var(--drive-top) + 74px);left:272px}.drive-view[data-mode=nav] :is(.drive-record,.drive-fab){top:calc(52% - 64px)}}
-.leg-warn,.leg-note{display:block;margin-top:3px;color:var(--warn);text-transform:none;letter-spacing:0;font-family:inherit;font-size:var(--text-sm)}.leg-note{color:var(--muted)}
+.leg-warn,.leg-note{display:block;margin-top:3px;color:var(--warn);text-transform:none;letter-spacing:0;font-family:inherit;font-size:var(--text-sm)}.leg-note{color:var(--muted)}.route-tag{display:inline-block;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-full);color:var(--muted);text-transform:none;letter-spacing:0;font:500 var(--text-xs) var(--font);line-height:20px;white-space:nowrap}.route-tag.is-faster{border-color:currentColor;color:var(--accent)}
 .warn-mark{display:inline-grid;place-items:center;width:16px;height:16px;margin-right:6px;border-radius:var(--r-full);background:#8a5a00;color:#fff;font:700 var(--text-xs)/1 var(--font)}.map-warn{width:24px;height:24px;margin:0;border:2px solid #fff;font-size:var(--text-md);box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .alt-button{font-family:inherit;text-transform:none;letter-spacing:0;font-size:var(--text-sm);margin-left:6px}.alt-swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
 .day-weather{margin:0 5px 6px 21px;font-size:var(--text-sm);color:var(--muted)}.day-weather-warn{margin:-2px 5px 6px 21px}.day-count{margin:8px 5px}
@@ -303,6 +303,10 @@ body:not(.view-only) .stop-card{cursor:grab;user-select:none;-webkit-user-select
 .best-order>p{margin:0 0 4px}.best-order h3{margin:12px 0 0;font-size:var(--text-md)}.best-order .today-name small{color:var(--muted);font-size:var(--text-sm);font-weight:400}.best-meal{min-width:0;margin:12px 0 0;padding:12px;border:1px solid var(--line);border-radius:var(--r-md)}.best-meal legend{padding:0 4px;font-size:var(--text-md);font-weight:600}.best-meal p{margin:0 0 8px}.best-meal .form-error:empty{display:none}
 .best-meal label{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}.best-meal input{flex:none;width:18px;height:18px;margin:0;padding:0;accent-color:var(--accent)}.best-meal strong,.best-meal small{display:block;overflow-wrap:anywhere}.best-meal strong{color:var(--text)}.best-meal small{color:var(--muted);font-size:var(--text-sm)}
 .stop-popup strong{display:inline-block;padding-right:20px}.popup-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}.popup-actions a{margin-right:auto}@media(pointer:coarse){.popup-actions>*{display:inline-flex;align-items:center;min-height:44px}}
+/* Going round while something is worked out. */
+.spinner{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;vertical-align:-2px;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
+.leg-links button:disabled{opacity:.45;cursor:default}
 #saved-places summary{padding:8px 0;font-size:var(--text-sm);color:var(--muted);cursor:pointer}#saved-places .place-search-results{margin-top:0}.saved-place{display:flex;align-items:center;gap:4px}.saved-place .place-result{flex:1;min-width:0}.saved-place .icon-button{flex:none}
 
 /* The planner on a read-only link (server/trips/share-link.ts): only what someone without an account can use. */

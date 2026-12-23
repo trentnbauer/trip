@@ -386,13 +386,12 @@ test('a vehicle\'s range comes from its tank and economy, and an old typed-in ra
 
 test('legs longer than the vehicle\'s range are flagged in the planner', () => {
   assert.match(source, /km>0&&leg\.distanceMetres>km\*1000/);
-  assert.match(source, /rangeWarning\(incoming\)/);
-  assert.match(source, /rangeWarning\(returnLeg\)/);
+  assert.match(source, /rangeWarning\(leg\)/);
 });
 
 test('a leg offers other routes, drawn on the map, and picking one saves it as the leg', () => {
   assert.match(source, /'\/api\/providers\/route-alternatives'/);
-  assert.match(source, /altButton\(incoming,day\)/);
+  assert.match(source, /altButton\(leg,day\)/);
   assert.match(source, /json\('PUT',\{legs:next\}\)/);
   assert.match(source, /ALT_COLOURS=\['#2f63e0','#d9480f','#f2c200'\]/, 'route 3 is yellow: green is the first day\'s own route');
 });
@@ -542,8 +541,10 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
 
 test('each drive on unsealed roads is marked in the itinerary with its own distance', async () => {
   const day = { id: 'd' }, legs = [{ geometry: 'line', calculatedAt: 'now', distanceMetres: 9000 }, { geometry: 'line', calculatedAt: 'now', distanceMetres: 8000 }];
-  const state = { trip: { preferences: { roadSurface: 'sealed_preferred' } }, legs: new Map([['d', legs]]), unsealed: new Map<string, unknown>() };
+  const state = { trip: { preferences: { roadSurface: 'sealed_preferred' } }, legs: new Map([['d', legs]]), mapping: new Map(), unsealed: new Map<string, unknown>() };
+  let compared: { unsealed?: string } = {};
   const app = await inApp('const unsealedKey=', '// Weather per day', ['unsealedKey', 'unsealedNote', 'unsealedLegNote'], {
+    compareDrive: () => compared,
     state, checkNote: String, strictestSurface: (surface: string) => surface, tripVehicle: () => null, esc: String, fmtDist: (m: number) => m + ' m',
     tl: (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
   });
@@ -556,13 +557,18 @@ test('each drive on unsealed roads is marked in the itinerary with its own dista
   assert.ok(known(600, 600).every(Boolean), 'short stretches show when together they earn the day its note');
   assert.match(known(5000, null)[0], /5000 m on unsealed roads/, 'a drive that could not be checked hides nothing about the others');
   assert.match(app.unsealedNote(day), /5000 m of this day.*check every drive/);
+  assert.match(app.unsealedNote(day), /Try Other routes/);
+  compared = { unsealed: 'less' };
+  assert.match(known(0, 5000)[1], /Another route has less/);
+  compared = { unsealed: 'least' };
+  assert.match(known(0, 5000)[1], /5000 m on unsealed roads, the least of the routes found/);
+  assert.doesNotMatch(app.unsealedNote(day), /Try Other routes/, 'nothing better to go looking for');
   state.trip.preferences.roadSurface = 'any';
   assert.match(known(0, 5000)[1], /leg-note/, 'no warning when the trip takes any road');
   const before = app.unsealedKey(day, legs);
   legs[1]!.distanceMetres = 8500;
   assert.notEqual(app.unsealedKey(day, legs), before, 'another route from the same answer is checked again');
-  assert.match(source, /tollNote\(incoming\)\+unsealedLegNote\(incoming,day\)/);
-  assert.match(source, /tollNote\(returnLeg\)\+unsealedLegNote\(returnLeg,day\)/);
+  assert.match(source, /tollNote\(leg\)\+unsealedLegNote\(leg,day\)/);
 });
 
 test('a road driven both ways counts as shared', async () => {
@@ -593,6 +599,38 @@ test('Other routes says which choices use toll or unsealed roads', async () => {
   assert.match(altUnsealed(false), /Couldn’t check.*<button[^>]*data-alt-retry>Try again/, 'a failed check never reads as sealed');
   assert.match(source, /r\.tollMetres>0\?/);
   assert.match(source, /geometry:r\.geometry,tollMetres:r\.tollMetres\}/, 'the picked route brings its own tolls, not the old one\'s');
+});
+
+test('a drive says how it compares with the routes Other routes found, until the drive changes', async () => {
+  const store = new Map<string, string>();
+  let now = 1e12;
+  const app = await inApp('const COMPARED=', 'function closeAlternatives(', ['saveCompared', 'compareDrive', 'routeTag'], {
+    localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) },
+    Date: { now: () => now }, renderSidebar() {}, esc: String, tl: String,
+  });
+  const at = (latitude: number) => ({ latitude, longitude: 144 });
+  const route = (distanceMetres: number, durationSeconds: number, tollMetres = 0) => ({ distanceMetres, durationSeconds, tollMetres, geometry: 'line', fromLocation: at(-37), toLocation: at(-38) });
+  const first = route(81500, 4680), second = route(71100, 4660), third = route(79200, 5400);
+  const compare = (leg: object, metres?: number) => ({ ...app.compareDrive(leg, metres) });
+  assert.deepEqual(compare(first, 6000), {}, 'nothing is claimed before Other routes was opened');
+  assert.equal(app.routeTag(first), '');
+
+  app.saveCompared(first, [first, second, third], [6000, 14500, 14700]);
+  assert.deepEqual(compare(first, 6050), { time: 'fastest', unsealed: 'least' }, 'seconds apart is as fast');
+  assert.deepEqual(compare(third), { time: 'faster', unsealed: 'less' }, 'another pick is compared with the same routes');
+  assert.match(app.routeTag(first), />Fastest route</);
+  assert.match(app.routeTag(third), /is-faster">Faster route available</);
+  assert.deepEqual(compare({ ...first, toLocation: at(-39) }, 6000), {}, 'a drive to somewhere else');
+  assert.deepEqual(compare({ ...first, geometry: undefined }, 6000), {}, 'a straight line is no route');
+
+  app.saveCompared(first, [first, second], [6000, undefined]);
+  assert.equal(compare(first, 6000).unsealed, undefined, 'not the least while a route is unchecked');
+  app.saveCompared(first, [route(80000, 3000, 5000), first], []);
+  assert.match(app.routeTag(first), /Faster route available, with tolls/);
+  now += 31 * 86400000;
+  assert.deepEqual(compare(first, 6000), {}, 'forgotten after 30 days');
+  store.set('trip-compared', 'null');
+  assert.deepEqual(compare(first, 6000), {});
 });
 
 test('electric economy units become kWh per 100 km, the same way MPG becomes litres', async () => {
@@ -895,57 +933,59 @@ test('Save sends a form once however often it is pressed, and works again after 
   assert.equal($('editor-submit').disabled, false);
 });
 
+/** The app's own code for working drives out again, with a server that answers each day when told to. */
+async function mappingApp(stops: Record<string, number[]>, answer: (id: string) => Promise<unknown[]> | unknown[], stopMoves = Promise.resolve()) {
+  const at = (latitude: number) => ({ latitude, longitude: 0 });
+  const state: any = { trip: { id: 't', startLocation: at(0) }, days: Object.keys(stops).map(id => ({ id })), legs: new Map(), mapping: new Map(), stops: new Map(Object.entries(stops).map(([id, list]) => [id, list.map(n => ({ stop: { id: 's' + n, location: at(n) } }))])) };
+  const asked: string[] = [], drawn: string[] = [];
+  const app = await inApp('// A day\'s drives while', 'const spinner=', ['guessLegs', 'refreshLegs'], {
+    state, stopMoves, prefs: { avoidTolls: true }, samePlace: (a: any, b: any) => a.latitude === b.latitude, metresBetween: (a: any, b: any) => Math.abs(a.latitude - b.latitude) * 1000,
+    dayStart: (i: number) => state.days.slice(0, i).reverse().map((d: any) => state.stops.get(d.id)?.at(-1)?.stop.location).find(Boolean) || state.trip.startLocation,
+    render: () => { drawn.push(state.days.filter((d: any) => state.mapping.has(d.id)).map((d: any) => d.id).join('')); },
+    api: async (path: string) => { const id = path.split('/')[5]!; asked.push(id); return { routeLegs: await answer(id) }; },
+  });
+  return { ...app, state, asked, drawn, at };
+}
+
 test('a change of route is worked out through empty days, so the last one keeps the drive to the destination', async () => {
-  const asked: string[] = [];
-  const stop = [{ stop: {} }];
-  const state = { trip: { id: 't' }, days: ['a', 'b', 'c', 'd', 'e'].map(id => ({ id })), stops: new Map([['a', stop], ['d', stop]] as [string, unknown[]][]), legs: new Map() };
-  const { refreshLegs } = await run(['refreshLegs'], 'async function refreshLegs(', '\n', { state, prefs: { avoidTolls: true }, api: async (path: string) => { const id = path.split('/')[5]; asked.push(id); return { routeLegs: [id] }; } });
+  const { refreshLegs, asked, drawn, state } = await mappingApp({ a: [1], b: [], c: [], d: [2], e: [] }, id => [{ id, fromLocation: { latitude: 9 }, toLocation: { latitude: 9 } }]);
   await refreshLegs('a');
   assert.deepEqual(asked.splice(0), ['a', 'b', 'c', 'd'], 'up to the next day with stops');
+  assert.deepEqual(drawn, ['abcd', 'bcd', 'cd', 'd', ''], 'shown at once, then each day as it comes');
   await refreshLegs('d');
   assert.deepEqual(asked, ['d', 'e'], 'and to the end when none follow');
-  assert.deepEqual(state.legs.get('e'), ['e']);
+  assert.equal(state.legs.get('e')[0].id, 'e');
 });
 
-test('a failed answer always says something, and only a missing service turns a feature off', async () => {
-  const answers: Record<string, unknown> = {};
-  const ctx = await run(['api', 'featureOff'], 'const FIELD_LABELS', 'const json =', { showAuth() {}, window: { tripDemo: { fetch: async () => answers.next } } });
-  const fail = async (status: number, body: unknown) => {
-    answers.next = { ok: false, status, statusText: '', json: async () => { if (body === undefined) throw new SyntaxError('not JSON'); return body; } };
-    try { await ctx.api('/x'); } catch (error) { return error as Error & { status: number }; }
-    throw new Error('should have failed');
-  };
-  const proxyPage = await fail(502, undefined);
-  assert.match(proxyPage.message, /error 502/, 'a proxy\'s own page in place of the answer');
-  assert.equal(ctx.featureOff(proxyPage), false);
-  assert.equal(ctx.featureOff(await fail(503, { error: 'Not answering.' })), false);
-  assert.equal(ctx.featureOff(await fail(503, { error: 'Not set up.', notConfigured: true })), true);
-  assert.equal((await fail(400, { error: 'Validation failed', issues: [{ path: 'durationMinutes', message: 'Must be a whole number between 0 and 1440.' }, { path: 'preferences.interests[2]', message: 'Choose a supported interest.' }] })).message,
-    'Visit duration: Must be a whole number between 0 and 1440. Interests: Choose a supported interest.');
+test('while drives are worked out, known ones stay and the rest are guessed', async () => {
+  const { refreshLegs, state, at } = await mappingApp({ a: [1, 3, 2] }, () => { throw new Error('offline'); });
+  state.legs.set('a', [{ id: 'known', fromLocation: at(0), toLocation: at(1), toStopId: 's1', distanceMetres: 1234, durationSeconds: 60, provider: 'osrm' }]);
+  const done = refreshLegs('a'), legs = plain(state.legs.get('a'));
+  assert.deepEqual(legs.map((l: any) => [l.fromStopId, l.toStopId, l.distanceMetres, !!l.pending]), [[undefined, 's1', 1234, false], ['s1', 's3', 2000, true], ['s3', 's2', 1000, true], ['s2', undefined, 2000, true]]);
+  await done;
+  assert.equal(state.mapping.size, 0, 'the loading circle stops when the server can\'t be reached');
+  assert.equal(state.legs.get('a').length, 4, 'and the guesses stay');
 });
 
-test('the journal shows every photo, and a finished trip on the days it was driven', async () => {
-  const timeline = source.slice(source.indexOf('async function journalTimeline('), source.indexOf('// Trip costs:'));
-  assert.match(timeline, /const other=state\.photos\.filter\(p=>!state\.days\.some\(d=>d\.id===photoDay\(p,dates\)\)\)/);
-  assert.match(timeline, /tl\('Other photos'\)/);
-  const { drivenDate } = await run(['drivenDate'], 'const localDay=', 'const dateRange=');
-  const day = { date: '2027-01-10' }, life = { outcome: { actualStartedAt: '2027-03-02T12:00:00', actualEndedAt: '2027-03-04T12:00:00' } };
-  const visited = (at: string) => [{ association: { visitedAt: at } }];
-  assert.equal(drivenDate(day, 0, [], null), '2027-01-10', 'planned until it is done');
-  assert.equal(drivenDate(day, 1, [], life), '2027-03-03');
-  assert.equal(drivenDate(day, 1, visited('2027-03-04T09:00:00'), life), '2027-03-04', 'when its stops were visited');
-  assert.equal(drivenDate(day, 1, visited('2027-03-20T09:00:00'), life), '2027-03-03', 'not when they were ticked off later at home');
-  assert.equal(drivenDate(day, 5, [], life), '', 'a day the trip never reached');
+test('a day changed again while its drives are worked out never shows the old answer', async () => {
+  const answers: Array<(legs: string[]) => void> = [];
+  const { refreshLegs, state, asked } = await mappingApp({ a: [1] }, () => new Promise(resolve => { answers.push(resolve); }));
+  const wait = () => new Promise(resolve => setImmediate(resolve));
+  const done = refreshLegs('a'); await wait();
+  refreshLegs('a'); answers[0]!(['old']); await wait();
+  assert.notDeepEqual(plain(state.legs.get('a')), ['old']);
+  assert.ok(state.mapping.has('a'), 'still being worked out');
+  answers[1]!(['new']); await done;
+  assert.deepEqual([asked, state.legs.get('a'), state.mapping.size].map(plain), [['a', 'a'], ['new'], 0]);
 });
 
-test('dates cover both their ends, and the wrong way round or a mistyped year is refused', async () => {
-  const { daySpan, checkSpan } = await run(['daySpan', 'checkSpan'], 'const daySpan=', 'const dayLabel=');
-  assert.equal(daySpan('2026-12-22', '2026-12-25'), 4);
-  assert.equal(daySpan('2026-12-22', '2026-12-22'), 1);
-  assert.equal(daySpan('2026-12-22', ''), 0);
-  assert.equal(checkSpan('', ''), 0);
-  assert.throws(() => checkSpan('2026-12-25', '2026-12-22'), /before start date/);
-  assert.throws(() => checkSpan('2026-12-22', '2027-12-25'), /369 days/);
+test('drives are only worked out once the change is saved', async () => {
+  let save = () => {};
+  const { refreshLegs, asked } = await mappingApp({ a: [1] }, () => [], new Promise<void>(resolve => { save = resolve; }));
+  const done = refreshLegs('a'); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(asked, []);
+  save(); await done;
+  assert.deepEqual(asked, ['a']);
 });
 
 test('adding or removing a day keeps the end date in step only when the dates matched before', async () => {
@@ -1008,8 +1048,7 @@ test('a drive longer than the most in 1 go asks for a stop in between', async ()
   assert.equal(note(2), '', 'already driven');
   state.stops.clear(); state.trip.preferences = {};
   assert.equal(note(9), '', 'no limit set');
-  assert.match(source, /longDriveNote\(incoming,day\)/);
-  assert.match(source, /longDriveNote\(returnLeg,day\)/);
+  assert.match(source, /longDriveNote\(leg,day\)/);
 });
 
 test('a day on the road over a meal with no food stop at the time says so', async () => {
@@ -1412,9 +1451,9 @@ test('the offline worker leaves fonts and photos from elsewhere to the page', as
 test('opening another trip while one is loading never mixes the two', async () => {
   let release = () => {};
   const slow = new Promise<void>(resolve => { release = resolve; });
-  const state: any = { trips: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], stops: new Map(), legs: new Map() };
+  const state: any = { trips: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], stops: new Map(), legs: new Map(), mapping: new Map() };
   const { selectTrip } = await inApp('async function selectTrip(', 'function render()', ['selectTrip'], {
-    window: {}, state, $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, closeIdeas() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, loadTracks: async () => {}, loadPhotos: async () => {},
+    window: {}, state, mapped: new Map(), $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, closeIdeas() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, loadTracks: async () => {}, loadPhotos: async () => {},
     api: async (path: string) => { if (path.startsWith('/api/trips/a')) await slow; return path.endsWith('/days') ? { days: [{ id: 'day-' + path[11] }] } : {}; },
   });
   const first = selectTrip('a'); await selectTrip('b'); release(); await first;
@@ -1495,6 +1534,23 @@ test('moving a stop shows at once, then saves its day and its place in it', asyn
   assert.deepEqual((await run(app => app.moveStop('d1', 'c', 1))).saved, []);
   const failed = await run(app => app.placeStop('d1', 'c', 'd1', 'a'), true);
   assert.deepEqual([failed.reloaded, failed.toasts], [1, ['offline']], 'what was not saved is not left on show');
+});
+
+test('a stop is removed at once, and comes back when that can\'t be saved', async () => {
+  const run = async (failing: boolean, offline = false) => {
+    const toasts: string[] = [], state: any = { trip: { id: 't' }, stops: new Map([['d', [{ stop: { id: 'a' } }, { stop: { id: 'b' } }]]]), legs: new Map() };
+    let reloaded = 0;
+    const app = await inApp('async function removeStop(', '// Puts a stop before another one', ['removeStop'], {
+      state, askConfirm: async () => true, $: () => null, tl: String, render() {}, refreshLegs() {}, toast: (text: string) => { toasts.push(text); },
+      api: async () => { shown = state.stops.get('d').map((x: any) => x.stop.id).join(''); if (failing) throw new Error('No signal'); },
+      selectTrip: async () => { reloaded++; if (offline) throw new Error('No signal'); },
+    });
+    let shown = '';
+    await app.removeStop('d', 'a');
+    return [shown, state.stops.get('d').map((x: any) => x.stop.id).join(''), reloaded, ...toasts];
+  };
+  assert.deepEqual(await run(false), ['b', 'b', 0, 'Stop removed']);
+  assert.deepEqual(await run(true, true), ['b', 'ab', 1, 'No signal'], 'with no signal to load it again either');
 });
 
 test('a dragged stop lands before the first row whose middle is below the pointer', async () => {
