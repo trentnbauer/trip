@@ -2234,18 +2234,18 @@ function sunTimes(date,location){
 function stopDetailsHtml(stop,association,day,visitedBefore){
   const d=stop.details||{},src=d.source;
   const checked=src?.verifiedAt?new Date(src.verifiedAt).toLocaleDateString():'';
-  const row=(label,value)=>'<div class="detail-row"><dt>'+esc(tl(label))+'</dt><dd>'+value+'</dd></div>';
+  const row=(label,value,id)=>'<div class="detail-row"'+(id?' id="'+id+'"':'')+'><dt>'+esc(tl(label))+'</dt><dd>'+value+'</dd></div>';
   const arrive=todayTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(x=>x.stopId===stop.id)?.planned??dayStartMin(day);
   const when=tl('Day {n}',{n:day.dayNumber})+(day.date?' · '+new Date(day.date+'T00:00').toLocaleDateString():'')+(day.untimed?'':' · '+tl('arrive {time}',{time:fmtHm(arrive)}));
   const origin={manual:'Added by hand',generated:'Suggested by AI ideas',imported:'Imported'}[stop.origin]||'Added by hand';
   return '<p class="muted">'+esc(iconFor[stop.category]||'•')+' '+esc(tl(categories[stop.category]||stop.category))+' · '+esc(tl('{minutes} min visit',{minutes:stop.durationMinutes}))+'</p><dl class="stop-details">'
-    +row('When',esc(when)+lateNote({stop,association},arrive))
+    +row('When',esc(when)+lateNote({stop,association},arrive)+closedNote({stop,association},day,arrive))
     +(stop.mustArriveBy?row('Must be there by',esc(fmtHm(hm(stop.mustArriveBy)))):'')
     +(stop.bookingReference?row('Booking reference',esc(stop.bookingReference)):'')
     +(stop.category==='photography'&&day.date&&sunTimes(day.date,stop.location)?row('Light',esc(sunTimes(day.date,stop.location))):'')
     +row('Address',esc(d.address||stop.location.label))
     // A read-only link has none of these, and doesn't say so.
-    +(window.tripShared?'':row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>')+closedNote({stop,association},day,arrive):'<span class="muted" id="details-hours">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>'+(viewOnly()?'':' <button type="button" class="text-button" id="details-add-hours">'+esc(tl('Add hours'))+'</button>')))
+    +(window.tripShared?'':row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>'):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>'+(viewOnly()?'':' <button type="button" class="text-button" id="details-add-hours">'+esc(tl('Add hours'))+'</button>'),'details-hours'))
     +(d.website?row('Website','<a href="'+esc(d.website)+'" target="_blank" rel="noopener noreferrer">'+esc(d.website.replace(/^https?:\/\//,''))+'</a>'):'')
     +(stop.description?row('About',esc(stop.description)):'')
     +(stop.notes?row('Notes',esc(stop.notes)):'')
@@ -2266,7 +2266,7 @@ function showGooglePlace(box,place,{small=false,again=false}={}){
       +(featureOn('photos')?'<div class="ai-photos'+(look?' loading':'')+'" data-place-photos="'+esc(place.id)+'">'+placePhotosHtml(place)+'</div>':'');
     box.querySelector('[role=status] button')?.addEventListener('click',()=>showGooglePlace(box,place,{again:true}));
     if(look)findPhotos(place);
-    hoursNote();
+    showOneHours();
   };
   if(Date.now()<googlePause.until){instead(googlePause.problem);return;}
   box.innerHTML='<div class="google-place'+(small?' small':'')+'"><p class="hint" role="status">'+esc(tl('Asking Google…'))+'</p><iframe title="'+esc(tl('{name} on Google Maps',{name:photoName(place)}))+'"></iframe>'+(small?'':'<button type="button" class="mini-button hidden">'+esc(tl('Not this place?'))+'</button>')+'<p class="hint">'+(small?'':esc(tl('From Google Maps, not saved in Trip.'))+' ')+'<a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener">'+esc(tl('Google\'s terms'))+'</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">'+esc(tl('Google\'s privacy policy'))+'</a></p></div>';
@@ -2277,7 +2277,7 @@ function showGooglePlace(box,place,{small=false,again=false}={}){
     if(event.source!==frame.contentWindow||event.origin!==location.origin)return;
     const {google:said,height}=event.data||{};
     if(Object.hasOwn(problems,said)){stop();instead(said);return;}
-    if(said==='shown'){clearTimeout(timer);status.remove();others?.classList.remove('hidden');hoursNote();}
+    if(said==='shown'){clearTimeout(timer);status.remove();others?.classList.remove('hidden');showOneHours();}
     if(said==='size'&&small&&height>0)frame.style.height=Math.min(height,600)+'px';
   };
   const timer=setTimeout(()=>{stop();if(frame.isConnected)instead('unreachable');},20000);
@@ -2291,10 +2291,10 @@ function googleSmall(place){
   setTimeout(()=>{const box=document.querySelector('.maplibregl-popup [data-google="'+CSS.escape(place.id)+'"]');if(box)showGooglePlace(box,place,{small:true});});
   return '<div class="google-room" data-google="'+esc(place.id)+'"></div>';
 }
-// Google's hours can be shown but, by its terms, not read or saved. So a stop Trip has no hours for points to Google's card, once that is there.
-function hoursNote(){
-  const note=$('details-hours'),card=[...$('details-google')?.children||[]].find(x=>!x.hidden);
-  if(note)note.textContent=card?.querySelector('iframe')&&!card.querySelector('[role=status]')?tl('See Google\'s details below. Trip can\'t read Google\'s hours, so it won\'t warn you if this stop is closed.'):tl('Opening hours unknown, check before you go.');
+// Only one set of hours shows. Trip's own row makes way for Google's card, once that is there; its hours still drive the closed warnings.
+function showOneHours(){
+  const card=[...$('details-google')?.children||[]].find(x=>!x.hidden);
+  $('details-hours')?.classList.toggle('hidden',Boolean(card?.querySelector('iframe')&&!card.querySelector('[role=status]')));
 }
 // Google's card under a stop's details. Cards stay on the page, hidden, while the panel shows other stops, so going back to one asks Google nothing.
 function showGoogleDetails(host,place){
@@ -2312,7 +2312,7 @@ function openStopDetails(id){
   const own=$('details-own'),html=stopDetailsHtml(s,entry.association,day,entry.visitedBefore)+'<div class="stop-actions"><button class="mini-button" id="details-edit">'+esc(tl('Edit'))+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Maps'))+'</a><button class="mini-button" id="details-visited" aria-pressed="'+visited+'">'+esc(tl(visited?'Undo visit':'Mark visited'))+'</button><button class="mini-button danger" id="details-remove" data-stop-id="'+esc(id)+'">'+esc(tl('Remove'))+'</button></div>';
   if(own)showDrawer(s.name,html,'',own);else showDrawer(s.name,'<div id="details-own">'+html+'</div><div id="details-google"></div>');
   if(own?.dataset.stop!==id)$('drawer-content').scrollTop=0;
-  $('details-own').dataset.stop=id;showGoogleDetails($('details-google'),stopPlace(s));hoursNote();
+  $('details-own').dataset.stop=id;showGoogleDetails($('details-google'),stopPlace(s));showOneHours();
   $('details-add-hours')?.addEventListener('click',()=>{editStop(id);$('f-openingHours').focus();});
   $('details-edit').addEventListener('click',()=>editStop(id));
   $('details-visited').addEventListener('click',()=>toggleStopVisited(day.id,id).then(()=>openStopDetails(id)).catch(err=>toast(err.message)));
