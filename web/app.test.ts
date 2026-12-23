@@ -492,6 +492,29 @@ test('each drive on unsealed roads is marked in the itinerary with its own dista
   assert.match(source, /tollNote\(returnLeg\)\+unsealedLegNote\(returnLeg,day\)/);
 });
 
+test('a road driven both ways counts as shared', async () => {
+  const { routeRuns } = await inApp('function routeRuns(', '// The lines for routes drawn together', ['routeRuns'], {});
+  const [out, , back] = JSON.parse(JSON.stringify(routeRuns([[[0, 0], [0, 1], [0, 2]], [[0, 2], [0, 1], [1, 1]]])));
+  assert.deepEqual(out.routes, [0]);
+  assert.deepEqual(back.routes, [1]);
+  assert.ok(JSON.parse(JSON.stringify(routeRuns([[[0, 0], [0, 1]], [[0, 1], [0, 0]]]))).every((run: any) => String(run.routes) === '0,1'));
+});
+
+test('selecting a road finds every drive on it, and not one that only crosses nearby', async () => {
+  // Leaflet's own sum, for points that are already on the screen.
+  const pointToSegmentDistance = (p: any, a: any, b: any) => {
+    const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+  };
+  const { drivesAt } = await inApp('function drivesAt(', 'const ROAD_COLOURS=', ['drivesAt'], { L: { LineUtil: { pointToSegmentDistance } } });
+  const drives = [{ id: 'out', points: [[0, 0], [100, 0]] }, { id: 'back', points: [[100, 0], [50, 0], [50, 80]] }, { id: 'cross', points: [[70, -50], [70, 50]] }];
+  const at = (x: number, y: number) => [...drivesAt({ x, y }, drives, ([px, py]: number[]) => ({ x: px, y: py }), 8)].map((d: any) => d.id);
+  assert.deepEqual(at(80, 2), ['out', 'back'], 'the shared road, though the crossing is close');
+  assert.deepEqual(at(20, 2), ['out']);
+  assert.deepEqual(at(70, 30), ['cross']);
+  assert.deepEqual(at(20, 40), [], 'away from any road');
+});
+
 test('Other routes says which choices use toll or unsealed roads', async () => {
   const { altUnsealed } = await inApp('const altUnsealed=', 'async function openAlternatives(', ['altUnsealed'], {
     WARN_MARK: '', esc: String, fmtDist: (m: number) => m + ' m', tl: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),

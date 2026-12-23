@@ -251,7 +251,7 @@ const ALT_COLOURS=['#2f63e0','#d9480f','#f2c200'];
 const altButton=(leg,day)=>'<span class="leg-links"><button class="text-button alt-button" data-alt-leg="'+esc(leg.id)+'" data-alt-day="'+esc(day.id)+'">'+esc(tl('Other routes'))+'</button>'+(viewOnly()?'':'<button class="text-button alt-button" data-leg-stop="'+esc(leg.id)+'" data-leg-day="'+esc(day.id)+'" aria-label="'+esc(tl('Add a stop on this drive'))+'">'+esc(tl('＋ Stop'))+'</button>')+'</span>';
 // Splits routes where they join or part, so road they share is drawn once, striped in each one's colour. Routing servers give shared road the same points.
 function routeRuns(lines){
-  const key=(a,b)=>a+'|'+b,users=new Map(),runs=[];
+  const key=(a,b)=>[String(a),String(b)].sort().join('|'),users=new Map(),runs=[];
   lines.forEach((line,i)=>line.slice(1).forEach((p,j)=>{const k=key(line[j],p);users.set(k,(users.get(k)||new Set()).add(i));}));
   lines.forEach((line,i)=>{
     let run=null;
@@ -262,6 +262,11 @@ function routeRuns(lines){
   });
   return runs.filter(run=>run.by===run.routes[0]);
 }
+// The lines for routes drawn together, each in its own colour. A road they share is striped in all of theirs.
+const stripedRoutes=(lines,colourOf,extra={})=>{
+  const dash=14;
+  return routeRuns(lines).flatMap(({points,routes:on})=>on.map((i,k)=>L.polyline(points,{color:colourOf(i),weight:6,opacity:.8,className:'alt-line',...extra,...(on.length>1?{lineCap:'butt',dashArray:dash+' '+dash*(on.length-1),dashOffset:String(-k*dash)}:{})})));
+};
 // The same mark stands on the map, where the toll or unsealed road is, and beside the choice's words for it.
 const WARN_MARK='<span class="warn-mark" aria-hidden="true">!</span>';
 const addWarnPin=(layer,at,title)=>L.marker(at,{icon:L.divIcon({className:'',html:'<div class="warn-mark map-warn">!</div>',iconSize:[24,24],iconAnchor:[12,12]}),title,alt:title}).bindTooltip(esc(title)).addTo(layer);
@@ -274,8 +279,8 @@ async function openAlternatives(dayId,legId){
   if(!routes.length){toast(tl('No other routes were found.'));return;}
   showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p>'+(r.tollMetres>0?'<p><span class="leg-warn">'+WARN_MARK+esc(tl('Uses {distance} of toll road.',{distance:fmtDist(r.tollMetres)}))+'</span></p>':'')+(state.unsealedOff||!window.decodeTripPolyline?'':'<p data-alt-unsealed="'+i+'" role="status">'+altUnsealed()+'</p>')+'<div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
   if(state.map&&window.decodeTripPolyline){
-    const dash=14,line=(points,i,extra)=>L.polyline(points,{color:ALT_COLOURS[i%3],weight:6,opacity:.8,className:'alt-line',...extra});
-    state.alt=L.layerGroup(routeRuns(routes.map(r=>decodeTripPolyline(r.geometry))).flatMap(({points,routes:on})=>on.map((i,k)=>line(points,i,on.length>1?{lineCap:'butt',dashArray:dash+' '+dash*(on.length-1),dashOffset:String(-k*dash)}:{})))).addTo(state.map);
+    state.roadPopup?.remove();
+    state.alt=L.layerGroup(stripedRoutes(routes.map(r=>decodeTripPolyline(r.geometry)),i=>ALT_COLOURS[i%3])).addTo(state.map);
     routes.forEach((r,i)=>(r.tollAt||[]).forEach(at=>addWarnPin(state.alt,at,tl('Route {n}: toll road',{n:i+1}))));
     state.map.fitBounds(L.featureGroup(state.alt.getLayers()).getBounds().pad(.15),phone.matches?mapPadding():{});
   }
@@ -417,6 +422,7 @@ function renderSidebar(){
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
   $('stop-list').querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();removeStop(b.dataset.dayId,b.dataset.delete)}));
   $('stop-list').querySelectorAll('[data-up],[data-down]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();moveStop(b.dataset.dayId,b.dataset.up||b.dataset.down,b.hasAttribute('data-up')?-1:1)}));
+  markRoadStops();
 }
 // Where a day sets off from and where it finishes, by name. A day that ends at its last stop has no finish of its own.
 function dayEnds(idx){
@@ -425,7 +431,7 @@ function dayEnds(idx){
   for(let i=idx-1;i>=0&&!from;i--)from=place(state.days[i].endLocation)||state.stops.get(state.days[i].id)?.at(-1)?.stop.name||'';
   return {from:from||place(state.trip.startLocation),to:place(day.endLocation||(idx===state.days.length-1?state.trip.endLocation||state.trip.startLocation:null))};
 }
-function dayEndRow(mark,day,name,detail){const start=mark==='▶';return name?'<div class="day-end"><span class="day-end-mark" aria-hidden="true">'+mark+'</span><div><strong>'+esc(name)+'</strong><small>'+esc(detail)+'</small></div>'+(viewOnly()?'':'<button class="mini-button" data-edit-end="'+(start?'startLocation':'endLocation')+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(start?tl('Change where day {n} starts',{n:state.days.indexOf(day)+1}):tl('Change where day {n} ends',{n:state.days.indexOf(day)+1}))+'">'+esc(tl('Change'))+'</button>')+'</div>':'';}
+function dayEndRow(mark,day,name,detail){const start=mark==='▶';return name?'<div class="day-end" data-day-end="'+esc(day.id+mark)+'"><span class="day-end-mark" aria-hidden="true">'+mark+'</span><div><strong>'+esc(name)+'</strong><small>'+esc(detail)+'</small></div>'+(viewOnly()?'':'<button class="mini-button" data-edit-end="'+(start?'startLocation':'endLocation')+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(start?tl('Change where day {n} starts',{n:state.days.indexOf(day)+1}):tl('Change where day {n} ends',{n:state.days.indexOf(day)+1}))+'">'+esc(tl('Change'))+'</button>')+'</div>':'';}
 // The first day starts where the trip does and the last ends where it does, unless the day has a place of its own.
 function openEndEditor(dayId,key){
   const {trip}=state,idx=state.days.findIndex(d=>d.id===dayId),day=state.days[idx],start=key==='startLocation',last=state.days.at(-1);
@@ -719,11 +725,13 @@ function addEndPin(layer,location,mark,title){
 }
 function renderMap(){
   if(!state.map||!state.layers)return;
+  state.roadPopup?.remove();state.drives=[];
   state.layers.clearLayers();state.markers.clear();
   renderPhotoPins();
   for(const t of state.tracks)if(t.points.length)L.polyline(t.points,{className:'track-line',weight:4,opacity:.9}).bindTooltip(esc(tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)}))).addTo(state.layers);
-  const drawLine=(points,day,dashed=false)=>{
+  const drawLine=(points,day,dashed,drive)=>{
     if(!points||points.length<2)return;
+    state.drives.push({day,points,...drive});
     const style={color:colour(day),weight:dashed?3:4,opacity:dashed?.45:.8,className:'route-line'};
     if(dashed)style.dashArray='6 8';
     L.polyline(points,style).addTo(state.layers);
@@ -737,10 +745,11 @@ function renderMap(){
     const legs=state.legs.get(day.id)||[];
     const coords=entries.map(item=>[item.stop.location.latitude,item.stop.location.longitude]);
     for(const leg of legs){
+      const drive={leg,fromStopId:leg.fromStopId,toStopId:leg.toStopId,from:leg.fromLocation,to:leg.toLocation};
       const decoded=leg.geometry&&window.decodeTripPolyline?window.decodeTripPolyline(leg.geometry):[];
-      if(decoded.length>1){drawLine(decoded,day,false);continue;}
+      if(decoded.length>1){drawLine(decoded,day,false,drive);continue;}
       const from=locationPoint(leg.fromLocation),to=locationPoint(leg.toLocation);
-      if(from&&to)drawLine([from,to],day,true);
+      if(from&&to)drawLine([from,to],day,true,drive);
     }
     entries.forEach((entry,index)=>{
       const stop=entry.stop;
@@ -748,8 +757,8 @@ function renderMap(){
       if(!hasIncoming){
         if(index===0){
           const start=locationPoint(state.trip?.startLocation);
-          if(start)drawLine([start,coords[index]],day,true);
-        }else drawLine([coords[index-1],coords[index]],day,true);
+          if(start)drawLine([start,coords[index]],day,true,{toStopId:stop.id,from:state.trip.startLocation});
+        }else drawLine([coords[index-1],coords[index]],day,true,{fromStopId:entries[index-1].stop.id,toStopId:stop.id});
       }
       const active=state.selected===stop.id;
       const icon=L.divIcon({className:'',html:'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]});
@@ -761,7 +770,7 @@ function renderMap(){
     // The trip's last stop still shows the way to the destination when no leg for it was saved.
     if(entries.length&&!state.days.slice(state.days.indexOf(day)+1).some(d=>state.stops.get(d.id)?.length)&&!(state.legs.get(state.days[state.days.length-1].id)||[]).some(leg=>!leg.toStopId)){
       const end=locationPoint(state.trip?.endLocation);
-      if(end)drawLine([coords[coords.length-1],end],day,true);
+      if(end)drawLine([coords[coords.length-1],end],day,true,{fromStopId:entries.at(-1).stop.id,to:state.trip.endLocation});
     }
   }
   // Where the trip starts and ends, under the stops. A loop has one pin; a single day shows them only if it is the first or last.
@@ -770,10 +779,50 @@ function renderMap(){
   if(shows(state.days[0])||(loop&&shows(state.days[state.days.length-1])))endPin(from,loop?'▶⚑':'▶',loop?tl('Start and end: {place}',{place:shortPlace(from)}):tl('Start: {place}',{place:shortPlace(from)}));
   if(!loop&&shows(state.days[state.days.length-1]))endPin(to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
 }
+// The drives whose road passes the point selected on the map: the nearest, and any others on the same road.
+function drivesAt(point,drives,project,reach){
+  const near=drives.map(drive=>{
+    const line=drive.points.map(project);
+    return {drive,away:Math.min(...line.slice(1).map((b,i)=>L.LineUtil.pointToSegmentDistance(point,line[i],b)))};
+  });
+  const nearest=Math.min(...near.map(n=>n.away));
+  return nearest>reach?[]:near.filter(n=>n.away<=nearest+3).map(n=>n.drive);
+}
+const ROAD_COLOURS=[...ALT_COLOURS,'#8061bb','#238d9b'],roadColour=i=>ROAD_COLOURS[i%ROAD_COLOURS.length];
+// Selecting a road on the map picks out every drive that uses it, here and in the itinerary, until its popup closes.
+function selectRoad(at){
+  if(state.draftLayer||state.alt)return;
+  const touch=window.matchMedia('(pointer:coarse)').matches;
+  const found=drivesAt(state.map.latLngToLayerPoint(at),state.drives||[],p=>state.map.latLngToLayerPoint(p),touch?16:8);
+  if(!found.length)return;
+  const name=(id,location)=>{
+    for(const day of state.days){const list=state.stops.get(day.id)||[],i=list.findIndex(x=>x.stop.id===id);if(i>=0)return (i+1)+'. '+list[i].stop.name;}
+    return shortPlace(location);
+  };
+  const rows=found.map((d,i)=>'<div class="road-drive"><span class="alt-swatch" style="background:'+roadColour(i)+'"></span><div><strong>'+esc(tl('{from} → {to}',{from:name(d.fromStopId,d.from),to:name(d.toStopId,d.to)}))+'</strong><small>'+esc(tl('Day {n}',{n:state.days.indexOf(d.day)+1})+(d.leg?' · '+legSummary(d.leg):''))+'</small></div></div>');
+  const lines=L.layerGroup(stripedRoutes(found.map(d=>d.points),roadColour,{weight:7,opacity:1})).addTo(state.map);
+  const pad=phone.matches?mapPadding():{paddingTopLeft:[400,90],paddingBottomRight:[20,20]};
+  const popup=state.roadPopup=L.popup({autoPanPaddingTopLeft:pad.paddingTopLeft,autoPanPaddingBottomRight:pad.paddingBottomRight}).setLatLng(at).setContent(rows.join(''));
+  state.road=found;state.map.getContainer().classList.add('road-picked');
+  popup.on('remove',()=>{lines.remove();state.road=null;state.roadPopup=null;state.map.getContainer().classList.remove('road-picked');markRoadStops();});
+  popup.openOn(state.map);
+  markRoadStops();
+  $('stop-list').querySelector('.on-road')?.scrollIntoView({block:'center',behavior:'smooth'});
+}
+// Outlines both ends of each picked drive in the itinerary, in that drive's colour. An end that isn't a stop, or is on a day not shown, is the day's own start or end row.
+function markRoadStops(){
+  const list=$('stop-list');
+  list.querySelectorAll('.on-road').forEach(el=>el.classList.remove('on-road'));
+  (state.road||[]).forEach((d,i)=>[[d.fromStopId,'▶'],[d.toStopId,'⚑']].forEach(([id,mark])=>{
+    const el=(id&&list.querySelector('[data-stop="'+CSS.escape(id)+'"]'))||list.querySelector('[data-day-end="'+CSS.escape(d.day.id+mark)+'"]');
+    if(!el||el.classList.contains('on-road'))return;
+    el.classList.add('on-road');el.style.setProperty('--road',roadColour(i));
+  }));
+}
 // A draft is drawn in place of the trip until it is applied or its panel closes.
 // fit: move the map to it. ask: called with a drive when its road is selected.
 function showDraftOnMap(data,fit=true,ask=()=>{}){
-  hideDraftOnMap();
+  hideDraftOnMap();state.roadPopup?.remove();
   if(!state.map||!state.layers)return;
   const layer=state.draftLayer=L.featureGroup(),places=new Map((data.candidates||[]).map(place=>[place.id,place]));
   const at=location=>[location.latitude,location.longitude],dayColour=n=>colours[(n-1)%colours.length];
@@ -2510,7 +2559,7 @@ function renderPhoneView(){
 $('phone-views').addEventListener('click',e=>{const b=e.target.closest('button');if(b){state.phoneView=b.dataset.view;renderPhoneView();}});
 // "Leave by" and late times are worked out from the clock, so bring them up to date when the phone is picked up again.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderPhoneView();});
-function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin)return;const {dayId,leg,meal}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.latlng,leg,meal);});}
+function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin){if(!state.map.getContainer().classList.contains('picking'))selectRoad(e.latlng);return;}const {dayId,leg,meal}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.latlng,leg,meal);});}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
 // Plan, Memories and Share: one open at a time; a pick, a click elsewhere or Escape closes it.
