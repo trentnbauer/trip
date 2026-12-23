@@ -40,7 +40,10 @@ The last day ends with the drive to the destination, or home on a loop, even whe
 - Visited stops and places to stay keep their position in the day.
 - The drive to where the day ends counts too, or to the next day's first stop.
 - It avoids drives longer than the trip's **Max drive in 1 go**, even if that means a bit more driving in all. When no order can avoid one, the drive is marked, and a stop in between is the way to break it up.
-- It doesn't look at opening hours, sunset or how far your fuel lasts, so check the new times.
+- A stop with a **Must be there by** time is reached by then if any order can do that, whatever it costs in driving. A stop with that time or a booking reference stays on its day, and a booked lunch or dinner is never offered for a swap.
+- It visits places while they are open, by the [opening hours](#routes-and-warnings) Trip has for them, and goes a fair way around to do that. For the whole trip, that can move a stop to a day when it is open. Without dates or hours it can't tell.
+- What no order can fix is marked in the proposal: a stop that is closed, too late for its fixed time, or a drive that is too long.
+- It doesn't look at sunset or how far your fuel lasts, so check the new times.
 
 **⇅ Best order for the whole trip**, at the end of the list when all days are shown, does the same for every day at once and can move stops to another day. A stop that changes day says which day it came from.
 

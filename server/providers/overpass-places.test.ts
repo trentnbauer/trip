@@ -205,6 +205,26 @@ test('lists fuel stations along a path, nodes and mapped areas alike', async () 
   assert.match(query, /nwr\["amenity"="charging_station"\]\(around:3000,/);
 });
 
+test('lists what is beside a road in one query: each place with its kinds, and a name when it has one', async () => {
+  let query = '';
+  const node = (id: number, tags?: Record<string, unknown>) => ({ type: 'node', id, lat: -37.5, lon: 144.1, tags });
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      query = new URLSearchParams(String(init?.body)).get('data') || '';
+      return new Response(JSON.stringify({ elements: [
+        node(1, { amenity: 'fuel', brand: 'Ampol', toilets: 'yes' }), node(2, { amenity: 'toilets' }), node(3, { amenity: 'charging_station', name: ' ' }),
+        { type: 'way', id: 4, center: { lat: -37.6, lon: 144.2 }, tags: { highway: 'rest_area', name: 'x'.repeat(200) } }, node(5, { amenity: 'pub', name: 'The Pub' }),
+        node(6), { type: 'way', id: 7, tags: { amenity: 'cafe' } }, node(8, { amenity: 'bank' }),
+      ] }));
+    } },
+  });
+  const { data } = await provider.roadside([[-37.5, 144.1], [-38.123456, 144.9]]);
+  assert.match(query, /\(around:2000,-37\.50000,144\.10000,-38\.12346,144\.90000\)/);
+  assert.deepEqual(data.map(p => [p.kinds.join(), p.name?.length]), [['fuel,toilets', 5], ['toilets', undefined], ['charging', undefined], ['rest', 80], ['food', 7]]);
+  assert.deepEqual([data[3].latitude, data[3].longitude], [-37.6, 144.2]);
+});
+
 test('runs one query at a time, and takes a query the server gave up on as a failure, not as no results', async () => {
   let running = 0, most = 0, now = 0;
   const provider = new OverpassPlacesProvider({
@@ -308,9 +328,9 @@ test('a busy server is passed over at once when there is another to ask, and a r
   assert.deepEqual(bad.sentAt, [0, 1000]);
 });
 
-test('unsealed roads and fuel stations on a route are kept for 30 days', async () => {
+test('unsealed roads, fuel stations and what is beside a route are kept for 30 days', async () => {
   const { provider, clock, asked } = scripted([]);
-  const checks = () => Promise.all([provider.unsealedAlong([drive(1)]), provider.fuelStations(drive(1)), provider.fuelStations(drive(1), 'charging')]);
+  const checks = () => Promise.all([provider.unsealedAlong([drive(1)]), provider.fuelStations(drive(1)), provider.roadside(drive(1))]);
   await checks(); await checks();
   assert.equal(asked.length, 3);
   clock.now += 29 * 24 * 60 * 60_000;
