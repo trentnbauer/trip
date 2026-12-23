@@ -198,7 +198,7 @@ export class SettingsService {
     // Each service is built on its own, so one half-filled service never turns the others off.
     const next: ProviderApiOptions = {}, problems: string[] = [];
     const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => effective[k]).map(k => [k, effective[k]]));
-    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY')]) {
+    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), { ...pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY'), AI_LOG: this.env.AI_LOG, DATA_DIR: this.env.DATA_DIR }]) {
       try { Object.assign(next, createProvidersFromEnv(part)); }
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }
