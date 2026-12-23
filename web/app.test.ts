@@ -1008,11 +1008,13 @@ test('a day on the road over a meal with no food stop at the time says so', asyn
 
 test('a missing meal is added into the drive under way at mealtime', async () => {
   const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
-  const { mealDrive } = await inApp('// The drive a meal goes into', '// When a day sets off', ['mealDrive'], { todayTimes });
+  const { driveTimes, mealDrive } = await inApp('function driveTimes(', '// When a day sets off', ['driveTimes', 'mealDrive'], { todayTimes });
   const stop = (id: string, durationMinutes: number) => ({ stop: { id, durationMinutes }, association: {} });
   const leg = (toStopId: string | undefined, hours: number) => ({ toStopId, durationSeconds: hours * 3600 });
   const day = [stop('a', 120), stop('b', 240)], legs = [leg('a', 1), leg('b', 1), leg(undefined, 2)];
   // 9:00 drive, a 10:00 to 12:00, drive, b 13:00 to 17:00, drive home until 19:00.
+  assert.deepEqual(plain(driveTimes(day, legs, 540).map((t: any) => [t.leave, t.arrive])), [[540, 600], [720, 780], [1020, 1140]], 'shown when a road is selected on the map');
+  assert.deepEqual(plain(driveTimes([], [legs[2]], 540)), [{ leg: plain(legs[2]), leave: 540, arrive: 660 }], 'a day that is only a drive');
   assert.equal(mealDrive(day, legs, 540, 660, 840).toStopId, 'b', 'lunch goes between a and b');
   assert.equal(mealDrive(day, legs, 540, 1020, 1200), legs[2], 'dinner goes on the drive home');
   assert.deepEqual(plain(mealDrive(day, [], 540, 660, 840)), { toStopId: 'b' }, 'also with no route worked out');
