@@ -22,6 +22,7 @@ export function exportTripJson(trip: Trip, days: readonly JsonExportDay[], optio
       dayNumber: day.dayNumber,
       ...(day.date ? { date: day.date } : {}),
       ...(day.startTime ? { startTime: day.startTime } : {}),
+      ...(day.arriveTime ? { arriveTime: day.arriveTime } : {}),
       ...(day.startLocation ? { startLocation: day.startLocation } : {}),
       ...(day.endLocation ? { endLocation: day.endLocation } : {}),
       notes: day.notes,

@@ -50,6 +50,10 @@ export function parseTripDayCreate(input: unknown): ValidationResult<TripDayCrea
     issues.push({ path: 'date', message: 'Must be a real calendar date in YYYY-MM-DD format.' });
   if (input.startTime !== undefined && !isTime(input.startTime))
     issues.push({ path: 'startTime', message: 'Must be a 24-hour time in HH:mm format.' });
+  if (input.arriveTime !== undefined && !isTime(input.arriveTime))
+    issues.push({ path: 'arriveTime', message: 'Must be a 24-hour time in HH:mm format.' });
+  if (input.startTime !== undefined && input.arriveTime !== undefined)
+    issues.push({ path: 'arriveTime', message: 'A day has a start time or an arrival time, not both.' });
   const startLocation = input.startLocation === undefined ? undefined : parseLocation(input.startLocation, 'startLocation', issues);
   const endLocation = input.endLocation === undefined ? undefined : parseLocation(input.endLocation, 'endLocation', issues);
   const notes = input.notes === undefined ? '' : input.notes;
@@ -63,6 +67,7 @@ export function parseTripDayCreate(input: unknown): ValidationResult<TripDayCrea
       dayNumber: input.dayNumber as number,
       ...(isDate(input.date) ? { date: input.date } : {}),
       ...(isTime(input.startTime) ? { startTime: input.startTime } : {}),
+      ...(isTime(input.arriveTime) ? { arriveTime: input.arriveTime } : {}),
       ...(startLocation ? { startLocation } : {}),
       ...(endLocation ? { endLocation } : {}),
       notes,

@@ -3,7 +3,7 @@ import { parseTripDayCreate, type ValidationIssue, type ValidationResult } from 
 
 export type TripDayUpdateInput = Omit<TripDay, 'id' | 'tripId'>;
 
-const ALLOWED_KEYS = new Set(['dayNumber', 'date', 'startTime', 'startLocation', 'endLocation', 'notes']);
+const ALLOWED_KEYS = new Set(['dayNumber', 'date', 'startTime', 'arriveTime', 'startLocation', 'endLocation', 'notes']);
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -20,10 +20,13 @@ export function parseTripDayUpdate(input: unknown, existing: TripDay): Validatio
     if (!ALLOWED_KEYS.has(key)) issues.push({ path: key, message: 'This field cannot be updated.' });
   }
   const has = (key: string) => Object.hasOwn(input, key);
+  // Setting one of the two times takes the place of the other. Without an arrival time, the day keeps leaving when it did.
+  const arriveTime = has('arriveTime') ? input.arriveTime ?? undefined : has('startTime') && input.startTime !== null ? undefined : existing.arriveTime;
   const parsed = parseTripDayCreate({
     dayNumber: has('dayNumber') ? input.dayNumber : existing.dayNumber,
     date: has('date') ? (input.date === null ? undefined : input.date) : existing.date,
-    startTime: has('startTime') ? (input.startTime === null ? undefined : input.startTime) : existing.startTime,
+    startTime: has('startTime') ? (input.startTime === null ? undefined : input.startTime) : arriveTime === undefined ? existing.startTime : undefined,
+    arriveTime,
     startLocation: has('startLocation') ? (input.startLocation === null ? undefined : input.startLocation) : existing.startLocation,
     endLocation: has('endLocation') ? (input.endLocation === null ? undefined : input.endLocation) : existing.endLocation,
     notes: has('notes') ? input.notes : existing.notes,
@@ -32,7 +35,8 @@ export function parseTripDayUpdate(input: unknown, existing: TripDay): Validatio
   if (issues.length || !parsed.ok) return { ok: false, issues };
   const value: TripDayUpdateInput = { ...parsed.value };
   if (has('date') && input.date === null) value.date = undefined;
-  if (has('startTime') && input.startTime === null) value.startTime = undefined;
+  value.startTime = parsed.value.startTime;
+  value.arriveTime = parsed.value.arriveTime;
   if (has('startLocation') && input.startLocation === null) value.startLocation = undefined;
   if (has('endLocation') && input.endLocation === null) value.endLocation = undefined;
   return { ok: true, value };

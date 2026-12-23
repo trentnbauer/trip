@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 21;
+const SCHEMA_VERSION = 22;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -19,7 +19,7 @@ type TripRow = {
 };
 type TripDayRow = {
   id: string; trip_id: string; day_number: number; date: string | null;
-  start_location: string | null; end_location: string | null; notes: string; start_time: string | null;
+  start_location: string | null; end_location: string | null; notes: string; start_time: string | null; arrive_time: string | null;
 };
 type StopRow = {
   id: string; place_id: string | null; name: string; category: string; location: string;
@@ -478,6 +478,14 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 22) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE trip_days ADD COLUMN arrive_time TEXT;
+      PRAGMA user_version = 22;
+      COMMIT;
+    `);
+  }
 }
 /** How far a leg runs on toll roads, when the router said; anything else is stored as unknown. */
 const tollMetresOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -503,11 +511,12 @@ function fromTripRow(row: TripRow): Trip {
   };
 }
 
-function fromDayRow(row: TripDayRow): TripDay {
+function fromDayRow(row: TripDayRow, startTime?: string): TripDay {
   return {
     id: row.id, tripId: row.trip_id, dayNumber: row.day_number,
     ...(row.date ? { date: row.date } : {}),
-    ...(row.start_time ? { startTime: row.start_time } : {}),
+    ...(startTime ? { startTime } : {}),
+    ...(row.arrive_time ? { arriveTime: row.arrive_time } : {}),
     ...(row.start_location ? { startLocation: JSON.parse(row.start_location) } : {}),
     ...(row.end_location ? { endLocation: JSON.parse(row.end_location) } : {}),
     notes: row.notes,
@@ -588,10 +597,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const deleteTrip = db.prepare('DELETE FROM trips WHERE id = ?');
   const deleteLooseStops = db.prepare('DELETE FROM stops WHERE id NOT IN (SELECT stop_id FROM trip_day_stops)');
 
-  const insertDay = db.prepare('INSERT INTO trip_days (id, trip_id, day_number, date, start_location, end_location, notes, start_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const insertDay = db.prepare('INSERT INTO trip_days (id, trip_id, day_number, date, start_location, end_location, notes, start_time, arrive_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   // A day without a date of its own takes it from the trip's start date, so it follows when the trip moves.
   const tripDate = "date(t.start_date, (d.day_number - 1) || ' days')";
-  const dayColumns = `d.id, d.trip_id, d.day_number, COALESCE(d.date, ${tripDate}) AS date, d.start_location, d.end_location, d.notes, d.start_time
+  const dayColumns = `d.id, d.trip_id, d.day_number, COALESCE(d.date, ${tripDate}) AS date, d.start_location, d.end_location, d.notes, d.start_time, d.arrive_time
     FROM trip_days d JOIN trips t ON t.id = d.trip_id`;
   const selectDay = db.prepare(`SELECT ${dayColumns} WHERE d.trip_id = ? AND d.id = ?`);
   const selectOwnDate = db.prepare('SELECT date FROM trip_days WHERE id = ?');
@@ -600,8 +609,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   // Forgets saved dates that only repeat the trip's own, before the trip or the day moves.
   const followTripDates = db.prepare(`UPDATE trip_days AS d SET date = NULL
     WHERE d.trip_id = ? AND d.date = (SELECT ${tripDate} FROM trips t WHERE t.id = d.trip_id)`);
-  const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ?, start_time = ? WHERE trip_id = ? AND id = ?');
-  const selectDayStart = db.prepare('SELECT start_time FROM trip_days WHERE id = ?');
+  const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ?, start_time = ?, arrive_time = ? WHERE trip_id = ? AND id = ?');
+  const selectDayStart = db.prepare('SELECT id, start_time, arrive_time FROM trip_days WHERE id = ?');
+  const selectArriveDays = db.prepare('SELECT d.id FROM trip_days d JOIN trip_day_stops a ON a.trip_day_id = d.id WHERE a.stop_id = ? AND d.arrive_time IS NOT NULL');
   const setDayStart = db.prepare('UPDATE trip_days SET start_time = ? WHERE id = ?');
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
   const setDayNumber = db.prepare('UPDATE trip_days SET day_number = ? WHERE id = ?');
@@ -650,11 +660,28 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const selectTripIdsForStop = db.prepare('SELECT DISTINCT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.stop_id = ?');
   const selectTripIdForAssociation = db.prepare('SELECT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.trip_day_id = ? AND a.stop_id = ?');
 
+  const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const clock = (at: number) => at < 1440 ? String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0') : null;
+  /** When a day sets off. With an arrival time, that is early enough for its drives and visits, though never before midnight (as dayStartMin in web/app.js). */
+  const startOf = (row: Pick<TripDayRow, 'id' | 'start_time' | 'arrive_time'>): string | undefined => {
+    if (!row.arrive_time) return row.start_time ?? undefined;
+    const legs = selectRouteLegs.all(row.id) as RouteLegRow[], drive = (stopId: string | null) => Math.ceil((legs.find(leg => leg.to_stop_id === stopId)?.duration_seconds ?? 0) / 60);
+    let at = 0, reached = 0;
+    for (const { stop_id } of selectAssociations.all(row.id) as TripDayStopRow[]) {
+      reached = at + drive(stop_id);
+      at = reached + (selectStop.get(stop_id) as StopRow).duration_minutes;
+    }
+    if (legs.some(leg => !leg.to_stop_id)) reached = at + drive(null);
+    return clock(Math.max(0, minutesOf(row.arrive_time) - reached))!;
+  };
+  const readDay = (row: TripDayRow): TripDay => fromDayRow(row, startOf(row));
+  /** The two times as they are saved: an arrival time takes the place of the start worked out from it. */
+  const dayTimes = (day: Pick<TripDay, 'startTime' | 'arriveTime'>) => [day.arriveTime ? null : day.startTime ?? null, day.arriveTime ?? null] as const;
+
   /** Works out again the planned times a day's stops were given, so calendar and map exports follow its start time and order. */
   const replan = (dayId: string, startTime?: string): void => {
     const legs = selectRouteLegs.all(dayId) as RouteLegRow[];
-    const clock = (at: number) => at < 1440 ? String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0') : null;
-    let at = startTime ? Number(startTime.slice(0, 2)) * 60 + Number(startTime.slice(3)) : Infinity;
+    let at = startTime ? minutesOf(startTime) : Infinity;
     for (const row of selectAssociations.all(dayId) as TripDayStopRow[]) {
       at += Math.ceil((legs.find(leg => leg.to_stop_id === row.stop_id)?.duration_seconds ?? 0) / 60);
       const arrive = clock(at);
@@ -675,7 +702,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         return { association: fromAssociationRow(associationRow), stop: fromStopRow(stopRow) };
       });
       const routeLegs = (selectRouteLegs.all(dayRow.id) as RouteLegRow[]).map(fromRouteLegRow);
-      return { day: fromDayRow(dayRow), stops, routeLegs };
+      return { day: readDay(dayRow), stops, routeLegs };
     });
     return { trip, days };
   };
@@ -744,7 +771,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             dayId, trip.id, item.day.dayNumber, item.day.date ?? null,
             item.day.startLocation ? JSON.stringify(item.day.startLocation) : null,
             item.day.endLocation ? JSON.stringify(item.day.endLocation) : null,
-            item.day.notes, item.day.startTime ?? null,
+            item.day.notes, ...dayTimes(item.day),
           );
           for (const entry of item.stops) {
             let stopId = stopIds.get(entry.stop.id);
@@ -830,18 +857,19 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         ...(input.endLocation ? { endLocation: structuredClone(input.endLocation) } : {}),
         notes: input.notes,
         ...(input.startTime ? { startTime: input.startTime } : {}),
+        ...(input.arriveTime ? { arriveTime: input.arriveTime } : {}),
       };
       insertDay.run(day.id, day.tripId, day.dayNumber, day.date ?? null,
         day.startLocation ? JSON.stringify(day.startLocation) : null,
-        day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, day.startTime ?? null);
-      return fromDayRow(selectDay.get(tripId, day.id) as TripDayRow);
+        day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, ...dayTimes(day));
+      return readDay(selectDay.get(tripId, day.id) as TripDayRow);
     },
     getDay(tripId, dayId) {
       const row = selectDay.get(tripId, dayId) as TripDayRow | undefined;
-      return row ? fromDayRow(row) : undefined;
+      return row ? readDay(row) : undefined;
     },
     listDays(tripId) {
-      return (selectDays.all(tripId) as TripDayRow[]).map(fromDayRow);
+      return (selectDays.all(tripId) as TripDayRow[]).map(readDay);
     },
     updateDay(day) {
       const current = selectDay.get(day.tripId, day.id) as TripDayRow | undefined;
@@ -852,8 +880,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       const date = ownDate?.date === null && day.date === current?.date ? null : day.date ?? null;
       const result = updateDay.run(day.dayNumber, date,
         day.startLocation ? JSON.stringify(day.startLocation) : null,
-        day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, day.startTime ?? null, day.tripId, day.id);
-      if ((current?.start_time ?? undefined) !== day.startTime) replan(day.id, day.startTime);
+        day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, ...dayTimes(day), day.tripId, day.id);
+      const [startTime, arriveTime] = dayTimes(day);
+      if (current && (current.start_time !== startTime || current.arrive_time !== arriveTime)) replan(day.id, startOf({ id: day.id, start_time: startTime, arrive_time: arriveTime }));
       return Number(result.changes) > 0;
     },
     deleteDay(tripId, dayId) {
@@ -898,6 +927,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       for (const tripId of tripIds) createRevisionSnapshot(tripId, 'Before stop update');
       const result = updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
         stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.mustArriveBy ?? null, stop.bookingReference ?? null, stop.id);
+      for (const { id } of selectArriveDays.all(stop.id) as Array<{ id: string }>) replan(id, startOf(selectDayStart.get(id) as TripDayRow));
       return Number(result.changes) > 0;
     },
     deleteStop(id) {
@@ -1040,7 +1070,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null, tollMetresOrNull(leg.tollMetres),
           );
         }
-        const { start_time: startTime } = selectDayStart.get(tripDayId) as { start_time: string | null };
+        const startTime = startOf(selectDayStart.get(tripDayId) as TripDayRow);
         if (startTime) replan(tripDayId, startTime);
         db.exec('COMMIT');
       } catch (error) {
@@ -1229,7 +1259,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             const date = day.date ?? (tripRow.start_date
               ? new Date(Date.parse(tripRow.start_date + 'T00:00:00.000Z') + (day.dayNumber - 1) * 86_400_000).toISOString().slice(0, 10)
               : undefined);
-            insertDay.run(dayId, tripId, day.dayNumber, date ?? null, null, null, '', null);
+            insertDay.run(dayId, tripId, day.dayNumber, date ?? null, null, null, '', null, null);
             dayRow = selectDay.get(tripId, dayId) as TripDayRow;
             existingDays.set(day.dayNumber, dayRow);
           } else if (day.date !== undefined && day.date !== dayRow.date) {
@@ -1282,6 +1312,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
               leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null, tollMetresOrNull(leg.tollMetres),
             );
           }
+          if (dayRow.arrive_time) replan(dayId, startOf(dayRow));
         }
         updateTrip.run(
           tripRow.name, tripRow.status, tripRow.start_date, tripRow.end_date, tripRow.start_location,
@@ -1376,7 +1407,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           const day = item.day;
           const values = [day.dayNumber, day.date ?? null,
             day.startLocation ? JSON.stringify(day.startLocation) : null,
-            day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, day.startTime ?? null] as const;
+            day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, ...dayTimes(day)] as const;
           if (kept.has(day.id)) updateDay.run(...values, tripId, day.id); else insertDay.run(day.id, tripId, ...values);
           const dayStopIds = new Set(item.stops.map(entry => entry.stop.id));
           for (const entry of item.stops) {

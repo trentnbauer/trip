@@ -2204,3 +2204,36 @@ test('changes waiting on a shared browser are never sent as someone else', async
   const back = await unsentApp(browser); await back.pushUnsent();
   assert.equal(back.server.size, 1);
 });
+
+test('a day with a time to arrive at sets off early enough, and Best order knows', async () => {
+  const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
+  const { driveTimes } = await inApp('function driveTimes(', '// The drive a meal goes into', ['driveTimes'], { todayTimes });
+  const hm = (time?: string) => time ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null;
+  const state = { stops: new Map(), legs: new Map() };
+  const { dayStartMin } = await inApp('const dayStartMin=', '// A day\'s one time', ['dayStartMin'], { hm, state, driveTimes, prefs: { dayStart: '09:00' } });
+  const start = (day: object) => dayStartMin({ id: 'd', ...day });
+  assert.deepEqual([start({}), start({ startTime: '07:00' }), start({ arriveTime: '17:00' })], [540, 420, 1020]);
+  state.stops.set('d', [{ stop: { id: 'a', durationMinutes: 45 }, association: {} }]);
+  state.legs.set('d', [{ toStopId: 'a', durationSeconds: 5399 }]);
+  assert.equal(start({ arriveTime: '17:00' }), 930, 'the last stop is the end of the day');
+  state.legs.get('d').push({ fromStopId: 'a', durationSeconds: 3600 });
+  assert.deepEqual([start({ arriveTime: '17:00' }), start({ arriveTime: '02:00' })], [825, 0]);
+  assert.ok(Number.isNaN(start({ arriveTime: '17:00', untimed: true })));
+
+  const { routeOf } = await bestOrderCode();
+  const times = (day: object) => { const out: number[] = []; routeOf([planDay({ start: 0, end: 0, arriveMin: 1020, ...day })], [[{ id: 'a', at: 1, visit: 45 }]], [[0, 90], [60, 0]], (_: number, x: any) => out.push(x.leave, x.arrive)); return out; };
+  assert.deepEqual([times({ endsThere: true }), times({})], [[825, 915, 960, 1020], [930, 1020, 1065, 1125]]);
+});
+
+test('switching a day between departing and arriving keeps the plan as it is', async () => {
+  const sent: unknown[] = [], day: any = { id: 'd', startTime: '09:00' };
+  const { switchDayTime } = await inApp('async function switchDayTime(', 'async function removeDay(', ['switchDayTime'], {
+    state: { days: [day] }, dayStartMin: () => 545, routeMinutes: () => 200, CSS: { escape: String }, document: { querySelector: () => null },
+    setDayTime: async (...args: unknown[]) => { sent.push(args); },
+  });
+  await switchDayTime('d', 'startTime');
+  await switchDayTime('d', 'arriveTime');
+  Object.assign(day, { startTime: undefined, arriveTime: '12:25' });
+  await switchDayTime('d', 'startTime');
+  assert.deepEqual(sent, [['d', 'arriveTime', '12:25'], ['d', 'startTime', '09:05']]);
+});
