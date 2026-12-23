@@ -34,7 +34,7 @@ interface ResponseData { elements?: unknown; remark?: unknown }
 const FIRST_PAUSE_MS = 30_000;
 const MAX_PAUSE_MS = 10 * 60_000;
 /** Roads and fuel stations rarely change, and every opening of a trip asks about each of its days. */
-const ROUTE_CHECK_TTL_MS = 30 * 24 * 60 * 60_000;
+export const ROUTE_CHECK_TTL_MS = 30 * 24 * 60 * 60_000;
 /** A town with fewer places to eat than this is no choice at all. */
 const MIN_EATERIES = 3;
 const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));

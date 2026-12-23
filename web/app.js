@@ -314,6 +314,27 @@ const WARN_MARK='<span class="warn-mark" aria-hidden="true">!</span>';
 const addWarnPin=(group,at,title)=>group.pin(at,'<div class="warn-mark map-warn">!</div>',{title,size:[24,24],order:2});
 // What a choice in Other routes says about unsealed roads: undefined while asking, false when the check failed.
 const altUnsealed=metres=>metres===undefined?esc(tl('Checking for unsealed roads…')):metres===false?esc(tl('Couldn’t check this route for unsealed roads.'))+' <button class="text-button" data-alt-retry>'+esc(tl('Try again'))+'</button>':metres<100?esc(tl('No unsealed roads found.')):'<span class="leg-warn">'+WARN_MARK+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
+// What Other routes found for a drive, by its two ends, so the itinerary can say how the drive compares without asking again. Kept 30 days in this browser.
+const COMPARED='trip-compared',driveKey=leg=>[leg.fromLocation,leg.toLocation].map(p=>p.latitude.toFixed(5)+','+p.longitude.toFixed(5)).join('|');
+function comparedRoutes(){try{return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(COMPARED)||'{}')).filter(([,drive])=>drive.at>Date.now()-30*86400000&&Array.isArray(drive.routes)));}catch{return {};}}
+function saveCompared(leg,routes,unsealed){
+  try{localStorage.setItem(COMPARED,JSON.stringify({...comparedRoutes(),[driveKey(leg)]:{at:Date.now(),routes:routes.map((r,i)=>({metres:r.distanceMetres,seconds:r.durationSeconds,toll:r.tollMetres>0,unsealed:unsealed[i]}))}}));}catch{}
+  renderSidebar();
+}
+// How a drive compares: its time, and its unsealed road ('least', 'less' when another has less, undefined when not every route could be checked).
+function compareDrive(leg,metres){
+  const routes=leg.geometry&&comparedRoutes()[driveKey(leg)]?.routes;
+  if(!routes?.length)return {};
+  const own=routes.find(r=>r.metres===leg.distanceMetres&&r.seconds===leg.durationSeconds)?.unsealed??metres;
+  // Under a minute, or 100 m, apart is the same.
+  const faster=routes.filter(r=>r.seconds<=leg.durationSeconds-60);
+  return {time:!faster.length?'fastest':!(leg.tollMetres>0)&&faster.every(r=>r.toll)?'toll':'faster',
+    unsealed:routes.some(r=>r.unsealed<=own-100)?'less':routes.every(r=>Number.isFinite(r.unsealed))?'least':undefined};
+}
+function routeTag(leg){
+  const {time}=compareDrive(leg);
+  return time?' <span class="route-tag'+(time==='fastest'?'':' is-faster')+'">'+esc(time==='fastest'?tl('Fastest route'):time==='toll'?tl('Faster route available, with tolls'):tl('Faster route available'))+'</span>':'';
+}
 function closeAlternatives(){if(!state.alt)return;state.alt.remove();state.alt=null;state.layers.show(true);}
 async function openAlternatives(dayId,legId){
   const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
@@ -330,22 +351,24 @@ async function openAlternatives(dayId,legId){
     routes.forEach((r,i)=>(r.tollAt||[]).forEach(at=>addWarnPin(state.alt,at,tl('Route {n}: toll road',{n:i+1}))));
     state.map.fit(state.alt.points,{padding:mapPadding()});
   }
-  const drawn=state.alt;
+  const drawn=state.alt,unsealed=[];
   // One request for every choice still unknown: a public server turns away several at once.
   let unknown=[...document.querySelectorAll('[data-alt-unsealed]')].map(p=>({p,i:Number(p.dataset.altUnsealed)}));
   const checkUnsealed=async retry=>{
     const asked=unknown;unknown=[];
-    if(!asked.length)return;
+    if(!asked.length){saveCompared(leg,routes,unsealed);return;}
     asked.forEach(({p})=>{p.innerHTML=altUnsealed();});
     let found=[];
     try{found=await unsealedOn(asked.map(({i})=>decodeTripPolyline(routes[i].geometry)),Math.max(...asked.map(({i})=>routes[i].distanceMetres)));}
-    catch(err){if(featureOff(err)){state.unsealedOff=true;asked.forEach(({p})=>p.remove());return;}if(retry)toast(err.message);}
+    catch(err){if(featureOff(err)){state.unsealedOff=true;asked.forEach(({p})=>p.remove());saveCompared(leg,routes,unsealed);return;}if(retry)toast(err.message);}
     asked.forEach((row,k)=>{
       const {p,i}=row;
       p.innerHTML=altUnsealed(found[k]?sumMetres(found[k]):false);
+      if(found[k])unsealed[i]=sumMetres(found[k]);
       if(!found[k]){unknown.push(row);p.querySelector('[data-alt-retry]').addEventListener('click',()=>checkUnsealed(true));return;}
       if(drawn&&drawn===state.alt)found[k].filter(s=>s.metres>=100).forEach(s=>addWarnPin(drawn,s.at,tl('Route {n}: {distance} unsealed',{n:i+1,distance:fmtDist(s.metres)})));
     });
+    saveCompared(leg,routes,unsealed);
   };
   checkUnsealed();
   document.querySelectorAll('[data-alt-use]').forEach(b=>b.addEventListener('click',async()=>{
@@ -394,7 +417,7 @@ async function mapDays(){
 const spinner=()=>'<span class="spinner" role="img" aria-label="'+esc(tl('Working out the route'))+'"></span>';
 function legRow(leg,day,to=''){
   const busy=leg.pending&&state.mapping.has(day.id);
-  return '<div class="leg-row"><span>↳ '+(to?esc(to)+' · ':'')+(busy?spinner()+' ≈ '+esc(fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds)):legSummary(leg))+'</span>'+altButton(leg,day)+(busy?'':longDriveNote(leg,day)+rangeWarning(leg)+tollNote(leg)+unsealedLegNote(leg,day))+'</div>';
+  return '<div class="leg-row"><span>↳ '+(to?esc(to)+' · ':'')+(busy?spinner()+' ≈ '+esc(fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds)):legSummary(leg))+'</span>'+routeTag(leg)+altButton(leg,day)+(busy?'':longDriveNote(leg,day)+rangeWarning(leg)+tollNote(leg)+unsealedLegNote(leg,day))+'</div>';
 }
 // The last day ends with the drive to the destination, or home on a loop, even with no stops. New trips, and trips from before that was counted, get it when they're opened.
 async function addEndLeg(){
@@ -722,16 +745,19 @@ function unsealedNote(day){
   if(known===false)return checkNote(tl('Couldn’t check this route for unsealed roads.'),'unsealed',key);
   const metres=known.reduce((n,m)=>n+m,0),missed=known.includes(null)?checkNote(tl('Couldn’t check every drive of this day for unsealed roads.'),'unsealed',key):'';
   if(metres<1000)return missed;
-  const sealed=wantsSealed();
-  return '<div class="'+(sealed?'leg-warn ':'')+'day-weather-warn day-unsealed" role="note">〰 '+esc(sealed
-    ?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on the drives marked 〰.',{distance:fmtDist(metres,0)})
+  const sealed=wantsSealed(),least=legs.every((l,i)=>!(known[i]>=100)||compareDrive(l,known[i]).unsealed==='least');
+  return '<div class="'+(sealed?'leg-warn ':'')+'day-weather-warn day-unsealed" role="note">〰 '+esc(sealed&&least
+    ?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. The routes you have use the least of those found.',{distance:fmtDist(metres,0)})
+    :sealed?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on the drives marked 〰.',{distance:fmtDist(metres,0)})
     :tl('About {distance} of this day\'s route is on unsealed roads.',{distance:fmtDist(metres,0)}))+'</div>'+missed;
 }
 // Which drives those unsealed roads are on, shown on each one whenever the day has its note.
 function unsealedLegNote(leg,day){
   const legs=state.legs.get(day.id)||[],known=state.unsealed.get(unsealedKey(day,legs)),metres=known?known[legs.indexOf(leg)]:0;
   if(!(metres>=100)||known.reduce((n,m)=>n+m,0)<1000)return '';
-  return '<span class="'+(wantsSealed()?'leg-warn':'leg-note')+'" role="note">〰 '+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
+  const {unsealed}=compareDrive(leg,metres),distance=fmtDist(metres);
+  return '<span class="'+(wantsSealed()?'leg-warn':'leg-note')+'" role="note">〰 '+esc(unsealed==='least'?tl('About {distance} on unsealed roads, the least of the routes found.',{distance})
+    :unsealed==='less'?tl('About {distance} on unsealed roads. Another route has less.',{distance}):tl('About {distance} on unsealed roads.',{distance}))+'</span>';
 }
 // Weather per day, at the day's first stop. Off (and not asked again) when the server has no weather provider.
 const OUTDOOR=new Set(['photography','scenic_lookout','beach']);
@@ -1094,7 +1120,7 @@ async function submitAuth(e){
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await pushPrefs();await api('/api/auth/logout',{method:'POST'});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{for(const k of Object.keys(localStorage))if(k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;location.reload();} // a fresh page: nothing of this person's trips is left for the next one
+async function signOut(){await pushPrefs();await api('/api/auth/logout',{method:'POST'});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{for(const k of Object.keys(localStorage))if(k===COMPARED||k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;location.reload();} // a fresh page: nothing of this person's trips is left for the next one
 // Trips are grouped by where they stand: under way means started, whatever the dates say; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(state.started?.[t.id])return 'now';if(!t.startDate)return 'undated';return end>=now?'upcoming':'past';}

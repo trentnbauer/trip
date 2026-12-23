@@ -542,7 +542,9 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
 test('each drive on unsealed roads is marked in the itinerary with its own distance', async () => {
   const day = { id: 'd' }, legs = [{ geometry: 'line', calculatedAt: 'now', distanceMetres: 9000 }, { geometry: 'line', calculatedAt: 'now', distanceMetres: 8000 }];
   const state = { trip: { preferences: { roadSurface: 'sealed_preferred' } }, legs: new Map([['d', legs]]), mapping: new Map(), unsealed: new Map<string, unknown>() };
+  let compared: { unsealed?: string } = {};
   const app = await inApp('const unsealedKey=', '// Weather per day', ['unsealedKey', 'unsealedNote', 'unsealedLegNote'], {
+    compareDrive: () => compared,
     state, checkNote: String, strictestSurface: (surface: string) => surface, tripVehicle: () => null, esc: String, fmtDist: (m: number) => m + ' m',
     tl: (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
   });
@@ -555,6 +557,12 @@ test('each drive on unsealed roads is marked in the itinerary with its own dista
   assert.ok(known(600, 600).every(Boolean), 'short stretches show when together they earn the day its note');
   assert.match(known(5000, null)[0], /5000 m on unsealed roads/, 'a drive that could not be checked hides nothing about the others');
   assert.match(app.unsealedNote(day), /5000 m of this day.*check every drive/);
+  assert.match(app.unsealedNote(day), /Try Other routes/);
+  compared = { unsealed: 'less' };
+  assert.match(known(0, 5000)[1], /Another route has less/);
+  compared = { unsealed: 'least' };
+  assert.match(known(0, 5000)[1], /5000 m on unsealed roads, the least of the routes found/);
+  assert.doesNotMatch(app.unsealedNote(day), /Try Other routes/, 'nothing better to go looking for');
   state.trip.preferences.roadSurface = 'any';
   assert.match(known(0, 5000)[1], /leg-note/, 'no warning when the trip takes any road');
   const before = app.unsealedKey(day, legs);
@@ -591,6 +599,38 @@ test('Other routes says which choices use toll or unsealed roads', async () => {
   assert.match(altUnsealed(false), /Couldn’t check.*<button[^>]*data-alt-retry>Try again/, 'a failed check never reads as sealed');
   assert.match(source, /r\.tollMetres>0\?/);
   assert.match(source, /geometry:r\.geometry,tollMetres:r\.tollMetres\}/, 'the picked route brings its own tolls, not the old one\'s');
+});
+
+test('a drive says how it compares with the routes Other routes found, until the drive changes', async () => {
+  const store = new Map<string, string>();
+  let now = 1e12;
+  const app = await inApp('const COMPARED=', 'function closeAlternatives(', ['saveCompared', 'compareDrive', 'routeTag'], {
+    localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) },
+    Date: { now: () => now }, renderSidebar() {}, esc: String, tl: String,
+  });
+  const at = (latitude: number) => ({ latitude, longitude: 144 });
+  const route = (distanceMetres: number, durationSeconds: number, tollMetres = 0) => ({ distanceMetres, durationSeconds, tollMetres, geometry: 'line', fromLocation: at(-37), toLocation: at(-38) });
+  const first = route(81500, 4680), second = route(71100, 4660), third = route(79200, 5400);
+  const compare = (leg: object, metres?: number) => ({ ...app.compareDrive(leg, metres) });
+  assert.deepEqual(compare(first, 6000), {}, 'nothing is claimed before Other routes was opened');
+  assert.equal(app.routeTag(first), '');
+
+  app.saveCompared(first, [first, second, third], [6000, 14500, 14700]);
+  assert.deepEqual(compare(first, 6050), { time: 'fastest', unsealed: 'least' }, 'seconds apart is as fast');
+  assert.deepEqual(compare(third), { time: 'faster', unsealed: 'less' }, 'another pick is compared with the same routes');
+  assert.match(app.routeTag(first), />Fastest route</);
+  assert.match(app.routeTag(third), /is-faster">Faster route available</);
+  assert.deepEqual(compare({ ...first, toLocation: at(-39) }, 6000), {}, 'a drive to somewhere else');
+  assert.deepEqual(compare({ ...first, geometry: undefined }, 6000), {}, 'a straight line is no route');
+
+  app.saveCompared(first, [first, second], [6000, undefined]);
+  assert.equal(compare(first, 6000).unsealed, undefined, 'not the least while a route is unchecked');
+  app.saveCompared(first, [route(80000, 3000, 5000), first], []);
+  assert.match(app.routeTag(first), /Faster route available, with tolls/);
+  now += 31 * 86400000;
+  assert.deepEqual(compare(first, 6000), {}, 'forgotten after 30 days');
+  store.set('trip-compared', 'null');
+  assert.deepEqual(compare(first, 6000), {});
 });
 
 test('electric economy units become kWh per 100 km, the same way MPG becomes litres', async () => {
