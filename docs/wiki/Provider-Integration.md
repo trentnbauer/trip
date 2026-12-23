@@ -89,7 +89,7 @@ Read the [official Nominatim Usage Policy](https://operations.osmfoundation.org/
 - Builds a constrained Overpass QL query with a 15-second server timeout, a 64 MiB requested memory ceiling and a maximum 20 km search radius.
 - Maps supported OSM tags into the app's stop categories and returns names, coordinates, OSM object IDs and available address/website/opening-hours tags.
 - Runs one query at a time per server and process, spacing their starts by at least one second. Searches go ahead of the checks on each day's route.
-- After a 429, a 5xx, a timeout or a refused connection, sends that server nothing for 30 seconds and then tries the query once more. If it fails again, the pause doubles each time, up to 10 minutes, and queries fail at once until it ends. The first answer clears it. With several servers listed, a paused one is passed over straight away.
+- After a 429, a 5xx, a timeout, a refused connection or a reply that isn't JSON, sends that server nothing for 30 seconds and then tries the query once more. If it fails again, the pause doubles each time, up to 10 minutes, and queries fail at once until it ends. The first answer clears it. With several servers listed, a paused one is passed over straight away.
 - Keeps each route's unsealed roads and fuel or charging stations in memory for 24 hours.
 - Detects Overpass `remark` errors even when the HTTP response is successful.
 - Uses an explicit endpoint and descriptive application `User-Agent`; no public endpoint is selected automatically.
