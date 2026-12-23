@@ -1650,6 +1650,34 @@ test('ideas show as they arrive, can be added before the plan is ready, and stay
   assert.ok(signal.aborted, 'closing calls it off');
 });
 
+test('ideas around a spot on the map are asked for there, and each goes on the day it is nearest to', async () => {
+  const asked: any[] = [], around = { latitude: 2, longitude: 0 };
+  const answer = (o: any) => { asked.push(o.body); const { dayNumber: _, ...idea } = anIdea('x'); return new Response('data: ' + JSON.stringify({ idea }) + '\n\ndata: ' + JSON.stringify({ done: true, stops: [idea], warnings: [] }) + '\n\n'); };
+  const app = await ideasApp({ tripId: 't', stops: [], days: [] }, { answer });
+  await app.lookForIdeas(app.openIdeas({ tripId: 't', prompt: 'mills', params: { radiusMetres: '5000' }, around }));
+  assert.deepEqual(plain(asked), [{ prompt: 'mills', around }]);
+  assert.deepEqual([app.state.ideas.problem, [...app.state.ideas.left]], ['', [0]]);
+  assert.match(app.elements['ideas-text'].textContent, /^1 AI idea in the circle/);
+  assert.match(app.ideaWhen(0), /least driving/);
+  await app.add(0);
+  assert.equal(app.order(), 'A x B');
+});
+
+test('selecting an empty part of the map offers to ask the AI, unless a popup was open', async () => {
+  const opened: any[] = [], state: any = { trip: { id: 't' }, map: { gl: { getZoom: () => 9 }, popup: (at: unknown, html: string) => { opened.push([at, html]); return {}; } } };
+  let popup: object | null = null, on = true, view = false;
+  const { askAround, aroundMetres } = await inApp('function askAround(', '// Outlines both ends', ['askAround', 'aroundMetres'], {
+    state, $: () => ({ clientWidth: 1440, clientHeight: 900, querySelector: () => popup, focus() {} }), featureOn: () => on, viewOnly: () => view, phone: { matches: false }, window: { matchMedia: () => ({ matches: false }) },
+    tl: (text: string, v: any) => text.replace('{distance}', v?.distance), fmtDist: (m: number) => m / 1000 + ' km', stopAskHtml: String, bindStopAsk() {},
+  });
+  askAround([-37, 144]);
+  assert.match(opened[0][1], /within about 20 km/);
+  state.map.gl.getZoom = () => 11; assert.equal(aroundMetres([-37, 144]), 14_000);
+  state.map.gl.getZoom = () => 16; assert.equal(aroundMetres([-37, 144]), 5000);
+  popup = {}; askAround([-37, 144]); popup = null; on = false; askAround([-37, 144]); on = true; view = true; askAround([-37, 144]); view = false; state.trip = null; askAround([-37, 144]);
+  assert.equal(opened.length, 1);
+});
+
 test('the longest drive is found over all days', async () => {
   const { longestDrive } = await inApp('const longestDrive=', 'const AI_TRIP_EXAMPLES=', ['longestDrive'], {
     state: { days: [{ id: 'd1' }, { id: 'd2' }, { id: 'd3' }], legs: new Map([['d1', [{ durationSeconds: 600 }]], ['d2', [{ durationSeconds: 900 }, { durationSeconds: 7200 }]]]) },

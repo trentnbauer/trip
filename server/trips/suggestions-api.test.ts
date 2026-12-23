@@ -1111,6 +1111,37 @@ test('with the places service down, places the map lacks are pinned near their t
   }
 });
 
+test('near one spot on the map, only places that close are suggested, with or without the places service', async t => {
+  const asked: AiPlaceIdeasRequest[] = [], searched: PlacesSearch[] = [], log: AiLogEntry[] = [];
+  let planning: AiItineraryRequest | undefined;
+  const run = async (places: PlacesProvider) => {
+    const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+      requiredStops: ['Never found'], places, aiLog: async entry => { log.push(entry); },
+      geocoding: { ...geocoder({ 'Mill, Town': found('Mill', -36.02, 146), 'Far, Town': found('Far', -36.2, 146) }), reverse: async () => ({ data: [found('Spotville, Shire', -36, 146)], metadata: providerMetadata }) },
+      itinerary: { ideas: async input => { asked.push(input); return ['Mill', 'Far'].map(name => ({ name, town: 'Town', category: 'attraction' as const })); }, suggest: async input => { planning = input; return { data: { days: [{ dayNumber: 1, placeIds: input.candidates.map(item => item.placeId) }], warnings: [] }, metadata: providerMetadata }; } },
+    });
+    const url = origin + '/api/trips/' + tripId + '/suggest-itinerary';
+    const events = await askStream(url + '?radiusMetres=10000', { prompt: 'old things', around: { latitude: -36, longitude: 146 } });
+    assert.equal(store.listDayStops(dayId!).length, 1, 'nothing is saved');
+    return { url, events };
+  };
+  const { url, events } = await run({ search: async input => { searched.push(input); return { data: [{ ...place('osm:way:1', 'Lookout'), location: { label: 'Lookout', latitude: -36.05, longitude: 146 } }, { ...place('osm:way:2', 'Too far'), location: { label: 'Too far', latitude: -36.1, longitude: 146 } }], metadata: providerMetadata }; } });
+  assert.equal(events[0].idea.place.name, 'Mill', 'the AI’s own, as soon as it is found');
+  assert.deepEqual(events.at(-1).stops.map((stop: any) => stop.place.name), ['Mill', 'Lookout']);
+  assert.deepEqual([asked[0].withinKm, asked[0].near, asked[0].onTheWay, asked[0].request], [10, [{ latitude: -36, longitude: 146, place: 'Spotville, Shire' }], undefined, 'old things']);
+  assert.deepEqual([searched.length, searched[0].near, searched[0].radiusMetres], [1, { latitude: -36, longitude: 146 }, 10_000]);
+  assert.deepEqual(planning!.candidates.map(item => item.place.name), ['Lookout']);
+  assert.ok(log[0].type === 'result' && log[0].suggestions.some(({ name, outcome }) => name === 'Far' && /22 km from the spot/.test(outcome)));
+
+  const alone = (await run(down)).events.at(-1);
+  assert.deepEqual(alone.stops.map((stop: any) => stop.place.name), ['Mill']);
+  assert.match(alone.warnings.join(), /only places the AI knows/);
+
+  const post = (query: string, body: object) => fetch(url + query, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const spot = { latitude: -36, longitude: 146 };
+  for (const [query, body] of [['', { around: { latitude: 91, longitude: 0 } }], ['', { around: null }], ['', { around: spot, between: { dayNumber: 1 } }], ['?as=ideas', { around: spot }], ['?redoDay=1', { around: spot }]] as const) assert.equal((await post(query, body)).status, 400, query + JSON.stringify(body));
+});
+
 test('the AI is asked for its own places again after one bad answer', async t => {
   let asked = 0;
   const { origin, tripId } = await startSuggestionApi(t, {
