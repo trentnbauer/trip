@@ -198,12 +198,13 @@ test('the shared page may load the map and nothing else, and its script needs no
   store.addStopToDay(day.id, store.createStop({ name: 'Lorne', category: 'rest', durationMinutes: 5, location: { label: 'Lorne', latitude: -38.54, longitude: 143.97 }, origin: 'manual' }).id, 1);
   const res = await open(), html = await res.text(), csp = res.headers.get('content-security-policy')!;
   assert.match(csp, /default-src 'none'/);
-  assert.match(csp, /script-src 'self' https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js;/);
+  assert.match(csp, /script-src 'self' https:\/\/unpkg\.com\/maplibre-gl@5\.24\.1\/dist\/maplibre-gl\.js;/);
+  assert.match(csp, /connect-src https:\/\/tiles\.openfreemap\.org;/);
   assert.equal(res.headers.get('referrer-policy'), 'no-referrer', 'the secret address is not passed on');
   const script = await fetch(base + /src="(\/shared\/map\.js\?v=[0-9a-f]{12})"/.exec(html)![1]);
   assert.equal(script.status, 200);
   assert.match(script.headers.get('content-type')!, /javascript/);
-  assert.match(await script.text(), /decodeTripPolyline[\s\S]*strict-origin/);
+  assert.match(await script.text(), /decodeTripPolyline[\s\S]*tripMap[\s\S]*data-map/);
 });
 
 test('people are shown by their display name, and nobody can pass for someone else', async t => {

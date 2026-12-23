@@ -693,7 +693,8 @@ Decided so far:
 -   **Name:** Trip.
 -   **Hosting:** self-hosted, one Docker container with optional sidecars.
 -   **People:** several accounts with admin and member roles from the start (sign-in, PR #114). Every signed-in person currently sees every trip; per-person visibility is in Phase 5.
--   **Map and places providers:** OpenStreetMap through Nominatim (search), Overpass (places) and OSRM (routing), each replaceable in Admin settings.
+-   **Map:** OpenFreeMap's styles drawn with MapLibre, with optional 3D buildings.
+-   **Places providers:** OpenStreetMap through Nominatim (search), Overpass (places) and OSRM (routing), each replaceable in Admin settings.
 -   **AI:** any OpenAI-compatible service, optional; the planner works without it.
 -   **Trip dates:** optional; undated trips have their own group on the dashboard.
 -   **Overnight stops:** chosen by hand for now; AI ideas suggests real candidates (PR #96).
@@ -702,7 +703,7 @@ Decided so far:
 Still open:
 
 -   Which weather provider, if any (Phase 2).
--   Whether thumbnails and offline map tiles need a size limit per trip, and what it is (Phases 2 and 3).
+-   Whether thumbnails need a size limit per trip, and what it is (Phase 2). Offline map tiles keep to OpenFreeMap's limits.
 
 ## 15. Definition of success
 

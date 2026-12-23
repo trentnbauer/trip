@@ -26,6 +26,9 @@ try {
   await page.waitForTimeout(900);
 
   const capture = async (name) => {
+    // The map fades in as its tiles arrive.
+    await page.waitForFunction(() => state.map?.gl.loaded() && state.map.gl.areTilesLoaded(), null, { timeout: 15_000 }).catch(() => console.warn(`${name}: the map was still loading`));
+    await page.waitForTimeout(400);
     const png = await page.screenshot({ animations: 'disabled', caret: 'hide' });
     await sharp(png).resize({ width: 1200, withoutEnlargement: true }).webp({ quality: 70, effort: 5 })
       .toFile(`${output}/${name}.webp`);

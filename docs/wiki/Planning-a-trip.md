@@ -45,7 +45,7 @@ A stop you marked visited on another trip shows **Visited before** in the list, 
 
 ## Routes and warnings
 
-The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. Each says how much of it is toll road (when the routing server knows) and how much is on unsealed roads, and a **!** on the map shows where. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. **＋ Stop** adds a stop into that drive; **✦ Find with AI** in its form finds some for you to pick from, see [AI suggestions](AI-Suggestions).
+The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. The rest of the trip is hidden from the map until you close it. Each says how much of it is toll road (when the routing server knows) and how much is on unsealed roads, and a **!** on the map shows where. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. **＋ Stop** adds a stop into that drive; **✦ Find with AI** in its form finds some for you to pick from, see [AI suggestions](AI-Suggestions).
 
 **Click a road on the map** to see which stops it runs between. The whole drive is highlighted, and both its stops are outlined in the itinerary. Where several drives use the same road, each gets its own colour and the shared part is striped. Click elsewhere on the map to clear it.
 
@@ -59,6 +59,14 @@ Trip warns when:
 These need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). While a check runs, or when its service didn't answer, the day says so; **Try again** asks once more. The reason it failed is in the container's log, on a line starting `Trip provider`. A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
 
 **Where to stay tonight** lists places to stay within 20 km of where a day ends. The one you pick becomes the day's last stop, and the next day starts there.
+
+## The map
+
+The map comes from [OpenFreeMap](https://openfreemap.org), which is free and needs no key. Your browser loads it straight from there. It is light or dark with Trip's theme. Each day's drives are in the colour of its dot in the itinerary.
+
+- **3D** tilts the map and raises the buildings once you zoom in to a town. Press it again for a flat map. The choice stays on that device. A building with no height in OpenStreetMap is drawn 5 m tall, so many towns look low.
+- Drag with the right mouse button, or turn two fingers, to turn and tilt the map. **Fit stops** puts north back at the top.
+- The browser needs WebGL, which nearly all have. Without it, Trip shows a message in place of the map and everything else works.
 
 ## Get ready
 
