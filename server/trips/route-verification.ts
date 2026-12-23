@@ -33,6 +33,49 @@ function sameLocation(a: Location, b: Location): boolean {
   return Math.abs(a.latitude - b.latitude) < 0.000001 && Math.abs(a.longitude - b.longitude) < 0.000001;
 }
 
+/** One drive between two places, with the trip's road preferences. Undefined when they are the same place. */
+export async function estimateSegment(
+  trip: Trip,
+  provider: RoutingProvider,
+  from: Location,
+  to: Location,
+  fromPlaceId?: string,
+  toPlaceId?: string,
+): Promise<RouteSegmentEstimate | undefined> {
+  if (sameLocation(from, to)) return undefined;
+  // What the router can't honour is dropped, as route legs do: a road-surface preference (never "sealed only"), then
+  // avoiding tolls, which public OSRM servers refuse.
+  const surface = trip.preferences.roadSurface;
+  const tries = surface === 'sealed_only'
+    ? [{ avoidTolls: true, roadSurface: surface }, { avoidTolls: false, roadSurface: surface }]
+    : [{ avoidTolls: true, roadSurface: surface }, { avoidTolls: true, roadSurface: 'any' as const }, { avoidTolls: false, roadSurface: 'any' as const }];
+  let response: Awaited<ReturnType<RoutingProvider['route']>> | undefined;
+  for (const [i, options] of tries.entries()) {
+    try { response = await provider.route(from, to, options); break; }
+    catch (error) { if (!(error instanceof UnsupportedProviderCapabilityError) || i === tries.length - 1) throw error; }
+  }
+  if (!isProviderResponse(response)) throw new Error('Routing provider returned an invalid response envelope.');
+  const route = response.data;
+  if (!Number.isFinite(route.distanceMetres) || route.distanceMetres < 0
+    || !Number.isFinite(route.durationSeconds) || route.durationSeconds < 0
+    || typeof route.provider !== 'string' || !route.provider.trim()
+    || !Number.isFinite(Date.parse(route.calculatedAt))) {
+    throw new Error('Routing provider returned invalid route metrics.');
+  }
+  return {
+    from,
+    to,
+    ...(fromPlaceId ? { fromPlaceId } : {}),
+    ...(toPlaceId ? { toPlaceId } : {}),
+    distanceMetres: route.distanceMetres,
+    durationSeconds: route.durationSeconds,
+    provider: route.provider,
+    calculatedAt: route.calculatedAt,
+    ...(route.geometry ? { geometry: route.geometry } : {}),
+    metadata: response.metadata,
+  };
+}
+
 /** Calculates route estimates for a draft suggestion without writing route legs to the trip store. */
 export async function verifySuggestionRoutes(
   trip: Trip,
@@ -61,46 +104,6 @@ export async function verifySuggestionRoutes(
   let totalDrivingSeconds = 0;
   let allDaysWithinDailyMax = true;
 
-  const estimateSegment = async (
-    from: Location,
-    to: Location,
-    fromPlaceId?: string,
-    toPlaceId?: string,
-  ): Promise<RouteSegmentEstimate | undefined> => {
-    if (sameLocation(from, to)) return undefined;
-    // What the router can't honour is dropped, as route legs do: a road-surface preference (never "sealed only"), then
-    // avoiding tolls, which public OSRM servers refuse.
-    const surface = trip.preferences.roadSurface;
-    const tries = surface === 'sealed_only'
-      ? [{ avoidTolls: true, roadSurface: surface }, { avoidTolls: false, roadSurface: surface }]
-      : [{ avoidTolls: true, roadSurface: surface }, { avoidTolls: true, roadSurface: 'any' as const }, { avoidTolls: false, roadSurface: 'any' as const }];
-    let response: Awaited<ReturnType<RoutingProvider['route']>> | undefined;
-    for (const [i, options] of tries.entries()) {
-      try { response = await provider.route(from, to, options); break; }
-      catch (error) { if (!(error instanceof UnsupportedProviderCapabilityError) || i === tries.length - 1) throw error; }
-    }
-    if (!isProviderResponse(response)) throw new Error('Routing provider returned an invalid response envelope.');
-    const route = response.data;
-    if (!Number.isFinite(route.distanceMetres) || route.distanceMetres < 0
-      || !Number.isFinite(route.durationSeconds) || route.durationSeconds < 0
-      || typeof route.provider !== 'string' || !route.provider.trim()
-      || !Number.isFinite(Date.parse(route.calculatedAt))) {
-      throw new Error('Routing provider returned invalid route metrics.');
-    }
-    return {
-      from,
-      to,
-      ...(fromPlaceId ? { fromPlaceId } : {}),
-      ...(toPlaceId ? { toPlaceId } : {}),
-      distanceMetres: route.distanceMetres,
-      durationSeconds: route.durationSeconds,
-      provider: route.provider,
-      calculatedAt: route.calculatedAt,
-      ...(route.geometry ? { geometry: route.geometry } : {}),
-      metadata: response.metadata,
-    };
-  };
-
   for (const suggestedDay of suggestedDays) {
     const savedDay = savedDays.get(suggestedDay.dayNumber);
     const startLocation = savedDay?.startLocation ?? previousEndLocation ?? trip.startLocation;
@@ -111,7 +114,7 @@ export async function verifySuggestionRoutes(
 
     try {
       for (const place of dayPlaces) {
-        const segment = await estimateSegment(currentLocation, place.location, currentPlaceId, place.id);
+        const segment = await estimateSegment(trip, provider, currentLocation, place.location, currentPlaceId, place.id);
         if (segment) segments.push(segment);
         currentLocation = place.location;
         currentPlaceId = place.id;
@@ -119,7 +122,7 @@ export async function verifySuggestionRoutes(
       const configuredEnd = savedDay?.endLocation
         ?? (suggestedDay.dayNumber === lastDayNumber ? trip.endLocation ?? trip.startLocation : undefined);
       if (configuredEnd) {
-        const segment = await estimateSegment(currentLocation, configuredEnd, currentPlaceId);
+        const segment = await estimateSegment(trip, provider, currentLocation, configuredEnd, currentPlaceId);
         if (segment) segments.push(segment);
         currentLocation = configuredEnd;
       }

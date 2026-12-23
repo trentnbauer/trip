@@ -923,3 +923,39 @@ test('a new meal keeps its usual length when the AI gives another', async t => {
   const draft = await (await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?startTime=12:00', { method: 'POST' })).json() as { daySchedules: { days: Array<{ schedule: { stops: Array<{ visitDurationMinutes: number }> } }> } };
   assert.deepEqual(draft.daySchedules.days[0].schedule.stops.map(stop => stop.visitDurationMinutes), [60]);
 });
+
+test('as ideas, each new stop comes with its day, place, time and extra driving, and saved stops are left as they are', async t => {
+  const minutes = (from: { label: string }, to: { label: string }) => from.label === 'Start' && to.label === 'Start' ? 0 : [from.label, to.label].includes('Scenic View') ? 20 : 10;
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+    requiredStops: ['Nowhere'],
+    routing: { route: async (from, to) => ({ data: { distanceMetres: 1000, durationSeconds: minutes(from, to) * 60, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' }, metadata: providerMetadata }) },
+    itinerary: { suggest: async input => {
+      const saved = input.lockedStops[0].placeId;
+      return { data: { days: [{ dayNumber: 1, placeIds: [saved, 'osm:node:1'], stayMinutes: { [saved]: 90, 'osm:node:1': 25 } }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } };
+    } },
+  });
+  store.updateDay({ ...store.getDay(tripId, dayId!)!, startTime: '10:00', endLocation: { label: 'Start', latitude: -37.8, longitude: 144.9 } });
+  const [{ stop }] = store.listDayStops(dayId!), revisions = store.listRevisions(tripId).length;
+  const ask = (query: string) => fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?' + query, { method: 'POST' });
+  const response = await ask('as=ideas');
+  assert.equal(response.status, 200);
+  const { ideas, days, warnings } = await response.json() as { ideas: Array<{ place: Place }>; days: unknown[]; warnings: string[] };
+  // 10:00, 10 minutes to the saved stop, its own 30 minutes and not the AI's 90, then 20 minutes.
+  assert.deepEqual(ideas.map(({ place, ...idea }) => ({ id: place.id, ...idea })), [{ id: 'osm:node:1', dayNumber: 1, durationMinutes: 25, arrivalTime: '11:00', extraDrivingMinutes: 30 }]);
+  assert.deepEqual(days, [{ dayNumber: 1, startTime: '10:00', stops: [{ stopId: stop.id }, { idea: 0 }] }, { dayNumber: 2, startTime: '09:00', stops: [] }]);
+  assert.ok(warnings.some(warning => warning.includes('Nowhere')));
+  assert.equal(store.listDayStops(dayId!).length, 1);
+  assert.equal(store.listRevisions(tripId).length, revisions, 'nothing is saved');
+  assert.equal((await ask('as=pins')).status, 400);
+  assert.equal((await ask('as=ideas&redoDay=1')).status, 400);
+});
+
+test('ideas still come without a routing server, just with no times, and none at all is said plainly', async t => {
+  const plain = await startSuggestionApi(t);
+  const { ideas } = await (await fetch(plain.origin + '/api/trips/' + plain.tripId + '/suggest-itinerary?as=ideas', { method: 'POST' })).json() as { ideas: Array<Record<string, unknown>> };
+  assert.deepEqual(Object.keys(ideas[0]).sort(), ['dayNumber', 'durationMinutes', 'place']);
+  const none = await startSuggestionApi(t, { requiredStops: [], itinerary: { suggest: async input => ({ data: { days: [{ dayNumber: 1, placeIds: [input.lockedStops[0].placeId] }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } }) } });
+  const response = await fetch(none.origin + '/api/trips/' + none.tripId + '/suggest-itinerary?as=ideas', { method: 'POST' });
+  assert.equal(response.status, 422);
+  assert.match((await response.json() as { error: string }).error, /Nothing new that suits/);
+});

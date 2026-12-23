@@ -9,7 +9,7 @@ Settings made before Trip saved them to the account are kept: each browser adds 
 | Account | Your display name, email address and password, and **Sign out**. See [Signing in](Signing-in). |
 | Home | Where new trips start. It is never sent to other people unless you use it in a trip you share. |
 | API keys | Keys for scripts and other apps. See [API](API). |
-| Distance (km / mi) | Every distance the planner shows: day totals, route legs, AI drafts and fuel estimates. Stored data stays in metres. |
+| Distance (km / mi) | Every distance the planner shows: day totals, route legs and fuel estimates. Stored data stays in metres. |
 | Currency | The symbol in front of fuel estimates and trip costs. No conversion is done. |
 | Fuel price | The price a fuel estimate starts from, per litre, or per US gallon when your first vehicle that takes fuel is in US MPG. |
 | Your vehicles | Each vehicle is edited in its own dialog: its economy (combined, or in town and on the highway: a trip then weighs each leg by its average speed, under 60 km/h counting as town), fuel tank size (or battery size, for a kWh unit), the roads it can use and whether it's off-road capable. A vehicle that needs sealed roads keeps the trips it's used on to them: choosing it in Trip settings raises the trip's road surface preference to match. A trip set to prefer unsealed roads with a vehicle not marked off-road capable gets a warning. Its range is worked out from the tank and economy, so it needs both. The fuel estimate starts with the trip's vehicle; values entered on a trip are remembered for that trip and win. |

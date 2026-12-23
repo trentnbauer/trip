@@ -40,7 +40,7 @@ test('AI ideas shows one text field, for the open trip or for a new one', async 
   const shown: string[] = [];
   const el = { addEventListener() {} };
   const run = async (trip: unknown, given?: unknown) => {
-    const { openAi } = await inApp('// given: what the New trip dialog had filled in', '// The request is kept, so Regenerate', ['openAi'], {
+    const { openAi } = await inApp('// given: what the New trip dialog had filled in', 'const aiPath=', ['openAi'], {
       state: { trip, days: [], stops: new Map() }, prefs: { home: null, dayStart: '09:00', visitMinutes: 45, photoMinutes: 60 }, AI_EXAMPLES: [], AI_TRIP_EXAMPLES: [], longestDrive: () => null, toHours: Number, HOURS_INPUT: '',
       $: () => el, tl: (text: string) => text, esc: (text: string) => text, chips: () => '', bindAiTrip() {}, bindAiExamples() {}, showDrawer: (_: string, body: string) => { shown.push(body); },
     });
@@ -50,10 +50,8 @@ test('AI ideas shows one text field, for the open trip or for a new one', async 
   assert.deepEqual(shown.map(body => [...body.matchAll(/<textarea id="([^"]+)"/g)].map(m => m[1])), [['ai-prompt'], ['ai-trip-prompt'], ['ai-trip-prompt']]);
 });
 
-test('AI itinerary controls call the draft and apply endpoints', () => {
+test('the planner calls the endpoints it needs', () => {
   assert.match(source, /\/suggest-itinerary/);
-  assert.match(source, /\/apply-suggestion/);
-  assert.match(source, /confirmWarnings/);
   assert.match(source, /decodeTripPolyline/);
   assert.match(source, /trip-settings/);
   assert.match(source, /lunchWindow/);
@@ -1119,15 +1117,15 @@ test('the next person to sign in on a browser never gets the last one\'s setting
   assert.deepEqual(mia, {}); assert.doesNotMatch(browser['trip-prefs']!, /Ada/);
 });
 
-test('an AI draft shows each stop\'s photos with their credit, and can ask again after a failure', async () => {
+test('AI ideas show each stop\'s photos with their credit, and can ask again after a failure', async () => {
   const note: any = { isConnected: true, textContent: '', insertAdjacentHTML() {}, querySelector: () => ({ addEventListener(_: string, f: () => Promise<void>) { note.retry = f; } }) };
   const place = (id: string, name: string, extra = {}) => ({ id, name, location: { label: name, latitude: 1, longitude: 2 }, ...extra });
   const rock = place('a', 'Rock'), lunch = { ...place('b', 'Daylesford', { eateries: 9 }), name: 'Lunch in Daylesford' };
   const classList = { remove() {} }, boxes = [{ dataset: { placePhotos: 'a' }, innerHTML: '', classList }, { dataset: { placePhotos: 'b' }, innerHTML: '', classList }];
   const asked: string[] = [];
   let down = true;
-  const { loadDraftPhotos } = await inApp('// Photos of a draft\'s stops', 'function renderAiDraft(', ['loadDraftPhotos'], {
-    $: () => note, state: { placePhotos: new Map() }, featureOn: () => true, featureOff: () => false, json: (_: string, body: unknown) => ({ body }), document: { querySelectorAll: () => boxes },
+  const { loadPlacePhotos } = await inApp('// Photos of suggested stops', '// The trip\'s Garage car.', ['loadPlacePhotos'], {
+    state: { placePhotos: new Map() }, featureOn: () => true, featureOff: () => false, json: (_: string, body: unknown) => ({ body }), document: { querySelectorAll: () => boxes },
     esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, v: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => v[key]),
     api: async (_: string, o: any) => {
       asked.push(o.body.label);
@@ -1135,7 +1133,7 @@ test('an AI draft shows each stop\'s photos with their credit, and can ask again
       return { data: [{ thumbUrl: 'https://thumb.wikimedia.org/a.jpg', pageUrl: 'https://commons.wikimedia.org/a', title: 'A', author: '<b>Sam', license: 'CC BY 2.0' }] };
     },
   });
-  await loadDraftPhotos([rock, lunch]);
+  await loadPlacePhotos([rock, lunch], note);
   assert.deepEqual(asked, ['Rock', 'Daylesford'], 'a meal in a town is pictured by the town');
   assert.equal(boxes[0].innerHTML, '');
   assert.match(boxes[1].innerHTML, /&lt;b>Sam, CC BY 2\.0/);
@@ -1144,7 +1142,7 @@ test('an AI draft shows each stop\'s photos with their credit, and can ask again
   await note.retry();
   assert.deepEqual(asked, ['Rock', 'Daylesford', 'Rock'], 'only the one that failed is asked for again');
   assert.match(boxes[0].innerHTML, /thumb\.wikimedia\.org/);
-  assert.match(note.textContent, /Wikimedia Commons/);
+  assert.equal(note.textContent, '');
 });
 
 test('planning a new trip with AI keeps what the New trip dialog had filled in', async () => {
@@ -1157,9 +1155,9 @@ test('planning a new trip with AI keeps what the New trip dialog had filled in',
       if (path === '/api/providers/geocode') return { data: o.body.query === 'Nowhere' ? [] : [at(o.body.query, 1)] };
       sent.push(o.body); return { trip: { id: 't' } };
     };
-    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', 'function renderAiDraft(', ['bindAiTrip'], {
+    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of suggested stops', ['bindAiTrip'], {
       $, api, json: (method: string, body: unknown) => ({ method, body }), document: { querySelectorAll: () => [] }, prefs: { home, vehicles: [] }, tl: (text: string) => text,
-      state: {}, newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, bindAiExamples() {}, aiDraft() {}, renderAiDraft() {}, encodeURIComponent,
+      state: {}, newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, bindAiExamples() {}, findIdeas() {}, encodeURIComponent,
       samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, daySpan: (a: string, b: string) => a && b ? (Date.parse(b) - Date.parse(a)) / 864e5 + 1 : 0,
     });
     bindAiTrip(given);
@@ -1241,27 +1239,75 @@ test('new stops go into the chosen drive in order, and stay there when a later o
   assert.deepEqual(patched, [['a', 'new1', 'new2', 'b'], ['new4', 'a', 'b']], 'the drive home adds after the last stop, which needs no reordering');
 });
 
-test('AI ideas are added in the order the drive reaches them, whichever is picked first', async () => {
-  const stops = new Map([['d', [{ stop: { id: 'a' } }, { stop: { id: 'b' } }]]]), before: string[] = [], dropped: number[] = [];
-  const idea = (id: string) => ({ place: { id, name: id, category: 'cafe', location: {} }, durationMinutes: 30 });
-  const error = { textContent: '' }, card = { querySelectorAll: () => [], querySelector: () => error };
-  const state: any = { trip: { id: 't' }, stops, ideas: { tripId: 't', dayId: 'd', leg: { toStopId: 'b' }, stops: ['x', 'y', 'z'].map(idea), added: new Map() } };
-  let offline = false;
-  const { addIdea } = await inApp('async function addIdea(', "document.addEventListener('click',e=>{\n  const card", ['addIdea'], {
-    state, placeDetails: () => ({}), refreshLegs() {}, selectTrip() {}, toast() {}, dropIdea: (i: number) => dropped.push(i), CSS: { escape: String }, document: { querySelector: () => null },
-    insertStops: async (_: string, leg: any, [body]: any[], onAdded: () => void) => {
-      if (offline) throw new Error('No signal');
-      before.push(body.name + '<' + leg.toStopId); onAdded();
-      const list = stops.get('d')!; list.splice(list.findIndex(x => x.stop.id === leg.toStopId), 0, { stop: { id: 'new-' + body.name } });
+/** The app's own code for AI ideas on a trip with one day: stops a and b, and whatever is added. */
+async function ideasApp(found: any, more: any = {}) {
+  const spot = (latitude: number) => ({ label: '', latitude, longitude: 0 });
+  const stops = new Map<string, any[]>([['d1', [{ stop: { id: 'a', name: 'A', location: spot(1) } }, { stop: { id: 'b', name: 'B', location: spot(3) } }]]]);
+  const state: any = { trip: { id: 't', name: 'Trip', startLocation: spot(0) }, days: [{ id: 'd1' }], stops, legs: new Map(), ...more };
+  const net = { offline: false, starts: [] as string[] }, elements: Record<string, any> = {}, toasts: string[] = [];
+  const element = () => ({ dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, addEventListener() {}, querySelectorAll: () => [], setAttribute() {}, firstChild: { append() {} } });
+  const app = await inApp('const ideaDay=', "document.addEventListener('click',e=>{\n  const card", ['showIdeas', 'addIdea', 'addAllIdeas', 'dropIdea', 'ideaWhen'], {
+    state, $: (id: string) => elements[id] ??= element(), document: { createElement: element, body: element(), querySelector: () => null }, prefs: { dayStart: '09:00' }, CSS: { escape: String }, encodeURIComponent,
+    esc: String, tl: (text: string, v: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(v[key])), hm: (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)), fmtHm: (m: number) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'), fmtMinutes: (x: number) => x / 60 + 'm',
+    closeAlternatives() {}, showDrawer() {}, loadPlacePhotos() {}, categories: {}, placeDetails: () => ({}), refreshLegs() {}, selectTrip() {}, fitRoute() {}, toast: (text: string) => toasts.push(text), featureOn: () => false, colours: ['red'],
+    ideaCard: () => '', placePhotosHtml: () => '', photoName: () => '', googleMapsPlaceUrl: () => '', visitedBeforeBadge: () => '',
+    dayStart: () => state.trip.startLocation, metresBetween: (a: any, b: any) => Math.abs(a.latitude - b.latitude), json: (method: string, body: any) => ({ method, body }),
+    growDays: async (n: number) => { while (state.days.length < n) { state.days.push({ id: 'd' + (state.days.length + 1) }); stops.set(state.days.at(-1).id, []); } },
+    api: async (path: string, o: any) => { if (o) { net.starts.push(path.split('/').at(-1) + ' ' + o.body.startTime); return {}; } return { stops: stops.get(path.split('/').at(-2)!) }; },
+    insertStops: async (day: string, leg: any, [body]: any[], onAdded: () => void) => {
+      if (net.offline) throw new Error('No signal');
+      onAdded();
+      const list = [...stops.get(day)!], at = list.findIndex(x => x.stop.id === leg?.toStopId);
+      list.splice(at < 0 ? list.length : at, 0, { stop: { id: 'new-' + body.name, name: body.name, location: body.location } }); stops.set(day, list);
       return ['new-' + body.name];
     },
   });
-  await addIdea(2, card); await addIdea(0, card);
-  offline = true; await addIdea(1, card);
-  assert.equal(error.textContent, 'No signal');
-  assert.deepEqual(dropped, [2, 0], 'one that could not be saved stays on the map');
-  offline = false; await addIdea(1, card);
-  assert.deepEqual(before, ['z<b', 'x<new-z', 'y<new-z']);
+  app.showIdeas(found);
+  const error = { textContent: '' }, card = { querySelectorAll: () => [], querySelector: () => error };
+  return { ...app, state, net, toasts, error, add: (i: number) => app.addIdea(i, card), order: (day = 'd1') => stops.get(day)!.map(x => x.stop.name).join(' ') };
+}
+const anIdea = (name: string, latitude = 2, more = {}) => ({ place: { id: name, name, category: 'cafe', location: { label: '', latitude, longitude: 0 } }, durationMinutes: 30, dayNumber: 1, ...more });
+
+test('AI ideas are added in the order of the plan, whichever is picked first', async () => {
+  const app = await ideasApp({ tripId: 't', stops: ['x', 'y', 'z'].map(name => anIdea(name)), days: [{ dayNumber: 1, stops: [{ stopId: 'a' }, { idea: 0 }, { idea: 1 }, { idea: 2 }, { stopId: 'b' }] }] });
+  await app.add(2); await app.add(0);
+  app.net.offline = true; await app.add(1);
+  assert.equal(app.error.textContent, 'No signal');
+  assert.deepEqual([...app.state.ideas.left], [1], 'one that could not be saved stays on the map');
+  app.net.offline = false; await app.add(1);
+  assert.equal(app.order(), 'A x y z B');
+  assert.equal(app.state.ideas, null, 'nothing left to look through');
+});
+
+test('Add all puts every idea on its day, makes the days it needs, and sets a start time once', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [anIdea('x'), anIdea('y', 9, { dayNumber: 2 }), anIdea('gone')], days: [{ dayNumber: 1, startTime: '07:30', stops: [{ idea: 2 }, { stopId: 'a' }, { stopId: 'b' }, { idea: 0 }] }, { dayNumber: 2, startTime: '09:00', stops: [{ idea: 1 }] }] });
+  app.dropIdea(2);
+  await app.addAllIdeas();
+  assert.deepEqual([app.order('d1'), app.order('d2')], ['A B x', 'y']);
+  assert.deepEqual(app.net.starts, ['d1 07:30'], 'a day that starts at the usual time is left alone');
+  assert.deepEqual([app.state.ideas, app.toasts.at(-1)], [null, '2 stops added']);
+});
+
+test('Add all stops at the first idea that can’t be saved and keeps the rest', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [anIdea('x'), anIdea('y')], days: [{ dayNumber: 1, stops: [{ idea: 0 }, { idea: 1 }] }] });
+  app.net.offline = true; await app.addAllIdeas();
+  assert.deepEqual([[...app.state.ideas.left], app.state.ideas.saving, app.toasts.at(-1), app.order()], [[0, 1], false, 'No signal', 'A B']);
+});
+
+test('an idea put on another day goes where it adds the least distance there', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [anIdea('x', 2, { dayNumber: 2 })], days: [{ dayNumber: 2, stops: [{ idea: 0 }] }] }, {});
+  app.state.ideas.stops[0].toDay = 1;
+  await app.add(0);
+  assert.equal(app.order(), 'A x B');
+});
+
+test('an idea says when it is, and moves earlier once one before it is dismissed', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [anIdea('x', 2, { arrivalTime: '10:00', extraDrivingMinutes: 10 }), anIdea('y', 2, { arrivalTime: '11:00', extraDrivingMinutes: 0 }), anIdea('z')], days: [{ dayNumber: 1, stops: [{ stopId: 'a' }, { idea: 0 }, { idea: 1 }, { idea: 2 }] }] });
+  assert.match(app.ideaWhen(1), /11:00 – 11:30.*After x · on the way/);
+  assert.match(app.ideaWhen(0), /10:00 – 10:30.*After A · 10m more driving/);
+  app.dropIdea(0);
+  assert.match(app.ideaWhen(1), /10:20 – 10:50.*After A/);
+  assert.doesNotMatch(app.ideaWhen(2), /strong/, 'no routes worked out, so no time');
 });
 
 test('the longest drive is found over all days', async () => {
@@ -1326,16 +1372,16 @@ test('choosing a second photo to pin forgets the first', async () => {
   assert.deepEqual([sent, state.photoPin], [['/two'], null]);
 });
 
-test('trying an AI trip again after the draft fails never makes the trip twice', async () => {
-  const run = async (failAt: 'load' | 'draft') => {
+test('trying an AI trip again after finding ideas fails never makes the trip twice', async () => {
+  const run = async (failAt: 'load' | 'ideas') => {
     const elements: Record<string, any> = {}, state: any = { trip: null }, made: string[] = [], opened: unknown[] = [];
     const $ = (id: string) => elements[id] ??= { value: 'beaches', isConnected: true, classList: { contains: () => false }, addEventListener(_: string, f: unknown) { this.submit = f; } };
     let failures = 1;
     const fail = (at: string) => { if (at === failAt && failures-- > 0) throw new Error('Too busy'); };
-    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of a draft', ['bindAiTrip'], {
+    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of suggested stops', ['bindAiTrip'], {
       $, state, json: (_: string, body: unknown) => body, prefs: { home: { latitude: 1 }, vehicles: [] }, tl: String, encodeURIComponent, bindAiExamples() {}, newTripPreferences: () => ({}), samePlace: () => false, daySpan: () => 1,
       api: async (path: string) => { if (path === '/api/trips') made.push(path); return path === '/api/ai/trip-brief' ? { brief: { name: 'Beaches', days: 1, returnToStart: true } } : { trip: { id: 't' } }; },
-      loadTrips: async () => fail('load'), selectTrip: async (id: string) => { state.trip = { id }; }, aiDraft: async () => fail('draft'), renderAiDraft() {}, openAi: () => { opened.push(plain(state.aiRequest)); },
+      loadTrips: async () => fail('load'), selectTrip: async (id: string) => { state.trip = { id }; }, findIdeas: async () => fail('ideas'), openAi: () => { opened.push(plain(state.aiRequest)); },
     });
     bindAiTrip();
     const submit = () => elements['ai-trip-form'].submit({ preventDefault() {} });
@@ -1344,7 +1390,7 @@ test('trying an AI trip again after the draft fails never makes the trip twice',
     return { made: made.length, opened, error: elements['ai-error']?.textContent };
   };
   assert.deepEqual(await run('load'), { made: 1, opened: [], error: undefined });
-  assert.deepEqual(await run('draft'), { made: 1, opened: [{ tripId: 't', prompt: 'beaches', params: {} }], error: 'Too busy' }, 'the open trip\'s own form carries on, with the request in it');
+  assert.deepEqual(await run('ideas'), { made: 1, opened: [{ tripId: 't', prompt: 'beaches', params: {} }], error: 'Too busy' }, 'the open trip\'s own form carries on, with the request in it');
 });
 
 test('moving a stop shows at once, then saves its day and its place in it', async () => {

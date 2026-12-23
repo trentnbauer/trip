@@ -41,7 +41,7 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 | **Routing (Valhalla)** | A Valhalla server, asked before the OSRM ones. Unlike OSRM it can leave out unpaved roads, so *Sealed roads only* and *Prefer sealed roads* are followed. | `https://valhalla1.openstreetmap.de` (public, light use) |
 | **Weather** | An Open-Meteo server, for a forecast on each dated day. No key is needed. | `https://api.open-meteo.com` |
 
-- **Place photos** has nothing to fill in. It is on once *Identify this app* is saved, and shows Wikimedia Commons photos in [AI drafts](AI-Suggestions).
+- **Place photos** has nothing to fill in. It is on once *Identify this app* is saved, and shows Wikimedia Commons photos with [AI ideas](AI-Suggestions).
 - The public Nominatim and Overpass servers are free for light use: about one request a second, with a real contact in *Identify this app*. Read their usage policies, or run your own for heavy use.
 - **"Couldn't check for unsealed roads" or fuel stations:** the public Overpass server is refusing requests (HTTP 429 in the log), and it blocks an address for a while if it is asked too often (`ECONNREFUSED` in the log, and **Test** says the server refused the connection). Trip then waits before asking again, up to 10 minutes. The block ends by itself. If it keeps happening, list a second server after the first, or [run your own](Self-hosting-maps).
 - `compose.yaml` already sets Routing to its own OSRM container, so that card shows locked. That container downloads the roads for `OSRM_REGION` (Australia by default) on first start, which can take a while. A separate `osrm-fetch` container downloads them first, retrying if Geofabrik doesn't answer.
