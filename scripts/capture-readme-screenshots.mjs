@@ -20,23 +20,29 @@ async function captureDriving() {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['geolocation'] });
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
+  page.on('console', message => { if (message.type() === 'log') console.log(message.text()); });
   await page.exposeFunction('askRouter', ({ from, to }) => router.route(from, to, { avoidTolls: false, roadSurface: 'any' }));
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.waitForFunction(() => state.trips.length && state.days.length);
   await page.evaluate(() => selectTrip(state.trips.find(trip => trip.name === 'Coast and hills weekend').id));
   await page.waitForFunction(() => state.trip?.name === 'Coast and hills weekend' && state.days.every(day => state.stops.has(day.id)));
-  // Coming away from the lighthouse, 350 m before the turn onto the Great Ocean Road.
+  // 350 m before the first turn onto a named road, on the first drive that has one.
   const position = await page.evaluate(async () => {
     const answer = window.tripDemo.fetch;
     window.tripDemo.fetch = async (path, options) => path === '/api/providers/route' ? Response.json(await askRouter(JSON.parse(options.body))) : answer(path, options);
-    const stops = state.days.flatMap(day => state.stops.get(day.id)).map(entry => entry.stop), next = stops.findIndex(stop => stop.name === 'Lorne foreshore lunch');
-    stops.slice(0, next).forEach(stop => drive.skipped.add(stop.id));
-    const { data } = await askRouter({ from: stops[next - 1].location, to: stops[next].location });
-    const points = decodeTripPolyline(data.geometry), turn = stepsOnRoute(data.steps, points).find(step => step.name === 'Great Ocean Road');
-    if (!turn) throw new Error('the route has no turn onto the Great Ocean Road');
-    let at = turn.idx;
-    while (at > 0 && along(points, at, turn.idx) < 350) at--;
-    return { latitude: points[at][0], longitude: points[at][1] };
+    const stops = state.days.flatMap(day => state.stops.get(day.id)).map(entry => entry.stop);
+    for (let next = 1; next < stops.length; next++) {
+      const { data } = await askRouter({ from: stops[next - 1].location, to: stops[next].location });
+      const points = decodeTripPolyline(data.geometry), steps = stepsOnRoute(data.steps, points);
+      console.log(`${stops[next].name}: ${steps.map(step => `${step.type} ${step.modifier ?? ''} ${step.name} @${Math.round(along(points, 0, step.idx))}`).join(' | ')}`);
+      const turn = steps.find(step => step.type === 'turn' && step.name && along(points, 0, step.idx) >= 350);
+      if (!turn || next < stops.length - 1) continue; // TEMP
+      stops.slice(0, next).forEach(stop => drive.skipped.add(stop.id));
+      let at = turn.idx;
+      while (at > 0 && along(points, at, turn.idx) < 350) at--;
+      return { latitude: points[at][0], longitude: points[at][1] };
+    }
+    throw new Error('no drive has a turn to show');
   });
   await context.setGeolocation({ ...position, accuracy: 5 });
   // The demo's notes about what it can't do (record a drive, look up unsealed roads) aren't what an installed Trip shows.
