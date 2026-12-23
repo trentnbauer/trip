@@ -18,7 +18,7 @@ const FIELD_LABELS = { name:'Name', category:'Category', durationMinutes:'Visit 
 const problemText = body => Array.isArray(body.issues) && body.issues.length ? body.issues.map(({ path, message }) => { const key = String(path).replace(/\[\d+\]$/, '').split('.').pop(); return key ? tl('{field}: {problem}', { field: tl(FIELD_LABELS[key] || key), problem: tl(message) }) : tl(message); }).join(' ') : body.error;
 // A service this server doesn't have, or that can't do this, is left out quietly; one that only failed just now says so.
 const featureOff = err => err.notConfigured || [403,422].includes(err.status);
-const api = async (path, options={}) => { const response = await (window.tripDemo?.fetch ?? fetch)(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let body = {}; try { body = await response.json() || {}; } catch {} if (body.signIn) showAuth('login'); throw Object.assign(new Error(problemText(body) || tl('The server didn’t give a proper answer (error {status}). Try again in a minute.', { status: response.status })), { challenge: body.challenge || '', status: response.status, notConfigured: body.notConfigured === true }); } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
+const api = async (path, options={}) => { const response = await (window.tripShared?.fetch ?? window.tripDemo?.fetch ?? fetch)(path, { ...options, headers: { ...(options.body ? {'content-type':'application/json'} : {}), ...options.headers } }); if (!response.ok) { let body = {}; try { body = await response.json() || {}; } catch {} if (body.signIn) showAuth('login'); throw Object.assign(new Error(problemText(body) || tl('The server didn’t give a proper answer (error {status}). Try again in a minute.', { status: response.status })), { challenge: body.challenge || '', status: response.status, notConfigured: body.notConfigured === true }); } return response.status === 204 ? null : (response.headers.get('content-type')||'').includes('application/json') ? response.json() : response; };
 const json = (method, body) => ({method, body:JSON.stringify(body)});
 // Personal settings: kept in this browser and, for ACCOUNT_PREFS, saved to the account so every device has them; see syncPrefs.
 const PREF_DEFAULTS = { distance:'km', currency:'$', consumption:'', fuelPrice:'', dayStart:'09:00', visitMinutes:45, photoMinutes:60, maxDrivingHours:5, maxLegHours:2, sealed:true, avoidTolls:true, lunchStart:'11:00', lunchEnd:'14:00', dinnerStart:'17:00', dinnerEnd:'20:00', dueMargin:100, accent:'' };
@@ -45,7 +45,7 @@ const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
+async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
   for(const [day,found] of mapped)if(legs.has(day))legs.set(day,found); // worked out since the load began
   Object.assign(state,{days,stops,legs,lifecycle});for(const day of days)if(state.mapping.has(day.id))guessLegs(day.id);state.tracks=[];state.car=null;state.photos=[];render();if(!state.ideas)fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
@@ -84,7 +84,7 @@ function renderLifecycle(){
   }else if(life?.phase==='underway'||!life){
     html=button('lifecycle-drive','▲ Drive','primary-button drive-wide')
       +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' <span class="today-link">'+button('lifecycle-today','Today\'s plan','text-button')+' · </span>'+button('lifecycle-complete','Mark trip done','text-button')+(settings&&' · '+settings)+'</p>':'');
-  }else if(over)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','Mark trip done','primary-button');
+  }else if(over&&!ro)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','Mark trip done','primary-button');
   // A driving limit on one of the car's open Garage jobs, until the trip is done.
   renderPhoneView();
   const limits=trip&&!['completed','archived'].includes(life?.phase)?garageList()?.drivingWarnings||[]:[];
@@ -180,7 +180,8 @@ function mealDrive(entries,legs,startMin,from,to){
   return best;
 }
 // When a day sets off: its own time, else the usual one from Settings. Minutes after midnight.
-const dayStartMin=day=>hm(day.startTime||prefs.dayStart)??540;
+// A read-only link that leaves a drive out can't say when the day's stops are reached (NaN): the times would give away how long that drive is.
+const dayStartMin=day=>day.untimed?NaN:hm(day.startTime||prefs.dayStart)??540;
 const mealWindows=({lunchWindow:l,dinnerWindow:d})=>[['lunch',hm(l.start),hm(l.end)],['dinner',hm(d.start),hm(d.end)]];
 function addMeal(dayId,meal){
   const [,from,to]=mealWindows(state.trip.preferences).find(w=>w[0]===meal);
@@ -193,7 +194,7 @@ function mealNote(day){
   return missing.map(([meal,from,to])=>'<div class="leg-warn day-weather-warn" role="note">'+esc(meal==='lunch'?tl('No food stop at lunchtime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}):tl('No food stop at dinnertime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}))+' <button class="text-button" data-add-stop="'+esc(day.id)+'" data-meal="'+meal+'" aria-label="'+esc(meal==='lunch'?tl('Add a lunch stop'):tl('Add a dinner stop'))+'">'+esc(tl('＋ Add stop'))+'</button></div>').join('');
 }
 // "No car for this trip" rules out the Garage ones, so none of them stands in as the default.
-function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}const all=state.car?.declined?prefs.vehicles.filter(v=>!v.garageId):prefs.vehicles;return all.find(v=>v.id===id)||(state.car?.linked&&all.find(v=>v.garageId===state.car.carId))||all[0];}
+function tripVehicle(){if(window.tripShared)return;let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}const all=state.car?.declined?prefs.vehicles.filter(v=>!v.garageId):prefs.vehicles;return all.find(v=>v.id===id)||(state.car?.linked&&all.find(v=>v.garageId===state.car.carId))||all[0];}
 function rangeWarning(leg){
   const v=tripVehicle(),km=vehicleRangeKm(v);
   return km>0&&leg.distanceMetres>km*1000?'<span class="leg-warn" role="note">⚠ '+esc((isElectric(v.unit)?tl('Longer than the {vehicle}\'s range of {range}. Plan a charging stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)}):tl('Longer than the {vehicle}\'s range of {range}. Plan a fuel stop on the way.',{vehicle:v.name,range:fmtDist(km*1000,0)})))+'</span>':'';
@@ -444,13 +445,14 @@ function googleMapsRouteUrls(day){
   const entries=state.stops.get(day.id)||[];
   if(!state.trip)return[];
   const dayIndex=state.days.findIndex(item=>item.id===day.id);
-  const start=dayStart(dayIndex);
+  // Unknown on a read-only link that leaves it out: directions then begin at the first stop.
+  const from=dayStart(dayIndex),start=from||entries[0]?.stop.location;
   const lastStop=entries.length?entries[entries.length-1].stop:undefined;
   const end=day.endLocation||(dayIndex===state.days.length-1&&state.trip.endLocation?state.trip.endLocation:lastStop?.location);
   if(!start||!end)return[];
   const allPoints=[start,...entries.map(entry=>entry.stop.location),end];
   const points=allPoints.filter((point,index)=>index===0||point.latitude!==allPoints[index-1].latitude||point.longitude!==allPoints[index-1].longitude);
-  if(points.length<2)return[];
+  if(points.length<2)return from||!entries.length?[]:[googleMapsStopUrl(entries[0].stop)];
   const urls=[];
   const maxPoints=5; // origin + up to three mobile-safe waypoints + destination
   for(let first=0;first<points.length-1;){
@@ -492,7 +494,7 @@ function renderSidebar(){
   $('duplicate-trip').disabled=!trip;renderPhoneView();
   $('trip-heading').textContent=trip?.name||'Your trips';
   document.body.classList.toggle('view-only',viewOnly());
-  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+(days.some(d=>state.mapping.has(d.id))?' '+spinner():'')+'</span>':'';
+  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length&&!window.tripShared?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+(days.some(d=>state.mapping.has(d.id))?' '+spinner():'')+'</span>':'';
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'<p><button id="empty-new-trip" class="primary-button">'+esc(tl('＋ New trip'))+'</button></p></div>';$('empty-new-trip').addEventListener('click',openNewTrip);return;}
   const query=$('stop-search').value.trim().toLowerCase();
   const addDayButton='<button id="add-day" class="dashed-button">'+esc(tl('＋ Add day'))+'</button>';
@@ -503,9 +505,9 @@ function renderSidebar(){
     const entries=state.stops.get(day.id)||[];
     const legs=state.legs.get(day.id)||[];
     const removeDayButton=state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'';
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+removeDayButton+'</div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(day.untimed?'':viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+removeDayButton+'</div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
     const times=todayTimes(entries,legs,dayStartMin(day)),ends=dayEnds(idx);
-    if(!query)html.push(dayEndRow('▶',day,ends.from,tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
+    if(!query)html.push(dayEndRow('▶',day,ends.from,day.untimed?tl('Start'):tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
     entries.forEach((entry,i)=>{
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
@@ -513,14 +515,14 @@ function renderSidebar(){
       if(incoming)html.push(legRow(incoming,day));
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
-      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta"><strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · '+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
+      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta">'+(plannedStop(times[i].planned,s.durationMinutes)?'<strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · ':'')+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     // On a day with no stops this is the whole day's drive, from where the day before ended.
     const returnLeg=legs.find(leg=>leg.fromStopId===last?.id&&!leg.toStopId);
     if(returnLeg)html.push(legRow(returnLeg,day,samePlace(returnLeg.toLocation,trip.startLocation)?tl('Return'):tl('To {place}',{place:shortPlace(returnLeg.toLocation)})));
     if(!query)html.push('<div class="list-adds"><button class="dashed-button" data-add-stop="'+esc(day.id)+'">'+esc(tl('＋ Add stop'))+'</button>'+(idx===state.days.length-1?addDayButton:'')+(canReorder([day])?'<button class="dashed-button" data-best-order="'+esc(day.id)+'" aria-label="'+esc(tl('Best order for day {n}',{n:idx+1}))+'">'+esc(tl('⇅ Best order'))+'</button>':'')+'</div>');
-    if(!query)html.push(dayEndRow('⚑',day,ends.to,returnLeg?tl('End · {time}',{time:fmtHm((last?times.at(-1).planned+last.durationMinutes:dayStartMin(day))+Math.ceil(returnLeg.durationSeconds/60))}):tl('End')));
+    if(!query)html.push(dayEndRow('⚑',day,ends.to,returnLeg&&!day.untimed?tl('End · {time}',{time:fmtHm((last?times.at(-1).planned+last.durationMinutes:dayStartMin(day))+Math.ceil(returnLeg.durationSeconds/60))}):tl('End')));
     if(last&&!query&&state.days.indexOf(day)<state.days.length-1)html.push('<div class="stay-row">'+(last.category==='accommodation'
       ?'🛏 '+esc(tl('Staying at {place}',{place:last.name}))+' <button class="text-button" data-stay="'+esc(day.id)+'">'+esc(tl('Change'))+'</button>'
       :'<button class="text-button" data-stay="'+esc(day.id)+'">🛏 '+esc(tl('Where to stay tonight'))+'</button>')+'</div>');
@@ -637,14 +639,17 @@ async function openShare(){
       ?(s.people.length?s.people.map(p=>'<label class="share-row"><span>'+esc(p.name)+'</span><select data-person="'+esc(p.id)+'">'+levels.map(([v,l])=>'<option value="'+v+'"'+((shared.get(p.id)||'')===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>').join('')
         +'<button class="primary-button" id="share-save">'+esc(tl('Save'))+'</button>':'<div class="empty-state">'+esc(tl('There is nobody else to share with yet. An admin can add people in Admin settings.'))+'</div>')
       :(s.shares.map(x=>'<div class="share-row"><span>'+esc(x.name)+'</span><span class="muted">'+esc(x.access==='edit'?tl('Can edit'):tl('Can view'))+'</span></div>').join('')+'<p class="muted">'+esc(tl('Only the owner or an admin can change this.'))+'</p>'));
-  // A read-only link for someone without an account. Only a hash is kept on the server, so the link is shown once.
+  // A read-only link for someone without an account, shown for as long as it is on.
   const link=(s.canManage||s.signInOff)?'<h3 class="share-heading">'+esc(tl('Read-only link'))+'</h3><p class="muted">'+esc(s.link
       ?tl('A link is on. Anyone who has it can see the plan: days, stops and routes, but not notes, the journal or photos.')
       :tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.'))+'</p>'
+    +(s.linkPath?'<div class="share-row"><input class="share-url" readonly aria-label="'+esc(tl('Read-only link'))+'" value="'+esc(location.origin+s.linkPath)+'"><button class="secondary-button" id="share-copy">'+esc(tl('Copy'))+'</button></div>'
+      :s.link?'<p class="muted">'+esc(tl('This link still works, but Trip can’t show it: it was made in an earlier version, or before a backup was restored. Make a new link to see it here.'))+'</p>':'')
+    +(s.link?'<p class="muted">'+esc(s.linkShowsHome?tl('It shows where the trip starts and ends.'):tl('It leaves out where the trip starts and ends.'))+'</p>':'')
     +(s.linkExpiresAt?'<p class="muted">'+esc(tl('It stops working on {date}.',{date:new Date(s.linkExpiresAt).toLocaleString()}))+'</p>':'')
     +'<label class="share-row"><span>'+esc(tl('A new link lasts'))+'</span><select id="share-link-days">'+'<option value="">'+esc(tl('Until you turn it off'))+'</option>'+[1,7,30,90].map(n=>'<option value="'+n+'">'+esc(tl(n===1?'{n} day':'{n} days',{n}))+'</option>').join('')+'</select></label>'
     +'<label class="share-row"><span>'+esc(tl('Show where the trip starts and ends'))+'</span><input type="checkbox" id="share-link-home"></label><p class="muted">'+esc(tl('Left out unless you tick this, along with stops within 300 m of them, as they are often home.'))+'</p>'
-    +'<div id="share-link-out"></div><div class="share-actions"><button class="secondary-button" id="share-link-make">'+esc(s.link?tl('Make a new link'):tl('Make a link'))+'</button>'
+    +'<div class="share-actions"><button class="secondary-button" id="share-link-make">'+esc(s.link?tl('Make a new link'):tl('Make a link'))+'</button>'
     +(s.link?'<button class="secondary-button danger-text" id="share-link-off">'+esc(tl('Turn off the link'))+'</button>':'')+'</div>':'';
   showDrawer(title,people+link);
   $('share-save')?.addEventListener('click',async e=>{
@@ -653,13 +658,17 @@ async function openShare(){
     try{await api(url,json('PUT',{shares}));$('drawer').classList.add('hidden');toast(tl('Sharing saved.'));await loadTrips();}
     catch(err){e.target.disabled=false;toast(err.message);}
   });
+  $('share-copy')?.addEventListener('click',()=>{
+    const field=$('drawer-content').querySelector('.share-url');
+    // Without HTTPS there is no clipboard, so the link is selected to copy by hand.
+    (navigator.clipboard?navigator.clipboard.writeText(field.value):Promise.reject()).then(()=>toast(tl('Link copied.')),()=>field.select());
+  });
   $('share-link-make')?.addEventListener('click',async()=>{
     if(s.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
     try{
-      const days=Number($('share-link-days').value),r=await api(base+'/share-link',json('POST',{...(days?{expiresInDays:days}:{}),showHome:$('share-link-home').checked})),full=location.origin+r.path;
+      const days=Number($('share-link-days').value);
+      await api(base+'/share-link',json('POST',{...(days?{expiresInDays:days}:{}),showHome:$('share-link-home').checked}));
       await openShare();
-      $('share-link-out').innerHTML='<p class="muted">'+esc(tl('Copy it now: it won’t be shown again.'))+'</p><div class="share-row"><input class="share-url" readonly value="'+esc(full)+'"><button class="secondary-button" id="share-copy">'+esc(tl('Copy'))+'</button></div>';
-      $('share-copy').addEventListener('click',()=>navigator.clipboard.writeText(full).then(()=>toast(tl('Link copied.')),()=>{$('drawer-content').querySelector('.share-url').select();}));
     }catch(err){toast(err.message);}
   });
   $('share-link-off')?.addEventListener('click',async()=>{
@@ -863,7 +872,7 @@ function stopPopup(day,index,photos){
   const place={id:stop.id,name:label&&['lunch','dinner'].includes(stop.category)&&stop.name.includes(label)?label:stop.name,location:stop.location};
   const looking=photos&&featureOn('photos')&&!state.placePhotos.get(photoKey(place)),ids='="'+esc(stop.id)+'" data-day-id="'+esc(day.id)+'">';
   if(looking)findPhotos(place);
-  return '<div class="stop-popup"><strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+' · '+plannedStop(planned,stop.durationMinutes))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span>'
+  return '<div class="stop-popup"><strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+(plannedStop(planned,stop.durationMinutes)?' · '+plannedStop(planned,stop.durationMinutes):''))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span>'
     +(photos?'<div class="ai-photos'+(looking?' loading':'')+'" data-place-photos="'+esc(stop.id)+'">'+placePhotosHtml(place)+'</div>':'')
     +'<div class="popup-actions"><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Google Maps'))+'</a>'+(viewOnly()?'':'<button type="button" class="mini-button" data-popup-edit'+ids+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-popup-remove'+ids+esc(tl('Remove'))+'</button>')+'</div></div>';
 }
@@ -941,7 +950,7 @@ function selectRoad(at){
   };
   // The planned times, as in the itinerary. A drive with no route worked out has no length to go by.
   const when=({day,leg})=>{
-    const time=leg&&driveTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(t=>t.leg===leg);
+    const time=leg&&!day.untimed&&driveTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(t=>t.leg===leg);
     return time?' · '+fmtHm(time.leave)+' – '+fmtHm(time.arrive):'';
   };
   const canAsk=featureOn('ai')&&!viewOnly();
@@ -1300,6 +1309,8 @@ async function openJournal(carId=''){
     try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/journal/'+encodeURIComponent(b.dataset.noteRemove),{method:'DELETE'});await openJournal();}catch(err){toast(err.message);}
   }));
 }
+// A read-only link: nobody signs in, and the page already holds the trip (web/shared.js).
+async function bootShared(){$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.remove('signed-out');await loadTrips();}
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';ssoName=r.sso||'';accessEmail=r.access||'';mailOn=!!r.mail;applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
@@ -1333,7 +1344,7 @@ async function loadAppInfo(){
   }catch{}
 }
 // AI ideas and Garage are optional: their buttons go when this server has them off. Until it has said so, they stay.
-function featureOn(name){return appInfo?.features?.[name]!==false;}
+function featureOn(name){return !window.tripShared&&appInfo?.features?.[name]!==false;}
 document.addEventListener('visibilitychange',()=>{if(appInfo&&document.visibilityState==='visible'&&Date.now()-appInfoAt>600000)loadAppInfo();});
 function showReleases(){
   const info=appInfo||{current:'',releases:[],all:[]},newer=new Set(info.releases.map(r=>r.url)),now=String(info.current).replace(/^v/,'');
@@ -1955,18 +1966,19 @@ function stopDetailsHtml(stop,association,day,visitedBefore){
   const d=stop.details||{},src=d.source;
   const checked=src?.verifiedAt?new Date(src.verifiedAt).toLocaleDateString():'';
   const row=(label,value)=>'<div class="detail-row"><dt>'+esc(tl(label))+'</dt><dd>'+value+'</dd></div>';
-  const when=tl('Day {n}',{n:day.dayNumber})+(day.date?' · '+new Date(day.date+'T00:00').toLocaleDateString():'')+' · '+tl('arrive {time}',{time:fmtHm(todayTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(x=>x.stopId===stop.id)?.planned??dayStartMin(day))});
+  const when=tl('Day {n}',{n:day.dayNumber})+(day.date?' · '+new Date(day.date+'T00:00').toLocaleDateString():'')+(day.untimed?'':' · '+tl('arrive {time}',{time:fmtHm(todayTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(x=>x.stopId===stop.id)?.planned??dayStartMin(day))}));
   const origin={manual:'Added by hand',generated:'Suggested by AI ideas',imported:'Imported'}[stop.origin]||'Added by hand';
   return '<p class="muted">'+esc(iconFor[stop.category]||'•')+' '+esc(tl(categories[stop.category]||stop.category))+' · '+esc(tl('{minutes} min visit',{minutes:stop.durationMinutes}))+'</p><dl class="stop-details">'
     +row('When',esc(when))
     +(stop.category==='photography'&&day.date&&sunTimes(day.date,stop.location)?row('Light',esc(sunTimes(day.date,stop.location))):'')
     +row('Address',esc(d.address||stop.location.label))
-    +row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>'):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>')
+    // A read-only link has none of these, and doesn't say so.
+    +(window.tripShared?'':row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>'):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>'))
     +(d.website?row('Website','<a href="'+esc(d.website)+'" target="_blank" rel="noopener noreferrer">'+esc(d.website.replace(/^https?:\/\//,''))+'</a>'):'')
     +(stop.description?row('About',esc(stop.description)):'')
     +(stop.notes?row('Notes',esc(stop.notes)):'')
-    +row('Visited',esc(association.visitedAt?tl('Yes, on {date}',{date:new Date(association.visitedAt).toLocaleDateString()}):visitedBefore?tl('Not on this trip yet'):tl('Not yet'))+(visitedBefore?'<br><span class="muted">'+esc(visitedBeforeText(visitedBefore))+'</span>':''))
-    +row('Where this came from',esc(tl(origin))+(src?'<br><span class="muted">'+esc(checked?tl('Place details from {provider}, checked {date}.',{provider:providerNames[src.provider]||src.provider,date:checked}):tl('Place details from {provider}.',{provider:providerNames[src.provider]||src.provider}))+'</span>':''))
+    +(window.tripShared?'':row('Visited',esc(association.visitedAt?tl('Yes, on {date}',{date:new Date(association.visitedAt).toLocaleDateString()}):visitedBefore?tl('Not on this trip yet'):tl('Not yet'))+(visitedBefore?'<br><span class="muted">'+esc(visitedBeforeText(visitedBefore))+'</span>':''))
+    +row('Where this came from',esc(tl(origin))+(src?'<br><span class="muted">'+esc(checked?tl('Place details from {provider}, checked {date}.',{provider:providerNames[src.provider]||src.provider,date:checked}):tl('Place details from {provider}.',{provider:providerNames[src.provider]||src.provider}))+'</span>':'')))
     +'</dl><details class="pick-manual"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><p class="muted">'+esc(stop.location.latitude.toFixed(5)+', '+stop.location.longitude.toFixed(5))+'</p></details>';
 }
 // Google's photos, rating, reviews and hours for a place, in a frame of its own (server/google-maps.ts). Google bills each look, so only on a press.
@@ -3168,12 +3180,12 @@ $('security-refresh')?.addEventListener('click',async()=>{try{adminState.securit
    $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
    $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
 $('auth-sso').addEventListener('click',startSso);$('auth-access').addEventListener('click',startAccess);
-document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await boot();}catch(error){document.body.classList.remove('signed-out');$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('Could not load trips: {error}',{error:error.message}))+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
+document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await (window.tripShared?bootShared():boot());}catch(error){document.body.classList.remove('signed-out');$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('Could not load trips: {error}',{error:error.message}))+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
 function openGoogleMaps(){
   if(!state.trip){showDrawer('Google Maps','<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
   const days=state.days.map((day,i)=>{const urls=googleMapsRouteUrls(day);return '<div class="history-item"><strong>'+esc(tl('Day {n}',{n:i+1}))+(day.date?' · '+esc(fmtDate(day.date)):'')+'</strong>'+(urls.length?'<div class="gmaps-links">'+urls.map((u,j)=>'<a class="secondary-button" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(urls.length>1?tl('Part {n} ↗',{n:j+1}):tl('Open day ↗'))+'</a>').join('')+'</div>':'<p>'+esc(tl('No stops on this day yet.'))+'</p>')+'</div>';}).join('');
-  showDrawer('Google Maps','<p class="muted">'+esc(tl('Each day opens as driving directions in Google Maps, on your phone or computer. Google takes a few stops per link, so long days open in parts.'))+(prefs.avoidTolls?' '+esc(tl('Toll roads are avoided, as in your settings.')):'')+'</p>'+days
-    +'<p class="muted">'+esc(tl('To see the whole trip on one Google map, use Share › Export files › Google My Maps CSV and import it at mymaps.google.com.'))+'</p>');
+  showDrawer('Google Maps','<p class="muted">'+esc(tl('Each day opens as driving directions in Google Maps, on your phone or computer. Google takes a few stops per link, so long days open in parts.'))+(prefs.avoidTolls&&!window.tripShared?' '+esc(tl('Toll roads are avoided, as in your settings.')):'')+'</p>'+days
+    +(window.tripShared?'':'<p class="muted">'+esc(tl('To see the whole trip on one Google map, use Share › Export files › Google My Maps CSV and import it at mymaps.google.com.'))+'</p>'));
 }
 // Driving mode: a compass to the next stop from your GPS, and a rough map that marks unsealed roads.
 const drive={watch:null,pos:null,heading:null,map:null,layers:null,roads:null,roadsKey:'',skipped:new Set(),wake:null,orient:null,light:null,lux:null,sensor:null,themeBefore:null};
@@ -3224,7 +3236,7 @@ function googleNavUrl(to){const nav=new URL('https://www.google.com/maps/dir/');
 const hm=t=>{const [h,m]=String(t||'').split(':').map(Number);return Number.isInteger(h)&&Number.isInteger(m)?h*60+m:null;};
 const fmtHm=m=>new Date(2000,0,1,0,Math.round(m)).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 // When a stop is planned and how long for; a stop with no length has only an arrival time.
-const plannedStop=(planned,minutes)=>fmtHm(planned)+(minutes?' – '+fmtHm(planned+minutes)+' · '+fmtMinutes(minutes*60):'');
+const plannedStop=(planned,minutes)=>Number.isNaN(planned)?(minutes?fmtMinutes(minutes*60):''):fmtHm(planned)+(minutes?' – '+fmtHm(planned+minutes)+' · '+fmtMinutes(minutes*60):'');
 function todayTimes(entries,legs,startMin,nowMin){
   const legMin=new Map(legs.map(l=>[l.toStopId,Math.ceil(l.durationSeconds/60)]));
   let plan=startMin,expect=nowMin;

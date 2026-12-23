@@ -102,7 +102,7 @@ Make a saved trip useful in the car, on a phone.
     - Already in place, and tested:
       - Uploads: file type is read from the file's bytes; storage names are opaque; files are kept in the database, so there are no paths.
       - Journal download: it has no coordinates and its thumbnails carry no EXIF. Home can be left out.
-      - Share links: 256-bit tokens, and only a hash is stored. They are read-only, open only their page (no IDs), and can be replaced or turned off. `/shared/` is on the fixed public list.
+      - Share links: 256-bit tokens, looked up by hash; a copy encrypted with `APP_SECRET_KEY` lets the owner and admins see the link again. They are read-only, open only their page (no IDs), and can be replaced or turned off. `/shared/` is on the fixed public list.
       - Backups use `VACUUM INTO`, are mode 600, and contain no secrets.
     - Accepted, with the reason:
       - Originals are served as uploaded, camera GPS included, to people who can open the trip, including those it's shared with view-only. That is the point of keeping originals. The public link and the journal download never include them.
@@ -168,7 +168,7 @@ Planning quality and the acceptance scenarios (§13) that are not met yet.
 - [x] **Import places** *(suggested)*: add stops from a GPX, KML or CSV file, or a saved list exported from Google Maps. Google's export only carries coordinates in some links; places without one are listed as left out.
 - [x] **Packing list templates** *(suggested)*: start a checklist from a saved list (camping, photography, a weekend away). Settings › Checklist templates adds, changes and deletes them, the built-in ones included.
 - [x] **Trip visibility per person**: a new trip belongs to whoever made it, who shares it with named people (view or edit) from 👥 Share. Admins see every trip; trips made before this stay open to everyone until someone saves their sharing. One server-side check guards every /api/trips/:id route: a trip you can't see answers 404, a view-only one refuses changes.
-- [x] **Shareable read-only trip link**: 👥 Share → "Make a link" gives a secret `/shared/<token>` page (days, stops, distances, Google Maps links; no notes, journal or photos) that opens without an account. Only a hash is stored, so the link is shown once; a new link replaces it, and it can be turned off. Cloudflare Access lets `/shared` through; untested against real Cloudflare.
+- [x] **Shareable read-only trip link**: 👥 Share → "Make a link" gives a secret `/shared/<token>` page (days, stops, distances, Google Maps links; no notes, journal or photos) that opens without an account. It opens in the planner itself, view-only, and is shown again under Share while it is on. Cloudflare Access lets `/shared` through; untested against real Cloudflare.
 - [x] **Electric vehicles**: a vehicle with a kWh economy unit (kWh/100 km or mi/kWh) is electric. Its days warn about stretches with no charging station near the road (OpenStreetMap `amenity=charging_station`), range warnings say "charging stop", and the fuel estimate prices kWh. Charger speed, plug type and charging time are not modelled.
 
 - [x] **Whole-UI review and standards.** Go over every screen on a phone and a desktop, in both themes, and set standards in DESIGN.md that every screen then follows: a small set of font sizes, button heights (touch targets at least 44 px), spacing, corner radii and icon style. Fix what doesn't match, and polish what looks unfinished.

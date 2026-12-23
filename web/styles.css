@@ -308,3 +308,8 @@ body:not(.view-only) .stop-card{cursor:grab;user-select:none;-webkit-user-select
 @media(prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
 .leg-links button:disabled{opacity:.45;cursor:default}
 #saved-places summary{padding:8px 0;font-size:var(--text-sm);color:var(--muted);cursor:pointer}#saved-places .place-search-results{margin-top:0}.saved-place{display:flex;align-items:center;gap:4px}.saved-place .place-result{flex:1;min-width:0}.saved-place .icon-button{flex:none}
+
+/* The planner on a read-only link (server/trips/share-link.ts): only what someone without an account can use. */
+.shared :is(#journal-button,.tool-menu,#settings-button,#duplicate-trip,#ai-button,.menu-caret){display:none!important}
+.shared .trip-switch:disabled{color:inherit;opacity:1;cursor:default}
+.shared .save-status{font:var(--text-sm)/1.45 var(--font);letter-spacing:0;text-transform:none}

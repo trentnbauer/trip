@@ -31,7 +31,7 @@ import type { JournalStore } from './trips/journal-store.ts';
 import type { TripStore } from './trips/store.ts';
 import { handleProviderApi, type ProviderApiOptions } from './providers/api.ts';
 import { handleItinerarySuggestionApi } from './trips/suggestions-api.ts';
-import { handleAdminApi, type SettingsService } from './settings.ts';
+import { handleAdminApi, type SecretBox, type SettingsService } from './settings.ts';
 import { handleEnvExportApi } from './env-export.ts';
 import { handleBackupAdminApi, type BackupAdminService } from './backup-admin.ts';
 import { handleActivityLogApi } from './activity-log-api.ts';
@@ -71,6 +71,8 @@ export interface AppOptions {
   garageVehicleStore?: TripGarageVehicleStore;
   providers?: ProviderApiOptions;
   settings?: SettingsService;
+  /** Seals what has to be shown again later: read-only links. */
+  secretBox?: SecretBox;
   /** Sign-in. Without it every route is open (tests that don't need accounts). */
   auth?: Auth;
   security?: SecurityProtection;
@@ -239,7 +241,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   }))) return;
   const signedIn = options.auth && !options.auth.disabled ? options.auth.userFor(req) : undefined;
   if (await handlePreferencesApi(req, res, tripStore, signedIn)) return;
-  if (await guardTripRequest(req, res, tripStore, signedIn, event => logActivity(req, event))) return;
+  if (await guardTripRequest(req, res, tripStore, signedIn, event => logActivity(req, event), options.secretBox)) return;
   if (await handleItinerarySuggestionApi(req, res, tripStore, options.providers, signedIn)) return;
   if (await handleProviderApi(req, res, options.providers)) return;
   if (await handleTripRevisionApi(req, res, tripStore, options.photoStore)) return;

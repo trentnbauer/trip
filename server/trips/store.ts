@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 18;
+const SCHEMA_VERSION = 19;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -72,7 +72,7 @@ export interface ApplyItineraryDayInput {
 }
 
 export interface TripShare { userId: string; access: 'view' | 'edit' }
-export interface TripSharing { ownerId: string | null; shares: TripShare[]; /** A read-only link is on. */ link: boolean; /** When the link stops working, if it does. */ linkExpiresAt?: string; /** The link shows where the trip starts and ends. */ linkShowsHome?: boolean }
+export interface TripSharing { ownerId: string | null; shares: TripShare[]; /** A read-only link is on. */ link: boolean; /** When the link stops working, if it does. */ linkExpiresAt?: string; /** The link's token, sealed; absent when it isn't known. Never sent as it is. */ linkSealed?: string; /** The link shows where the trip starts and ends. */ linkShowsHome?: boolean }
 export interface TripSummary { days: number; stops: number; visited: number; distanceMetres: number; durationSeconds: number }
 
 export interface TripStore {
@@ -132,7 +132,7 @@ export interface TripStore {
   /** Replaces the trip's share list. */
   setTripShares(tripId: string, shares: readonly TripShare[]): void;
   /** Sets (a hash) or clears (null) the trip's read-only link. */
-  setShareLinkHash(tripId: string, hash: string | null, expiresAt?: string, showHome?: boolean): boolean;
+  setShareLinkHash(tripId: string, hash: string | null, expiresAt?: string, showHome?: boolean, sealed?: string): boolean;
   tripIdForShareLink(hash: string): string | undefined;
   /** Name lookup ignores case. Includes the stored hashes, for sign-in only. */
   getUserSecrets(name: string): (AppUser & { passwordHash?: string; setupHash?: string; setupExpiresAt?: string }) | undefined;
@@ -435,6 +435,15 @@ function migrate(db: DatabaseSync): void {
       BEGIN IMMEDIATE;
       ALTER TABLE trip_days ADD COLUMN start_time TEXT;
       PRAGMA user_version = 18;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 19) {
+    // The link itself, sealed with APP_SECRET_KEY, so whoever shares the trip can copy it again. Links are still looked up by hash.
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE trips ADD COLUMN share_link_sealed TEXT;
+      PRAGMA user_version = 19;
       COMMIT;
     `);
   }
@@ -1368,9 +1377,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       const out = new Map<string, TripSharing>();
       // An expired link counts as off.
       const now = new Date().toISOString();
-      for (const row of db.prepare('SELECT id, owner_id, share_link_hash, share_link_expires_at, share_link_home FROM trips').all() as Array<{ id: string; owner_id: string | null; share_link_hash: string | null; share_link_expires_at: string | null; share_link_home: number }>) {
+      for (const row of db.prepare('SELECT id, owner_id, share_link_hash, share_link_expires_at, share_link_home, share_link_sealed FROM trips').all() as Array<{ id: string; owner_id: string | null; share_link_hash: string | null; share_link_expires_at: string | null; share_link_home: number; share_link_sealed: string | null }>) {
         const live = !!row.share_link_hash && (!row.share_link_expires_at || row.share_link_expires_at > now);
-        out.set(row.id, { ownerId: row.owner_id, shares: [], link: live, ...(live && row.share_link_expires_at ? { linkExpiresAt: row.share_link_expires_at } : {}), ...(live && row.share_link_home ? { linkShowsHome: true } : {}) });
+        out.set(row.id, { ownerId: row.owner_id, shares: [], link: live, ...(live && row.share_link_expires_at ? { linkExpiresAt: row.share_link_expires_at } : {}), ...(live && row.share_link_home ? { linkShowsHome: true } : {}), ...(live && row.share_link_sealed ? { linkSealed: row.share_link_sealed } : {}) });
       }
       for (const row of db.prepare('SELECT trip_id, user_id, access FROM trip_shares').all() as Array<{ trip_id: string; user_id: string; access: TripShare['access'] }>) out.get(row.trip_id)?.shares.push({ userId: row.user_id, access: row.access });
       return out;
@@ -1378,8 +1387,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     setTripOwner(tripId, userId) {
       return db.prepare('UPDATE trips SET owner_id = ? WHERE id = ?').run(userId, tripId).changes > 0;
     },
-    setShareLinkHash(tripId, hash, expiresAt, showHome) {
-      return db.prepare('UPDATE trips SET share_link_hash = ?, share_link_expires_at = ?, share_link_home = ? WHERE id = ?').run(hash, hash ? expiresAt ?? null : null, hash && showHome ? 1 : 0, tripId).changes > 0;
+    setShareLinkHash(tripId, hash, expiresAt, showHome, sealed) {
+      return db.prepare('UPDATE trips SET share_link_hash = ?, share_link_expires_at = ?, share_link_home = ?, share_link_sealed = ? WHERE id = ?').run(hash, hash ? expiresAt ?? null : null, hash && showHome ? 1 : 0, hash ? sealed ?? null : null, tripId).changes > 0;
     },
     tripIdForShareLink(hash) {
       return (db.prepare('SELECT id FROM trips WHERE share_link_hash = ? AND (share_link_expires_at IS NULL OR share_link_expires_at > ?)').get(hash, new Date().toISOString()) as { id: string } | undefined)?.id;
