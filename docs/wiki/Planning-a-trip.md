@@ -74,7 +74,7 @@ An unfinished checklist doesn't stop you starting.
 - **Name, dates, start and destination.**
 - **Driving:** a daily target and maximum in hours (`3.5` or `2.75` work), and which roads to use. *Sealed roads only* and *Prefer sealed roads* need a Valhalla routing server. A vehicle that needs sealed roads raises this setting to match.
 - **Time zone:** used to place photos that have no GPS, and for the dates and times in a downloaded journal. *Automatic* is the zone of the starting place, or the server's `TZ` if the starting place is out at sea. See [Photos](Photos).
-- **Interests, exclusions, required stops and meal times:** used by [AI ideas](AI-Suggestions). Interests are tick boxes. Meal times also set when a day warns that it has no food stop.
+- **Interests, exclusions, required stops and meal times:** used by [AI ideas](AI-Suggestions). Interests are tick boxes. Meal times also set when a day warns that it has no food stop. **＋ Add stop** beside that warning opens the form set to *Lunch* or *Dinner*, and puts the stop into the drive nearest that mealtime.
 - **Import places:** adds stops from a GPX, KML or CSV file, such as a list exported from Google Maps. Up to 10 MB and 200 places at a time. Places with no location in the file are left out.
 - **Keep offline:** see [On the road](On-the-road).
 - **Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.

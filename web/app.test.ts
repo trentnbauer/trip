@@ -890,6 +890,20 @@ test('a day on the road over a meal with no food stop at the time says so', asyn
   assert.match(source, /unsealedNote\(day\)\+mealNote\(day\)/);
 });
 
+test('a missing meal is added into the drive under way at mealtime', async () => {
+  const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
+  const { mealDrive } = await inApp('// The drive a meal goes into', '// When a day sets off', ['mealDrive'], { todayTimes });
+  const stop = (id: string, durationMinutes: number) => ({ stop: { id, durationMinutes }, association: {} });
+  const leg = (toStopId: string | undefined, hours: number) => ({ toStopId, durationSeconds: hours * 3600 });
+  const day = [stop('a', 120), stop('b', 240)], legs = [leg('a', 1), leg('b', 1), leg(undefined, 2)];
+  // 9:00 drive, a 10:00 to 12:00, drive, b 13:00 to 17:00, drive home until 19:00.
+  assert.equal(mealDrive(day, legs, 540, 660, 840).toStopId, 'b', 'lunch goes between a and b');
+  assert.equal(mealDrive(day, legs, 540, 1020, 1200), legs[2], 'dinner goes on the drive home');
+  assert.deepEqual(plain(mealDrive(day, [], 540, 660, 840)), { toStopId: 'b' }, 'also with no route worked out');
+  assert.equal(mealDrive([], [], 540, 660, 840), undefined, 'an empty day takes it last');
+  assert.match(source, /data-add-stop="'\+esc\(day\.id\)\+'" data-meal=/, 'data-add-stop also hides the button on a trip shared to look at');
+});
+
 test('trips are under way once started, whatever their dates say', async () => {
   const state: any = { started: {} };
   const { tripGroup } = await inApp('function tripGroup(', '\n', ['tripGroup'], { state, today: () => '2026-12-23' });
@@ -914,7 +928,7 @@ test('fuel is priced per US gallon beside US MPG, and kept per litre', async () 
 test('interests are tick boxes, and new stops start with the default visit', () => {
   assert.match(source, /name:'interests',label:'Interests',type:'checks'/);
   assert.doesNotMatch(source, /Unknown interests/);
-  assert.match(source, /value:toHours\(s\?\.durationMinutes\?\?defaultVisit\(\)\)/);
+  assert.match(source, /value:toHours\(s\?\.durationMinutes\?\?defaultVisit\(meal\)\)/);
 });
 
 test('lengths are typed in hours, and saved minutes survive the round trip', async () => {
