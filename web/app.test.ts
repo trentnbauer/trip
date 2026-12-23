@@ -1337,11 +1337,13 @@ test('new stops go into the chosen drive in order, and stay there when a later o
 async function ideasApp(found: any, more: any = {}) {
   const spot = (latitude: number) => ({ label: '', latitude, longitude: 0 });
   const stops = new Map<string, any[]>([['d1', [{ stop: { id: 'a', name: 'A', location: spot(1) } }, { stop: { id: 'b', name: 'B', location: spot(3) } }]]]);
+  const prefs: Record<string, unknown> = { dayStart: '09:00' };
   const state: any = { trip: { id: 't', name: 'Trip', startLocation: spot(0) }, days: [{ id: 'd1' }], stops, legs: new Map(), ...more };
   const net = { offline: false, starts: [] as string[] }, elements: Record<string, any> = {}, toasts: string[] = [];
   const element = () => ({ dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, addEventListener() {}, querySelectorAll: () => [], setAttribute() {}, firstChild: { append() {} } });
-  const app = await inApp('const ideaDay=', "document.addEventListener('click',e=>{\n  const card", ['showIdeas', 'addIdea', 'addAllIdeas', 'dropIdea', 'ideaWhen'], {
-    state, $: (id: string) => elements[id] ??= element(), document: { createElement: element, body: element(), querySelector: () => null }, prefs: { dayStart: '09:00' }, CSS: { escape: String }, encodeURIComponent,
+  const app = await inApp('const ideaDay=', "document.addEventListener('click',e=>{\n  const card", ['showIdeas', 'addIdea', 'addAllIdeas', 'dropIdea', 'ideaWhen', 'saveIdeaForLater', 'forgetPlace', 'savedPlaces'], {
+    syncPrefs: async () => false, savePref(key: string, value: unknown) { prefs[key] = value; },
+    state, $: (id: string) => elements[id] ??= element(), document: { createElement: element, body: element(), querySelector: () => null }, prefs, CSS: { escape: String }, encodeURIComponent,
     esc: String, tl: (text: string, v: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(v[key])), hm: (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)), fmtHm: (m: number) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'), fmtMinutes: (x: number) => x / 60 + 'm',
     closeAlternatives() {}, showDrawer() {}, loadPlacePhotos() {}, categories: {}, placeDetails: () => ({}), refreshLegs() {}, selectTrip() {}, fitRoute() {}, toast: (text: string) => toasts.push(text), featureOn: () => false, colours: ['red'],
     ideaCard: () => '', placePhotosHtml: () => '', photoName: () => '', googleMapsPlaceUrl: () => '', visitedBeforeBadge: () => '',
@@ -1358,9 +1360,28 @@ async function ideasApp(found: any, more: any = {}) {
   });
   app.showIdeas(found);
   const error = { textContent: '' }, card = { querySelectorAll: () => [], querySelector: () => error };
-  return { ...app, state, net, toasts, error, add: (i: number) => app.addIdea(i, card), order: (day = 'd1') => stops.get(day)!.map(x => x.stop.name).join(' ') };
+  return { ...app, state, net, toasts, error, add: (i: number) => app.addIdea(i, card), later: (i: number) => app.saveIdeaForLater(i, card), order: (day = 'd1') => stops.get(day)!.map(x => x.stop.name).join(' ') };
 }
 const anIdea = (name: string, latitude = 2, more = {}) => ({ place: { id: name, name, category: 'cafe', location: { label: '', latitude, longitude: 0 } }, durationMinutes: 30, dayNumber: 1, ...more });
+
+test('an idea is saved for another trip once, leaves the map and adds no stop', async () => {
+  const day = [{ dayNumber: 1, stops: [{ idea: 0 }, { idea: 1 }] }];
+  const app = await ideasApp({ tripId: 't', stops: [anIdea('x'), anIdea('y')], days: day });
+  await app.later(0);
+  assert.deepEqual([[...app.state.ideas.left], app.state.ideas.saving, app.order(), app.toasts], [[1], false, 'A B', ['Saved for another trip']]);
+  app.showIdeas({ tripId: 't', stops: [anIdea('x', 2, { durationMinutes: 90 })], days: day });
+  await app.later(0);
+  assert.deepEqual(plain(app.savedPlaces().map((p: any) => [p.id, p.name, p.durationMinutes, p.location.latitude])), [['x', 'x', 90, 2]], 'saved again, it replaces the first');
+  await app.forgetPlace('x');
+  assert.equal(app.savedPlaces().length, 0);
+});
+
+test('a full list of saved places says so and keeps the idea on the map', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [...Array(201).keys()].map(n => anIdea('p' + n)), days: [{ dayNumber: 1, stops: [] }] });
+  for (let i = 0; i < 201; i++) await app.later(i);
+  assert.match(app.error.textContent, /You have 200 saved places/);
+  assert.deepEqual([app.savedPlaces().length, [...app.state.ideas.left]], [200, [200]]);
+});
 
 test('AI ideas are added in the order of the plan, whichever is picked first', async () => {
   const app = await ideasApp({ tripId: 't', stops: ['x', 'y', 'z'].map(name => anIdea(name)), days: [{ dayNumber: 1, stops: [{ stopId: 'a' }, { idea: 0 }, { idea: 1 }, { idea: 2 }, { stopId: 'b' }] }] });

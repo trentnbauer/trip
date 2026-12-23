@@ -5,7 +5,7 @@
 **✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). The button is hidden until both are on. Open it again to change your last request, which it still has. It can:
 
 - **Add to the open trip.** Say what you want, such as "A day trip to Bendigo with places to photograph, and a different way back" or "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Towns and landmarks you name (up to 3) are looked up on the map and suggested too; one that can't be found is named in the notes. This needs location search. Stops you already have stay on their day and in their order; new ones can go between them. Ask for stops "on the way there" or "on the way back" and they go only on that part of the drive.
-- **Find stops for one drive.** Press **＋ Stop** on any drive in the trip, then **✦ Find with AI** in the form. It looks along the road you picked for that drive, or a short way off it, for what you typed or the category you chose, or for its own picks when the form is empty. Up to 5 stops appear as ✦ pins on the map. Select a pin to see its photos and a Google Maps link, then **Add to trip** or **Dismiss** it. The ones you add go into that drive in the order you reach them. **Done** clears the pins that are left. From **＋ Add stop** it looks along the day's last drive. The example **Find a stop on the longest stretch of driving** in **Ask AI for ideas** does the same for the trip's longest drive; add what you want after it, such as ", a café".
+- **Find stops for one drive.** Press **＋ Stop** on any drive in the trip, then **✦ Find with AI** in the form. It looks along the road you picked for that drive, or a short way off it, for what you typed or the category you chose, or for its own picks when the form is empty. Up to 5 stops appear as ✦ pins on the map. Select a pin to see its photos and a Google Maps link, then **Add to trip**, **Dismiss** it or **Save for another trip**. The ones you add go into that drive in the order you reach them. **Done** clears the pins that are left. From **＋ Add stop** it looks along the day's last drive. The example **Find a stop on the longest stretch of driving** in **Ask AI for ideas** does the same for the trip's longest drive; add what you want after it, such as ", a café".
 - **Plan a new trip** from a sentence: press **New trip**, then **✦ Plan it with AI instead**. It starts from your home unless you say where. This also needs location search. It creates the trip first, so an empty trip can be left behind if finding ideas then fails.
 
 Places you marked visited on another trip are suggested less often. They can still come up when you ask for them, when they are a required stop, or when little else fits, and are then marked **Visited before**.
@@ -27,13 +27,15 @@ Ideas appear as **✦ pins on the map**, over your trip. Nothing is added until 
 - when you would be there, which stop it comes after, and how much driving it adds;
 - the day it goes to, which you can change;
 - its photos and a Google Maps link;
-- **Add to trip** and **Dismiss**.
+- **Add to trip**, **Dismiss** and **Save for another trip**.
 
 The times assume you add the ideas before it too, and move earlier when you dismiss one. They need a routing server; without one, ideas come without times. A trip set to *Sealed roads only* needs a Valhalla one.
 
 **Add all** adds every idea left, and **Done** clears them. Anything worth knowing, such as a place that couldn't be found, is under **notes** in the same bar. The pins are gone after a reload, so ask again to get new ones.
 
 An added stop is like any other. Move, edit or remove it in the trip list, where you also set when each day starts. If your request says when you leave, the day's start time is set when you add its first idea.
+
+**Save for another trip** takes the idea off this map and keeps the place for you. On any trip, press **＋ Add stop** or **＋ Stop** and open **Saved for another trip**: your places are listed there, nearest to the middle of the map first. Select one to fill in the form, then add it like any other stop. It leaves the list once it is added; the **×** beside it removes it without adding it. Up to 200 places are kept, with your [Settings](Settings), so they are on every device you sign in on and nobody else sees them.
 
 Select a road on the map, then **✦ Find stops on this drive**, for stops along that drive or a short way off it. Say what you want, such as "a café" or a place by name, or leave it empty for the AI's pick.
 
