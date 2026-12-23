@@ -27,8 +27,10 @@ export interface GeocodingSearch {
   limit?: number;
 }
 
+/** openingHours: as OpenStreetMap writes them, when the address found is a place that has them. */
+export type GeocodedLocation = Location & { openingHours?: string[] };
 export interface GeocodingProvider {
-  search(input: GeocodingSearch): Promise<ProviderResponse<Location[]>>;
+  search(input: GeocodingSearch): Promise<ProviderResponse<GeocodedLocation[]>>;
 }
 
 export interface PlacesSearch {

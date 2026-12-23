@@ -105,7 +105,7 @@ try {
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'demo'), { recursive: true });
-  for (const file of ['app.js', 'polyline.js', 'map.js', 'styles.css', 'phone.css', 'favicon.svg']) cpSync(join(root, 'web', file), join(out, file));
+  for (const file of ['app.js', 'polyline.js', 'hours.js', 'map.js', 'styles.css', 'phone.css', 'favicon.svg']) cpSync(join(root, 'web', file), join(out, file));
   cpSync(join(root, 'web/src/admin-panels.js'), join(out, 'admin-panels.js'));
   cpSync(join(root, 'web/src/admin-panels.css'), join(out, 'admin-panels.css'));
   cpSync(join(root, 'web/demo/api.js'), join(out, 'demo/api.js'));
@@ -118,6 +118,7 @@ try {
     .replace('src="/admin-panels.js"', 'src="admin-panels.js"')
     .replace('href="/" aria-label', 'href="./" aria-label')
     .replace('<script defer src="/polyline.js"></script>', '<script defer src="demo/data.js"></script>\n  <script defer src="demo/api.js"></script>\n  <script defer src="polyline.js"></script>')
+    .replace('src="/hours.js"', 'src="hours.js"')
     .replace('src="/map.js"', 'src="map.js"')
     .replace('src="/app.js"', 'src="app.js"');
   if (!html.includes('demo/api.js') || html.includes('"/app.js"') || html.includes('"/styles.css"')) throw new Error('web/index.html changed: update the demo build.');

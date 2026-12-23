@@ -4,7 +4,7 @@ import { tl, tx } from '../../lib/i18n.ts';
 import type { AiLogEntry } from '../providers/ai-log.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayStop } from './model.ts';
 import type { ApplyItineraryDayInput, AppUser, TripStore } from './store.ts';
-import { isProviderResponse, type AiItineraryRequest, type AiPlaceIdea, type AiPlaceIdeasRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
+import { isProviderResponse, type AiItineraryRequest, type AiPlaceIdea, type AiPlaceIdeasRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodedLocation, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
 import { logProviderFailure, searchPlaces } from '../providers/api.ts';
 import { restoreKeptStops, validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
 import { decodePolyline } from '../exports/gpx.ts';
@@ -218,16 +218,17 @@ async function readRequest(prompt: string, providers: ItinerarySuggestionProvide
     // A stop is found by its name first, since the map may have the same town a little way off.
     const named = savedStops.find(stop => stop.name.trim().toLocaleLowerCase() === query.split(',')[0].trim().toLocaleLowerCase());
     if (named) { alreadyOnTrip.push(named); continue; }
-    let location: Location | undefined;
-    try { location = (await providers.geocoding?.search({ query, limit: 1 }))?.data[0]; }
+    let found: GeocodedLocation | undefined;
+    try { found = (await providers.geocoding?.search({ query, limit: 1 }))?.data[0]; }
     catch (error) { logProviderFailure('AI ideas, finding a place', error); }
-    if (!location) { warnings.push(tl('Couldn’t find {place} on the map, so there may be no stops there. Name a town or landmark near it.', { place: query })); continue; }
+    if (!found) { warnings.push(tl('Couldn’t find {place} on the map, so there may be no stops there. Name a town or landmark near it.', { place: query })); continue; }
+    const { openingHours, ...location } = found;
     const near = (other: Location) => straightLineMetres(other, location) < 1000;
     const saved = savedStops.find(stop => near(stop.location));
     if (saved) { alreadyOnTrip.push(saved); continue; }
     if ([...ends, ...destinations.map(place => place.location)].some(near)) continue;
     const id = 'geocoded:' + (location.providerPlaceId ?? location.latitude + ',' + location.longitude);
-    destinations.push({ id, name: (location.label.split(',')[0].trim() || query).slice(0, 120), category: 'attraction', location, source: { provider: 'geocoding' } });
+    destinations.push({ id, name: (location.label.split(',')[0].trim() || query).slice(0, 120), category: 'attraction', location, ...(openingHours ? { openingHours } : {}), source: { provider: 'geocoding' } });
   }
   return { brief, destinations, alreadyOnTrip, warnings };
 }
@@ -245,25 +246,26 @@ async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceI
   const places = await Promise.all(ideas.map(async ({ name, town, category }, i): Promise<Place[]> => {
     // Further away than this it is another place of the same name.
     const nearby = (found: Location) => input.near.some(point => straightLineMetres({ label: '', ...point }, found) < 100_000);
-    let location: Location | undefined, approximate = false;
+    let located: GeocodedLocation | undefined, approximate = false;
     // The town the AI gives is often not the one the map files the place under, so then the name is tried by itself.
     try {
       for (const query of town ? [name + ', ' + town, name] : [name]) {
-        location = (await geocoding.search({ query, limit: 3 })).data.find(nearby);
-        if (location) break;
+        located = (await geocoding.search({ query, limit: 3 })).data.find(nearby);
+        if (located) break;
       }
       // Small places are often missing from the map, but their town isn't.
-      const near = location || !town ? undefined : (await geocoding.search({ query: town, limit: 3 })).data.find(nearby);
+      const near = located || !town ? undefined : (await geocoding.search({ query: town, limit: 3 })).data.find(nearby);
       if (near) {
         approximate = true;
         // Half a kilometre off, each its own way, so that several near one town don't hide each other.
         const turn = i / 12 * 2 * Math.PI;
-        location = { label: near.label, latitude: near.latitude + Math.cos(turn) * 0.0045, longitude: near.longitude + Math.sin(turn) * 0.0045 / Math.cos(near.latitude * Math.PI / 180) };
+        located = { label: near.label, latitude: near.latitude + Math.cos(turn) * 0.0045, longitude: near.longitude + Math.sin(turn) * 0.0045 / Math.cos(near.latitude * Math.PI / 180) };
       }
     } catch (error) { logProviderFailure('AI ideas, finding a place the AI knows', error); }
-    if (!location) { notFound.push(name); return []; }
+    if (!located) { notFound.push(name); return []; }
+    const { openingHours, ...location } = located;
     const id = approximate ? 'ai:' + name : 'geocoded:' + (location.providerPlaceId ?? location.latitude + ',' + location.longitude);
-    const place: Place = { id, name, category, location, source: { provider: 'geocoding' }, ...(approximate ? { approximate } : {}) };
+    const place: Place = { id, name, category, location, ...(openingHours ? { openingHours } : {}), source: { provider: 'geocoding' }, ...(approximate ? { approximate } : {}) };
     onFound(place);
     return [place];
   }));

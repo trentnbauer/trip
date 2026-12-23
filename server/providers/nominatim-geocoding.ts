@@ -1,5 +1,4 @@
-import type { Location } from '../trips/model.ts';
-import { UnsupportedProviderCapabilityError, type GeocodingProvider, type GeocodingSearch, type ProviderResponse } from './contracts.ts';
+import { UnsupportedProviderCapabilityError, type GeocodedLocation, type GeocodingProvider, type GeocodingSearch, type ProviderResponse } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
@@ -12,7 +11,7 @@ export interface NominatimGeocodingProviderOptions {
   now?: () => Date;
   /** Injectable delay for deterministic tests. */
   sleep?: (milliseconds: number) => Promise<void>;
-  responseCache?: ProviderResponseCache<Location[]>;
+  responseCache?: ProviderResponseCache<GeocodedLocation[]>;
   cacheTtlMs?: number;
   cacheNow?: () => number;
 }
@@ -23,10 +22,11 @@ interface NominatimResult {
   osm_type?: unknown;
   osm_id?: unknown;
   place_id?: unknown;
+  extratags?: { opening_hours?: unknown } | null;
 }
 const defaultSleep = (milliseconds: number) => new Promise<void>(resolve => setTimeout(resolve, milliseconds));
 
-function parseResults(value: unknown): Location[] {
+function parseResults(value: unknown): GeocodedLocation[] {
   if (!Array.isArray(value)) throw new Error('Nominatim returned an invalid search response.');
   return value.flatMap((item: NominatimResult) => {
     if (!item || typeof item !== 'object' || typeof item.display_name !== 'string' || !item.display_name.trim()) return [];
@@ -36,7 +36,8 @@ function parseResults(value: unknown): Location[] {
     const providerPlaceId = typeof item.osm_type === 'string' && (typeof item.osm_id === 'string' || typeof item.osm_id === 'number')
       ? `${item.osm_type}:${item.osm_id}`
       : item.place_id !== undefined ? `place:${item.place_id}` : undefined;
-    return [{ label: item.display_name, latitude, longitude, ...(providerPlaceId ? { providerPlaceId } : {}) }];
+    const hours = item.extratags?.opening_hours;
+    return [{ label: item.display_name, latitude, longitude, ...(providerPlaceId ? { providerPlaceId } : {}), ...(typeof hours === 'string' && hours.trim() ? { openingHours: [hours.slice(0, 300)] } : {}) }];
   });
 }
 
@@ -50,7 +51,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
   private readonly requestOptions: ProviderRequestOptions;
   private readonly now: () => number;
   private readonly sleep: (milliseconds: number) => Promise<void>;
-  private readonly responseCache: ProviderResponseCache<Location[]>;
+  private readonly responseCache: ProviderResponseCache<GeocodedLocation[]>;
   private queue: Promise<void> = Promise.resolve();
   private lastRequestStartedAt = Number.NEGATIVE_INFINITY;
 
@@ -81,7 +82,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
     }
   }
 
-  async search(input: GeocodingSearch): Promise<ProviderResponse<Location[]>> {
+  async search(input: GeocodingSearch): Promise<ProviderResponse<GeocodedLocation[]>> {
     if (!input || typeof input.query !== 'string' || !input.query.trim()) throw new TypeError('A geocoding query is required.');
     if (input.query.length > 200) throw new RangeError('Geocoding queries must be 200 characters or fewer.');
     if (input.near) throw new UnsupportedProviderCapabilityError('Nominatim proximity bias is not implemented by this adapter.');
@@ -94,6 +95,7 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
     url.searchParams.set('q', input.query.trim());
     url.searchParams.set('format', 'jsonv2');
     url.searchParams.set('limit', String(limit));
+    url.searchParams.set('extratags', '1'); // opening hours
     const response = await requestProvider(url, {
       headers: { 'user-agent': this.userAgent, accept: 'application/json' },
     }, this.requestOptions);

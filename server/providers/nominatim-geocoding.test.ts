@@ -18,6 +18,7 @@ test('searches Nominatim and maps results with OSM identifiers and attribution',
   assert.equal(requested?.searchParams.get('q'), 'Melbourne');
   assert.equal(requested?.searchParams.get('format'), 'jsonv2');
   assert.equal(requested?.searchParams.get('limit'), '3');
+  assert.equal(requested?.searchParams.get('extratags'), '1');
   assert.equal(headers?.get('user-agent'), 'TripPlanner/1.0 (operator@example.invalid)');
   assert.deepEqual(response.data, [{ label: result.display_name, latitude: -37.8136, longitude: 144.9631, providerPlaceId: 'relation:123' }]);
   assert.deepEqual(response.metadata, {
@@ -26,6 +27,16 @@ test('searches Nominatim and maps results with OSM identifiers and attribution',
     expiresAt: new Date(1_800_086_400_000).toISOString(),
     attribution: 'Data © OpenStreetMap contributors, ODbL',
   });
+});
+
+test('gives the opening hours OpenStreetMap has for a place found by name', async () => {
+  const provider = new NominatimGeocodingProvider({
+    baseUrl: 'https://geo.example', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify([
+      { ...result, extratags: { opening_hours: 'Mo-Fr 09:00-17:00', website: 'https://example.test' } }, { ...result, extratags: null }, { ...result, extratags: { opening_hours: 7 } },
+    ])) },
+  });
+  assert.deepEqual((await provider.search({ query: 'museum' })).data.map(place => place.openingHours), [['Mo-Fr 09:00-17:00'], undefined, undefined]);
 });
 
 test('filters malformed result rows and supports place_id fallback', async () => {
