@@ -1010,8 +1010,9 @@ test('a stop\'s popup on the map gives its day and the itinerary\'s planned time
   const stop = (id: string, name: string, durationMinutes: number) => ({ stop: { id, name, durationMinutes, category: 'photo' }, association: {} });
   const days = [{ id: 'one' }, { id: 'two' }];
   const state = { days, stops: new Map([['two', [stop('a', 'Lake', 60), stop('b', '<Ruins>', 15), stop('c', 'Cabin', 0)]]]), legs: new Map([['two', [{ toStopId: 'a', durationSeconds: 1800 }, { toStopId: 'b', durationSeconds: 1800 }]]]) };
+  let viewing = false;
   const { stopPopup } = await inApp('function stopPopup(', 'function renderMap(', ['stopPopup'], {
-    ...times, state, categories: { photo: 'Photography' }, dayStartMin: () => 540, googleMapsStopUrl: () => '#',
+    ...times, state, viewOnly: () => viewing, categories: { photo: 'Photography' }, dayStartMin: () => 540, googleMapsStopUrl: () => '#',
     esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, values: any = {}) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]),
   });
   // 9:00 drive, Lake 9:30 to 10:30, drive, the ruins 11:00 to 11:15.
@@ -1019,6 +1020,9 @@ test('a stop\'s popup on the map gives its day and the itinerary\'s planned time
   assert.ok(html.includes('Day 2 · ' + times.fmtHm(660) + ' – ' + times.fmtHm(675)), html);
   assert.ok(html.includes('&lt;Ruins>'), 'names are escaped');
   assert.ok(stopPopup(days[1], 2).includes('Day 2 · ' + times.fmtHm(675) + '</span>'), 'only an arrival for a stop with no length');
+  assert.match(html, /data-popup-remove="b" data-day-id="two"/);
+  viewing = true;
+  assert.doesNotMatch(stopPopup(days[1], 1), /data-popup-remove/, 'a trip shared to look at has no Remove');
 });
 
 test('a missing meal is added into the drive under way at mealtime', async () => {
