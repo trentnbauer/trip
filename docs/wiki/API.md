@@ -286,7 +286,7 @@ Answers like the suggestion endpoint, with a new `draftId` and new times. It ret
 { "draftId": "the-draft-id", "dayNumber": 1, "beforePlaceId": "osm:node:1", "prompt": "a café" }
 ```
 
-Finds one stop along the drive to `beforePlaceId`, or along the day's last drive without it. `prompt` is optional. It returns `422` when nothing suits. To do this on the saved trip, send `{ "between": { "dayNumber": 1, "beforeStopId": "stop-id" }, "prompt": "a café" }` to the suggestion endpoint. `between.skip` can list up to 50 place IDs not to suggest.
+Finds one stop along the drive to `beforePlaceId`, or along the day's last drive without it. `prompt` is optional. It returns `422` when nothing suits. For the saved trip, send `{ "between": { "dayNumber": 1, "beforeStopId": "stop-id" }, "prompt": "a café" }` to the suggestion endpoint. It answers `{ "stops": [{ "place", "durationMinutes", "visitedBefore" }] }` with up to 5 stops in driving order, and saves nothing.
 
 ### Apply an AI itinerary suggestion
 

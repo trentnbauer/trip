@@ -847,7 +847,7 @@ test('the AI sets how long to stay, and a change to a saved stop is shown, can b
 });
 
 test('stops in a draft can be moved, and one can be asked for along a drive', async t => {
-  const { ask, origin, tripId, store, searches, asked } = await startBallaratTrip(t, briefFor(['Bendigo'], ['photography']), { search: async () => ({ data: [bendigo], metadata: providerMetadata }) });
+  const { ask, origin, tripId, store } = await startBallaratTrip(t, briefFor(['Bendigo'], ['photography']), { search: async () => ({ data: [bendigo], metadata: providerMetadata }) });
   type Draft = { draftId: string; error?: string; suggestion: { days: Array<{ placeIds: string[] }> }; savedPlaceIds: string[] };
   const post = (path: string, body: unknown) => fetch(origin + '/api/trips/' + tripId + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const change = async (what: string, body: unknown) => { const response = await post('/suggest-itinerary/' + what, body); return { status: response.status, draft: await response.json() as Draft }; };
@@ -876,25 +876,40 @@ test('stops in a draft can be moved, and one can be asked for along a drive', as
   const saved = store.listDayStops(day.id).map(item => item.stop);
   assert.deepEqual(saved.map(stop => stop.placeId), ids);
 
-  // On the saved trip: one stop along one drive, with every other stop kept.
-  const between = (extra: object) => post('/suggest-itinerary', { between: { dayNumber: 1, beforeStopId: saved[0].id, ...extra } });
-  assert.equal((await between({ beforeStopId: 'nothing' })).status, 422);
-  assert.equal((await between({ surprise: 1 })).status, 400);
-  const response = await between({});
-  const draft = await response.json() as Draft;
-  assert.equal(response.status, 200, draft.error);
-  assert.deepEqual(draft.suggestion.days[0].placeIds.slice(1), ids);
-  const [extra] = draft.suggestion.days[0].placeIds;
-  const next = `photography:${searches.length + 1}:0`;
-  await between({ skip: [next] });
-  assert.ok(asked()!.candidates.length && !asked()!.candidates.some(item => item.placeId === next), 'one turned down is not offered again');
-
   // Saved stops may change places when the traveller moves them, and they stay the same stops.
-  const swapped = (await change('move-stop', { draftId: draft.draftId, placeId: ids[1], dayNumber: 1, position: 2 })).draft;
-  assert.equal((await post('/apply-suggestion', { draftId: swapped.draftId, confirmWarnings: true })).status, 200);
+  const again = await (await ask('')).json() as Draft;
+  const order = again.suggestion.days[0].placeIds, first2 = order.filter(id => ids.includes(id)).slice(0, 2);
+  const swapped = await change('move-stop', { draftId: again.draftId, placeId: first2[1], dayNumber: 1, position: order.indexOf(first2[0]) + 1 });
+  assert.equal(swapped.status, 200, swapped.draft.error);
+  assert.equal((await post('/apply-suggestion', { draftId: swapped.draft.draftId, confirmWarnings: true })).status, 200);
   const after = store.listDayStops(day.id).map(item => item.stop);
-  assert.deepEqual(after.map(stop => stop.placeId), [extra, ids[1], ids[0], ...ids.slice(2)]);
-  assert.deepEqual(new Set(saved.map(stop => stop.id)), new Set(after.slice(1).map(stop => stop.id)));
+  assert.deepEqual(after.filter(stop => ids.includes(stop.placeId!)).map(stop => stop.id), [saved[1].id, saved[0].id, ...saved.slice(2).map(stop => stop.id)]);
+});
+
+test('up to 5 stops are suggested along one drive of the saved trip, in driving order, and nothing is changed', async t => {
+  const lookouts = Array.from({ length: 9 }, (_, i): Place => ({ ...place('osm:way:' + i, 'Lookout ' + i), location: { label: 'Lookout ' + i, latitude: -37.5 + i * 0.08, longitude: 144 } }));
+  const far = { ...place('osm:way:far', 'Far Lookout'), location: { label: 'Far', latitude: -37.2, longitude: 144.4 } };
+  let asked: AiItineraryRequest | undefined;
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+    includeSavedStop: true, requiredStops: ['Somewhere never found'],
+    places: { search: async () => ({ data: [...lookouts, far], metadata: providerMetadata }) },
+    itinerary: { suggest: async input => { asked = input; return { data: { days: [{ dayNumber: 1, placeIds: input.candidates.map(item => item.placeId).reverse(), stayMinutes: { 'osm:way:7': 20 } }], warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } }; } },
+  });
+  const [{ stop }] = store.listDayStops(dayId!);
+  store.replaceRouteLegs(dayId!, [{ order: 1, toStopId: stop.id, fromLocation: { label: 'A', latitude: -37.6, longitude: 144 }, toLocation: { label: 'B', latitude: -36.8, longitude: 144 }, distanceMetres: 90_000, durationSeconds: 4000, provider: 'test', calculatedAt: '2026-12-20T00:00:00.000Z' }]);
+  const revisions = store.listRevisions(tripId).length;
+  const find = (between: object) => fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ between }) });
+  assert.equal((await find({ dayNumber: 1, beforeStopId: 'nothing' })).status, 422);
+  assert.equal((await find({ dayNumber: 1, surprise: 1 })).status, 400);
+  const response = await find({ dayNumber: 1, beforeStopId: stop.id });
+  assert.equal(response.status, 200);
+  const { stops } = await response.json() as { stops: Array<{ place: Place; durationMinutes: number }> };
+  assert.ok(!asked!.candidates.some(item => item.placeId === far.id), 'too far off the road');
+  assert.equal(stops.length, 5);
+  assert.deepEqual(stops.map(item => item.place.location.latitude), stops.map(item => item.place.location.latitude).sort((a, b) => a - b));
+  assert.deepEqual(stops.map(item => item.durationMinutes), stops.map(item => item.place.id === 'osm:way:7' ? 20 : 45));
+  assert.equal(store.listDayStops(dayId!).length, 1);
+  assert.equal(store.listRevisions(tripId).length, revisions);
 });
 
 test('a new meal keeps its usual length when the AI gives another', async t => {

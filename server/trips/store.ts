@@ -106,9 +106,9 @@ export interface TripStore {
   /** snapshot: false when the edit that caused the recalculation already saved a revision. */
   replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[], options?: { snapshot?: boolean }): TripDayRouteLeg[];
   listRouteLegs(tripDayId: string): TripDayRouteLeg[];
-  /** With redoDay, only that day is supplied: its hand-made and locked stops stay in order, and its other AI stops are replaced, unless
-   * keepStops says that they are all supplied. With reordered, saved stops may change order within their day. */
-  applyItinerarySuggestion(tripId: string, expectedRevisionNumber: number, days: readonly ApplyItineraryDayInput[], options?: { redoDay?: number; keepStops?: boolean; reordered?: boolean }): TripSnapshot;
+  /** With redoDay, only that day is supplied: its hand-made and locked stops stay in order, and its other AI stops are replaced. With
+   * reordered, saved stops may change order within their day. */
+  applyItinerarySuggestion(tripId: string, expectedRevisionNumber: number, days: readonly ApplyItineraryDayInput[], options?: { redoDay?: number; reordered?: boolean }): TripSnapshot;
   createRevision(tripId: string, reason?: string): TripRevision;
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
@@ -1055,7 +1055,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             throw new RangeError('A saved stop is associated with multiple trip days and cannot be applied safely.');
           }
           if (redoDay !== undefined && dayRow.day_number !== redoDay) continue;
-          if (redoDay !== undefined && !options.keepStops && row.locked !== 1 && (selectStop.get(row.stop_id) as { origin?: string } | undefined)?.origin === 'generated') replaceable.add(row.stop_id);
+          if (redoDay !== undefined && row.locked !== 1 && (selectStop.get(row.stop_id) as { origin?: string } | undefined)?.origin === 'generated') replaceable.add(row.stop_id);
           else existingAssociations.set(row.stop_id, { dayNumber: dayRow.day_number, order: row.visit_order });
         }
       }
