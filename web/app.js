@@ -1983,8 +1983,11 @@ function renderAdmin(){
     const ai=/:11434\b/.test(s.AI_BASE_URL?.value||'')?'ollama':'openai', presets=aiPresets(), preset=presets[ai];
     html+=card('AI ideas','Suggests stops from real places. Any OpenAI-compatible service, including local ones. Needs an address and a model.','AI_DISABLE',s.AI_BASE_URL.set&&s.AI_MODEL.set, // i18n: labels
       '<label class="admin-field"><span class="label">'+esc(tl('Provider'))+'</span><select class="set-field" id="ai-preset"'+(s.AI_BASE_URL?.locked?' disabled':'')+'>'+Object.entries(presets).map(([k,p])=>'<option value="'+k+'"'+(k===ai?' selected':'')+'>'+esc(p.label)+'</option>').join('')+'</select><span class="hint">'+esc(preset.hint)+'</span></label>'
-      +input(s.AI_BASE_URL,'Server address',preset.base)+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model',preset.model)+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as',preset.name)+'</div></div>'
-      +keyField(s.AI_API_KEY,'Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.')); // i18n: labels
+      +input(s.AI_BASE_URL,'Server address',preset.base)+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model',preset.model)+'<p class="hint">'+esc(tl('Add others after a comma, to be asked when the first is busy or doesn’t answer.'))+'</p></div><div>'+input(s.AI_PROVIDER_NAME,'Shown as',preset.name)+'</div></div>'
+      +keyField(s.AI_API_KEY,'Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.') // i18n: labels
+      +'<h3>'+esc(tl('Backup AI service'))+'</h3><p class="hint">'+esc(tl('Optional. Another service, asked when none of the models above answer. It is then sent the same requests and trip places. Needs an address and a model.'))+'</p>'
+      +input(s.AI_BACKUP_BASE_URL,'Server address','https://openrouter.ai/api/v1')+testButton(s.AI_BACKUP_BASE_URL)+testLine('AI_BACKUP_BASE_URL')+input(s.AI_BACKUP_MODEL,'Model','')
+      +keyField(s.AI_BACKUP_API_KEY,'Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.')); // i18n: labels
     html+='<section class="set-card"><div class="card-top"><h3>'+esc(tl('AI log'))+'</h3><button type="button" class="switch" role="switch" data-ai-log aria-checked="'+(s.AI_LOG.value==='true')+'" aria-label="'+esc(tl('AI log'))+'"'+(s.AI_LOG.locked?' disabled':'')+'></button></div>'
       +'<p class="hint">'+esc(tl('Keeps what the AI answered, which of its places were shown, and why the others weren’t. It holds everyone’s requests and trip places, and never the key. Only admins can read it.'))+'</p>'+lock(s.AI_LOG)
       +'<button type="button" id="ai-log-open" class="pill-button">'+esc(tl('View AI log'))+'</button></section>';
@@ -2205,6 +2208,12 @@ function findStop(id){for(const day of state.days){const entry=(state.stops.get(
 function editStop(id){const found=findStop(id);if(found)openStopEditor(found.entry,found.day.id);}
 // What the stop keeps from a searched place, and when it was looked up.
 function placeDetails(p,metadata){const verifiedAt=p.source?.verifiedAt||metadata?.retrievedAt;return {...(p.address?{address:p.address}:{}),...(p.website?{website:p.website}:{}),...(p.openingHours?.length?{openingHours:p.openingHours}:{}),source:{provider:p.source?.provider||metadata?.provider||'unknown',...(p.source?.providerPlaceId?{providerPlaceId:p.source.providerPlaceId}:{}),...(verifiedAt?{verifiedAt}:{})}};}
+// The details with the hours a person typed; without hours, none are left when nothing came from a provider.
+function withHours(details,text){
+  const {openingHours,...rest}=details||{source:{provider:'manual'}},typed=text&&typedHours(text);
+  if(typed===undefined||typed.length>300)throw new Error(tl('Trip can\'t read these opening hours. Write them like this: Mon-Fri 7am-3pm; Sat 8am-2pm; Sun closed'));
+  return typed?{...rest,openingHours:[typed]}:rest.source.provider==='manual'?null:rest;
+}
 const providerNames={overpass:'OpenStreetMap (Overpass)',nominatim:'OpenStreetMap (Nominatim)'};
 // When the sun crosses altitude h (degrees) on a date at a place: the standard sunrise equation, good to about a minute.
 // Returns [rising, setting] as Dates, or null when the sun stays above or below h all day (polar summer or winter).
@@ -2228,23 +2237,23 @@ function sunTimes(date,location){
 function stopDetailsHtml(stop,association,day,visitedBefore){
   const d=stop.details||{},src=d.source;
   const checked=src?.verifiedAt?new Date(src.verifiedAt).toLocaleDateString():'';
-  const row=(label,value)=>'<div class="detail-row"><dt>'+esc(tl(label))+'</dt><dd>'+value+'</dd></div>';
+  const row=(label,value,id)=>'<div class="detail-row"'+(id?' id="'+id+'"':'')+'><dt>'+esc(tl(label))+'</dt><dd>'+value+'</dd></div>';
   const arrive=todayTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(x=>x.stopId===stop.id)?.planned??dayStartMin(day);
   const when=tl('Day {n}',{n:day.dayNumber})+(day.date?' · '+new Date(day.date+'T00:00').toLocaleDateString():'')+(day.untimed?'':' · '+tl('arrive {time}',{time:fmtHm(arrive)}));
   const origin={manual:'Added by hand',generated:'Suggested by AI ideas',imported:'Imported'}[stop.origin]||'Added by hand';
   return '<p class="muted">'+esc(iconFor[stop.category]||'•')+' '+esc(tl(categories[stop.category]||stop.category))+' · '+esc(tl('{minutes} min visit',{minutes:stop.durationMinutes}))+'</p><dl class="stop-details">'
-    +row('When',esc(when)+lateNote({stop,association},arrive))
+    +row('When',esc(when)+lateNote({stop,association},arrive)+closedNote({stop,association},day,arrive))
     +(stop.mustArriveBy?row('Must be there by',esc(fmtHm(hm(stop.mustArriveBy)))):'')
     +(stop.bookingReference?row('Booking reference',esc(stop.bookingReference)):'')
     +(stop.category==='photography'&&day.date&&sunTimes(day.date,stop.location)?row('Light',esc(sunTimes(day.date,stop.location))):'')
     +row('Address',esc(d.address||stop.location.label))
     // A read-only link has none of these, and doesn't say so.
-    +(window.tripShared?'':row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>')+closedNote({stop,association},day,arrive):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>'))
+    +(window.tripShared?'':row('Opening hours',d.openingHours?.length?d.openingHours.map(h=>esc(h)).join('<br>'):'<span class="muted">'+esc(tl('Opening hours unknown, check before you go.'))+'</span>'+(viewOnly()?'':' <button type="button" class="text-button" id="details-add-hours">'+esc(tl('Add hours'))+'</button>'),'details-hours'))
     +(d.website?row('Website','<a href="'+esc(d.website)+'" target="_blank" rel="noopener noreferrer">'+esc(d.website.replace(/^https?:\/\//,''))+'</a>'):'')
     +(stop.description?row('About',esc(stop.description)):'')
     +(stop.notes?row('Notes',esc(stop.notes)):'')
     +(window.tripShared?'':row('Visited',esc(association.visitedAt?tl('Yes, on {date}',{date:new Date(association.visitedAt).toLocaleDateString()}):visitedBefore?tl('Not on this trip yet'):tl('Not yet'))+(visitedBefore?'<br><span class="muted">'+esc(visitedBeforeText(visitedBefore))+'</span>':''))
-    +row('Where this came from',esc(tl(origin))+(src?'<br><span class="muted">'+esc(checked?tl('Place details from {provider}, checked {date}.',{provider:providerNames[src.provider]||src.provider,date:checked}):tl('Place details from {provider}.',{provider:providerNames[src.provider]||src.provider}))+'</span>':'')))
+    +row('Where this came from',esc(tl(origin))+(src&&src.provider!=='manual'?'<br><span class="muted">'+esc(checked?tl('Place details from {provider}, checked {date}.',{provider:providerNames[src.provider]||src.provider,date:checked}):tl('Place details from {provider}.',{provider:providerNames[src.provider]||src.provider}))+'</span>':'')))
     +'</dl><details class="pick-manual"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><p class="muted">'+esc(stop.location.latitude.toFixed(5)+', '+stop.location.longitude.toFixed(5))+'</p></details>';
 }
 // Google's photos, rating, reviews and hours for a place, in a frame of its own (server/google-maps.ts).
@@ -2260,6 +2269,7 @@ function showGooglePlace(box,place,{small=false,again=false}={}){
       +(featureOn('photos')?'<div class="ai-photos'+(look?' loading':'')+'" data-place-photos="'+esc(place.id)+'">'+placePhotosHtml(place)+'</div>':'');
     box.querySelector('[role=status] button')?.addEventListener('click',()=>showGooglePlace(box,place,{again:true}));
     if(look)findPhotos(place);
+    showOneHours();
   };
   if(Date.now()<googlePause.until){instead(googlePause.problem);return;}
   box.innerHTML='<div class="google-place'+(small?' small':'')+'"><p class="hint" role="status">'+esc(tl('Asking Google…'))+'</p><iframe title="'+esc(tl('{name} on Google Maps',{name:photoName(place)}))+'"></iframe>'+(small?'':'<button type="button" class="mini-button hidden">'+esc(tl('Not this place?'))+'</button>')+'<p class="hint">'+(small?'':esc(tl('From Google Maps, not saved in Trip.'))+' ')+'<a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener">'+esc(tl('Google\'s terms'))+'</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">'+esc(tl('Google\'s privacy policy'))+'</a></p></div>';
@@ -2270,8 +2280,8 @@ function showGooglePlace(box,place,{small=false,again=false}={}){
     if(event.source!==frame.contentWindow||event.origin!==location.origin)return;
     const {google:said,height}=event.data||{};
     if(Object.hasOwn(problems,said)){stop();instead(said);return;}
+    if(said==='shown'){clearTimeout(timer);status.remove();others?.classList.remove('hidden');showOneHours();}
     if(said==='size'&&small&&height>0)frame.style.height=Math.min(height,600)+'px';
-    if(said==='shown'){clearTimeout(timer);status.remove();others?.classList.remove('hidden');}
   };
   const timer=setTimeout(()=>{stop();if(frame.isConnected)instead('unreachable');},20000);
   addEventListener('message',heard);
@@ -2283,6 +2293,11 @@ function showGooglePlace(box,place,{small=false,again=false}={}){
 function googleSmall(place){
   setTimeout(()=>{const box=document.querySelector('.maplibregl-popup [data-google="'+CSS.escape(place.id)+'"]');if(box)showGooglePlace(box,place,{small:true});});
   return '<div class="google-room" data-google="'+esc(place.id)+'"></div>';
+}
+// Only one set of hours shows. Trip's own row makes way for Google's card, once that is there; its hours still drive the closed warnings.
+function showOneHours(){
+  const card=[...$('details-google')?.children||[]].find(x=>!x.hidden);
+  $('details-hours')?.classList.toggle('hidden',Boolean(card?.querySelector('iframe')&&!card.querySelector('[role=status]')));
 }
 // Google's card under a stop's details. Cards stay on the page, hidden, while the panel shows other stops, so going back to one asks Google nothing.
 function showGoogleDetails(host,place){
@@ -2300,7 +2315,8 @@ function openStopDetails(id){
   const own=$('details-own'),html=stopDetailsHtml(s,entry.association,day,entry.visitedBefore)+'<div class="stop-actions"><button class="mini-button" id="details-edit">'+esc(tl('Edit'))+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Maps'))+'</a><button class="mini-button" id="details-visited" aria-pressed="'+visited+'">'+esc(tl(visited?'Undo visit':'Mark visited'))+'</button><button class="mini-button danger" id="details-remove" data-stop-id="'+esc(id)+'">'+esc(tl('Remove'))+'</button></div>';
   if(own)showDrawer(s.name,html,'',own);else showDrawer(s.name,'<div id="details-own">'+html+'</div><div id="details-google"></div>');
   if(own?.dataset.stop!==id)$('drawer-content').scrollTop=0;
-  $('details-own').dataset.stop=id;showGoogleDetails($('details-google'),stopPlace(s));
+  $('details-own').dataset.stop=id;showGoogleDetails($('details-google'),stopPlace(s));showOneHours();
+  $('details-add-hours')?.addEventListener('click',()=>{editStop(id);$('f-openingHours').focus();});
   $('details-edit').addEventListener('click',()=>editStop(id));
   $('details-visited').addEventListener('click',()=>toggleStopVisited(day.id,id).then(()=>openStopDetails(id)).catch(err=>toast(err.message)));
   $('details-remove').addEventListener('click',()=>removeStop(day.id,id).catch(err=>toast(err.message)));
@@ -2319,7 +2335,9 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   if(!day){toast('Add a trip day first');return;}
   const s=existing?.stop;
   // selectedPlace: a provider place (keeps its place record); providerPlaceId: from a place or an address. Moving the pin drops both.
-  let selectedPlace=null,clearPlaceReference=false,providerPlaceId=s?.location.providerPlaceId,details=s?.details||null;
+  let selectedPlace=null,clearPlaceReference=false,providerPlaceId=s?.location.providerPlaceId,details=s?.details||null,filledHours=(s?.details?.openingHours||[]).join('; ');
+  // The hours follow the place that is picked, unless other ones were typed.
+  const fillHours=()=>{const input=$('f-openingHours'),hours=(details?.openingHours||[]).join('; ');if(hours||input.value===filledHours)input.value=hours;filledHours=hours;};
   const where=s?'📍 '+s.location.label:coords?'📍 '+tl('The point you clicked on the map'):'';
   const html='<div class="place-search"><label for="place-search-query">'+esc(tl('Find a place or an address'))+'</label><div class="place-search-row"><input id="place-search-query" type="search" placeholder="'+esc(tl('Shop, café, lookout, street or town'))+'" autocomplete="off"><button id="place-search-button" type="button" class="secondary-button">'+esc(tl('Search'))+'</button></div>'+(s?'':'<button type="button" id="pick-on-map" class="text-button">'+esc(tl('Pick the place on the map instead'))+'</button>')+'<div id="place-search-results" class="place-search-results"></div>'+(s?'':'<div id="saved-places"></div>')+'<p id="stop-where" class="pick-chosen">'+esc(where)+'</p></div>'
     +fields([
@@ -2330,10 +2348,12 @@ function openStopEditor(existing,dayId,coords,leg,meal){
       {name:'mustArriveBy',label:'Must be there by (optional)',type:'time',value:s?.mustArriveBy||''},
       {name:'bookingReference',label:'Booking reference (optional)',value:s?.bookingReference||''},
       {name:'label',label:'Address',value:s?.location.label||'',placeholder:tl('Street address or a short description')},
+      {name:'openingHours',label:'Opening hours (optional)',full:true,value:filledHours,placeholder:tl('Such as Mon-Fri 7am-3pm; Sat 8am-2pm; Sun closed')},
       {name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}])
     +'<details class="pick-manual field full"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><div class="pick-coords"><input id="f-latitude" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(s?.location.latitude??coords?.lat??'')+'" placeholder="'+esc(tl('Latitude'))+'" aria-label="'+esc(tl('Latitude'))+'"><input id="f-longitude" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(s?.location.longitude??coords?.lng??'')+'" placeholder="'+esc(tl('Longitude'))+'" aria-label="'+esc(tl('Longitude'))+'"></div></details>';
   openEditor(s?'Edit stop':'Add stop',[],async v=>{
     if(v.latitude===''||v.longitude==='')throw new Error(tl('Search for a place or an address, or pick it on the map, to place this stop.'));
+    const kept=v.openingHours.trim()===filledHours.trim()?details:withHours(details,v.openingHours.trim());
     const body={
       ...(selectedPlace?{placeId:selectedPlace.id}:!clearPlaceReference&&s?.placeId?{placeId:s.placeId}:{}),
       name:v.name,
@@ -2343,7 +2363,7 @@ function openStopEditor(existing,dayId,coords,leg,meal){
       ...(selectedPlace?.description?{description:selectedPlace.description}:!clearPlaceReference&&s?.description?{description:s.description}:{}),
       notes:v.notes||'',
       ...Object.fromEntries(['mustArriveBy','bookingReference'].filter(k=>v[k].trim()||s?.[k]).map(k=>[k,v[k].trim()||null])),
-      ...(details?{details}:s?.details?{details:null}:{})
+      ...(kept?{details:kept}:s?.details?{details:null}:{})
     };
     await stopMoves;
     const moved=s&&v.dayId!==day.id,rerouted=!s||moved||!samePlace(s.location,body.location);let entry;
@@ -2376,9 +2396,9 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   $('f-category').addEventListener('change',suggestVisit);
   if(!s&&!coords)$('place-search-query').focus();
   $('pick-on-map')?.addEventListener('click',()=>{closeEditor();state.addPin={dayId:$('f-dayId').value,leg,meal};showMap();toast('Click the map to place the stop');});
-  const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;details=null;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
+  const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;details=null;fillHours();$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
   for(const id of ['f-latitude','f-longitude'])$(id).addEventListener('input',moved);
-  const choose=(location,label)=>{$('f-latitude').value=location.latitude;$('f-longitude').value=location.longitude;$('f-label').value=label;providerPlaceId=location.providerPlaceId;$('stop-where').textContent='📍 '+label;results.innerHTML='';$('editor-error').textContent='';};
+  const choose=(location,label)=>{fillHours();$('f-latitude').value=location.latitude;$('f-longitude').value=location.longitude;$('f-label').value=label;providerPlaceId=location.providerPlaceId;$('stop-where').textContent='📍 '+label;results.innerHTML='';$('editor-error').textContent='';};
   // Places saved for another trip, nearest to the map's centre first.
   const mapCentre=()=>{const c=state.map?.gl.getCenter();return c?{latitude:c.lat,longitude:c.lng}:{latitude:state.trip.startLocation.latitude,longitude:state.trip.startLocation.longitude};};
   const showSaved=(open=false)=>{

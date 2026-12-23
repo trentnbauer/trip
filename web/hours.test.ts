@@ -38,6 +38,23 @@ test('carries on past midnight', () => {
   assert.deepEqual(at('24/7', fri), [[0, 2880]]);
 });
 
+test('reads hours the way people type them', () => {
+  const typed = (globalThis as any).typedHours as (text: string) => string | undefined;
+  for (const [text, hours] of [
+    ['Mon-Fri 7am-3pm; Sat 8:30am - 2pm; Sun closed', 'Mo-Fr 07:00-15:00; Sa 08:30-14:00; Su closed'],
+    ['Monday to Friday 7.30 am to 12 pm, Saturdays 8am–2pm', 'Mo-Fr 07:30-12:00, Sa 08:00-14:00'],
+    ['Tues & Thurs: 9:00-17:00', 'Tu, Th 9:00-17:00'],
+    ['daily 6pm-12am', 'Mo-Su 18:00-00:00'], ['weekdays 9am-5pm, weekends 10am-4pm', 'Mo-Fr 09:00-17:00, Sa-Su 10:00-16:00'],
+    ['Open 24 hours', '24/7'], ['Wednesday closed', 'We closed'], ['Mo-Su,PH 08:00-15:00', 'Mo-Su, PH 08:00-15:00'],
+  ] as const) {
+    assert.equal(typed(text), hours, text);
+    assert.ok(openTimes([hours], wed) || text.startsWith('Tues'), text);
+  }
+  assert.deepEqual(at(typed('Mon-Fri 7am-3pm; Sat 8am-2pm')!, sat), [[480, 840]]);
+  for (const text of ['', ' ; ', '7-3', '7-3pm', '1:00-3:00pm', '7am-3:00', 'Mon-Fri', '13pm-15pm', 'whenever', 'Mon-Fri 7am-3pm ring first', 'monkey 7am-3pm'])
+    assert.equal(typed(text), undefined, text);
+});
+
 test('doesn\'t guess at hours it can\'t read', () => {
   for (const hours of ['Mo-Fr sunrise-sunset', 'Oct-Apr 09:00-17:00', 'Mo-Fr 09:00+', 'Sa[1] 09:00-12:00', 'SH 09:00-17:00', 'Sa,SH 09:00-17:00', '"by appointment"', 'Mo-Fr', 'Mo-Fr 09:00-17:00 "ring first"', 'Mo-Fr 09:00-25:00', 'Tu off', ''])
     assert.equal(at(hours, wed), undefined, hours);

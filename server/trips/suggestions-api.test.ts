@@ -8,6 +8,7 @@ import { createHandler } from '../app.ts';
 import { straightLineMetres } from './route-refresh.ts';
 import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
+import { ProviderHttpError } from '../providers/openai-compatible.ts';
 import type { AiLogEntry } from '../providers/ai-log.ts';
 import type { Place } from './model.ts';
 import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type AiPlaceIdeasRequest, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type PlacesSearch, type RoutingProvider } from '../providers/contracts.ts';
@@ -1151,6 +1152,23 @@ test('the AI is asked for its own places again after one bad answer', async t =>
   });
   const [first] = await askStream(origin + '/api/trips/' + tripId + '/suggest-itinerary?as=ideas');
   assert.deepEqual([asked, first.idea?.place.name], [2, 'Mill']);
+});
+
+test('a busy or silent AI service is named as the reason, and only a busy one is asked again', async t => {
+  for (const [error, tries, says] of [[new ProviderHttpError(503), 2, /^The AI service is too busy right now\. The places service didn’t answer either/], [new ProviderHttpError(429), 1, /free allowance/],
+    [new DOMException('Provider request timed out.', 'TimeoutError'), 1, /^The AI service took too long to answer\./]] as const) {
+    let asked = 0;
+    const { origin, tripId } = await startSuggestionApi(t, {
+      requiredStops: [], places: down, geocoding: geocoder({}),
+      itinerary: { suggest: async () => { throw error; }, ideas: async () => { asked++; throw error; } },
+    });
+    for (const body of [{}, { around: { latitude: -37.9, longitude: 144.9 } }]) {
+      asked = 0;
+      const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      assert.deepEqual([response.status, asked], [503, tries]);
+      assert.match((await response.json() as { error: string }).error, says);
+    }
+  }
 });
 
 test('the AI log says what became of every place the AI named', async t => {

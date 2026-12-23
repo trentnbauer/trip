@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiItineraryRequest } from './contracts.ts';
@@ -289,4 +290,33 @@ test('a model that refuses a temperature is asked without one, and from then on 
   assert.equal((await ask())[0].name, 'Mill');
   await ask();
   assert.deepEqual(sent, [true, false, false]);
+});
+
+test('the next model is asked when one is busy or silent, and goes first for a while', async () => {
+  const asked: string[] = [], here = { label: 'Here', latitude: -37, longitude: 144 };
+  const make = (first: () => Response) => new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'one, two', fetchImpl: async (_, init) => {
+    const { model } = JSON.parse(String(init?.body)); asked.push(model);
+    return model === 'one' ? first() : completion('{"places":[{"name":"Mill","town":"Town","category":"attraction"}]}');
+  } });
+  const ask = (provider: OpenAICompatibleItineraryProvider) => provider.ideas({ start: here, end: here, goingTo: [], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 });
+  for (const first of [() => new Response('busy', { status: 503 }), () => { throw new DOMException('Provider request timed out.', 'TimeoutError'); }]) {
+    const provider = make(first); asked.length = 0;
+    assert.equal((await ask(provider))[0].name, 'Mill');
+    await ask(provider);
+    assert.deepEqual(asked, ['one', 'two', 'two']);
+  }
+  // A refused key is the same for every model.
+  asked.length = 0;
+  await assert.rejects(ask(make(() => new Response('no', { status: 401 }))), ProviderHttpError);
+  assert.deepEqual(asked, ['one']);
+  // Another service may still answer then, and each gets only its own key.
+  const sent: string[] = [], keys = [randomUUID(), randomUUID()];
+  const both = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'one, two', apiKey: keys[0], backup: { baseUrl: 'https://other.example/v1', model: 'three', apiKey: keys[1] }, fetchImpl: async (url, init) => {
+    const key = new Headers(init?.headers).get('authorization')!.slice(7);
+    sent.push(new URL(String(url)).host + ' ' + JSON.parse(String(init?.body)).model + ' ' + keys.indexOf(key));
+    return key === keys[0] ? new Response('no', { status: 401 }) : completion('{"places":[{"name":"Mill","town":"Town","category":"attraction"}]}');
+  } });
+  assert.equal((await ask(both))[0].name, 'Mill');
+  assert.deepEqual(sent, ['ai.example one 0', 'other.example three 1']);
+  assert.throws(() => new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: ' , ' }), /model is required/);
 });

@@ -51,6 +51,8 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env, s
   const aiModel = value(env, 'AI_MODEL');
   const aiApiKey = value(env, 'AI_API_KEY');
   const aiProviderName = value(env, 'AI_PROVIDER_NAME');
+  // Left out until it has both, so that one being filled in never turns the first service off.
+  const backupUrl = value(env, 'AI_BACKUP_BASE_URL'), backupModel = value(env, 'AI_BACKUP_MODEL'), backupKey = value(env, 'AI_BACKUP_API_KEY');
   const userAgent = value(env, 'PROVIDER_USER_AGENT');
 
   if ((nominatim.length || overpass.length) && !userAgent) {
@@ -78,6 +80,7 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env, s
         baseUrl: aiBaseUrl,
         model: aiModel,
         ...(aiApiKey ? { apiKey: aiApiKey } : {}),
+        ...(backupUrl && backupModel ? { backup: { baseUrl: backupUrl, model: backupModel, ...(backupKey ? { apiKey: backupKey } : {}) } } : {}),
         ...(aiProviderName ? { providerName: aiProviderName } : {}),
         ...(envBool(env.AI_LOG) ? { fetchImpl: aiLogFetch(aiLogFile(env)) } : {}),
       }),

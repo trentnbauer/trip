@@ -21,9 +21,12 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `WEATHER_BASE_URL` | empty | Open-Meteo-compatible forecast endpoint, such as `https://api.open-meteo.com`; empty turns the forecast off. |
 | `GOOGLE_MAPS_API_KEY` | empty | A Google Maps Platform key, for Google's photos, reviews and hours of each stop, up to Google's free monthly amount. See [Google Maps details](Google-Maps-Details). Everyone signed in can see it in their browser, so restrict it to Trip's address. |
 | `AI_BASE_URL` | empty | OpenAI-compatible API base URL. Configure together with `AI_MODEL`. |
-| `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. |
+| `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. Several, with commas between them, are asked in turn when one is busy or doesn't answer, such as `gemini-3.8-flash, gemini-3.5-flash-lite`. |
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |
 | `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. |
+| `AI_BACKUP_BASE_URL` | empty | Another OpenAI-compatible service, asked when no model in `AI_MODEL` answers. Used once `AI_BACKUP_MODEL` is set too. |
+| `AI_BACKUP_MODEL` | empty | Its model, or several with commas between them. |
+| `AI_BACKUP_API_KEY` | empty | Its key, only ever sent to `AI_BACKUP_BASE_URL`. Keep it in `.env`; never commit or log it. |
 | `GARAGE_BASE_URL` | empty | Your [Garage](Garage) address, such as `https://garage.example.com`. |
 | `GARAGE_API_KEY` | empty | An API key made in Garage. Keep it in `.env`; never commit or log it. |
 | `BACKUP_DISABLE` | `false` | `true` turns scheduled backups off, including the one made when Trip starts. Backups you have are kept, and an admin can still make one. |
