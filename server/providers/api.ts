@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { failureReason, ProviderPausedError } from './request.ts';
 import { tl } from '../../lib/i18n.ts';
-import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
-import { isProviderResponse, routeAsNearAsPossible, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PhotosProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
+import type { Coordinates, Location, Place, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
+import { straightLineMetres, STRAIGHT_LINE, STRAIGHT_LINE_SPEED } from '../trips/route-refresh.ts';
+import { asNearAsPossible, isProviderResponse, routeAsNearAsPossible, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PhotosProvider, type PlacesProvider, type PlacesSearch, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
 
 export interface ProviderApiOptions {
   geocoding?: GeocodingProvider;
@@ -28,6 +29,16 @@ class RequestError extends Error {
 export function logProviderFailure(what: string, error: unknown): void {
   if (error instanceof ProviderPausedError) return;
   console.warn(`Trip provider (${what}): ${failureReason(error)}`);
+}
+/** Places around a point, with the towns to eat in when there are meals to plan. */
+export async function searchPlaces(places: PlacesProvider, search: PlacesSearch, foodTowns: boolean): Promise<ProviderResponse<Place[]>> {
+  // Counting each town's places to eat is slower, so a server that can't do it still gives single restaurants.
+  const response = foodTowns ? await places.search({ ...search, foodTowns: true }).catch(error => {
+    logProviderFailure('towns to eat in', error);
+    return places.search(search);
+  }) : await places.search(search);
+  if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
+  return response;
 }
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -136,19 +147,36 @@ function parsePath(value: unknown): Array<[number, number]> {
   }
   return path.map(p => [p[0], p[1]] as [number, number]);
 }
-function parseRouteInput(value: unknown): { from: Location; to: Location; options: RouteOptions } {
-  if (!isRecord(value) || !isRecord(value.options) || typeof value.options.avoidTolls !== 'boolean'
+function parseRouteOptions(value: Record<string, unknown>): RouteOptions {
+  if (!isRecord(value.options) || typeof value.options.avoidTolls !== 'boolean'
     || typeof value.options.roadSurface !== 'string' || !roadSurfaces.has(value.options.roadSurface as RoadSurfacePreference)) {
     throw new RequestError(400, tl('Validation failed: {field}', { field: 'options' }));
   }
+  return { avoidTolls: value.options.avoidTolls, roadSurface: value.options.roadSurface as RoadSurfacePreference };
+}
+function parseRouteInput(value: unknown): { from: Location; to: Location; options: RouteOptions } {
+  if (!isRecord(value)) throw new RequestError(400, tl('Validation failed: {field}', { field: 'options' }));
+  const options = parseRouteOptions(value);
+  return { from: parseLocation(value.from, 'from'), to: parseLocation(value.to, 'to'), options };
+}
+/** Drive times between every two of 2 to 50 points; straight lines at a rough speed when no routing server answers, as a day's legs do. */
+async function driveTimes(body: unknown, routing?: RoutingProvider): Promise<ProviderResponse<number[][]>> {
+  if (!isRecord(body) || !Array.isArray(body.points) || body.points.length < 2 || body.points.length > 50) {
+    throw new RequestError(400, tl('Validation failed: {field}', { field: 'points' }));
+  }
+  const points = body.points.map(point => parseCoordinates(point, 'points')), options = parseRouteOptions(body);
+  if (routing?.durations) {
+    try { return await asNearAsPossible(options, attempt => routing.durations!(points, attempt)); }
+    catch (error) { logProviderFailure('route-matrix', error); }
+  }
+  const at = points.map(point => ({ ...point, label: '' }));
   return {
-    from: parseLocation(value.from, 'from'),
-    to: parseLocation(value.to, 'to'),
-    options: { avoidTolls: value.options.avoidTolls, roadSurface: value.options.roadSurface as RoadSurfacePreference },
+    data: at.map(from => at.map(to => Math.round(straightLineMetres(from, to) / STRAIGHT_LINE_SPEED))),
+    metadata: { provider: STRAIGHT_LINE, retrievedAt: new Date().toISOString() },
   };
 }
 
-/** Handles POST /api/providers/{geocode,places,route,route-alternatives,unsealed-roads,fuel-stations,weather,photos}. Providers are injected by the server configuration. */
+/** Handles POST /api/providers/{geocode,places,route,route-alternatives,route-matrix,unsealed-roads,fuel-stations,weather,photos}. Providers are injected by the server configuration. */
 export async function handleProviderApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -159,6 +187,7 @@ export async function handleProviderApi(
     : pathname === '/api/providers/places' ? 'places'
       : pathname === '/api/providers/route' ? 'route'
         : pathname === '/api/providers/route-alternatives' ? 'route-alternatives'
+          : pathname === '/api/providers/route-matrix' ? 'route-matrix'
           : pathname === '/api/providers/unsealed-roads' ? 'unsealed-roads'
           : pathname === '/api/providers/fuel-stations' ? 'fuel-stations'
             : pathname === '/api/providers/weather' ? 'weather'
@@ -170,7 +199,7 @@ export async function handleProviderApi(
     return true;
   }
   const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? providers.places : operation === 'weather' ? providers.weather : operation === 'photos' ? providers.photos : providers.routing;
-  if (!provider) {
+  if (!provider && operation !== 'route-matrix') {
     const message = operation === 'geocode' ? tl('Geocoding provider is not configured on this server.')
       : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? tl('Places provider is not configured on this server.')
       : operation === 'weather' ? tl('Weather provider is not configured on this server.')
@@ -183,7 +212,8 @@ export async function handleProviderApi(
     const body = await readJsonBody(req);
     let result: ProviderResponse<unknown>;
     if (operation === 'geocode') result = await providers.geocoding!.search(parseGeocodingInput(body));
-    else if (operation === 'places') result = await providers.places!.search(parsePlacesInput(body));
+    else if (operation === 'places') result = await searchPlaces(providers.places!, parsePlacesInput(body), isRecord(body) && body.foodTowns === true);
+    else if (operation === 'route-matrix') result = await driveTimes(body, providers.routing);
     else if (operation === 'weather') {
       const at = parseCoordinates(body, 'location');
       const date = isRecord(body) ? body.date : undefined;

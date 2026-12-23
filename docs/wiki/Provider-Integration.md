@@ -64,6 +64,10 @@ Deployments should use an OSRM-compatible endpoint whose capacity and data/licen
 - *Sealed roads only* sends `exclude_unpaved` (Valhalla 3.1.4+): a route either avoids unpaved roads, apart from where it starts and ends, or fails. *Prefer sealed roads* tries that first and then any road.
 - Avoiding tolls sends `exclude_tolls` and `use_tolls: 0`. Servers that don't allow strict exclusions answer with warning 208; the route then only counts as toll-free if none of its steps carry the `toll` class, and otherwise the adapter reports tolls as unsupported.
 
+## Drive times between many places
+
+`durations()` is an optional part of the routing contract: the driving seconds between every two of a list of points, in one request. OSRM answers it from `table/v1/driving`, Valhalla from `sources_to_targets`. **Best order** uses it through `POST /api/providers/route-matrix`. If any two points have no road between them, or no server answers, the whole answer falls back to straight lines at 60 km/h. OSRM's is tested against the bundled server in CI; Valhalla's has only been tested against a stand-in.
+
 ## Nominatim geocoding adapter
 
 `NominatimGeocodingProvider` in `server/providers/nominatim-geocoding.ts` implements text-to-coordinate search against a configured Nominatim-compatible endpoint.

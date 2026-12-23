@@ -20,4 +20,7 @@ echo "$answer" | grep -q '"code":"Ok"' || { echo "no route from http://osrm:5000
 # Avoid tolls sends exclude=toll; the public demo server refuses it, the bundled car profile must not.
 answer="$(docker run --rm --network "${project}_default" "$image" -fsS 'http://osrm:5000/route/v1/driving/-159.78,-21.2;-159.75,-21.25?overview=false&exclude=toll')"
 echo "$answer" | grep -q '"code":"Ok"' || { echo "exclude=toll refused by http://osrm:5000: $answer" >&2; exit 1; }
+# Best order asks for the drive times between a day's stops in one table request.
+answer="$(docker run --rm --network "${project}_default" "$image" -fsS 'http://osrm:5000/table/v1/driving/-159.78,-21.2;-159.75,-21.25?annotations=duration&exclude=toll')"
+echo "$answer" | grep -q '"durations":\[\[0,[0-9.]*\],\[[0-9.]*,0\]\]' || { echo "no drive times from http://osrm:5000: $answer" >&2; exit 1; }
 echo "osrm is healthy, routes by road on http://osrm:5000 and can leave out toll roads"

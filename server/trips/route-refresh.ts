@@ -3,7 +3,7 @@ import type { Location, TripDayRouteLeg } from './model.ts';
 import type { TripStore } from './store.ts';
 
 export const STRAIGHT_LINE = 'straight-line';
-const STRAIGHT_LINE_SPEED = 60 / 3.6; // metres per second: a rough 60 km/h, labelled as an estimate in the UI
+export const STRAIGHT_LINE_SPEED = 60 / 3.6; // metres per second: a rough 60 km/h, labelled as an estimate in the UI
 
 /** Great-circle distance in metres. */
 export function straightLineMetres(a: Location, b: Location): number {

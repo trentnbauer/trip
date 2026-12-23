@@ -3,8 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayStop } from './model.ts';
 import type { ApplyItineraryDayInput, AppUser, TripStore } from './store.ts';
-import { isProviderResponse, type AiItineraryRequest, type AiPlaceIdea, type AiPlaceIdeasRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type PlacesSearch, type ProviderMetadata, type ProviderResponse, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
-import { logProviderFailure } from '../providers/api.ts';
+import { isProviderResponse, type AiItineraryRequest, type AiPlaceIdea, type AiPlaceIdeasRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
+import { logProviderFailure, searchPlaces } from '../providers/api.ts';
 import { restoreKeptStops, validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
 import { decodePolyline } from '../exports/gpx.ts';
 import { asMeal, fitDays } from './day-fit.ts';
@@ -280,16 +280,6 @@ function spreadKinds(places: Place[], limit: number): Place[] {
   for (const place of places) kinds.set(place.category, [...(kinds.get(place.category) ?? []), place]);
   const rank = (place: Place) => kinds.get(place.category)!.indexOf(place);
   return [...places].sort((a, b) => rank(a) - rank(b)).slice(0, limit);
-}
-/** Places around a point, with the towns to eat in when there are meals to plan. */
-async function searchPlaces(places: PlacesProvider, search: PlacesSearch, foodTowns: boolean): Promise<ProviderResponse<Place[]>> {
-  // Counting each town's places to eat is slower, so a server that can't do it still gives single restaurants.
-  const response = foodTowns ? await places.search({ ...search, foodTowns: true }).catch(error => {
-    logProviderFailure('AI ideas, towns to eat in', error);
-    return places.search(search);
-  }) : await places.search(search);
-  if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
-  return response;
 }
 async function handleTripBrief(req: IncomingMessage, res: ServerResponse, providers: ItinerarySuggestionProviders): Promise<void> {
   if (req.method !== 'POST') { sendJson(res, 405, { error: tl('Method not allowed') }); return; }
