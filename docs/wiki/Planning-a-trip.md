@@ -38,6 +38,7 @@ The last day ends with the drive to the destination, or home on a loop, even whe
 - When lunch or dinner costs 10 minutes of driving or more, it asks whether you want to change it. **Find lunch closer to the route** offers up to three towns or places to eat near where you would be at that time, with what each saves. Lunch only moves if you pick one. Its notes and visit length stay as they were. This needs a places server.
 - Visited stops and places to stay keep their position in the day.
 - The drive to where the day ends counts too, or to the next day's first stop.
+- It avoids drives longer than the trip's **Max drive in 1 go**, even if that means a bit more driving in all. When no order can avoid one, the drive is marked, and a stop in between is the way to break it up.
 - It doesn't look at opening hours, sunset or how far your fuel lasts, so check the new times.
 
 **⇅ Best order for the whole trip**, at the end of the list when all days are shown, does the same for every day at once and can move stops to another day. A stop that changes day says which day it came from.
