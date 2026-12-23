@@ -22,7 +22,7 @@ Choose **＋ New trip** from the list of trips. It needs a name and a starting p
 - **⇅ Best order** puts a day's stops in the order with the least driving, see below.
 - Choosing a day shows only that day in the list and on the map. **Find a stop in this trip** searches stop names and notes.
 
-Changing stops recalculates the driving for that day and the next one with stops.
+Changing stops recalculates the driving for that day and the next one with stops. The change shows straight away. A small loading circle marks each drive still being worked out, with a rough distance and time from a straight line until its road arrives. You can keep making changes meanwhile.
 
 The last day ends with the drive to the destination, or home on a loop, even when it has no stops yet. The map marks the start with ▶ and the destination with ⚑, or both on one pin for a loop.
 
