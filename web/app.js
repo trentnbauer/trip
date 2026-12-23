@@ -358,10 +358,8 @@ function renderSidebar(){
     const idx=state.days.indexOf(day);
     const entries=state.stops.get(day.id)||[];
     const legs=state.legs.get(day.id)||[];
-    const routeUrls=googleMapsRouteUrls(day);
-    const routeLinks=routeUrls.map((url,routeIndex)=>'<a class="mini-button maps-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+(routeUrls.length>1?'Route '+(routeIndex+1):'Open route')+' in Google Maps</a>').join('')
-      +(state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'');
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+'<span class="maps-links">'+routeLinks+'</span></div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
+    const removeDayButton=state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'';
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+removeDayButton+'</div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
     const times=todayTimes(entries,legs,dayStartMin(day)),ends=dayEnds(idx);
     if(!query)html.push(dayEndRow('▶',day,ends.from,tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
     entries.forEach((entry,i)=>{
