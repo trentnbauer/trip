@@ -150,7 +150,8 @@ export async function handleTripStopApi(
         const stop = store.createStop({ ...parsed.value, origin: 'manual' });
         try {
           const association = store.addStopToDay(dayId, stop.id, order);
-          sendJson(res, 201, { association, stop }, {
+          const visitedBefore = visitedElsewhere(store, tripId, user)(stop);
+          sendJson(res, 201, { association, stop, ...(visitedBefore ? { visitedBefore } : {}) }, {
             location: `/api/trips/${encodeURIComponent(tripId)}/days/${encodeURIComponent(dayId)}/stops/${encodeURIComponent(stop.id)}`,
           });
         } catch (error) {
@@ -237,7 +238,8 @@ export async function handleTripStopApi(
       }
       if (toDayId !== dayId) store.moveStopToDay(dayId, stopId!, toDayId as string);
       const updated = store.listDayStops(toDayId as string).find(item => item.stop.id === stopId);
-      sendJson(res, 200, updated);
+      const visitedBefore = updated && visitedElsewhere(store, tripId, user)(updated.stop);
+      sendJson(res, 200, { ...updated, ...(visitedBefore ? { visitedBefore } : {}) });
       return true;
     }
     if (req.method === 'DELETE') {
