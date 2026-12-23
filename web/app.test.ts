@@ -1022,3 +1022,15 @@ test('checklist templates can be added, changed and deleted, the built-in ones t
   saveTemplate(templates()[1], null);
   assert.deepEqual(plain(prefs), { packingLists: [{ name: 'Beach', items: ['Towels'] }], packingHidden: ['camping', 'photography'] });
 });
+
+test('each day shows where it starts, and the last one where the trip ends', async () => {
+  const at = (label: string) => ({ label, latitude: 0, longitude: 0 });
+  const state = { trip: { startLocation: at('Ballarat, Victoria') } as Record<string, unknown>, days: [{ id: 'a' }, { id: 'b' }] as Array<Record<string, unknown>>, stops: new Map([['a', [{ stop: { name: 'Bendigo Motel' } }]]]) };
+  const { dayEnds } = await inApp('function dayEnds(', 'function dayEndRow(', ['dayEnds'], { state, shortPlace: (l: { label: string }) => l.label.split(',')[0] });
+  // Compared as text: the function runs in its own context, where objects have other prototypes.
+  const ends = (i: number) => JSON.stringify(dayEnds(i));
+  assert.equal(ends(0), '{"from":"Ballarat","to":""}');
+  assert.equal(ends(1), '{"from":"Bendigo Motel","to":"Ballarat"}');
+  state.trip.endLocation = at('Echuca, Victoria');
+  assert.equal(ends(1), '{"from":"Bendigo Motel","to":"Echuca"}');
+});

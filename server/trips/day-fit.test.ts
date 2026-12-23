@@ -105,3 +105,18 @@ test('lunch is planned in a town with a choice of places to eat, not at the rest
   const without = await fit(['Bendigo', 'KFC'], { kinds: ['lunch'], differentWayBackFrom: undefined });
   assert.equal(without.order.filter(id => without.category(id) === 'lunch').length, 1, 'a restaurant still does when no town is near');
 });
+
+test('stops go along the drive when the AI bunches them all in the town the trip goes to', async () => {
+  const inTown = ['Bendigo', 'Poppet Head', 'Mickey Mouse Hill', 'Tower'];
+  const tower = at('Tower', 'photography', -36.757, 144.279, 'destination');
+  const along = (order: string[]) => order.filter(id => ['Castlemaine Gallery', 'Talbot Arch', 'Lal Lal Falls'].includes(id)).length;
+  for (const more of [{}, { differentWayBackFrom: undefined }, { differentWayBackFrom: undefined, kinds: [] }]) {
+    const some = await fit(inTown, { alongTheWayTo: { place: 'Bendigo', only: false }, ...more }, 20, [tower]);
+    assert.ok(along(some.order) >= 2, some.order.join());
+    assert.ok(some.order.length - along(some.order) <= 5, some.order.join());
+  }
+  const only = await fit(inTown, { alongTheWayTo: { place: 'Bendigo', only: true }, differentWayBackFrom: undefined }, 20, [tower]);
+  assert.ok(along(only.order) >= 2 && !inTown.slice(1).some(id => only.order.includes(id)), only.order.join());
+  const long = await fit(inTown, { alongTheWayTo: { place: 'Bendigo', only: false } }, 14, [tower]);
+  assert.ok(along(long.order) >= 1, 'the stops in town go first when the day is too long: ' + long.order.join());
+});

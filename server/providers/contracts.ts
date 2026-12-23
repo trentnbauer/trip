@@ -135,7 +135,7 @@ export interface AiItineraryRequest {
   /** Existing stops that must remain in the itinerary. */
   requiredPlaceIds: string[];
   /** Existing saved stops that regeneration must keep on the same day, in the same order; new stops may go between them. */
-  lockedStops: Array<{ placeId: string; dayNumber: number; order: number }>;
+  lockedStops: Array<{ placeId: string; dayNumber: number; order: number; /** How long the traveller means to stay now. */ minutes?: number }>;
   /** Candidates for the places the traveller asked to go to by name. They are in requiredPlaceIds too. */
   destinations?: string[];
   /** The one day being redone; the others stay as they are. */
@@ -166,8 +166,8 @@ export interface TripBrief {
   differentWayBack: boolean;
   /** How long to stay at the destination, guessed from the reason for going; absent when the model gives none. */
   stayMinutes?: number;
-  /** Which part of the drive new stops are for: on the way to the place named, on the way back from it, or both; empty when not said. */
-  where: '' | 'there' | 'back' | 'both';
+  /** Where new stops are for: on the way to the place named, on the way back from it, both ways, or at that place; empty when not said. */
+  where: '' | 'there' | 'back' | 'both' | 'at';
   /** When the user says they set off, as HH:mm; absent when not said. */
   startTime?: string;
 }
@@ -194,6 +194,8 @@ export interface AiSuggestedDay {
   dayNumber: number;
   /** Ordered references to candidate place IDs only. */
   placeIds: string[];
+  /** How long to stay, in minutes by place ID, where the model has a view. */
+  stayMinutes?: Record<string, number>;
   rationale?: string;
 }
 

@@ -236,3 +236,18 @@ test('towns with a choice of places to eat are given first, on top of the limit'
   await provider.search(search);
   assert.doesNotMatch(query, /foreach/, 'only asked for when planning meals');
 });
+
+test('an interest in architecture does not bring in every named building', async () => {
+  let query = '';
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => { query = new URLSearchParams(String(init?.body)).get('data')!; return new Response(JSON.stringify({ elements: [] })); } },
+  });
+  const near = { latitude: -36.7, longitude: 144.2 };
+  await provider.search({ query: '', near, interests: ['architecture', 'history'] });
+  assert.doesNotMatch(query, /\["building"\]/);
+  assert.match(query, /"building"="cathedral"/);
+  assert.match(query, /\["historic"\]\[!"shop"\]\[!"office"\]/, 'a dealer in an old building is still a dealer');
+  await provider.search({ query: 'Motor Museum', near, interests: ['history'] });
+  assert.doesNotMatch(query, /!"shop"/, 'a search by name finds anything');
+});

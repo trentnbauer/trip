@@ -22,6 +22,8 @@ export interface DayFitOptions {
   differentWayBackFrom?: string;
   /** New stops go only on the way to this place, or only on the way back from it. */
   newStops?: { place: string; side: 'there' | 'back' };
+  /** The far place the trip goes to, when new stops belong along the drive rather than there; `only` when the request says so. */
+  alongTheWayTo?: { place: string; only: boolean };
   /** False when stops are being added to a trip and nothing to eat was asked for. */
   addMeals: boolean;
   routes: (suggestion: AiItinerarySuggestion) => Promise<SuggestionRouteVerification>;
@@ -29,6 +31,8 @@ export interface DayFitOptions {
 export interface DayFit { suggestion: AiItinerarySuggestion; routes: SuggestionRouteVerification; leftOut: string[]; noOtherWay: boolean }
 
 const SIGHTS: StopCategory[] = ['attraction', 'scenic_lookout', 'beach', 'photography'];
+/** Stops this close to the place the trip goes to are at it, not on the way. */
+const AT_PLACE_METRES = 15_000;
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const isMeal = (place: Place) => place.category === 'lunch' || place.category === 'dinner';
 /** A rough drive in minutes, before the router is asked: roads a third longer than the straight line, at 70 km/h. */
@@ -66,6 +70,16 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
     picks.get(turningDay)!.push(...places.filter(optional));
     picks.set(day, places.filter(place => !optional(place)));
   }
+  // Models bunch their picks in the town the trip goes to. When stops belong along the drive, only a couple stay there.
+  const far = options.alongTheWayTo && picks.size && candidates.get(options.alongTheWayTo.place)?.place.location;
+  const atPlace = (place: Place) => !!far && optional(place) && straightLineMetres(far, place.location) < AT_PLACE_METRES;
+  const alongTheWay = (place: Place) => optional(place) && !atPlace(place) && (!far || straightLineMetres(trip.startLocation, place.location) > 5000);
+  // With nothing particular asked for, a trip with no stops yet gets things to see.
+  const wantedKind = (place: Place) => options.kinds.length ? asked(place) : !lockedStops.length && SIGHTS.includes(place.category);
+  if (far && [...candidates.values()].some(({ place }) => alongTheWay(place) && wantedKind(place))) {
+    let room = options.alongTheWayTo!.only ? 0 : 2 * picks.size;
+    for (const [day, places] of picks) picks.set(day, places.filter(place => !atPlace(place) || room-- > 0));
+  }
   const used = new Set([...picks.values()].flat().map(place => place.id));
   const leftOut: string[] = [];
   let noOtherWay = false;
@@ -82,9 +96,14 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
 
   /** How much slower the roads are than the rough guess; learnt from the router's answer. */
   let pace = 1;
-  const askedStopsMissing = () => options.kinds.some(kind => !['lunch', 'dinner', 'accommodation'].includes(kind)) && ![...picks.values()].flat().some(optional);
-  let filling = askedStopsMissing();
-  let refilled = filling;
+  /** How many stops the AI should have given and didn't: three when it gave none, and at least two along the way to somewhere far. */
+  const stopsMissing = () => {
+    if (!(options.kinds.some(kind => !['lunch', 'dinner', 'accommodation'].includes(kind)) || (far && !options.kinds.length && !lockedStops.length))) return 0;
+    const given = [...picks.values()].flat().filter(optional);
+    return !given.length ? 3 : far ? Math.max(0, 2 - given.filter(alongTheWay).length) : 0;
+  };
+  let filling = stopsMissing();
+  let refilled = filling > 0;
   const arrange = (): AiItinerarySuggestion => {
     let from = trip.startLocation;
     const mealsTaken = new Set<string>();
@@ -132,10 +151,10 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
         && (there < 0 || places.every((place, i) => { const area = candidates.get(place.id)!.area; return area === 'way 1' ? i < there : area !== 'way 2' || i > there; }));
     }
     function withNight(places: Place[]) { return night ? [...places, night] : places; }
-    // The AI gave none of the stops asked for, so the ones least out of the way are used: three on one day, or one on each.
-    if (filling && (redoDay !== undefined || turningDay === undefined || dayNumber === turningDay)) {
-      const wanted = [...candidates.values()].map(candidate => candidate.place).filter(place => optional(place) && asked(place) && !used.has(place.id));
-      for (let room = turningDay !== undefined || redoDay !== undefined || picks.size === 1 ? 3 : 1; room > 0; room--) {
+    // The AI left out stops asked for, so the ones least out of the way are used: all on one day, or one on each.
+    if (filling > 0 && (redoDay !== undefined || turningDay === undefined || dayNumber === turningDay)) {
+      const wanted = [...candidates.values()].map(candidate => candidate.place).filter(place => alongTheWay(place) && wantedKind(place) && !used.has(place.id));
+      for (let room = turningDay !== undefined || redoDay !== undefined || picks.size === 1 ? filling : 1; room > 0; room--) {
         let best: { cost: number; order: Place[]; place: Place } | undefined;
         for (const place of wanted) {
           // Not two in the same town.
@@ -208,7 +227,7 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
   let retimed = false;
   for (;;) {
     const planned = arrange();
-    filling = false;
+    filling = 0;
     const routes = await options.routes(planned);
     const done = { suggestion: planned, routes, leftOut, noOtherWay };
     if (routes.status !== 'complete') return done;
@@ -239,7 +258,7 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
       picks.set(long!.day, picks.get(long!.day)!.filter(place => place.id !== drop.id));
       leftOut.push(drop.name);
       // The AI's own picks were all too far; nearer ones get one try.
-      if (!refilled && askedStopsMissing()) filling = refilled = true;
+      if (!refilled && ![...picks.values()].flat().some(far ? alongTheWay : optional)) { filling = stopsMissing(); refilled = true; }
     } else if (mealMissed && !retimed) retimed = true;
     else return done;
   }
@@ -249,7 +268,9 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
     const drive = (places: Place[]) => pathDrive([begin, ...places.map(place => place.location), ...(end ? [end] : [])]);
     const area = (place: Place) => candidates.get(place.id)!.area;
     const score = (place: Place) => (drive(order) - drive(order.filter(item => item !== place))) * pace + options.visitMinutes(place)
-      + (options.kinds.length && !options.kinds.includes(place.category) ? 1000 : 0);
+      + (options.kinds.length && !options.kinds.includes(place.category) ? 1000 : 0)
+      // They cost little driving, but stops along the way are what was asked for.
+      + (atPlace(place) ? 2000 : 0);
     // Coming back a different way was asked for, so its last stop each way stays, even over the driving maximum, while the day can still end by midnight.
     const keepsWay = (place: Place) => options.differentWayBackFrom && area(place)?.startsWith('way') && !order.some(item => item !== place && !isMeal(item) && area(item) === area(place));
     const choices = order.filter(optional).sort((a, b) => score(b) - score(a));

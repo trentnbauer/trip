@@ -54,7 +54,8 @@ const interestSelectors: Record<string, Selector[]> = {
   food: [...categorySelectors.cafe, ...categorySelectors.lunch],
   history: [{ key: 'historic' }],
   nature: [{ key: 'natural' }],
-  architecture: [{ key: 'building' }],
+  // Not every named building: most are shops, offices and halls.
+  architecture: [{ key: 'heritage' }, ...['castle', 'cathedral', 'church', 'chapel', 'temple', 'mosque', 'synagogue', 'monastery', 'palace'].map(value => ({ key: 'building', value }))],
   wildlife: [{ key: 'leisure', value: 'bird_hide' }, { key: 'natural' }],
 };
 
@@ -96,7 +97,9 @@ function buildQuery(input: PlacesSearch, limit: number): string {
     const tag = selector.value === undefined
       ? '["' + selector.key + '"]'
       : '["' + selector.key + '"="' + selector.value + '"]';
-    return 'nwr' + around + tag + nameFilter + ';';
+    // An old building can be a car dealer today. A search by name may be for exactly that, so it is left alone.
+    const business = !input.query.trim() && ['historic', 'heritage', 'building'].includes(selector.key) ? '[!"shop"][!"office"][!"craft"][!"industrial"]["building"!~"^(retail|commercial|industrial|office|warehouse)$"]' : '';
+    return 'nwr' + around + tag + business + nameFilter + ';';
   };
   // Places to eat are listed apart, or a town's restaurants use up the limit before anything else is reached.
   const isFood = (selector: Selector) => ['restaurant', 'fast_food', 'cafe'].includes(selector.value ?? '');
@@ -128,7 +131,7 @@ function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = 
   if (tags.tourism && ['hotel', 'motel', 'guest_house', 'hostel', 'camp_site'].includes(String(tags.tourism))) return 'accommodation';
   if (tags.highway === 'rest_area' || tags.amenity === 'toilets') return 'rest';
   if (tags.historic || tags.tourism === 'attraction' || ['museum', 'gallery', 'theme_park', 'zoo'].includes(String(tags.tourism))
-    || tags.building || tags.leisure === 'bird_hide' || tags.natural) return 'attraction';
+    || tags.heritage || tags.building || tags.leisure === 'bird_hide' || tags.natural) return 'attraction';
   return undefined;
 }
 

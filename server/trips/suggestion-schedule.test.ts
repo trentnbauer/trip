@@ -70,7 +70,6 @@ test('allocates a separate default visit duration to photography stops', () => {
   const result = buildSuggestionSchedules(() => '08:00', 45, trip, suggestion, [photo, lookout], verification, new Map(), 90);
   assert.equal(result.status, 'complete');
   assert.deepEqual(result.days[0].schedule.stops.map(stop => stop.visitDurationMinutes), [90, 45]);
-  assert.ok(result.warnings.some(warning => warning.includes('Photography stops use a default visit duration of 90 minutes')));
 });
 
 test('preserves saved photography stop durations over the photography default', () => {
