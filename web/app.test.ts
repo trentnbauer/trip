@@ -1241,11 +1241,12 @@ test('opening hours typed for a stop are kept with the rest of its details', asy
   assert.throws(() => withHours(osm, 'most days'), /can't read/);
 });
 
-test('a stop without hours points to Google\'s card only while it shows', async () => {
-  const note = { textContent: '' }, card = (parts: string[], hidden = false) => ({ hidden, querySelector: (part: string) => parts.includes(part) || null });
+test('Trip\'s own hours row is hidden only while Google\'s card shows', async () => {
+  let hidden = false;
+  const row = { classList: { toggle: (_: string, on: boolean) => { hidden = on; } } }, card = (parts: string[], away = false) => ({ hidden: away, querySelector: (part: string) => parts.includes(part) || null });
   let children: object[] = [];
-  const { hoursNote } = await inApp('function hoursNote(', '// Google\'s card under a stop', ['hoursNote'], { $: (id: string) => id === 'details-hours' ? note : { children }, tl: String });
-  const says = (...cards: object[]) => { children = cards; hoursNote(); return /^See Google/.test(note.textContent); };
+  const { showOneHours } = await inApp('function showOneHours(', '// Google\'s card under a stop', ['showOneHours'], { $: (id: string) => id === 'details-hours' ? row : { children } });
+  const says = (...cards: object[]) => { children = cards; showOneHours(); return hidden; };
   assert.equal(says(), false, 'Google is not set up');
   assert.equal(says(card(['iframe', '[role=status]'])), false, 'still asking');
   assert.equal(says(card(['[role=status]'])), false, 'Google has no answer');
