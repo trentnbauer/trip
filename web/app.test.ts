@@ -1748,6 +1748,17 @@ test('a drive over the most in 1 go is broken up, when the order can do that', a
   assert.equal(ids(70)[1], 3);
 });
 
+test('a stop with a fixed time is reached by then, whatever that costs in driving', async () => {
+  const { bestPlan } = await bestOrderCode();
+  // The ferry is at the far end: the shortest order gets there last, at 11:40.
+  const drive = grid([[0, 0], [20, 0], [40, 0], [100, 0]]), stop = (at: number, more: object = {}) => ({ id: at, at, visit: 30, ...more });
+  const ids = (by?: number) => plain(bestPlan([planDay({ start: 0, end: 3 })], drive, [[stop(1), stop(2), stop(3, { by })]]).lists[0].map((s: any) => s.id));
+  assert.deepEqual(ids(), [1, 2, 3]);
+  assert.deepEqual(ids(700), [1, 2, 3]);
+  assert.equal(ids(645)[0], 3);
+  assert.deepEqual(ids(900), [1, 2, 3], 'being early is no reason to drive around');
+});
+
 test('across days, fixed stops, meals and days behind you stay, and no day is emptied or overfilled', async () => {
   const { bestPlan, routeOf } = await bestOrderCode();
   const at = (id: string, point: number, more: object = {}) => ({ id, at: point, visit: 60, ...more });
@@ -1781,6 +1792,7 @@ test('Best order changes nothing until accepted, and a meal only when another pl
     const state = { trip: { id: 't', startLocation: at(0), preferences: { roadSurface: 'any', dailyDrivingMaxMinutes: 300 }, ...extra.trip }, days: second ? [{ id: 'd' }, { id: 'e' }] : [{ id: 'd' }], stops: new Map([['d', entries], ['e', second]]), lifecycle: null };
     const app = await inApp('// How a plan for one or more days works out.', '// Where a dragged stop lands: before', ['openBestOrder', 'splitStops'], {
       performance, localToday: () => '2026-12-23', render() {}, samePlace: (a: any, b: any) => a.latitude === b.latitude && a.longitude === b.longitude,
+      hm: (t?: string) => t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null, lateNote: ({ stop }: any, arrive: number) => stop.mustArriveBy && arrive > Number(stop.mustArriveBy.slice(0, 2)) * 60 ? ' late' : '',
       state, stopMoves: Promise.resolve(), prefs: { avoidTolls: true }, dayStartMin: () => 540, mealWindows: () => [['lunch', 660, 840], ['dinner', 1020, 1200]],
       tl: (text: string, v: any = {}) => text.replace(/\{(\w+)\}/g, (_, k) => v[k]), esc: String, fmtHm: String, fmtMinutes: (s: number) => Math.round(s / 60) + 'm', toast: (text: string) => toasts.push(text), json: (_: string, body: unknown) => body, placeDetails: () => ({}),
       api: async (path: string, body: any) => {
@@ -1824,6 +1836,11 @@ test('Best order changes nothing until accepted, and a meal only when another pl
   assert.match(changed.meals[0], /Keep Pub[\s\S]*Lunch in Daylesford/);
   assert.deepEqual(changed.saved[0], ['days/d/stops/Pub', { placeId: 'p', name: 'Lunch in Daylesford', location: { label: 'Daylesford', latitude: 1, longitude: 60 }, description: null, details: {} }]);
   assert.equal(changed.saved.length, 2, 'the order was fine, so only lunch is saved');
+  const booked = (entry: any, more: object) => ({ ...entry, stop: { ...entry.stop, ...more } });
+  for (const more of [{ mustArriveBy: '13:00' }, { bookingReference: 'ABC' }]) assert.equal((await run([lunch[2], booked(lunch[1], more), lunch[0]], trip)).meals.length, 0, 'a booked meal is never swapped for another place');
+  const ferry = await run([mixed[1], booked(mixed[0], { mustArriveBy: '10:00' })], { trip: { endLocation: at(110) } });
+  assert.deepEqual(ferry.saved[0], ['stops', { days: [{ dayId: 'd', orderedStopIds: ['far', 'near'] }] }]);
+  assert.match(ferry.list, /far late/, 'as early as it can be, and still marked when that is too late');
   const trip2 = await run([stop('east', 'beach', at(90)), stop('Motel', 'accommodation', at(100))], { second: [stop('west', 'beach', at(10)), stop('mid', 'beach', at(60, 5))], trip: { endLocation: at(100, 50) } });
   assert.deepEqual(trip2.saved, [['stops', { days: [{ dayId: 'd', orderedStopIds: ['west', 'mid', 'Motel'] }, { dayId: 'e', orderedStopIds: ['east'] }] }], 'legs d', 'legs e']);
   assert.match(trip2.list, /Day 1[\s\S]*west <small>from day 2[\s\S]*Motel[\s\S]*Day 2[\s\S]*east <small>from day 1/);
