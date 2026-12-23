@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../lib/i18n.ts';
+import { parseStopCreate } from './trips/stop-validation.ts';
 import type { AppUser, TripStore } from './trips/store.ts';
 
 const MAX_BODY_BYTES = 512 * 1024;
@@ -10,6 +11,7 @@ const number = (min: number, max: number): Check => value => typeof value === 'n
 const oneOf = (...values: unknown[]): Check => value => values.includes(value);
 const optional = (check: Check): Check => value => value === undefined || value === '' || check(value);
 const time: Check = value => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+const ok: Check = () => true;
 const isBoolean: Check = value => typeof value === 'boolean';
 const list = (max: number, check: Check): Check => value => Array.isArray(value) && value.length <= max && value.every(check);
 /** A plain object with these fields and no others. */
@@ -34,6 +36,8 @@ const PREFERENCES: Record<string, Check> = {
     tankLitres: amount, rangeKm: amount, roads: optional(oneOf('any', 'sealed_preferred', 'sealed_only')), offRoad: optional(isBoolean),
   })),
   packingLists: list(100, object({ name: text(80), items: list(1000, text(240)) })),
+  // Places kept for another trip: a stop's fields under the place's id.
+  savedPlaces: list(200, value => object({ id: v => text(500)(v) && v !== '', name: ok, category: ok, durationMinutes: ok, location: ok, description: ok, details: ok })(value) && parseStopCreate(value).ok),
   packingHidden: list(3, oneOf('camping', 'photography', 'weekend')),
 };
 
