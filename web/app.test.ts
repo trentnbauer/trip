@@ -1194,6 +1194,30 @@ test('a drive longer than the most in 1 go asks for a stop in between', async ()
   assert.match(source, /longDriveNote\(leg,day\)/);
 });
 
+test('opening hours typed for a stop are kept with the rest of its details', async () => {
+  await import('./hours.js');
+  const { withHours } = await inApp('function withHours(', 'const providerNames=', ['withHours'], { typedHours: (globalThis as any).typedHours, tl: String });
+  const kept = (details: unknown, text: string) => JSON.parse(JSON.stringify(withHours(details, text)));
+  const osm = { address: '1 Pier St', openingHours: ['sunrise-sunset'], source: { provider: 'nominatim' } };
+  assert.deepEqual(kept(null, 'Mon-Fri 7am-3pm'), { source: { provider: 'manual' }, openingHours: ['Mo-Fr 07:00-15:00'] });
+  assert.deepEqual(kept(osm, 'Daily 7am-3pm'), { ...osm, openingHours: ['Mo-Su 07:00-15:00'] });
+  assert.deepEqual(kept(osm, ''), { address: osm.address, source: osm.source });
+  assert.equal(withHours({ source: { provider: 'manual' }, openingHours: ['24/7'] }, ''), null);
+  assert.throws(() => withHours(osm, 'most days'), /can't read/);
+});
+
+test('a stop without hours points to Google\'s card only while it shows', async () => {
+  const note = { textContent: '' }, card = (parts: string[], hidden = false) => ({ hidden, querySelector: (part: string) => parts.includes(part) || null });
+  let children: object[] = [];
+  const { hoursNote } = await inApp('function hoursNote(', '// Google\'s card under a stop', ['hoursNote'], { $: (id: string) => id === 'details-hours' ? note : { children }, tl: String });
+  const says = (...cards: object[]) => { children = cards; hoursNote(); return /^See Google/.test(note.textContent); };
+  assert.equal(says(), false, 'Google is not set up');
+  assert.equal(says(card(['iframe', '[role=status]'])), false, 'still asking');
+  assert.equal(says(card(['[role=status]'])), false, 'Google has no answer');
+  assert.equal(says(card(['iframe'], true)), false, 'another stop\'s card');
+  assert.equal(says(card(['iframe'], true), card(['iframe'])), true);
+});
+
 test('a stop that is closed when you get there says so', async () => {
   await import('./hours.js');
   const { openTimes } = globalThis as any, tl = (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));

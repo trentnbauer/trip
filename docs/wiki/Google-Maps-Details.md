@@ -9,7 +9,9 @@ With a Google Maps key, Trip shows what Google knows about each stop you open:
 
 It is optional. Links that open a stop or a day in Google Maps need no key: see [Google Maps navigation](Google-Maps-Navigation).
 
-> **Not tested against Google yet.** It was built from Google's documentation and checked against a stand-in. If **Try it** shows a problem, please report it.
+**Trip can't use Google's opening hours.** Its terms let Trip show them on Google's card, not read or save them. So the warning that a stop is closed, and **Best order**, go by OpenStreetMap's hours or the ones you type under **Edit**: see [Planning a trip](Planning-a-trip#routes-and-warnings).
+
+> **Partly tested against Google.** The card in a stop's details has been seen working with a real key. The rest, such as what happens when Google refuses or the free requests run out, was checked against a stand-in. If something looks wrong, please report it.
 
 ## Get a key
 

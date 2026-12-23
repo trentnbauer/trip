@@ -60,7 +60,7 @@ Open a stop from the list to see:
 |---|---|
 | When | Its day, and the arrival time if the day was scheduled by AI ideas. The list shows a time on every stop |
 | Light | Sunrise, sunset and golden hour, for **Photography** stops on a dated day. Times are in your device's time zone. |
-| Address, opening hours, website | The place you picked from search. Hours come from OpenStreetMap and can be missing or out of date, so check before you go. |
+| Address, opening hours, website | The place you picked from search. Hours come from OpenStreetMap and can be missing or out of date, so check before you go. You can type them yourself under **Edit**. |
 | Must be there by, booking reference | What you typed, when the stop has them |
 | Notes | What you typed |
 | Visited | When you marked it visited, on this trip or another one |
@@ -70,7 +70,7 @@ From here you can edit it, open it in Google Maps, mark it visited or remove it.
 
 A stop you marked visited on another trip shows **Visited before** in the list, and its details say when and on which trip. Trip knows it is the same place when both stops came from the same search result, or have the same name within 300 m of each other. Only trips you can open count: yours, ones shared with you, and ones open to everyone.
 
-**Edit** changes the name, day, category, visit length (in hours), the time you must be there by, booking reference, address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
+**Edit** changes the name, day, category, visit length (in hours), the time you must be there by, booking reference, address, [opening hours](#routes-and-warnings) and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
 
 ## Routes and warnings
 
@@ -96,7 +96,9 @@ Apart from the time you must be there by, these need a places, routing or weathe
 
 **Closed when you get there.** On a dated day, Trip compares when you are planned to be at each stop with the stop's opening hours. The warning shows in the itinerary, on the stop's pin, in its details and in today's plan, and it follows every change you make to the day. Today's plan goes by when you will really arrive if you are running late. A place to stay only has to be open when you arrive.
 
-- The hours come from OpenStreetMap, when you add a place from search or from AI ideas. Stops pinned on the map, imported, or added from an address search before Trip read hours there have none, so there is no warning; pick the place again under **Edit** to look for them.
+- The hours come from OpenStreetMap, when you add a place from search or from AI ideas. Stops pinned on the map, imported, or added from an address search before Trip read hours there have none, so there is no warning; pick the place again under **Edit** to look for them, or type them in.
+- Type hours like `Mon-Fri 7am-3pm; Sat 8am-2pm; Sun closed`, or `Daily 9am-5pm`. Days you leave out count as closed. The warning and **Best order** then use them. Typing coordinates by hand or picking another place clears hours that belonged to the old place.
+- The hours on [Google's card](Google-Maps-Details) are not used: Google's terms don't let Trip read or save them.
 - There is no warning on days without a date, or for hours Trip can't read, such as seasons or "sunrise to sunset". It doesn't know about public holidays either.
 
 **Where to stay tonight** lists places to stay within 20 km of where a day ends. The one you pick becomes the day's last stop, and the next day starts there.
