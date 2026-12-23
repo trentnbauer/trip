@@ -825,7 +825,7 @@ test('photo pins fill their frame whatever the photo\'s shape', () => {
 });
 
 test('names from a trip reach map popups escaped, and map tips as text', () => {
-  assert.match(source, /return '<strong>'\+esc\(stop\.name\)/);
+  assert.match(source, /<strong>'\+esc\(stop\.name\)/);
   assert.match(readFileSync(new URL('./map.js', import.meta.url), 'utf8'), /tip\.setText\(line\.tip\)/);
 });
 
@@ -1009,12 +1009,14 @@ test('a day on the road over a meal with no food stop at the time says so', asyn
 test('a stop\'s popup on the map gives its day and the itinerary\'s planned times', async () => {
   const { fmtMinutes } = await inApp('function fmtMinutes(', '\n', ['fmtMinutes']);
   const times = await inApp('const hm=', '// The day to drive now', ['plannedStop', 'todayTimes', 'fmtHm'], { fmtMinutes });
-  const stop = (id: string, name: string, durationMinutes: number) => ({ stop: { id, name, durationMinutes, category: 'photo' }, association: {} });
+  const stop = (id: string, name: string, durationMinutes: number) => ({ stop: { id, name, durationMinutes, category: name.startsWith('Lunch') ? 'lunch' : 'photo', location: { label: name.replace('Lunch in ', ''), latitude: 1, longitude: 2 } }, association: {} });
   const days = [{ id: 'one' }, { id: 'two' }];
-  const state = { days, stops: new Map([['two', [stop('a', 'Lake', 60), stop('b', '<Ruins>', 15), stop('c', 'Cabin', 0)]]]), legs: new Map([['two', [{ toStopId: 'a', durationSeconds: 1800 }, { toStopId: 'b', durationSeconds: 1800 }]]]) };
+  const state = { days, stops: new Map([['two', [stop('a', 'Lake', 60), stop('b', '<Ruins>', 15), stop('c', 'Cabin', 0), stop('d', 'Lunch in Daylesford', 60)]]]), legs: new Map([['two', [{ toStopId: 'a', durationSeconds: 1800 }, { toStopId: 'b', durationSeconds: 1800 }]]]) };
   let viewing = false;
+  const looked: string[] = [], known = new Map<string, unknown>(), photo = await inApp('// Photos of stops, from', 'async function findPhotos(', ['photoKey'], { esc: String });
+  Object.assign(state, { placePhotos: known });
   const { stopPopup } = await inApp('function stopPopup(', 'function renderMap(', ['stopPopup'], {
-    ...times, state, viewOnly: () => viewing, categories: { photo: 'Photography' }, dayStartMin: () => 540, googleMapsStopUrl: () => '#',
+    ...times, state, featureOn: () => true, photoKey: photo.photoKey, placePhotosHtml: () => '', findPhotos: (place: any) => looked.push(place.name), viewOnly: () => viewing, categories: { photo: 'Photography' }, dayStartMin: () => 540, googleMapsStopUrl: () => '#',
     esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, values: any = {}) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]),
   });
   // 9:00 drive, Lake 9:30 to 10:30, drive, the ruins 11:00 to 11:15.
@@ -1023,8 +1025,16 @@ test('a stop\'s popup on the map gives its day and the itinerary\'s planned time
   assert.ok(html.includes('&lt;Ruins>'), 'names are escaped');
   assert.ok(stopPopup(days[1], 2).includes('Day 2 · ' + times.fmtHm(675) + '</span>'), 'only an arrival for a stop with no length');
   assert.match(html, /data-popup-remove="b" data-day-id="two"/);
+  assert.match(html, /data-popup-edit="b"/);
+  assert.deepEqual(looked, [], 'no photos are looked up when there is no room for them');
+  assert.match(stopPopup(days[1], 0, true), /ai-photos loading/);
+  stopPopup(days[1], 3, true);
+  assert.deepEqual(looked, ['Lake', 'Daylesford'], 'a meal in a town is pictured by the town');
+  known.set('Lake|1,2', []);
+  assert.doesNotMatch(stopPopup(days[1], 0, true), /loading/);
+  assert.equal(looked.length, 2, 'a place with no photos is not looked up again');
   viewing = true;
-  assert.doesNotMatch(stopPopup(days[1], 1), /data-popup-remove/, 'a trip shared to look at has no Remove');
+  assert.doesNotMatch(stopPopup(days[1], 1), /data-popup-(edit|remove)/, 'a trip shared to look at has no Edit or Remove');
 });
 
 test('a missing meal is added into the drive under way at mealtime', async () => {
@@ -1147,7 +1157,7 @@ test('AI ideas show each stop\'s photos with their credit, and can ask again aft
   const classList = { remove() {} }, boxes = [{ dataset: { placePhotos: 'a' }, innerHTML: '', classList }, { dataset: { placePhotos: 'b' }, innerHTML: '', classList }];
   const asked: string[] = [];
   let down = true;
-  const { loadPlacePhotos } = await inApp('// Photos of suggested stops', '// The trip\'s Garage car.', ['loadPlacePhotos'], {
+  const { loadPlacePhotos } = await inApp('// Photos of stops, from', '// The trip\'s Garage car.', ['loadPlacePhotos'], {
     state: { placePhotos: new Map() }, featureOn: () => true, featureOff: () => false, json: (_: string, body: unknown) => ({ body }), document: { querySelectorAll: () => boxes },
     esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, v: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => v[key]),
     api: async (_: string, o: any) => {
@@ -1178,7 +1188,7 @@ test('planning a new trip with AI keeps what the New trip dialog had filled in',
       if (path === '/api/providers/geocode') return { data: o.body.query === 'Nowhere' ? [] : [at(o.body.query, 1)] };
       sent.push(o.body); return { trip: { id: 't' } };
     };
-    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of suggested stops', ['bindAiTrip'], {
+    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of stops, from', ['bindAiTrip'], {
       $, api, json: (method: string, body: unknown) => ({ method, body }), document: { querySelectorAll: () => [] }, prefs: { home, vehicles: [] }, tl: (text: string) => text,
       state: {}, newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, bindAiExamples() {}, findIdeas() {}, encodeURIComponent,
       samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, daySpan: (a: string, b: string) => a && b ? (Date.parse(b) - Date.parse(a)) / 864e5 + 1 : 0,
@@ -1401,7 +1411,7 @@ test('trying an AI trip again after finding ideas fails never makes the trip twi
     const $ = (id: string) => elements[id] ??= { value: 'beaches', isConnected: true, classList: { contains: () => false }, addEventListener(_: string, f: unknown) { this.submit = f; } };
     let failures = 1;
     const fail = (at: string) => { if (at === failAt && failures-- > 0) throw new Error('Too busy'); };
-    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of suggested stops', ['bindAiTrip'], {
+    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of stops, from', ['bindAiTrip'], {
       $, state, json: (_: string, body: unknown) => body, prefs: { home: { latitude: 1 }, vehicles: [] }, tl: String, encodeURIComponent, bindAiExamples() {}, newTripPreferences: () => ({}), samePlace: () => false, daySpan: () => 1,
       api: async (path: string) => { if (path === '/api/trips') made.push(path); return path === '/api/ai/trip-brief' ? { brief: { name: 'Beaches', days: 1, returnToStart: true } } : { trip: { id: 't' } }; },
       loadTrips: async () => fail('load'), selectTrip: async (id: string) => { state.trip = { id }; }, findIdeas: async () => fail('ideas'), openAi: () => { opened.push(plain(state.aiRequest)); },

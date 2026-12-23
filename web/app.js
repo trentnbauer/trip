@@ -781,10 +781,16 @@ function addEndPin(layer,location,mark,title){
 // A drive by road, and a straight line standing in for one.
 const ROAD_LINE={width:4,edge:true},GUESS_LINE={width:3,dash:[2,2.7]};
 // A stop's popup on the map, with the same planned times as the itinerary, worked out when it opens.
-function stopPopup(day,index){
-  const entries=state.stops.get(day.id)||[],entry=entries[index],stop=entry.stop;
+function stopPopup(day,index,photos){
+  const entries=state.stops.get(day.id)||[],entry=entries[index],stop=entry.stop,label=stop.location.label;
   const {planned}=todayTimes(entries,state.legs.get(day.id)||[],dayStartMin(day))[index];
-  return '<strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+' · '+plannedStop(planned,stop.durationMinutes))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span><div class="popup-actions"><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Google Maps'))+'</a>'+(viewOnly()?'':'<button type="button" class="mini-button danger" data-popup-remove="'+esc(stop.id)+'" data-day-id="'+esc(day.id)+'">'+esc(tl('Remove'))+'</button>')+'</div>';
+  // "Lunch in Daylesford" is pictured by the town, which is its address.
+  const place={id:stop.id,name:label&&['lunch','dinner'].includes(stop.category)&&stop.name.includes(label)?label:stop.name,location:stop.location};
+  const looking=photos&&featureOn('photos')&&!state.placePhotos.get(photoKey(place)),ids='="'+esc(stop.id)+'" data-day-id="'+esc(day.id)+'">';
+  if(looking)findPhotos(place);
+  return '<div class="stop-popup"><strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+' · '+plannedStop(planned,stop.durationMinutes))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span>'
+    +(photos?'<div class="ai-photos'+(looking?' loading':'')+'" data-place-photos="'+esc(stop.id)+'">'+placePhotosHtml(place)+'</div>':'')
+    +'<div class="popup-actions"><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Google Maps'))+'</a>'+(viewOnly()?'':'<button type="button" class="mini-button" data-popup-edit'+ids+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-popup-remove'+ids+esc(tl('Remove'))+'</button>')+'</div></div>';
 }
 function renderMap(){
   if(!state.map||!state.layers)return;
@@ -822,7 +828,7 @@ function renderMap(){
         }else drawLine([coords[index-1],coords[index]],day,true,{fromStopId:entries[index-1].stop.id,toStopId:stop.id});
       }
       const active=state.selected===stop.id;
-      state.markers.set(stop.id,state.layers.pin(coords[index],'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',{title:stop.name,click:()=>{state.selected=stop.id;renderSidebar();},popup:()=>stopPopup(day,index),padding:mapPadding}));
+      state.markers.set(stop.id,state.layers.pin(coords[index],'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',{title:stop.name,click:()=>{state.selected=stop.id;renderSidebar();},popup:pan=>stopPopup(day,index,pan!==false||!phone.matches),padding:mapPadding}));
     });
     // The trip's last stop still shows the way to the destination when no leg for it was saved.
     if(entries.length&&!state.days.slice(state.days.indexOf(day)+1).some(d=>state.stops.get(d.id)?.length)&&!(state.legs.get(state.days[state.days.length-1].id)||[]).some(leg=>!leg.toStopId)){
@@ -1520,7 +1526,7 @@ function renderAdmin(){
         +(a.lastError?'<div class="set-row"><div><strong>'+esc(tl('Last problem'))+'</strong><div class="hint">'+esc(tl('{message} ({date})',{message:a.lastError.message,date:when(a.lastError.at)}))+'</div></div></div>':''):''));
   }else if(adminState.section==='maps'){
     html+=ADMIN_CARDS.maps.map(([key,title,hint,provider])=>card(title,hint,key.split('_')[0]+'_DISABLE',s[key].set&&(!['geocoding','places'].includes(provider)||s.PROVIDER_USER_AGENT.set),serverList(s[key]))).join('');
-    html+=card('Place photos','Up to three photos of each stop the AI suggests, from Wikimedia Commons (free, no key). The names and positions of the stops are sent there, and each person\'s browser loads the photos from it. Needs Identify this app below.','COMMONS_DISABLE',s.PROVIDER_USER_AGENT.set,''); // i18n: labels
+    html+=card('Place photos','Up to three photos of each stop, on the map and with AI ideas, from Wikimedia Commons (free, no key). The names and positions of the stops are sent there, and each person\'s browser loads the photos from it. Needs Identify this app below.','COMMONS_DISABLE',s.PROVIDER_USER_AGENT.set,''); // i18n: labels
     // The key is used by each person's browser, so only a browser can test it: "Try it" opens the same card a stop gets.
     const google=s.GOOGLE_MAPS_API_KEY,link=(href,text)=>'<a href="'+href+'" target="_blank" rel="noopener">'+esc(tl(text))+'</a>';
     html+=card('Google Maps','Optional. Adds a button to each stop\'s details that shows Google\'s photos, rating, reviews and opening hours. Needs a key from a Google Cloud project with billing on.','GOOGLE_MAPS_DISABLE',google.set, // i18n: labels
@@ -2007,7 +2013,7 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   $('place-search-button').addEventListener('click',search);
   $('place-search-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search();}});
 }
-document.addEventListener('click',e=>{const b=e.target.closest?.('[data-popup-remove]');if(b)removeStop(b.dataset.dayId,b.dataset.popupRemove).catch(err=>toast(err.message));});
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-popup-edit],[data-popup-remove]');if(!b)return;if(b.dataset.popupEdit)editStop(b.dataset.popupEdit);else removeStop(b.dataset.dayId,b.dataset.popupRemove).catch(err=>toast(err.message));});
 async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});if($('details-remove')?.dataset.stopId===id)$('drawer').classList.add('hidden');await refreshLegs(dayId);await selectTrip(state.trip.id);toast('Stop removed');}
 // Puts a stop before another one on a day, or last without one. The list shows it at once; moves are saved one after the other.
 let stopMoves=Promise.resolve();
@@ -2568,20 +2574,26 @@ function bindAiTrip(given={}){
     }
   });
 }
-// Photos of suggested stops, from Wikimedia Commons. Kept by place: a list once known, false after a failure.
+// Photos of stops, from Wikimedia Commons. Kept by place: a list once known, false after a failure.
 const photoName=place=>place.eateries?place.location.label:place.name; // "Lunch in Daylesford" is pictured by the town
 const photoKey=place=>photoName(place)+'|'+place.location.latitude+','+place.location.longitude;
 const placePhotosHtml=place=>(state.placePhotos.get(photoKey(place))||[]).map(p=>'<a class="ai-photo" href="'+esc(p.pageUrl)+'" target="_blank" rel="noopener noreferrer"><img src="'+esc(p.thumbUrl)+'" alt="'+esc(p.title)+'" loading="lazy" referrerpolicy="no-referrer"><small>'+esc(p.author?tl('{author}, {license}',{author:p.author,license:p.license}):p.license)+'</small></a>').join('');
+// Looks up one place's photos and shows them wherever it is on screen. False when photos are switched off.
+async function findPhotos(place){
+  let on=true;
+  try{state.placePhotos.set(photoKey(place),(await api('/api/providers/photos',json('POST',{label:photoName(place).slice(0,200),latitude:place.location.latitude,longitude:place.location.longitude}))).data||[]);}
+  catch(err){if(featureOff(err))on=false;else state.placePhotos.set(photoKey(place),false);}
+  document.querySelectorAll('[data-place-photos]').forEach(box=>{if(box.dataset.placePhotos===place.id){box.innerHTML=placePhotosHtml(place);box.classList.remove('loading');}});
+  return on;
+}
 async function loadPlacePhotos(places,note){
   if(!featureOn('photos'))return;
   const missing=places.filter(place=>!state.placePhotos.get(photoKey(place)));
   if(missing.length)note.textContent=tl('Looking for photos of each stop…');
   // One at a time, as Wikimedia asks of apps. Stops when the ideas are closed.
   for(const place of missing){
-    try{state.placePhotos.set(photoKey(place),(await api('/api/providers/photos',json('POST',{label:photoName(place).slice(0,200),latitude:place.location.latitude,longitude:place.location.longitude}))).data||[]);}
-    catch(err){if(featureOff(err)){if(note.isConnected)note.textContent='';return;}state.placePhotos.set(photoKey(place),false);}
+    if(!(await findPhotos(place))){if(note.isConnected)note.textContent='';return;}
     if(!note.isConnected)return;
-    document.querySelectorAll('[data-place-photos]').forEach(box=>{if(box.dataset.placePhotos===place.id){box.innerHTML=placePhotosHtml(place);box.classList.remove('loading');}});
   }
   const failed=places.some(place=>state.placePhotos.get(photoKey(place))===false),any=places.some(place=>state.placePhotos.get(photoKey(place))?.length);
   note.textContent=failed?tl('Some photos couldn’t be loaded.'):any?'':tl('Wikimedia Commons has no photos of these stops. Google Maps may have some.');

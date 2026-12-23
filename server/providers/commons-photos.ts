@@ -1,7 +1,8 @@
 import type { Coordinates } from '../trips/model.ts';
 import type { PhotosProvider, PlacePhoto, ProviderResponse } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
-import { ProviderResponseCache } from './response-cache.ts';
+import { ProviderResponseCache, type ProviderResponseCacheOptions } from './response-cache.ts';
+import type { SavedChecks } from './saved-checks.ts';
 
 const ENDPOINT = 'https://commons.wikimedia.org/w/api.php';
 const MAX_PHOTOS = 3;
@@ -47,8 +48,10 @@ export function parseCommonsPhotos(payload: unknown, name: string): PlacePhoto[]
 export class CommonsPhotosProvider implements PhotosProvider {
   private readonly userAgent: string;
   private readonly requestOptions: ProviderRequestOptions;
-  private readonly cache = new ProviderResponseCache<PlacePhoto[]>({ ttlMs: 24 * 60 * 60_000 });
-  constructor(options: { userAgent: string; request?: ProviderRequestOptions }) {
+  private readonly cache: ProviderResponseCache<PlacePhoto[]>;
+  /** saved: where answers are kept across restarts. In memory without it. */
+  constructor(options: { userAgent: string; request?: ProviderRequestOptions; saved?: SavedChecks }) {
+    this.cache = new ProviderResponseCache({ ttlMs: 30 * 24 * 60 * 60_000, cache: options.saved as ProviderResponseCacheOptions<PlacePhoto[]>['cache'] });
     this.userAgent = APP + options.userAgent + ')';
     // Asked to slow down, wait as long as it says, or 5 seconds when it doesn't. Asking again sooner keeps it refusing.
     this.requestOptions = { baseDelayMs: 5000, maxDelayMs: 20_000, ...options.request };
