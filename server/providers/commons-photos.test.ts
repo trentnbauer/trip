@@ -38,7 +38,7 @@ test('asks Commons who took what near the place, says who is asking, and remembe
   assert.equal((await provider.photos('The "Rock" -intitle:x', at)).data.length, 1);
   await provider.photos('The "Rock" -intitle:x', at);
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].agent, 'trip test');
+  assert.equal(requests[0].agent, 'Trip/dev (https://github.com/trentnbauer/trip; trip test)');
   assert.equal(requests[0].url.searchParams.get('gsrsearch'), '"The Rock -intitle:x" filetype:bitmap nearcoord:5km,-37.330,144.595');
 });
 
@@ -50,4 +50,11 @@ test('a busy answer is asked again, then reported as a failure and not remembere
   await assert.rejects(provider.photos('Other rock', at), /too-busy/);
   assert.equal(calls, 3);
   assert.equal((await provider.photos('Other rock', at)).data.length, 1);
+});
+
+test('asked to slow down, it waits as long as Wikimedia says before asking again', async () => {
+  const waits: number[] = [], answers = [new Response('', { status: 429, headers: { 'retry-after': '12' } }), new Response('', { status: 429 }), json(answer(page(1, 'Rock.jpg')))];
+  const provider = new CommonsPhotosProvider({ userAgent: 'trip test', request: { sleep: async ms => { waits.push(ms); }, fetchImpl: async () => answers.shift()! } });
+  assert.equal((await provider.photos('Rock', at)).data.length, 1);
+  assert.deepEqual(waits, [12_000, 10_000]);
 });

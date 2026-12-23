@@ -5,6 +5,9 @@ import { ProviderResponseCache } from './response-cache.ts';
 
 const ENDPOINT = 'https://commons.wikimedia.org/w/api.php';
 const MAX_PHOTOS = 3;
+// Wikimedia allows 200 requests a minute to an app that says what it is and where to reach its makers, and 10 to any other.
+// An admin may type only a name, so Trip's own name and address go in front of it.
+const APP = `Trip/${process.env.APP_VERSION || 'dev'} (https://github.com/trentnbauer/trip; `;
 const defaultSleep = (milliseconds: number) => new Promise<void>(resolve => setTimeout(resolve, milliseconds));
 const record = (value: unknown): Record<string, any> => value && typeof value === 'object' ? value as Record<string, any> : {};
 
@@ -46,8 +49,9 @@ export class CommonsPhotosProvider implements PhotosProvider {
   private readonly requestOptions: ProviderRequestOptions;
   private readonly cache = new ProviderResponseCache<PlacePhoto[]>({ ttlMs: 24 * 60 * 60_000 });
   constructor(options: { userAgent: string; request?: ProviderRequestOptions }) {
-    this.userAgent = options.userAgent;
-    this.requestOptions = options.request ?? {};
+    this.userAgent = APP + options.userAgent + ')';
+    // Asked to slow down, wait as long as it says, or 5 seconds when it doesn't. Asking again sooner keeps it refusing.
+    this.requestOptions = { baseDelayMs: 5000, maxDelayMs: 20_000, ...options.request };
   }
   async photos(name: string, at: Coordinates): Promise<ProviderResponse<PlacePhoto[]>> {
     // Quotes and backslashes would end the phrase early and turn the rest of the name into search commands.
