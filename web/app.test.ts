@@ -1561,8 +1561,8 @@ test('an idea is saved for another trip once, leaves the map and adds no stop', 
   const app = await ideasApp({ tripId: 't', stops: [anIdea('x'), anIdea('y')], days: day });
   await app.later(0);
   assert.deepEqual([[...app.state.ideas.left], app.state.ideas.saving, app.order(), app.toasts], [[1], false, 'A B', ['Saved for another trip']]);
-  app.show({ tripId: 't', stops: [anIdea('x', 2, { durationMinutes: 90 })], days: day });
-  await app.later(0);
+  app.show({ tripId: 't', stops: [anIdea('x', 2, { durationMinutes: 90 })], days: [{ dayNumber: 1, stops: [{ idea: 0 }] }] });
+  await app.later(1); // y, from the first search, is still number 0
   assert.deepEqual(plain(app.savedPlaces().map((p: any) => [p.id, p.name, p.durationMinutes, p.location.latitude])), [['x', 'x', 90, 2]], 'saved again, it replaces the first');
   await app.forgetPlace('x');
   assert.equal(app.savedPlaces().length, 0);
@@ -1615,6 +1615,20 @@ test('an idea says when it is, and moves earlier once one before it is dismissed
   app.dropIdea(0);
   assert.match(app.ideaWhen(1), /10:20 – 10:50.*After A/);
   assert.doesNotMatch(app.ideaWhen(2), /strong/, 'no routes worked out, so no time');
+});
+
+test('a new search keeps the ideas nobody has acted on, once each, and still gets its own plan', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [anIdea('x', 2, { arrivalTime: '10:00' }), anIdea('y'), anIdea('gone')], days: [{ dayNumber: 1, stops: [{ idea: 0 }, { idea: 1 }, { idea: 2 }] }] });
+  app.dropIdea(2);
+  const first = app.state.ideas, leg = { fromStopId: 'a', toStopId: 'b', fromLocation: {}, toLocation: {} };
+  const next = app.openIdeas({ tripId: 't', params: {}, leg, dayId: 'd1', from: 'A', to: 'B' });
+  assert.deepEqual(plain([next.stops.map((s: any) => s.place.name), next.stops[0].arrivalTime ?? null]), [['x', 'y'], null]);
+  app.planIdeas(next, { stops: [anIdea('x'), anIdea('new')] }, next.stops.length);
+  assert.deepEqual(plain([[...next.left], next.days[0].stops]), [[0, 1, 2], [{ stopId: 'a' }, { idea: 0 }, { idea: 2 }, { stopId: 'b' }]]);
+  await app.add(1);
+  assert.deepEqual(plain([[...next.left], first === app.state.ideas]), [[0, 2], false]);
+  assert.match(app.elements['ideas-text'].textContent, /^1 AI idea between A and B.* 1 from an earlier search/);
+  assert.equal(app.openIdeas({ tripId: 'other', params: {} }).stops.length, 0, 'another trip starts empty');
 });
 
 test('ideas show as they arrive, can be added before the plan is ready, and stay when it fails', async () => {
