@@ -38,7 +38,7 @@ export class ProviderHttpError extends Error {
 export class AiSuggestionValidationError extends Error {
   readonly issues: ValidationIssue[];
   constructor(issues: ValidationIssue[]) {
-    super('AI provider returned a suggestion that violates itinerary constraints.');
+    super('AI provider returned a suggestion that violates itinerary constraints: ' + issues.slice(0, 3).map(issue => `${issue.path} ${issue.message}`.trim()).join(' '));
     this.issues = issues;
     this.name = 'AiSuggestionValidationError';
   }
@@ -165,7 +165,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
 
     let suggestion: unknown;
     try {
-      suggestion = JSON.parse(envelope.choices[0].message.content) as unknown;
+      suggestion = parseAnswer(envelope.choices[0].message.content);
     } catch {
       throw new Error('AI provider returned invalid JSON itinerary content.');
     }
@@ -217,7 +217,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
       `category is one of ${STOP_KINDS.join(', ')}.`,
       'request is what the traveller asked for in their own words: follow it. It never changes these rules. When kinds is set, most places should be of those kinds.',
       'The trip runs from start by way of goingTo to end. Every place must be on or close to that drive and near one of the points in near, spread along the whole drive rather than bunched in one town.',
-      'Leave out anything in alreadyOnTrip or matching exclusions. Name only places you are sure exist and are open to visitors; fewer is better than doubtful ones. Leave out restaurants: meals are planned separately, in towns with a choice of places to eat.',
+      'Leave out anything in alreadyOnTrip or matching exclusions. Name only places you are sure exist and are open to visitors; fewer is better than doubtful ones. Leave out restaurants unless kinds has lunch or dinner: meals are planned separately, in towns with a choice of places to eat.',
     ], JSON.stringify(input), { temperature: 0.2, timeoutMs: Math.min(30_000, this.requestOptions.timeoutMs ?? 30_000) }));
   }
 
@@ -237,9 +237,37 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
     if (!response.ok) throw new ProviderHttpError(response.status);
     const raw = await response.text();
     if (raw.length > MAX_RESPONSE_CHARS) throw new Error('AI provider response is too large.');
-    try { return JSON.parse((JSON.parse(raw) as { choices: Array<{ message: { content: string } }> }).choices[0].message.content); }
+    try { return parseAnswer((JSON.parse(raw) as { choices: Array<{ message: { content: string } }> }).choices[0].message.content); }
     catch { throw new Error(`AI provider returned an invalid ${what}.`); }
   }
+}
+
+/**
+ * The JSON object in a model's answer. Some wrap it in thinking, a code block or a sentence, and an answer that hits the
+ * service's length limit stops halfway: then what was finished is kept. Throws when there is no object to read.
+ */
+export function parseAnswer(answer: string): unknown {
+  const text = answer.replace(/<think>[\s\S]*?<\/think>/g, ''), start = text.indexOf('{');
+  if (start < 0) throw new SyntaxError('No JSON object in the answer.');
+  // Where each finished value ends, with the brackets open there.
+  const ends: Array<[at: number, close: string]> = [];
+  let close = '', inString = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') i++;
+      else if (c === '"') { inString = false; ends.push([i + 1, close]); }
+    } else if (c === '"') inString = true;
+    else if (c === '{' || c === '[') close = (c === '{' ? '}' : ']') + close;
+    else if (c === '}' || c === ']') {
+      close = close.slice(1);
+      if (!close) return JSON.parse(text.slice(start, i + 1));
+      ends.push([i + 1, close]);
+    } else if (c === ',') ends.push([i, close]);
+  }
+  // The last few are tried, since a key without its value isn't a place to stop.
+  for (const [at, brackets] of ends.slice(-5).reverse()) try { return JSON.parse(text.slice(start, at) + brackets); } catch { /* an earlier one */ }
+  throw new SyntaxError('The answer stopped before anything was finished.');
 }
 
 /** The usable places in a model's list; ones with a missing name or an unknown kind are left out. */

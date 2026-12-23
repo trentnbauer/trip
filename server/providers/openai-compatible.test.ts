@@ -6,6 +6,7 @@ import {
   AiSuggestionValidationError,
   OpenAICompatibleItineraryProvider,
   ProviderHttpError,
+  parseAnswer,
 } from './openai-compatible.ts';
 
 const location = { label: 'Example', latitude: -37.8, longitude: 144.9 };
@@ -258,4 +259,21 @@ test('the AI is asked for places it knows itself, and only usable ones are kept'
   const ideas = await provider.ideas({ request: 'scenic stops', start: here, end: here, goingTo: ['Bendigo'], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 });
   assert.deepEqual(ideas, [{ name: 'Mount Alexander Lookout', town: 'Harcourt, Victoria', category: 'scenic_lookout' }]);
   assert.match(sent!.messages[1].content, /scenic stops/);
+});
+
+test('an answer cut off halfway, or wrapped in other text, still gives what it finished', () => {
+  const whole = { places: [{ name: 'A "b" {', town: 'T' }, { name: 'C', town: 'D' }] }, text = JSON.stringify(whole);
+  assert.deepEqual(parseAnswer('<think>{hmm}</think>Here you are:\n```json\n' + text + '\n```\nEnjoy {it}'), whole);
+  assert.deepEqual(parseAnswer(text.slice(0, text.indexOf('"C"') + 3)), { places: [whole.places[0], { name: 'C' }] });
+  assert.deepEqual(parseAnswer('{"days":[{"dayNumber":1,"placeIds":["a","b'), { days: [{ dayNumber: 1, placeIds: ['a'] }] });
+  assert.throws(() => parseAnswer('Sorry, no.'));
+  assert.throws(() => parseAnswer('{"days'));
+});
+
+test('one slip in a plan does not lose the rest of it', async () => {
+  const provider = new OpenAICompatibleItineraryProvider({
+    baseUrl: 'http://localhost:11434/v1', model: 'local-model',
+    fetchImpl: async () => completion(JSON.stringify({ note: 'hi', days: [{ dayNumber: 1, title: 'Day', placeIds: ['place-1', 'made-up', 'place-1'] }, { dayNumber: 9, placeIds: [] }, { placeIds: 'none' }] })),
+  });
+  assert.deepEqual((await provider.suggest(request)).data, suggestion);
 });
