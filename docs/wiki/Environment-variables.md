@@ -19,6 +19,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `OSRM_BASE_URL` | empty | Explicit OSRM-compatible routing endpoint; empty disables routing. |
 | `VALHALLA_BASE_URL` | empty | Valhalla routing servers, such as `https://valhalla1.openstreetmap.de`, asked before `OSRM_BASE_URL`. Needed to follow *Sealed roads only* and *Prefer sealed roads*. |
 | `WEATHER_BASE_URL` | empty | Open-Meteo-compatible forecast endpoint, such as `https://api.open-meteo.com`; empty turns the forecast off. |
+| `GOOGLE_MAPS_API_KEY` | empty | A Google Maps Platform key, for Google's photos, reviews and hours in a stop's details. See [Google Maps details](Google-Maps-Details). Everyone signed in can see it in their browser, so restrict it to Trip's address. |
 | `AI_BASE_URL` | empty | OpenAI-compatible API base URL. Configure together with `AI_MODEL`. |
 | `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. |
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |
@@ -71,6 +72,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `TURNSTILE_DISABLE` | `false` | `true` turns [Turnstile](Turnstile) off, as if no keys were set. Use it to get back in. |
 | `NOMINATIM_DISABLE`, `OVERPASS_DISABLE`, `VALHALLA_DISABLE`, `OSRM_DISABLE`, `WEATHER_DISABLE` | `false` | `true` turns off location search, places, Valhalla routing, OSRM routing or the weather, and keeps its servers saved. |
 | `COMMONS_DISABLE` | `false` | `true` turns off the Wikimedia Commons photos of stops, on the map and with [AI ideas](AI-Suggestions). |
+| `GOOGLE_MAPS_DISABLE` | `false` | `true` turns off [Google Maps details](Google-Maps-Details) and keeps the key. |
 | `AI_DISABLE` | `false` | `true` turns AI ideas off and keeps its settings. |
 | `AI_LOG` | `false` | `true` writes every AI request and answer to `ai-log.jsonl` in the data folder, to see why it suggested what it did. The file holds your trips' places. Above 10 MB it is moved to `ai-log.jsonl.1`, replacing the last one. Not in backups. |
 | `GARAGE_DISABLE` | `false` | `true` disconnects [Garage](Garage) and keeps its address and key. |

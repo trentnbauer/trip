@@ -56,7 +56,7 @@ Open a stop from the list to see:
 | Visited | When you marked it visited, on this trip or another one |
 | Where this came from | Added by hand, suggested by AI ideas or imported, with the source of the place's details and when they were checked |
 
-From here you can edit it, open it in Google Maps, mark it visited or remove it.
+From here you can edit it, open it in Google Maps, mark it visited or remove it. If an admin has set up [Google Maps details](Google-Maps-Details), **Google photos and reviews** shows what Google knows about the place.
 
 A stop you marked visited on another trip shows **Visited before** in the list, and its details say when and on which trip. Trip knows it is the same place when both stops came from the same search result, or have the same name within 300 m of each other. Only trips you can open count: yours, ones shared with you, and ones open to everyone.
 

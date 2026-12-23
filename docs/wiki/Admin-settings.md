@@ -8,7 +8,7 @@ Only admins can open them. Keep sign-in on when Trip can be reached from beyond 
 
 - **People & roles:** add people with a one-time setup code, change their role, name or email address, give them a new code, or remove them. You can't remove yourself or the last admin. See [Signing in](Signing-in).
 - **Sign-in:** [single sign-on](Single-sign-on) with your identity provider and [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in), each with its last sign-in and last problem.
-- **Maps & places:** the location search (Nominatim), places (Overpass), routing (Valhalla and OSRM) and weather (Open-Meteo) servers, place photos (Wikimedia Commons), and the User-Agent that Nominatim, Overpass and Wikimedia require.
+- **Maps & places:** the location search (Nominatim), places (Overpass), routing (Valhalla and OSRM) and weather (Open-Meteo) servers, place photos (Wikimedia Commons), [Google Maps details](Google-Maps-Details), and the User-Agent that Nominatim, Overpass and Wikimedia require.
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
 - **Email:** your mail server, a test email, and the switch for update emails. See [Email](Email).
 - **Security:** [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) status and blocklists, [Turnstile](Turnstile), and the request limit.
@@ -42,6 +42,7 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 | **Weather** | An Open-Meteo server, for a forecast on each dated day. No key is needed. | `https://api.open-meteo.com` |
 
 - **Place photos** has nothing to fill in. It is on once *Identify this app* is saved, and shows Wikimedia Commons photos when a stop is selected on the map and with [AI ideas](AI-Suggestions). While it is on, your server sends the name and position of each stop someone selects to Wikimedia, and their browser loads the photos from it. What is found is saved for 30 days, so the same place isn't looked up again.
+- **Google Maps** needs your own key from Google. The card lists the steps, with the address to restrict the key to. See [Google Maps details](Google-Maps-Details).
 - The public Nominatim and Overpass servers are free for light use: about one request a second, with a real contact in *Identify this app*. Read their usage policies, or run your own for heavy use.
 - **"Couldn't check for unsealed roads" or fuel stations:** the public Overpass server is refusing requests (HTTP 429 in the log), and it blocks an address for a while if it is asked too often (`ECONNREFUSED` in the log, and **Test** says the server refused the connection). Trip then waits before asking again, up to 10 minutes. The block ends by itself. If it keeps happening, list a second server after the first, or [run your own](Self-hosting-maps).
 - `compose.yaml` already sets Routing to its own OSRM container, so that card shows locked. That container downloads the roads for `OSRM_REGION` (Australia by default) on first start, which can take a while. A separate `osrm-fetch` container downloads them first, retrying if Geofabrik doesn't answer.
