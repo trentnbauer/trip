@@ -303,7 +303,7 @@ const addStripedRoutes=(group,lines,colourOf,extra={})=>{
 const WARN_MARK='<span class="warn-mark" aria-hidden="true">!</span>';
 const addWarnPin=(group,at,title)=>group.pin(at,'<div class="warn-mark map-warn">!</div>',{title,size:[24,24],order:2});
 // What a choice in Other routes says about unsealed roads: undefined while asking, false when the check failed.
-const altUnsealed=metres=>metres===undefined?esc(tl('Checking for unsealed roads…')):metres===false?esc(tl('Couldn’t check this route for unsealed roads.')):metres<100?esc(tl('No unsealed roads found.')):'<span class="leg-warn">'+WARN_MARK+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
+const altUnsealed=metres=>metres===undefined?esc(tl('Checking for unsealed roads…')):metres===false?esc(tl('Couldn’t check this route for unsealed roads.'))+' <button class="text-button" data-alt-retry>'+esc(tl('Try again'))+'</button>':metres<100?esc(tl('No unsealed roads found.')):'<span class="leg-warn">'+WARN_MARK+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
 function closeAlternatives(){if(!state.alt)return;state.alt.remove();state.alt=null;state.layers.show(true);}
 async function openAlternatives(dayId,legId){
   const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
@@ -321,15 +321,23 @@ async function openAlternatives(dayId,legId){
     state.map.fit(state.alt.points,{padding:mapPadding()});
   }
   const drawn=state.alt;
-  document.querySelectorAll('[data-alt-unsealed]').forEach(async p=>{
-    const i=Number(p.dataset.altUnsealed),r=routes[i];
-    try{
-      const [found]=await unsealedOn([decodeTripPolyline(r.geometry)],r.distanceMetres);
-      p.innerHTML=altUnsealed(sumMetres(found));
-      if(drawn&&drawn===state.alt)found.filter(s=>s.metres>=100).forEach(s=>addWarnPin(drawn,s.at,tl('Route {n}: {distance} unsealed',{n:i+1,distance:fmtDist(s.metres)})));
-    }
-    catch(err){if(featureOff(err)){state.unsealedOff=true;p.remove();}else p.innerHTML=altUnsealed(false);}
-  });
+  // One request for every choice still unknown: a public server turns away several at once.
+  let unknown=[...document.querySelectorAll('[data-alt-unsealed]')].map(p=>({p,i:Number(p.dataset.altUnsealed)}));
+  const checkUnsealed=async retry=>{
+    const asked=unknown;unknown=[];
+    if(!asked.length)return;
+    asked.forEach(({p})=>{p.innerHTML=altUnsealed();});
+    let found=[];
+    try{found=await unsealedOn(asked.map(({i})=>decodeTripPolyline(routes[i].geometry)),Math.max(...asked.map(({i})=>routes[i].distanceMetres)));}
+    catch(err){if(featureOff(err)){state.unsealedOff=true;asked.forEach(({p})=>p.remove());return;}if(retry)toast(err.message);}
+    asked.forEach((row,k)=>{
+      const {p,i}=row;
+      p.innerHTML=altUnsealed(found[k]?sumMetres(found[k]):false);
+      if(!found[k]){unknown.push(row);p.querySelector('[data-alt-retry]').addEventListener('click',()=>checkUnsealed(true));return;}
+      if(drawn&&drawn===state.alt)found[k].filter(s=>s.metres>=100).forEach(s=>addWarnPin(drawn,s.at,tl('Route {n}: {distance} unsealed',{n:i+1,distance:fmtDist(s.metres)})));
+    });
+  };
+  checkUnsealed();
   document.querySelectorAll('[data-alt-use]').forEach(b=>b.addEventListener('click',async()=>{
     const r=routes[Number(b.dataset.altUse)],keep=({id,dayId:_d,tripDayId:_t,...rest})=>rest;
     const next=legs.map(l=>l.id===legId?{...keep(l),distanceMetres:r.distanceMetres,durationSeconds:r.durationSeconds,provider:r.provider,calculatedAt:r.calculatedAt,geometry:r.geometry,tollMetres:r.tollMetres}:keep(l));

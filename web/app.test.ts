@@ -590,7 +590,7 @@ test('Other routes says which choices use toll or unsealed roads', async () => {
   assert.match(altUnsealed(4600), /leg-warn.*About 4600 m on unsealed roads/);
   assert.equal(altUnsealed(0), 'No unsealed roads found.');
   assert.match(altUnsealed(undefined), /Checking/);
-  assert.match(altUnsealed(false), /Couldn’t check/, 'a failed check never reads as sealed');
+  assert.match(altUnsealed(false), /Couldn’t check.*<button[^>]*data-alt-retry>Try again/, 'a failed check never reads as sealed');
   assert.match(source, /r\.tollMetres>0\?/);
   assert.match(source, /geometry:r\.geometry,tollMetres:r\.tollMetres\}/, 'the picked route brings its own tolls, not the old one\'s');
 });
