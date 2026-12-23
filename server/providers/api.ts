@@ -138,6 +138,13 @@ function parseBoundingBox(value: unknown): { south: number; west: number; north:
   }
   return { south: value.south, west: value.west, north: value.north, east: value.east };
 }
+/** A day's drives: at most 600 points in all (one every 2 km), so one Overpass request stays reasonable. */
+function parsePaths(value: Record<string, unknown>): Array<Array<[number, number]>> {
+  if (!Array.isArray(value.paths) || !value.paths.length || value.paths.length > 100) throw new RequestError(400, tl('Validation failed: {field}', { field: 'paths' }));
+  const paths = value.paths.map(path => parsePath({ path }));
+  if (paths.reduce((n, path) => n + path.length, 0) > 600) throw new RequestError(400, tl('Validation failed: {field}', { field: 'paths' }));
+  return paths;
+}
 /** At most 200 points (one every few kilometres of a day's drive), so one Overpass request stays reasonable. */
 function parsePath(value: unknown): Array<[number, number]> {
   const path = isRecord(value) ? value.path : undefined;
@@ -227,9 +234,9 @@ export async function handleProviderApi(
       result = await providers.photos!.photos(at.label, at);
     }
     else if (operation === 'unsealed-roads') {
-      const area = isRecord(body) && 'path' in body ? parsePath(body) : parseBoundingBox(body);
-      if (!providers.places!.unsealedRoads) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list unsealed roads.');
-      result = await providers.places!.unsealedRoads(area);
+      const paths = isRecord(body) && 'paths' in body ? parsePaths(body) : undefined, area = paths ? undefined : parseBoundingBox(body);
+      if (paths ? !providers.places!.unsealedAlong : !providers.places!.unsealedRoads) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list unsealed roads.');
+      result = paths ? await providers.places!.unsealedAlong!(paths) : await providers.places!.unsealedRoads!(area!);
     }
     else if (operation === 'fuel-stations') {
       const path = parsePath(body);

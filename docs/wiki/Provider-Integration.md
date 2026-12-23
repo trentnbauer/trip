@@ -94,7 +94,7 @@ Read the [official Nominatim Usage Policy](https://operations.osmfoundation.org/
 - Maps supported OSM tags into the app's stop categories and returns names, coordinates, OSM object IDs and available address/website/opening-hours tags.
 - Runs one query at a time per server and process, spacing their starts by at least one second. Searches go ahead of the checks on each day's route.
 - After a 429, a 5xx, a timeout, a refused connection or a reply that isn't JSON, sends that server nothing for 30 seconds and then tries the query once more. If it fails again, the pause doubles each time, up to 10 minutes, and queries fail at once until it ends. The first answer clears it. With several servers listed, a paused one is passed over straight away.
-- Keeps each route's unsealed roads and fuel or charging stations in memory for 24 hours.
+- Saves each drive's unsealed roads, and each day's fuel or charging stations, for 30 days in `route-checks.sqlite` in the data folder, so a restart or update doesn't ask again. When a day changes, only its new or changed drives are asked for. If that fails, the other drives keep what is known. The file isn't in backups, holds at most 2,000 answers (the oldest go first), and can be deleted while Trip is stopped.
 - Detects Overpass `remark` errors even when the HTTP response is successful.
 - Uses an explicit endpoint and descriptive application `User-Agent`; no public endpoint is selected automatically.
 

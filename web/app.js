@@ -641,10 +641,12 @@ function unsealedStretches(path,roads,near=30){
 const sumMetres=list=>list.reduce((n,s)=>n+s.metres,0);
 // What a route check shows while it runs and when it failed. Its answers are kept by key: null while asking, false after a failure.
 const checkNote=(text,retry,key)=>'<div class="day-weather" role="status">'+esc(text)+(retry?' <button class="text-button" data-retry-check="'+retry+'" data-key="'+esc(key)+'">'+esc(tl('Try again'))+'</button>':'')+'</div>';
-// Stretches on unsealed roads for each of these paths, which together are one drive of `length` metres.
+// Stretches on unsealed roads (null when it couldn't be checked) for each of these paths, which together are one drive of `length` metres.
 async function unsealedOn(paths,length){
-  const r=await api('/api/providers/unsealed-roads',json('POST',{path:samplePath(paths.flat(),Math.max(1000,length/190)).slice(0,200)}));
-  return paths.map(path=>unsealedStretches(samplePath(path,Math.max(100,length/3000)),r.data||[]));
+  // Each drive is sampled by its own length, never the day's: the server saves its answer by these points. Points 2 km apart leave no road between them over 1 km away.
+  const asked=paths.filter(path=>path.length>1),step=path=>Math.max(2000,path.reduce((n,p,i)=>i?n+metresBetween(pt(path[i-1]),pt(p)):0,0)/150);
+  const r=await api('/api/providers/unsealed-roads',json('POST',{paths:asked.map(path=>samplePath(path,step(path)).slice(0,200))}));
+  return paths.map(path=>{const roads=path.length>1?r.data[asked.indexOf(path)]:[];return roads&&unsealedStretches(samplePath(path,Math.max(100,length/3000)),roads);});
 }
 // The distance is in the key because every route in one Other routes answer has the same calculatedAt.
 const unsealedKey=(day,legs)=>day.id+'|'+legs.map(l=>l.calculatedAt+' '+l.distanceMetres).join();
@@ -656,17 +658,17 @@ function unsealedNote(day){
   if(known===undefined){state.unsealed.set(key,null);
     const paths=legs.map(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[]);
     unsealedOn(paths,legs.reduce((n,l)=>n+l.distanceMetres,0))
-      .then(found=>{state.unsealed.set(key,found.map(sumMetres));renderSidebar();})
+      .then(found=>{state.unsealed.set(key,found.map(f=>f&&sumMetres(f)));renderSidebar();})
       .catch(err=>{state.unsealed.set(key,false);if(featureOff(err))state.unsealedOff=true;renderSidebar();});
     return checkNote(tl('Checking for unsealed roads…'));}
   if(known===null)return checkNote(tl('Checking for unsealed roads…'));
   if(known===false)return checkNote(tl('Couldn’t check this route for unsealed roads.'),'unsealed',key);
-  const metres=known.reduce((n,m)=>n+m,0);
-  if(metres<1000)return '';
+  const metres=known.reduce((n,m)=>n+m,0),missed=known.includes(null)?checkNote(tl('Couldn’t check every drive of this day for unsealed roads.'),'unsealed',key):'';
+  if(metres<1000)return missed;
   const sealed=wantsSealed();
   return '<div class="'+(sealed?'leg-warn ':'')+'day-weather-warn day-unsealed" role="note">〰 '+esc(sealed
     ?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on the drives marked 〰.',{distance:fmtDist(metres,0)})
-    :tl('About {distance} of this day\'s route is on unsealed roads.',{distance:fmtDist(metres,0)}))+'</div>';
+    :tl('About {distance} of this day\'s route is on unsealed roads.',{distance:fmtDist(metres,0)}))+'</div>'+missed;
 }
 // Which drives those unsealed roads are on, shown on each one whenever the day has its note.
 function unsealedLegNote(leg,day){

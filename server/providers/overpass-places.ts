@@ -1,8 +1,9 @@
 import type { Place, StopCategory } from '../trips/model.ts';
 import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, UnsealedRoad } from './contracts.ts';
-import { MemoryProviderCache } from './cache.ts';
+import { createProviderCacheKey, MemoryProviderCache } from './cache.ts';
+import type { SavedChecks } from './saved-checks.ts';
 import { failureReason, ProviderPausedError, replyExcerpt, requestProvider, type ProviderRequestOptions } from './request.ts';
-import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
+import { createProviderEndpointScope, ProviderResponseCache, type ProviderResponseCacheOptions } from './response-cache.ts';
 
 export interface OverpassPlacesProviderOptions {
   endpoint: string;
@@ -15,6 +16,8 @@ export interface OverpassPlacesProviderOptions {
   cacheNow?: () => number;
   /** Another server is asked when this one fails, so a busy one is passed over at once instead of waited for. */
   hasFallback?: boolean;
+  /** Where answers about a route are kept, shared by every server listed. */
+  saved?: SavedChecks;
 }
 interface Selector { key: string; value?: string }
 interface Element {
@@ -31,7 +34,7 @@ interface ResponseData { elements?: unknown; remark?: unknown }
 const FIRST_PAUSE_MS = 30_000;
 const MAX_PAUSE_MS = 10 * 60_000;
 /** Roads and fuel stations rarely change, and every opening of a trip asks about each of its days. */
-const ROUTE_CHECK_TTL_MS = 24 * 60 * 60_000;
+const ROUTE_CHECK_TTL_MS = 30 * 24 * 60 * 60_000;
 /** A town with fewer places to eat than this is no choice at all. */
 const MIN_EATERIES = 3;
 const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -206,6 +209,13 @@ function parseFoodTowns(response: ResponseData): { towns: Place[]; rest: Respons
   return { towns, rest: { elements: elements.filter((raw, i) => !isCount(raw) && !isCount(elements[i + 1])) } };
 }
 
+/** The roads that may touch this path, by the box around each, so one drive isn't saved with the whole day's roads. */
+function roadsNear(path: Array<[number, number]>, roads: UnsealedRoad[]): UnsealedRoad[] {
+  const box = (points: Array<[number, number]>) => [0, 1].map(i => [Math.min(...points.map(p => p[i])), Math.max(...points.map(p => p[i]))]);
+  const area = box(path);
+  return roads.filter(road => box(road.points).every(([low, high], i) => low <= area[i][1] + 0.05 && high >= area[i][0] - 0.05));
+}
+
 /** Searches a bounded area for tagged OSM candidates. Results are not a complete POI catalogue. */
 export class OverpassPlacesProvider implements PlacesProvider {
   private readonly endpoint: URL;
@@ -218,6 +228,8 @@ export class OverpassPlacesProvider implements PlacesProvider {
   private lastRequestStartedAt = Number.NEGATIVE_INFINITY;
   private readonly roadsCache: ProviderResponseCache<UnsealedRoad[]>;
   private readonly stationsCache: ProviderResponseCache<Array<[number, number]>>;
+  private readonly saved: SavedChecks;
+  private alongTurn: Promise<void> = Promise.resolve();
   private readonly hasFallback: boolean;
   private pauseMs = 0;
   private pausedUntil = 0;
@@ -241,8 +253,8 @@ export class OverpassPlacesProvider implements PlacesProvider {
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? this.requestOptions.sleep ?? defaultSleep;
     this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs ?? 15 * 60 * 1000, now: options.cacheNow });
-    // Fewer entries than usual: one day's unsealed roads can be a few megabytes.
-    const routeCache = <T>() => new ProviderResponseCache<T>({ ttlMs: ROUTE_CHECK_TTL_MS, now: options.cacheNow, cache: new MemoryProviderCache({ maxEntries: 100, now: options.cacheNow }) });
+    this.saved = options.saved ?? new MemoryProviderCache<unknown>({ now: options.cacheNow });
+    const routeCache = <T>() => new ProviderResponseCache<T>({ ttlMs: ROUTE_CHECK_TTL_MS, now: options.cacheNow, cache: this.saved as ProviderResponseCacheOptions<T>['cache'] });
     this.roadsCache = routeCache();
     this.stationsCache = routeCache();
     this.hasFallback = options.hasFallback ?? false;
@@ -321,12 +333,9 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
   }
 
-  /** Unsealed roads in a box, or within 1 km of a path: surfaces OpenStreetMap marks as unpaved, and tracks with no surface given. */
-  async unsealedRoads(area: BoundingBox | Array<[number, number]>): Promise<ProviderResponse<UnsealedRoad[]>> {
-    const b = Array.isArray(area) ? 'around:1000,' + area.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') : `${area.south},${area.west},${area.north},${area.east}`;
-    const max = Array.isArray(area) ? 1500 : 400;
-    const query = `[out:json][timeout:25];(way["highway"]["surface"~"^(unpaved|gravel|fine_gravel|dirt|earth|ground|compacted|sand|mud|grass|pebblestone)$"](${b});way["highway"="track"][!"surface"](${b}););out tags geom ${max};`;
-    return this.roadsCache.getOrLoad('overpass', 'unsealed-roads', query, async () => {
+  /** Unsealed roads in any of these areas: surfaces OpenStreetMap marks as unpaved, and tracks with no surface given. */
+  private async roadsIn(areas: string[], max: number): Promise<UnsealedRoad[]> {
+    const query = '[out:json][timeout:25];(' + areas.map(area => `way["highway"]["surface"~"^(unpaved|gravel|fine_gravel|dirt|earth|ground|compacted|sand|mud|grass|pebblestone)$"](${area});way["highway"="track"][!"surface"](${area});`).join('') + `);out tags geom ${max};`;
     const elements = (await this.run(query, 'unsealed roads')).elements as unknown[];
     const roads: UnsealedRoad[] = [];
     for (const element of elements.slice(0, max)) {
@@ -338,10 +347,48 @@ export class OverpassPlacesProvider implements PlacesProvider {
       const name = typeof e.tags?.name === 'string' ? e.tags.name.slice(0, 120) : undefined;
       roads.push({ surface, ...(name ? { name } : {}), points });
     }
-    const retrievedAt = new Date(this.now()).toISOString();
-    return { data: roads, metadata: { provider: 'overpass', retrievedAt, attribution: '© OpenStreetMap contributors' } };
-    });
+    return roads;
   }
+
+  /** Unsealed roads in a box, for driving mode. */
+  async unsealedRoads(area: BoundingBox): Promise<ProviderResponse<UnsealedRoad[]>> {
+    const box = `${area.south},${area.west},${area.north},${area.east}`;
+    return this.roadsCache.getOrLoad('overpass', 'unsealed-roads', box, async () => ({ data: await this.roadsIn([box], 400), metadata: this.metadata() }));
+  }
+
+  /**
+   * Unsealed roads within 1 km of each path. Each path's answer is saved on its own and only the others are asked for, in
+   * one query, so changing one drive doesn't lose what is known about the rest of the day.
+   */
+  async unsealedAlong(paths: Array<Array<[number, number]>>): Promise<ProviderResponse<Array<UnsealedRoad[] | null>>> {
+    const lines = paths.map(path => path.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(','));
+    const keys = lines.map(line => createProviderCacheKey('overpass', 'unsealed-along', line));
+    const known = () => keys.map(key => (this.saved.get(key) as UnsealedRoad[] | undefined) ?? null);
+    let roads = known();
+    if (roads.includes(null)) {
+      // One at a time, looking again first: the check before this one may have been about the same drive.
+      const turn = this.alongTurn.then(async () => {
+        roads = known();
+        const missing = lines.filter((_, i) => !roads[i]);
+        if (!missing.length) return;
+        const found = await this.roadsIn(missing.map(line => 'around:1000,' + line), 1500);
+        roads = roads.map((saved, i) => {
+          if (saved) return saved;
+          const near = roadsNear(paths[i], found);
+          this.saved.set(keys[i], near, ROUTE_CHECK_TTL_MS);
+          return near;
+        });
+      });
+      this.alongTurn = turn.catch(() => undefined);
+      try { await turn; } catch (error) {
+        if (this.hasFallback || roads.every(road => !road)) throw error;
+        if (!(error instanceof ProviderPausedError)) console.warn(`Trip provider (unsealed roads): ${failureReason(error)}`);
+      }
+    }
+    return { data: roads, metadata: this.metadata() };
+  }
+
+  private metadata() { return { provider: 'overpass', retrievedAt: new Date(this.now()).toISOString(), attribution: '© OpenStreetMap contributors' }; }
 
   /** Fuel stations (OpenStreetMap amenity=fuel) within 3 km of a path, for spotting long stretches with none. */
   async fuelStations(path: Array<[number, number]>, kind: 'fuel' | 'charging' = 'fuel'): Promise<ProviderResponse<Array<[number, number]>>> {
@@ -354,7 +401,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
       const lat = e?.lat ?? e?.center?.lat, lon = e?.lon ?? e?.center?.lon;
       if (typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) stations.push([lat, lon]);
     }
-    return { data: stations, metadata: { provider: 'overpass', retrievedAt: new Date(this.now()).toISOString(), attribution: '© OpenStreetMap contributors' } };
+    return { data: stations, metadata: this.metadata() };
     });
   }
 

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseStopDetails } from '../trips/stop-validation.ts';
 import type { ValidationIssue } from '../trips/validation.ts';
 import { logProviderFailure } from './api.ts';
 import { createProvidersFromEnv } from './config.ts';
+import { openSavedChecks } from './saved-checks.ts';
 import { OverpassPlacesProvider } from './overpass-places.ts';
 
 test('queries nearby OSM elements and maps them into canonical places', async () => {
@@ -181,7 +185,7 @@ test('lists unsealed roads in a box as lines, with their surface', async () => {
     { surface: 'gravel', name: 'Ridge Road', points: [[-37.5, 144.1], [-37.51, 144.12]] },
     { surface: 'track', points: [[-37.6, 144.2], [-37.61, 144.21]] },
   ]);
-  await provider.unsealedRoads([[-37.5, 144.1], [-37.6, 144.2]]);
+  await provider.unsealedAlong([[[-37.5, 144.1], [-37.6, 144.2]]]);
   assert.match(new URLSearchParams(body).get('data') || '', /\(around:1000,-37\.50000,144\.10000,-37\.60000,144\.20000\)/);
 });
 
@@ -214,7 +218,7 @@ test('runs one query at a time, and takes a query the server gave up on as a fai
     } },
   });
   const path: Array<[number, number]> = [[-37, 144], [-38, 145]];
-  const results = await Promise.allSettled([1, 2, 3].flatMap(() => [provider.fuelStations(path), provider.unsealedRoads(path)]));
+  const results = await Promise.allSettled([1, 2, 3].flatMap(() => [provider.fuelStations(path), provider.unsealedAlong([path])]));
   assert.equal(most, 1);
   assert.ok(results.every(r => r.status === 'rejected' && /Query timed out/.test(String(r.reason))), 'an empty answer would warn of a stretch with no fuel');
 });
@@ -275,39 +279,42 @@ const drive = (n: number): Array<[number, number]> => [[-37, 144 + n], [-38, 145
 
 test('after a 429 every query waits 30 seconds, then the refused one is sent again', async () => {
   const { provider, sentAt } = scripted([429]);
-  await Promise.all([provider.unsealedRoads(drive(1)), provider.fuelStations(drive(2))]);
+  await Promise.all([provider.unsealedAlong([drive(1)]), provider.fuelStations(drive(2))]);
   assert.deepEqual(sentAt, [0, 30_000, 31_000]);
 });
 
 test('a server that keeps failing is left alone for longer each time, and is asked normally once it answers', async () => {
   const { provider, clock, sentAt } = scripted([429, 0, 0]);
-  await assert.rejects(provider.unsealedRoads(drive(1)), /fetch failed/);
-  await assert.rejects(provider.unsealedRoads(drive(2)), /left alone for another 60 seconds/);
+  await assert.rejects(provider.unsealedAlong([drive(1)]), /fetch failed/);
+  await assert.rejects(provider.unsealedAlong([drive(2)]), /left alone for another 60 seconds/);
   assert.equal(sentAt.length, 2, 'nothing is sent while the server is left alone');
   clock.now += 60_000;
-  await assert.rejects(provider.unsealedRoads(drive(2)), /fetch failed/);
-  await assert.rejects(provider.unsealedRoads(drive(2)), /another 120 seconds/);
+  await assert.rejects(provider.unsealedAlong([drive(2)]), /fetch failed/);
+  await assert.rejects(provider.unsealedAlong([drive(2)]), /another 120 seconds/);
   clock.now += 120_000;
-  await provider.unsealedRoads(drive(2));
-  await provider.unsealedRoads(drive(3));
+  await provider.unsealedAlong([drive(2)]);
+  await provider.unsealedAlong([drive(3)]);
   assert.equal(sentAt.length, 5);
 });
 
 test('a busy server is passed over at once when there is another to ask, and a refused query is no reason to wait', async () => {
   const busy = scripted([429], true);
-  await assert.rejects(busy.provider.unsealedRoads(drive(1)), /HTTP 429/);
-  await assert.rejects(busy.provider.unsealedRoads(drive(1)), /left alone/);
+  await assert.rejects(busy.provider.unsealedAlong([drive(1)]), /HTTP 429/);
+  await assert.rejects(busy.provider.unsealedAlong([drive(1)]), /left alone/);
   assert.equal(busy.clock.now, 0);
   const bad = scripted([400]);
-  await assert.rejects(bad.provider.unsealedRoads(drive(1)), /HTTP 400/);
-  await bad.provider.unsealedRoads(drive(1));
+  await assert.rejects(bad.provider.unsealedAlong([drive(1)]), /HTTP 400/);
+  await bad.provider.unsealedAlong([drive(1)]);
   assert.deepEqual(bad.sentAt, [0, 1000]);
 });
 
-test('unsealed roads and fuel stations on a route are kept for a day', async () => {
+test('unsealed roads and fuel stations on a route are kept for 30 days', async () => {
   const { provider, clock, asked } = scripted([]);
-  const checks = () => Promise.all([provider.unsealedRoads(drive(1)), provider.fuelStations(drive(1)), provider.fuelStations(drive(1), 'charging')]);
+  const checks = () => Promise.all([provider.unsealedAlong([drive(1)]), provider.fuelStations(drive(1)), provider.fuelStations(drive(1), 'charging')]);
   await checks(); await checks();
+  assert.equal(asked.length, 3);
+  clock.now += 29 * 24 * 60 * 60_000;
+  await checks();
   assert.equal(asked.length, 3);
   clock.now += 24 * 60 * 60_000;
   await checks();
@@ -316,7 +323,7 @@ test('unsealed roads and fuel stations on a route are kept for a day', async () 
 
 test('a search someone is waiting for goes ahead of the route checks in the queue', async () => {
   const { provider, asked } = scripted([]);
-  await Promise.all([provider.unsealedRoads(drive(1)), provider.unsealedRoads(drive(2)), provider.search({ query: '', near: { latitude: 0, longitude: 0 }, categories: ['fuel'] })]);
+  await Promise.all([provider.fuelStations(drive(1), 'charging'), provider.fuelStations(drive(2), 'charging'), provider.search({ query: '', near: { latitude: 0, longitude: 0 }, categories: ['fuel'] })]);
   assert.match(asked[1], /"amenity"="fuel"/);
 });
 
@@ -345,7 +352,7 @@ test('the log says once why a server is left alone, not again for each request s
     endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0', now: () => now, sleep: async ms => { now += ms; },
     request: { maxRetries: 0, fetchImpl: async () => { throw refused; } },
   });
-  for (let n = 0; n < 3; n++) await provider.unsealedRoads(drive(n)).catch(error => logProviderFailure('unsealed-roads', error));
+  for (let n = 0; n < 3; n++) await provider.unsealedAlong([drive(n)]).catch(error => logProviderFailure('unsealed-roads', error));
   assert.deepEqual(lines, [30, 60].map(seconds => `Trip provider (unsealed roads): overpass.example is left alone for ${seconds} seconds, because: fetch failed (ETIMEDOUT)`));
   logProviderFailure('weather', refused);
   assert.equal(lines[2], 'Trip provider (weather): fetch failed (ETIMEDOUT)');
@@ -365,4 +372,50 @@ test('an error page with HTTP 200 counts as a broken server: the next one is ask
   assert.deepEqual(asked, ['broken.example', 'refusing.example', 'good.example', 'refusing.example', 'good.example']);
   assert.equal(lines[0], 'Trip provider (fuel stations): broken.example is left alone for 30 seconds, because: it returned invalid JSON (HTTP 200, text/html): Error : runtime error: open64: 2 No such file or directory');
   assert.equal(lines[1], 'Trip provider (fuel stations): refusing.example fuel stations request failed (HTTP 406).');
+});
+
+test('what is known about a drive survives a restart and a rate limit, and only the new drive is asked for', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const dir = mkdtempSync(join(tmpdir(), 'trip-checks-')), file = join(dir, 'route-checks.sqlite');
+  const road = (n: number) => ({ type: 'way', tags: { surface: 'gravel' }, geometry: [{ lat: -37, lon: 144 + n }, { lat: -37.01, lon: 144 + n }] });
+  let limited = false, now = 1_800_000_000_000;
+  const asked: string[] = [];
+  const start = () => {
+    const saved = openSavedChecks(file, () => now)!;
+    return { saved, provider: new OverpassPlacesProvider({
+      endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0', saved, now: () => now, sleep: async ms => { now += ms; },
+      request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+        asked.push(new URLSearchParams(String(init?.body)).get('data') || '');
+        return limited ? new Response('', { status: 429 }) : new Response(JSON.stringify({ elements: [road(1), road(5)] }));
+      } },
+    }) };
+  };
+  try {
+    let app = start();
+    const first = (await app.provider.unsealedAlong([drive(1), drive(5)])).data;
+    assert.deepEqual(first.map(roads => roads!.map(r => r.points[0][1])), [[145], [149]], 'each drive keeps the roads near it');
+    app.saved.close();
+    limited = true;
+    app = start();
+    assert.deepEqual((await app.provider.unsealedAlong([drive(5), drive(1)])).data, [first[1], first[0]]);
+    assert.equal(asked.length, 1, 'nothing is asked again after a restart');
+    assert.deepEqual((await app.provider.unsealedAlong([drive(1), drive(9)])).data, [first[0], null], 'a refused check of a new drive hides nothing');
+    assert.ok(asked.slice(1).every(query => query.includes('153.00000') && !query.includes('145.00000')), 'only the new drive is asked for');
+    await assert.rejects(app.provider.unsealedAlong([drive(9)]));
+    limited = false; now += 60 * 60_000;
+    assert.deepEqual((await app.provider.unsealedAlong([drive(1), drive(9)])).data, [first[0], []]);
+    app.saved.close();
+    writeFileSync(file, 'not a database, so it cannot be one of any use to us here');
+    assert.equal(openSavedChecks(file), undefined, 'a broken file never stops the app');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the file of saved checks keeps the newest answers, for as long as asked', () => {
+  let now = 1000;
+  const saved = openSavedChecks(':memory:', () => now, 2)!;
+  for (const key of ['a', 'b', 'c']) { saved.set(key, { key }, 100); now++; }
+  assert.deepEqual(['a', 'b', 'c'].map(key => saved.get(key)), [undefined, { key: 'b' }, { key: 'c' }]);
+  now += 98;
+  assert.deepEqual(['b', 'c'].map(key => saved.get(key)), [undefined, { key: 'c' }]);
+  saved.close();
 });

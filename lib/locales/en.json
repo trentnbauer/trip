@@ -239,6 +239,7 @@
  "Could not keep this trip offline: {error}": "Could not keep this trip offline: {error}",
  "Could not load this section": "Could not load this section",
  "Could not load trips: {error}": "Could not load trips: {error}",
+ "Couldn’t check every drive of this day for unsealed roads.": "Couldn’t check every drive of this day for unsealed roads.",
  "Couldn’t check for charging stations on this route.": "Couldn’t check for charging stations on this route.",
  "Couldn’t check for fuel stations on this route.": "Couldn’t check for fuel stations on this route.",
  "Couldn’t check for unsealed roads.": "Couldn’t check for unsealed roads.",

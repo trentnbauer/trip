@@ -3,14 +3,14 @@ import type { ProviderResponse } from './contracts.ts';
 import { isProviderResponse } from './contracts.ts';
 
 export interface ProviderResponseCacheOptions<T> {
-  cache?: MemoryProviderCache<ProviderResponse<T>>;
+  cache?: Pick<MemoryProviderCache<ProviderResponse<T>>, 'get' | 'set'>;
   ttlMs?: number;
   now?: () => number;
 }
 
 /** Adds bounded TTL caching and in-flight request de-duplication to one provider's responses. */
 export class ProviderResponseCache<T> {
-  private readonly cache: MemoryProviderCache<ProviderResponse<T>>;
+  private readonly cache: Pick<MemoryProviderCache<ProviderResponse<T>>, 'get' | 'set'>;
   private readonly ttlMs: number;
   private readonly now: () => number;
   private readonly pending = new Map<string, Promise<ProviderResponse<T>>>();

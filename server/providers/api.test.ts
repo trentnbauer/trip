@@ -224,16 +224,18 @@ test('POST /api/providers/unsealed-roads checks the box and says when the places
   assert.equal((await post({ south: -37.7, west: 144, north: -37.4, east: 144.3 })).status, 422, 'the test places provider has no unsealed roads');
   assert.equal((await post({ south: -37.7, west: 144, north: -36, east: 144.3 })).status, 400, 'too big an area');
   assert.equal((await post({ south: -37.4, west: 144, north: -37.7, east: 144.3 })).status, 400, 'upside down');
-  const withRoads = createServer(createHandler({ providers: { ...providers, places: { ...providers.places, unsealedRoads: async () => ({ data: [{ surface: 'gravel', points: [[-37.5, 144.1], [-37.51, 144.12]] }], metadata: { provider: 'test', retrievedAt: '2026-12-20T00:00:00.000Z' } }) } } }));
+  const withRoads = createServer(createHandler({ providers: { ...providers, places: { ...providers.places, unsealedRoads: async () => ({ data: [{ surface: 'gravel', points: [[-37.5, 144.1], [-37.51, 144.12]] }], metadata: { provider: 'test', retrievedAt: '2026-12-20T00:00:00.000Z' } }), unsealedAlong: async (paths: unknown[]) => ({ data: paths.map(() => []), metadata: { provider: 'test', retrievedAt: '2026-12-20T00:00:00.000Z' } }) } } }));
   await new Promise<void>(resolve => withRoads.listen(0, '127.0.0.1', resolve));
   try {
     const port = (withRoads.address() as AddressInfo).port;
     const response = await fetch(`http://127.0.0.1:${port}/api/providers/unsealed-roads`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ south: -37.7, west: 144, north: -37.4, east: 144.3 }) });
     assert.equal(response.status, 200);
     assert.equal((await response.json() as { data: Array<{ surface: string }> }).data[0].surface, 'gravel');
-    const along = (path: unknown) => fetch(`http://127.0.0.1:${port}/api/providers/unsealed-roads`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
+    const along = (...paths: unknown[]) => fetch(`http://127.0.0.1:${port}/api/providers/unsealed-roads`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paths }) });
     assert.equal((await along([[-37.5, 144.1], [-37.6, 144.2]])).status, 200, 'along a day\'s route');
     assert.equal((await along([[-37.5, 144.1]])).status, 400, 'a path needs two points');
+    assert.equal((await along()).status, 400, 'no paths');
+    assert.equal((await along(...Array.from({ length: 4 }, () => Array.from({ length: 151 }, () => [-37.5, 144.1])))).status, 400, 'too many points in all');
   } finally { await new Promise<void>(resolve => withRoads.close(() => resolve())); }
 });
 

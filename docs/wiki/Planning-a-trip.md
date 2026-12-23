@@ -73,7 +73,7 @@ The drive to each stop shows its distance and time. A **≈** and "straight line
 Trip warns when:
 
 - a leg is longer than your vehicle's range (worked out from its tank size and economy), or a long stretch has no fuel station near the road (or charging station, for an electric vehicle);
-- part of the day is on unsealed roads and the trip prefers sealed ones. Each drive that uses them is marked 〰 with its distance, so you know where to try **Other routes**. A trip that doesn't prefer sealed roads shows the same distances without the warning;
+- part of the day is on unsealed roads and the trip prefers sealed ones. Each drive that uses them is marked 〰 with its distance, so you know where to try **Other routes**. A trip that doesn't prefer sealed roads shows the same distances without the warning. What is found for a drive is saved for 30 days;
 - a leg uses a toll road;
 - rain is likely at an outdoor stop on a dated day.
 
