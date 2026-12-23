@@ -275,3 +275,5 @@ input[type=checkbox]:not(.switch){width:18px;height:18px;accent-color:var(--acce
 #stop-with-ai{margin-right:auto}
 .day-end .mini-button{margin-left:auto}
 .ai-picks p{margin:4px 0}.ai-picks strong{color:var(--text)}
+.road-picked .route-line{opacity:.35}.road-drive{display:flex;align-items:baseline}.road-drive+.road-drive{margin-top:8px}.road-drive .alt-swatch{flex:none}.road-drive small{display:block;font-size:var(--text-sm)}
+.on-road:is(.stop-card,.day-end){outline:3px solid var(--road);outline-offset:-1px;border-radius:var(--r-md)}
