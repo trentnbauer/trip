@@ -1,5 +1,6 @@
 import type { Place, StopCategory } from '../trips/model.ts';
 import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, UnsealedRoad } from './contracts.ts';
+import { MemoryProviderCache } from './cache.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
@@ -12,6 +13,8 @@ export interface OverpassPlacesProviderOptions {
   responseCache?: ProviderResponseCache<Place[]>;
   cacheTtlMs?: number;
   cacheNow?: () => number;
+  /** Another server is asked when this one fails, so a busy one is passed over at once instead of waited for. */
+  hasFallback?: boolean;
 }
 interface Selector { key: string; value?: string }
 interface Element {
@@ -23,8 +26,12 @@ interface Element {
   tags?: Record<string, unknown>;
 }
 interface ResponseData { elements?: unknown; remark?: unknown }
-// The public servers give each address a few slots and refuse what goes over them, so a trip of many days waits its turn here.
-const MAX_RUNNING = 2;
+// The public servers give each address about two slots, and one stays taken for a while after its query ends. An address
+// that keeps asking after a 429 is blocked outright, so after a failure nothing is sent for 30 seconds, then for twice as long each time.
+const FIRST_PAUSE_MS = 30_000;
+const MAX_PAUSE_MS = 10 * 60_000;
+/** Roads and fuel stations rarely change, and every opening of a trip asks about each of its days. */
+const ROUTE_CHECK_TTL_MS = 24 * 60 * 60_000;
 /** A town with fewer places to eat than this is no choice at all. */
 const MIN_EATERIES = 3;
 const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -198,7 +205,12 @@ export class OverpassPlacesProvider implements PlacesProvider {
   private readonly responseCache: ProviderResponseCache<Place[]>;
   private queue: Promise<void> = Promise.resolve();
   private lastRequestStartedAt = Number.NEGATIVE_INFINITY;
-  private running = 0;
+  private readonly roadsCache: ProviderResponseCache<UnsealedRoad[]>;
+  private readonly stationsCache: ProviderResponseCache<Array<[number, number]>>;
+  private readonly hasFallback: boolean;
+  private pauseMs = 0;
+  private pausedUntil = 0;
+  private running = false;
   private readonly waiting: Array<() => void> = [];
 
   constructor(options: OverpassPlacesProviderOptions) {
@@ -218,6 +230,11 @@ export class OverpassPlacesProvider implements PlacesProvider {
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? this.requestOptions.sleep ?? defaultSleep;
     this.responseCache = options.responseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs ?? 15 * 60 * 1000, now: options.cacheNow });
+    // Fewer entries than usual: one day's unsealed roads can be a few megabytes.
+    const routeCache = <T>() => new ProviderResponseCache<T>({ ttlMs: ROUTE_CHECK_TTL_MS, now: options.cacheNow, cache: new MemoryProviderCache({ maxEntries: 100, now: options.cacheNow }) });
+    this.roadsCache = routeCache();
+    this.stationsCache = routeCache();
+    this.hasFallback = options.hasFallback ?? false;
   }
 
   private async waitForRateLimit(): Promise<void> {
@@ -234,18 +251,43 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
   }
 
-  /** Runs one query and gives its elements. A query the server gave up on is an error, never an empty answer. */
-  private async run(query: string, what: string): Promise<ResponseData> {
-    if (this.running >= MAX_RUNNING) await new Promise<void>(resolve => this.waiting.push(resolve));
-    else this.running++;
-    try {
+  /** Sends one query, holding back while the server is busy or has blocked us. A first failure is tried once more after the pause. */
+  private async send(query: string, what: string): Promise<Response> {
+    for (;;) {
+      const wait = this.pausedUntil - this.now();
+      if (wait > 0) {
+        if (this.hasFallback || wait > FIRST_PAUSE_MS) throw new Error('Overpass ' + what + ' request not sent: the server is busy or refusing requests, so it is left alone for another ' + Math.ceil(wait / 1000) + ' seconds.');
+        await this.sleep(wait);
+      }
       await this.waitForRateLimit();
-      const response = await requestProvider(this.endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
-        body: new URLSearchParams({ data: query }).toString(),
-      }, this.requestOptions);
-      if (!response.ok) throw new Error('Overpass ' + what + ' request failed (HTTP ' + response.status + ').');
+      let failure: unknown;
+      try {
+        const response = await requestProvider(this.endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
+          body: new URLSearchParams({ data: query }).toString(),
+        }, this.requestOptions);
+        if (response.ok) { this.pauseMs = 0; return response; }
+        failure = new Error('Overpass ' + what + ' request failed (HTTP ' + response.status + ').');
+        await response.body?.cancel().catch(() => undefined);
+        // Any other refusal is about this query, not about how busy the server is.
+        if (response.status !== 429 && response.status < 500) throw failure;
+      } catch (error) {
+        if (error === failure) throw error;
+        failure = error;
+      }
+      this.pauseMs = Math.min(MAX_PAUSE_MS, this.pauseMs * 2 || FIRST_PAUSE_MS);
+      this.pausedUntil = this.now() + this.pauseMs;
+      if (this.hasFallback || this.pauseMs > FIRST_PAUSE_MS) throw failure;
+    }
+  }
+
+  /** Runs one query at a time and gives its elements. A query the server gave up on is an error, never an empty answer. */
+  private async run(query: string, what: string, first = false): Promise<ResponseData> {
+    if (this.running) await new Promise<void>(resolve => { if (first) this.waiting.unshift(resolve); else this.waiting.push(resolve); });
+    else this.running = true;
+    try {
+      const response = await this.send(query, what);
       let payload: unknown;
       try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Overpass returned an invalid response.');
@@ -255,7 +297,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
       return data;
     } finally {
       const next = this.waiting.shift();
-      if (next) next(); else this.running--;
+      if (next) next(); else this.running = false;
     }
   }
 
@@ -264,6 +306,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     const b = Array.isArray(area) ? 'around:1000,' + area.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') : `${area.south},${area.west},${area.north},${area.east}`;
     const max = Array.isArray(area) ? 1500 : 400;
     const query = `[out:json][timeout:25];(way["highway"]["surface"~"^(unpaved|gravel|fine_gravel|dirt|earth|ground|compacted|sand|mud|grass|pebblestone)$"](${b});way["highway"="track"][!"surface"](${b}););out tags geom ${max};`;
+    return this.roadsCache.getOrLoad('overpass', 'unsealed-roads', query, async () => {
     const elements = (await this.run(query, 'unsealed roads')).elements as unknown[];
     const roads: UnsealedRoad[] = [];
     for (const element of elements.slice(0, max)) {
@@ -277,12 +320,14 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
     const retrievedAt = new Date(this.now()).toISOString();
     return { data: roads, metadata: { provider: 'overpass', retrievedAt, attribution: '© OpenStreetMap contributors' } };
+    });
   }
 
   /** Fuel stations (OpenStreetMap amenity=fuel) within 3 km of a path, for spotting long stretches with none. */
   async fuelStations(path: Array<[number, number]>, kind: 'fuel' | 'charging' = 'fuel'): Promise<ProviderResponse<Array<[number, number]>>> {
     const around = '(around:3000,' + path.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') + ')';
     const query = '[out:json][timeout:25];nwr["amenity"="' + (kind === 'charging' ? 'charging_station' : 'fuel') + '"]' + around + ';out center 2000;';
+    return this.stationsCache.getOrLoad('overpass', 'fuel-stations', query, async () => {
     const elements = (await this.run(query, 'fuel stations')).elements as Element[];
     const stations: Array<[number, number]> = [];
     for (const e of elements.slice(0, 2000)) {
@@ -290,6 +335,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
       if (typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) stations.push([lat, lon]);
     }
     return { data: stations, metadata: { provider: 'overpass', retrievedAt: new Date(this.now()).toISOString(), attribution: '© OpenStreetMap contributors' } };
+    });
   }
 
   async search(input: PlacesSearch): Promise<ProviderResponse<Place[]>> {
@@ -301,7 +347,8 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
     const query = buildQuery(input, limit);
     return this.responseCache.getOrLoad('overpass:' + createProviderEndpointScope(this.endpoint), 'search', input, async () => {
-    const payload = await this.run(query, 'places');
+    // Someone is waiting for this answer, so it goes ahead of the checks on each day's route.
+    const payload = await this.run(query, 'places', true);
     const retrievedAt = new Date(this.now()).toISOString();
     const { towns, rest } = input.foodTowns ? parseFoodTowns(payload) : { towns: [], rest: payload };
     return {

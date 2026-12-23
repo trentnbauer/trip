@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -308,4 +308,15 @@ test('an off switch set to true in the environment wins and is locked; false lea
     assert.equal(locked.service.effective().CROWDSEC_DISABLE, 'true');
     assert.throws(() => locked.service.save({ CROWDSEC_DISABLE: 'off' }), RangeError);
   } finally { locked.done(); }
+});
+
+test('the key made in the data folder can move to APP_SECRET_KEY without losing what is saved', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-key-'));
+  try {
+    const sealed = createSecretBox({}, dir).seal('kept');
+    const moved = readFileSync(join(dir, 'secret.key'), 'utf8');
+    rmSync(join(dir, 'secret.key'));
+    assert.equal(createSecretBox({ APP_SECRET_KEY: moved }, dir).open(sealed), 'kept');
+    assert.equal(createSecretBox({ APP_SECRET_KEY: 'z'.repeat(40) }, dir).open(sealed), undefined);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -99,7 +99,7 @@ test('validates location, radius, result limit and endpoint settings', async () 
 test('surfaces Overpass remarks, HTTP failures and malformed JSON', async () => {
   const timeout = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify({ elements: [], remark: 'runtime error: Query timed out' })) } });
   await assert.rejects(timeout.search({ query: '', near: { latitude: 0, longitude: 0 } }), /Query timed out/i);
-  const unavailable = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', request: { maxRetries: 0, fetchImpl: async () => new Response('unavailable', { status: 503 }) } });
+  const unavailable = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', sleep: async () => {}, request: { maxRetries: 0, fetchImpl: async () => new Response('unavailable', { status: 503 }) } });
   await assert.rejects(unavailable.search({ query: '', near: { latitude: 0, longitude: 0 } }), /HTTP 503/i);
   const invalid = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', request: { maxRetries: 0, fetchImpl: async () => new Response('{') } });
   await assert.rejects(invalid.search({ query: '', near: { latitude: 0, longitude: 0 } }), /invalid JSON/i);
@@ -197,7 +197,7 @@ test('lists fuel stations along a path, nodes and mapped areas alike', async () 
   assert.match(query, /nwr\["amenity"="charging_station"\]\(around:3000,/);
 });
 
-test('runs at most two queries at a time, and takes a query the server gave up on as a failure, not as no results', async () => {
+test('runs one query at a time, and takes a query the server gave up on as a failure, not as no results', async () => {
   let running = 0, most = 0, now = 0;
   const provider = new OverpassPlacesProvider({
     endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
@@ -211,7 +211,7 @@ test('runs at most two queries at a time, and takes a query the server gave up o
   });
   const path: Array<[number, number]> = [[-37, 144], [-38, 145]];
   const results = await Promise.allSettled([1, 2, 3].flatMap(() => [provider.fuelStations(path), provider.unsealedRoads(path)]));
-  assert.equal(most, 2);
+  assert.equal(most, 1);
   assert.ok(results.every(r => r.status === 'rejected' && /Query timed out/.test(String(r.reason))), 'an empty answer would warn of a stretch with no fuel');
 });
 
@@ -250,4 +250,68 @@ test('an interest in architecture does not bring in every named building', async
   assert.match(query, /\["historic"\]\[!"shop"\]\[!"office"\]/, 'a dealer in an old building is still a dealer');
   await provider.search({ query: 'Motor Museum', near, interests: ['history'] });
   assert.doesNotMatch(query, /!"shop"/, 'a search by name finds anything');
+});
+
+/** A provider on a clock that only moves when it waits, with a server that answers with the next status (then 200s), or drops the connection for 0. */
+function scripted(statuses: number[], hasFallback = false) {
+  const clock = { now: 0 }, asked: string[] = [], sentAt: number[] = [];
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0', hasFallback,
+    now: () => clock.now, cacheNow: () => clock.now, sleep: async ms => { clock.now += ms; },
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      sentAt.push(clock.now); asked.push(new URLSearchParams(String(init?.body)).get('data') || '');
+      const status = statuses.shift() ?? 200;
+      if (!status) throw new TypeError('fetch failed');
+      return new Response(JSON.stringify({ elements: [] }), { status });
+    } },
+  });
+  return { provider, clock, asked, sentAt };
+}
+const drive = (n: number): Array<[number, number]> => [[-37, 144 + n], [-38, 145 + n]];
+
+test('after a 429 every query waits 30 seconds, then the refused one is sent again', async () => {
+  const { provider, sentAt } = scripted([429]);
+  await Promise.all([provider.unsealedRoads(drive(1)), provider.fuelStations(drive(2))]);
+  assert.deepEqual(sentAt, [0, 30_000, 31_000]);
+});
+
+test('a server that keeps failing is left alone for longer each time, and is asked normally once it answers', async () => {
+  const { provider, clock, sentAt } = scripted([429, 0, 0]);
+  await assert.rejects(provider.unsealedRoads(drive(1)), /fetch failed/);
+  await assert.rejects(provider.unsealedRoads(drive(2)), /left alone for another 60 seconds/);
+  assert.equal(sentAt.length, 2, 'nothing is sent while the server is left alone');
+  clock.now += 60_000;
+  await assert.rejects(provider.unsealedRoads(drive(2)), /fetch failed/);
+  await assert.rejects(provider.unsealedRoads(drive(2)), /another 120 seconds/);
+  clock.now += 120_000;
+  await provider.unsealedRoads(drive(2));
+  await provider.unsealedRoads(drive(3));
+  assert.equal(sentAt.length, 5);
+});
+
+test('a busy server is passed over at once when there is another to ask, and a refused query is no reason to wait', async () => {
+  const busy = scripted([429], true);
+  await assert.rejects(busy.provider.unsealedRoads(drive(1)), /HTTP 429/);
+  await assert.rejects(busy.provider.unsealedRoads(drive(1)), /left alone/);
+  assert.equal(busy.clock.now, 0);
+  const bad = scripted([400]);
+  await assert.rejects(bad.provider.unsealedRoads(drive(1)), /HTTP 400/);
+  await bad.provider.unsealedRoads(drive(1));
+  assert.deepEqual(bad.sentAt, [0, 1000]);
+});
+
+test('unsealed roads and fuel stations on a route are kept for a day', async () => {
+  const { provider, clock, asked } = scripted([]);
+  const checks = () => Promise.all([provider.unsealedRoads(drive(1)), provider.fuelStations(drive(1)), provider.fuelStations(drive(1), 'charging')]);
+  await checks(); await checks();
+  assert.equal(asked.length, 3);
+  clock.now += 24 * 60 * 60_000;
+  await checks();
+  assert.equal(asked.length, 6);
+});
+
+test('a search someone is waiting for goes ahead of the route checks in the queue', async () => {
+  const { provider, asked } = scripted([]);
+  await Promise.all([provider.unsealedRoads(drive(1)), provider.unsealedRoads(drive(2)), provider.search({ query: '', near: { latitude: 0, longitude: 0 }, categories: ['fuel'] })]);
+  assert.match(asked[1], /"amenity"="fuel"/);
 });
