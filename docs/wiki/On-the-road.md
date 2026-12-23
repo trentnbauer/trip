@@ -43,10 +43,23 @@ It opens the day dated today. If no day has that date, it opens the next day wit
 - **Compass** points along the road to the stop, not straight at it, and shows a rough map. Unsealed roads nearby are marked.
 - The route from where you are follows the trip's road setting and **Avoid tolls** in [Settings](Settings), as the plan does. If the routing server can't leave out unsealed or toll roads, you get the nearest route it can give.
 - **✓ Visited** marks the stop and moves to the next. **Skip** passes over it until you reload the page, without changing the plan.
+- **What’s ahead** shows how far it is to the next fuel, toilets, food and rest area on the road to your next stop and through the rest of the day, and marks them on the map. See [below](#whats-ahead).
 - Switch between **Navigation** and **Compass** at the top of the screen. **Exit** leaves driving mode from either one.
 - The screen stays on while driving mode is open. It turns dark from sunset to sunrise; choose Auto, Light or Dark in [Settings](Settings).
 
 **It can record the road you drive.** Trip asks the first time you press **Drive** on a trip and keeps the answer for that trip on that device. **Stop recording** and **Record this drive** on the screen change it. Recording stops when the phone sleeps or you leave the page. See [Recorded tracks](GPX).
+
+### What's ahead
+
+Press **What’s ahead** in driving mode to see the distance by road to the next of each, and press it again to close it. The distances count down as you drive. With an electric vehicle on the trip, it looks for charging instead of fuel.
+
+- It looks up to 300 km ahead, no further than the end of the day's drives, for places within 1 km of the road. One that is 300 m or more away says how far off the road it is.
+- **None in the next 120 km** means that much of the road was checked and OpenStreetMap has none there. **Not known** means it couldn't be checked.
+- Places come from OpenStreetMap, which can be missing some or list ones that have closed. Trip doesn't check opening hours here, or which side of a divided road a place is on. Don't rely on it for your last tank of fuel.
+- It needs a signal and the [Places server](Admin-settings), and asks only while it is open. What it finds stays until you reload the page, so open it before you leave coverage. The server also keeps each answer for 30 days.
+- If the places service isn't answering, it says so and offers **Try again**. It can take a minute or two to give up.
+
+It has been tested against a stand-in places server, not yet a live one.
 
 Driving mode has been tested with a simulated GPS, not yet on a real phone in a car. Set it up before you drive, or have a passenger use it.
 

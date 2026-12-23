@@ -211,6 +211,8 @@ OSRM can only honour `roadSurface: "any"`, and `avoidTolls: true` only where the
 
 `POST /api/providers/places` also takes `"foodTowns": true`, which adds towns with several places to eat, each with `eateries` set to how many.
 
+`POST /api/providers/roadside` with `{ "path": [[latitude, longitude], …] }`, 2 to 200 points about a kilometre apart, gives the places to pull over within 2 km of that road: `data` is a list of `{ "kinds", "name", "latitude", "longitude" }`. `kinds` holds any of `fuel`, `charging`, `toilets`, `food` and `rest`; `name` is left out when the map has none.
+
 ### Google Maps link
 
 `POST /api/providers/google-maps-link` with `{ "link": "https://maps.app.goo.gl/…" }` gives the places a share link points to: `{ "places": [{ "name", "latitude", "longitude" }, …], "skipped": 0 }`. `name` is empty for a bare pin, `approximate: true` marks a position that is only near the place, and `skipped` counts the places whose position wasn't in the link and couldn't be found by the address search. Anything that isn't a Google Maps link returns `400`; a saved list, or a link with no place in it, returns `422`.

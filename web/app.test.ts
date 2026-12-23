@@ -867,11 +867,57 @@ test('driving mode asks once per trip before it records, and the button changes 
   assert.match(source, /if\(!recChoice\(\)&&!window\.tripDemo\)await askRecord\(\)/);
 });
 
+test('What’s ahead gives the next place of each kind along the road, asks once for each stretch, and says when it could not look', async () => {
+  const geo = await inApp('function metresToSegment(', '// Each stretch has its length', ['metresToSegment'], { toRad: (d: number) => d * Math.PI / 180 });
+  const { metresBetween, toRad } = await inApp('const toRad=', 'function bearingTo(', ['metresBetween', 'toRad']);
+  const { samplePath, pt } = await inApp('const pt=', '// Metres between points of the path', ['samplePath', 'pt'], { metresBetween });
+  const { guide } = await inApp('function guide(', '// Each turn is pinned', ['guide'], { metresBetween });
+  // A straight road north, 400 km long with a point every 500 m or so, whose first 200 km are the drive to the next stop.
+  const road = Array.from({ length: 721 }, (_, i) => [-38 + i * .005, 144]);
+  const el = { innerHTML: '', dataset: {} as Record<string, string>, classList: { toggle() {} }, setAttribute() {} };
+  const drive: any = { pos: pt(road[0]), route: { stopId: 'a', points: road.slice(0, 361) } }, asked: number[][][] = [];
+  let answer = async (): Promise<unknown> => ({ data: [] });
+  const app = await inApp('// What\'s ahead:', 'async function driveVisited(', ['lookAhead', 'showAhead', 'passes', 'ahead'], {
+    metresToSegment: geo.metresToSegment, metresBetween, samplePath, pt, guide, drive, window: { decodeTripPolyline: true }, decodeTripPolyline: (g: unknown) => g, document: {},
+    state: { legs: new Map([['d', [{ toStopId: 'a', geometry: road.slice(0, 361) }, { toStopId: 'b', geometry: road.slice(360) }]]]) },
+    driveTarget: () => ({ day: { id: 'd' }, entry: { stop: { id: 'a', location: pt(road[360]) } } }), tripVehicle: () => null, isElectric: () => false,
+    $: (id: string) => id === 'drive-ahead-retry' ? null : el, tl: (s: string, v: Record<string, string> = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]), esc: String, featureOff: () => false,
+    shortDist: (m: number) => Math.round(m / 1000) + ' km', fmtDist: (m: number) => Math.round(m / 1000) + ' km',
+    json: (_: string, body: { path: number[][] }) => body, api: async (_: string, body: { path: number[][] }) => { asked.push(body.path); return answer(); },
+  });
+  const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+  const shown = () => [...el.innerHTML.matchAll(/<dt>(.*?)<\/dt><dd>(.*?)<\/dd>/g)].map(m => m[1] + ': ' + m[2].replace(/<[^>]+>/g, ' ').trim().replace(/ +/g, ' '));
+
+  const place = (kinds: string[], north: number, name?: string, east = 144) => ({ kinds, latitude: -38 + north / 111.195, longitude: east, name });
+  answer = async () => asked.length === 1 ? { data: [place(['fuel', 'toilets'], 20, 'Ampol'), place(['food'], 30, 'Pub', 144.007), place(['fuel'], 10, 'Two km off', 144.025)] } : { data: [place(['rest'], 210)] };
+  app.showAhead(true); await settle();
+  assert.deepEqual(shown(), ['Fuel: 20 km Ampol', 'Toilets: 20 km Ampol', 'Food: 30 km Pub · 1 km off the road', 'Rest area: 210 km'], 'the rest area is on the drive after the next stop');
+  assert.equal(asked.length, 2);
+  assert.ok(asked.every(path => path.length <= 200), 'the server takes at most 200 points');
+
+  drive.pos = pt(road[108]); app.lookAhead(); await settle(); // 60 km on, past the fuel
+  assert.match(shown()[0], /Fuel: None in the next 300 km/);
+  assert.equal(asked.length, 3, 'only the stretch not asked about yet, although fuel is missing');
+  app.lookAhead(); app.showAhead(false); app.showAhead(true); await settle();
+  assert.equal(asked.length, 3, 'saved while the page is open');
+
+  // A detour the plan doesn't cover, with the service down.
+  answer = async () => { throw Object.assign(new Error('The places service isn’t answering right now.'), { status: 503 }); };
+  drive.route = { stopId: 'a', points: road.slice(0, 100).map(([lat, lon]) => [lat, lon + .1]) }; drive.pos = pt(drive.route.points[0]);
+  app.lookAhead(); await settle(); app.lookAhead(); await settle();
+  assert.match(shown()[0], /Fuel: Not known/); assert.match(el.innerHTML, /role="alert">The places service isn’t answering right now\. <button/);
+  assert.equal(asked.length, 4, 'a failure is not asked again until Try again is pressed');
+
+  // Out and back on one road passes a place twice; one just passed is not ahead.
+  const there = [[-38, 144], [-37.9, 144], [-37.8, 144]], back = [...there, [-37.9, 144.0001], [-38, 144.0001]], at = back.map((_, i) => i * 11_120);
+  assert.deepEqual([...app.passes(back, at, place([], 5))].map((x: any) => Math.round(x.at / 1000)), [5, 39]);
+});
+
 test('driving mode shows the mode switch and an Exit button in both Navigation and Compass', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   const view = html.slice(html.indexOf('id="drive-view"'), html.indexOf('id="drawer"'));
   // Navigation hides the rest of the header, but not the switch; its Exit is in the sheet, Compass's is with the other buttons.
-  assert.match(css, /\[data-mode=nav\] \.drive-head>:not\(\.drive-record,\.drive-modes\)\{display:none\}/);
+  assert.match(css, /\[data-mode=nav\] \.drive-head>:not\(\.drive-record,\.drive-modes,\.drive-ahead\)\{display:none\}/);
   assert.match(view, /class="drive-sheet">.*<button id="drive-exit-nav" class="drive-exit">Exit<\/button>/);
   assert.match(view, /class="drive-actions"><button id="drive-exit" class="drive-exit">Exit<\/button>/);
   for (const id of ['drive-exit', 'drive-exit-nav']) assert.ok(source.includes(`$('${id}').addEventListener('click',closeDrive)`), id);

@@ -3612,7 +3612,7 @@ async function openDrive(){
   $('drive-gps').textContent=tl('Finding you…');drive.blocked=false;
   drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
-  if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();}
+  if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();ahead.layer=drive.map?.group();}
   drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;startRec(recChoice()==='yes');
   renderDrive();
   if(!recChoice()&&!window.tripDemo)await askRecord();
@@ -3622,7 +3622,7 @@ function closeDrive(){
   if(drive.watch!==null)navigator.geolocation.clearWatch(drive.watch);drive.watch=null;
   window.removeEventListener('deviceorientationabsolute',drive.orient);window.removeEventListener('deviceorientation',drive.orient);
   drive.wake?.release?.().catch(()=>{});drive.wake=null;
-  $('drive-view').classList.add('hidden');
+  $('drive-view').classList.add('hidden');showAhead(false);
   clearInterval(drive.lightTimer);try{drive.sensor?.stop();}catch{}drive.sensor=null;drive.lux=null;drive.light=null;
   document.documentElement.classList.remove('driving');if(drive.themeBefore){document.documentElement.dataset.theme=drive.themeBefore;state.theme=drive.themeBefore;}
 }
@@ -3742,6 +3742,7 @@ function renderNav(pos,points,g,stop,eta,here){
 }
 function renderDrive(){
   if($('drive-view').classList.contains('hidden'))return;
+  lookAhead();
   const mode=prefs.driveMode==='nav'?'nav':'compass';
   $('drive-view').dataset.mode=mode;$('drive-view').dataset.north=String(!!prefs.driveNorthUp);$('drive-north-up').setAttribute('aria-pressed',String(!!prefs.driveNorthUp));
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
@@ -3798,11 +3799,84 @@ async function loadUnsealed(pos,to){
     note.textContent=off?tl('Unsealed roads need a Places server in Admin › Maps & places.'):tl('Couldn’t check for unsealed roads.');
   }
 }
+// What's ahead: the next fuel, toilets, food and rest area on the road to the next stop and on through the day. Asked for
+// only while it is open, in pieces of the day's planned road, so the server's saved answers are used on every later drive.
+const ROADSIDE={fuel:'Fuel',charging:'Charging',toilets:'Toilets',food:'Food',rest:'Rest area'}; // i18n: labels
+const ROADSIDE_MARK={fuel:'⛽',charging:'🔌',toilets:'WC',food:'☕',rest:'Ⅱ'};
+const AHEAD_MAX=300000,AHEAD_NEAR=1000;
+const ahead={open:false,busy:false,problem:null,pieces:[],route:null,legs:null,path:[],at:[],places:[],layer:null};
+// At most 150 points about a kilometre apart, so each piece is one small question.
+function cutRoad(path){const dots=samplePath(path,1000),pieces=[];for(let i=0;i<dots.length-1;i+=149)pieces.push({points:dots.slice(i,i+150)});return pieces;}
+const onPiece=(p,piece)=>piece.points.some((q,i)=>i&&Math.abs(q[0]-p[0])<0.05&&metresToSegment(p,piece.points[i-1],q)<=AHEAD_NEAR);
+// How far along the path each pass by a place is, at its closest: a road driven out and back passes it twice.
+function passes(path,at,place){
+  const p=[place.latitude,place.longitude],found=[];let pass=null;
+  for(let i=1;i<path.length;i++){
+    const a=path[i-1],b=path[i],apart=Math.min(a[0],b[0])-p[0]>.01||p[0]-Math.max(a[0],b[0])>.01?Infinity:metresToSegment(p,a,b);
+    if(apart>AHEAD_NEAR){pass=null;continue;}
+    if(!pass)found.push(pass={apart:Infinity});
+    if(apart<pass.apart){pass.apart=apart;pass.at=at[i-1]+Math.min(at[i]-at[i-1],Math.sqrt(Math.max(0,metresBetween(pt(a),place)**2-apart**2)));}
+  }
+  return found;
+}
+function placeAhead(){ahead.places=ahead.pieces.flatMap(piece=>(piece.places||[]).flatMap(place=>passes(ahead.path,ahead.at,place).map(pass=>({...pass,place})))).sort((a,b)=>a.at-b.at);}
+// The road to come: the route to the next stop, then the day's drives after it.
+function roadAhead(day,stop,route){
+  const legs=state.legs.get(day.id)||[],shape=l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[];
+  if(ahead.route===route&&ahead.legs===legs)return;
+  if(ahead.legs!==legs)ahead.pieces=[...ahead.pieces.filter(p=>p.places),...cutRoad(legs.flatMap(shape))];
+  const to=legs.findIndex(l=>l.toStopId===stop.id);let metres=0;
+  ahead.route=route;ahead.legs=legs;ahead.path=[...route,...(to<0?[]:legs.slice(to+1).flatMap(shape))];
+  ahead.at=ahead.path.map((p,i,path)=>metres+=i?metresBetween(pt(path[i-1]),pt(p)):0);
+  placeAhead();
+}
+// How far ahead the road has been looked along, and from which point it hasn't, with the piece to ask about if one covers it.
+function lookedAhead(here){
+  const {path,at,pieces}=ahead;let last=-Infinity;
+  for(let i=0;i<path.length-1;i++){
+    if(at[i]<here||at[i]-last<1000)continue;
+    if(at[i]-here>AHEAD_MAX)return {metres:AHEAD_MAX};
+    last=at[i];const on=pieces.filter(piece=>onPiece(path[i],piece));
+    if(!on.some(piece=>piece.places))return {metres:at[i]-here,from:i,piece:on[0]};
+  }
+  return {metres:Math.min(AHEAD_MAX,Math.max(0,(at.at(-1)||0)-here))};
+}
+async function lookAhead(){
+  if(!ahead.open)return;
+  const target=driveTarget(),pos=drive.pos,route=target&&drive.route?.stopId===target.entry.stop.id?drive.route.points:[];
+  if(!target||!pos||route.length<2){ahead.layer?.clear();$('drive-ahead').innerHTML='<p role="status">'+esc(!target?tl('No more stops'):!pos?tl('Waiting for GPS'):tl('Waiting for a road route to the next stop.'))+'</p>';delete $('drive-ahead').dataset.shown;return;}
+  roadAhead(target.day,target.entry.stop,route);
+  const i=Math.min(route.length-1,guide(pos,route,target.entry.stop.location).idx+1),here=Math.max(0,ahead.at[i]-metresBetween(pos,pt(route[i])));
+  const looked=lookedAhead(here),kinds=[isElectric(tripVehicle()?.unit)?'charging':'fuel','toilets','food','rest'];
+  const next=kinds.map(kind=>ahead.places.find(x=>x.at>here&&x.at-here<=looked.metres&&x.place.kinds.includes(kind)));
+  const ask='from' in looked&&!ahead.busy&&!ahead.problem&&!next.every(Boolean);
+  if(ask)ahead.busy=true;
+  renderAhead(kinds,next,here,looked);
+  if(!ask)return;
+  let piece=looked.piece;
+  if(!piece)ahead.pieces.push(piece=cutRoad(ahead.path.slice(looked.from))[0]);
+  try{piece.places=(await api('/api/providers/roadside',json('POST',{path:piece.points}))).data||[];placeAhead();}
+  catch(err){ahead.problem={off:featureOff(err),text:featureOff(err)?tl('What’s ahead needs a Places server in Admin › Maps & places.'):err.status?err.message:tl('Trip’s server can’t be reached. Check your signal, then try again.')};}
+  finally{ahead.busy=false;}
+  lookAhead();
+}
+function renderAhead(kinds,next,here,looked){
+  const box=$('drive-ahead'),problem=ahead.problem,html='<dl>'+kinds.map((kind,i)=>{
+    const x=next[i],none=ahead.busy?tl('Looking…'):looked.metres<1000?tl('Not known'):tl('None in the next {distance}',{distance:fmtDist(looked.metres,0)});
+    return '<div'+(x?'':' class="none"')+'><dt>'+esc(tl(ROADSIDE[kind]))+'</dt><dd>'+(x?'<strong>'+esc(shortDist(x.at-here))+'</strong><span>'+esc([x.place.name,x.apart>=300?tl('{distance} off the road',{distance:shortDist(x.apart)}):''].filter(Boolean).join(' · '))+'</span>':esc(none))+'</dd></div>';
+  }).join('')+'</dl>'+(problem?'<p class="ahead-problem" role="alert">'+esc(problem.text)+(problem.off?'':' <button id="drive-ahead-retry" class="secondary-button" type="button">'+esc(tl('Try again'))+'</button>')+'</p>':'');
+  // Left alone when nothing changed, so a GPS fix doesn't take the button away under a finger.
+  if(box.dataset.shown!==html){box.innerHTML=html;box.dataset.shown=html;$('drive-ahead-retry')?.addEventListener('click',()=>{ahead.problem=null;lookAhead();});}
+  ahead.layer?.clear();
+  for(const x of new Set(next.filter(Boolean).map(x=>x.place)))ahead.layer?.pin([x.latitude,x.longitude],'<div class="map-pin drive-ahead-pin">'+x.kinds.filter(k=>kinds.includes(k)).map(k=>ROADSIDE_MARK[k])[0]+'</div>',{title:x.name||tl(ROADSIDE[x.kinds[0]])});
+}
+function showAhead(open){ahead.open=open;ahead.problem=null;$('drive-ahead').classList.toggle('hidden',!open);$('drive-ahead-button').setAttribute('aria-expanded',String(open));if(open)lookAhead();else ahead.layer?.clear();}
 async function driveVisited(){const t=driveTarget();if(!t)return;await toggleStopVisited(t.day.id,t.entry.stop.id,tl('{name} visited',{name:t.entry.stop.name}));renderDrive();renderLifecycle();}
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);
 $('drive-north-up').addEventListener('click',()=>{savePref('driveNorthUp',!prefs.driveNorthUp);renderDrive();});
+$('drive-ahead-button').addEventListener('click',()=>showAhead(!ahead.open));
 $('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
 $('drive-roads-retry').addEventListener('click',()=>{drive.roadsKey='';renderDrive();});

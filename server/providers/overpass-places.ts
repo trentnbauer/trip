@@ -1,5 +1,5 @@
 import type { Place, StopCategory } from '../trips/model.ts';
-import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, UnsealedRoad } from './contracts.ts';
+import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, RoadsideKind, RoadsidePlace, UnsealedRoad } from './contracts.ts';
 import { createProviderCacheKey, MemoryProviderCache } from './cache.ts';
 import type { SavedChecks } from './saved-checks.ts';
 import { failureReason, ProviderPausedError, replyExcerpt, requestProvider, type ProviderRequestOptions } from './request.ts';
@@ -228,6 +228,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
   private lastRequestStartedAt = Number.NEGATIVE_INFINITY;
   private readonly roadsCache: ProviderResponseCache<UnsealedRoad[]>;
   private readonly stationsCache: ProviderResponseCache<Array<[number, number]>>;
+  private readonly roadsideCache: ProviderResponseCache<RoadsidePlace[]>;
   private readonly saved: SavedChecks;
   private alongTurn: Promise<void> = Promise.resolve();
   private readonly hasFallback: boolean;
@@ -257,6 +258,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     const routeCache = <T>() => new ProviderResponseCache<T>({ ttlMs: ROUTE_CHECK_TTL_MS, now: options.cacheNow, cache: this.saved as ProviderResponseCacheOptions<T>['cache'] });
     this.roadsCache = routeCache();
     this.stationsCache = routeCache();
+    this.roadsideCache = routeCache();
     this.hasFallback = options.hasFallback ?? false;
   }
 
@@ -402,6 +404,32 @@ export class OverpassPlacesProvider implements PlacesProvider {
       if (typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) stations.push([lat, lon]);
     }
     return { data: stations, metadata: this.metadata() };
+    });
+  }
+
+  /** Everything What's ahead shows, in one query, so a stretch of road is asked about once and not once for each kind. */
+  async roadside(path: Array<[number, number]>): Promise<ProviderResponse<RoadsidePlace[]>> {
+    const around = '(around:2000,' + path.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') + ')', open = '["access"!~"^(private|no)$"]' + around;
+    // shortcut: at most 1000 places to eat, listed apart so a city's can't crowd out the rest; split the path if the next one is ever missed.
+    const query = '[out:json][timeout:25];(nwr["amenity"~"^(fuel|charging_station|toilets)$"]' + open + ';nwr["highway"~"^(rest_area|services)$"]' + open + ';);out center tags 1000;'
+      + 'nwr["amenity"~"^(restaurant|cafe|fast_food|pub)$"]' + open + ';out center tags 1000;';
+    return this.roadsideCache.getOrLoad('overpass', 'roadside', query, async () => {
+      // Someone is waiting for this answer too.
+      const elements = (await this.run(query, 'places ahead', true)).elements as Element[];
+      const places: RoadsidePlace[] = [];
+      for (const e of elements.slice(0, 2000)) {
+        const latitude = e?.lat ?? e?.center?.lat, longitude = e?.lon ?? e?.center?.lon, tags = e?.tags ?? {};
+        if (typeof latitude !== 'number' || typeof longitude !== 'number' || !(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180)) continue;
+        const kinds: RoadsideKind[] = [];
+        if (tags.amenity === 'fuel') kinds.push('fuel');
+        if (tags.amenity === 'charging_station') kinds.push('charging');
+        if (tags.amenity === 'toilets' || tags.toilets === 'yes') kinds.push('toilets');
+        if (['restaurant', 'cafe', 'fast_food', 'pub'].includes(String(tags.amenity))) kinds.push('food');
+        if (tags.highway === 'rest_area' || tags.highway === 'services') kinds.push('rest');
+        const name = [tags.name, tags.brand].find((text): text is string => typeof text === 'string' && !!text.trim())?.trim().slice(0, 80);
+        if (kinds.length) places.push({ kinds, ...(name ? { name } : {}), latitude, longitude });
+      }
+      return { data: places, metadata: this.metadata() };
     });
   }
 
