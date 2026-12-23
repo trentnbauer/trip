@@ -460,6 +460,29 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
   assert.equal(f(path, []), 0);
 });
 
+test('each drive on unsealed roads is marked in the itinerary with its own distance', async () => {
+  const day = { id: 'd' }, legs = [{ calculatedAt: 'now', distanceMetres: 9000 }, { calculatedAt: 'now', distanceMetres: 8000 }];
+  const state = { trip: { preferences: { roadSurface: 'sealed_preferred' } }, legs: new Map([['d', legs]]), unsealed: new Map<string, unknown>() };
+  const app = await inApp('const unsealedKey=', '// Weather per day', ['unsealedKey', 'unsealedNote', 'unsealedLegNote'], {
+    state, strictestSurface: (surface: string) => surface, tripVehicle: () => null, esc: String, fmtDist: (m: number) => m + ' m',
+    tl: (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
+  });
+  const known = (...metres: number[]) => { state.unsealed.clear(); state.unsealed.set(app.unsealedKey(day, legs), metres); return legs.map(leg => app.unsealedLegNote(leg, day)); };
+  assert.deepEqual(legs.map(leg => app.unsealedLegNote(leg, day)), ['', ''], 'nothing before the check answers');
+  const [sealed, gravel] = known(0, 5000);
+  assert.equal(sealed, '');
+  assert.match(gravel, /leg-warn.*5000 m on unsealed roads/);
+  assert.deepEqual(known(0, 500), ['', ''], 'too little for the day to mention');
+  assert.ok(known(600, 600).every(Boolean), 'short stretches show when together they earn the day its note');
+  state.trip.preferences.roadSurface = 'any';
+  assert.match(known(0, 5000)[1], /leg-note/, 'no warning when the trip takes any road');
+  const before = app.unsealedKey(day, legs);
+  legs[1]!.distanceMetres = 8500;
+  assert.notEqual(app.unsealedKey(day, legs), before, 'another route from the same answer is checked again');
+  assert.match(source, /tollNote\(incoming\)\+unsealedLegNote\(incoming,day\)/);
+  assert.match(source, /tollNote\(returnLeg\)\+unsealedLegNote\(returnLeg,day\)/);
+});
+
 test('electric economy units become kWh per 100 km, the same way MPG becomes litres', async () => {
   const { runInNewContext } = await import('node:vm');
   const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));

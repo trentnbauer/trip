@@ -352,7 +352,7 @@ function renderSidebar(){
       const s=entry.stop;
       if(query&&!s.name.toLowerCase().includes(query)&&!(s.notes||'').toLowerCase().includes(query))return;
       const incoming=legs.find(leg=>leg.toStopId===s.id);
-      if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+altButton(incoming,day)+rangeWarning(incoming)+tollNote(incoming)+'</div>');
+      if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+altButton(incoming,day)+rangeWarning(incoming)+tollNote(incoming)+unsealedLegNote(incoming,day)+'</div>');
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
       html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><span class="muted">'+s.durationMinutes+'m</span><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta"><strong class="stop-time">'+esc(fmtHm(times[i].planned)+' – '+fmtHm(times[i].planned+s.durationMinutes))+'</strong> · '+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
@@ -360,7 +360,7 @@ function renderSidebar(){
     const last=entries[entries.length-1]?.stop;
     // On a day with no stops this is the whole day's drive, from where the day before ended.
     const returnLeg=legs.find(leg=>leg.fromStopId===last?.id&&!leg.toStopId);
-    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(samePlace(returnLeg.toLocation,trip.startLocation)?tl('Return'):tl('To {place}',{place:shortPlace(returnLeg.toLocation)}))+' · '+legSummary(returnLeg)+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+tollNote(returnLeg)+'</div>');
+    if(returnLeg)html.push('<div class="leg-row"><span>↳ '+esc(samePlace(returnLeg.toLocation,trip.startLocation)?tl('Return'):tl('To {place}',{place:shortPlace(returnLeg.toLocation)}))+' · '+legSummary(returnLeg)+'</span>'+altButton(returnLeg,day)+rangeWarning(returnLeg)+tollNote(returnLeg)+unsealedLegNote(returnLeg,day)+'</div>');
     if(!query)html.push('<div class="list-adds"><button class="dashed-button" data-add-stop="'+esc(day.id)+'">'+esc(tl('＋ Add stop'))+'</button>'+(idx===state.days.length-1?addDayButton:'')+'</div>');
     if(!query)html.push(dayEndRow('⚑',day,ends.to,returnLeg?tl('End · {time}',{time:fmtHm((last?times.at(-1).planned+last.durationMinutes:dayStartMin(day))+Math.ceil(returnLeg.durationSeconds/60))}):tl('End')));
     if(last&&!query&&state.days.indexOf(day)<state.days.length-1)html.push('<div class="stay-row">'+(last.category==='accommodation'
@@ -550,24 +550,34 @@ function unsealedMetres(path,roads,near=30){
 }
 // What a route check shows while it runs and when it failed. Its answers are kept by key: null while asking, false after a failure.
 const checkNote=(text,retry,key)=>'<div class="day-weather" role="status">'+esc(text)+(retry?' <button class="text-button" data-retry-check="'+retry+'" data-key="'+esc(key)+'">'+esc(tl('Try again'))+'</button>':'')+'</div>';
+// The distance is in the key because every route in one Other routes answer has the same calculatedAt.
+const unsealedKey=(day,legs)=>day.id+'|'+legs.map(l=>l.calculatedAt+' '+l.distanceMetres).join();
+const wantsSealed=()=>['sealed_preferred','sealed_only'].includes(strictestSurface(state.trip.preferences?.roadSurface,tripVehicle()));
 function unsealedNote(day){
   const legs=state.legs.get(day.id)||[];
   if(state.unsealedOff||!legs.some(l=>l.geometry))return '';
-  const key=day.id+'|'+legs.map(l=>l.calculatedAt).join(),known=state.unsealed.get(key);
+  const key=unsealedKey(day,legs),known=state.unsealed.get(key);
   if(known===undefined){state.unsealed.set(key,null);
-    const path=legs.flatMap(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[]);
+    const paths=legs.map(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[]);
     const length=legs.reduce((n,l)=>n+l.distanceMetres,0);
-    api('/api/providers/unsealed-roads',json('POST',{path:samplePath(path,Math.max(1000,length/190)).slice(0,200)}))
-      .then(r=>{state.unsealed.set(key,unsealedMetres(samplePath(path,Math.max(100,length/3000)),r.data||[]));renderSidebar();})
+    api('/api/providers/unsealed-roads',json('POST',{path:samplePath(paths.flat(),Math.max(1000,length/190)).slice(0,200)}))
+      .then(r=>{state.unsealed.set(key,paths.map(path=>unsealedMetres(samplePath(path,Math.max(100,length/3000)),r.data||[])));renderSidebar();})
       .catch(err=>{state.unsealed.set(key,false);if(featureOff(err))state.unsealedOff=true;renderSidebar();});
     return checkNote(tl('Checking for unsealed roads…'));}
   if(known===null)return checkNote(tl('Checking for unsealed roads…'));
   if(known===false)return checkNote(tl('Couldn’t check this route for unsealed roads.'),'unsealed',key);
-  if(known<1000)return '';
-  const surface=strictestSurface(state.trip.preferences?.roadSurface,tripVehicle()),sealed=surface==='sealed_preferred'||surface==='sealed_only';
+  const metres=known.reduce((n,m)=>n+m,0);
+  if(metres<1000)return '';
+  const sealed=wantsSealed();
   return '<div class="'+(sealed?'leg-warn ':'')+'day-weather-warn day-unsealed" role="note">〰 '+esc(sealed
-    ?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on its legs.',{distance:fmtDist(known,0)})
-    :tl('About {distance} of this day\'s route is on unsealed roads.',{distance:fmtDist(known,0)}))+'</div>';
+    ?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on the drives marked 〰.',{distance:fmtDist(metres,0)})
+    :tl('About {distance} of this day\'s route is on unsealed roads.',{distance:fmtDist(metres,0)}))+'</div>';
+}
+// Which drives those unsealed roads are on, shown on each one whenever the day has its note.
+function unsealedLegNote(leg,day){
+  const legs=state.legs.get(day.id)||[],known=state.unsealed.get(unsealedKey(day,legs)),metres=known?known[legs.indexOf(leg)]:0;
+  if(!(metres>=100)||known.reduce((n,m)=>n+m,0)<1000)return '';
+  return '<span class="'+(wantsSealed()?'leg-warn':'leg-note')+'" role="note">〰 '+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
 }
 // Weather per day, at the day's first stop. Off (and not asked again) when the server has no weather provider.
 const OUTDOOR=new Set(['photography','scenic_lookout','beach']);
