@@ -34,7 +34,7 @@ const planner = web('index.html')
   .replace(/<title>.*<\/title>/, '<meta name="robots" content="noindex">\n  <title>{title}</title>')
   .replace('<body class="signed-out">', '<body class="signed-out shared">\n  <script type="application/json" id="shared-trip">{data}</script>')
   .replace(/( *)(<script defer src="[^"]*\/app\.js)/, `$1<script defer src="${asset('shared.js')}"></script>\n$1$2`);
-const themeScript = /<script>([\s\S]*?)<\/script>/.exec(planner)![1];
+const themeScript = /<script>([\s\S]*?)<\/script\s*>/i.exec(planner)![1];
 const MAPLIBRE = 'https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl';
 const PLANNER_CSP = `script-src 'self' ${MAPLIBRE}.js 'sha256-${createHash('sha256').update(themeScript).digest('base64')}'; style-src 'self' 'unsafe-inline' ${MAPLIBRE}.css https://fonts.googleapis.com; font-src https://fonts.gstatic.com; worker-src blob:; connect-src https://tiles.openfreemap.org; img-src 'self' data: blob:`;
 
