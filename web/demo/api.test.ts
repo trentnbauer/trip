@@ -134,6 +134,8 @@ test('Share with people opens in the demo', async () => {
 test('place search finds the sample places', async () => {
   const { data } = (await call('/api/providers/places', 'POST', { query: 'lighthouse', limit: 10 })).body;
   assert.ok(data.length >= 1 && data.every((p: any) => /lighthouse/i.test(p.name + p.location.label)));
+  const near = data[0].location, eat = (await call('/api/providers/places', 'POST', { query: '', near, radiusMetres: 20000, categories: ['cafe', 'lunch'], limit: 50 })).body.data;
+  assert.ok(eat.every((p: any) => ['cafe', 'lunch'].includes(p.category)), 'the meal warnings only list places to eat');
   assert.ok((await call('/api/providers/geocode', 'POST', { query: 'torquay', limit: 5 })).body.data.length >= 1);
 });
 
