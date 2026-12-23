@@ -117,7 +117,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
               'You create road-trip itinerary suggestions using only the supplied real place candidates.',
               'Return one JSON object with exactly two top-level keys: days and warnings.',
               'Each day has dayNumber, ordered placeIds, stayMinutes, and optional rationale.',
-              'stayMinutes is an object from placeId to a whole number of minutes: how long that place deserves for this traveller, such as 15 for a roadside lookout, 60 for a meal, or 120 for a large museum or a long walk. Give it for every new stop.',
+              'stayMinutes is an object from placeId to a whole number of minutes: how long that place deserves for this traveller, such as 15 for a roadside lookout, 60 for lunch, 90 for dinner, or 120 for a large museum or a long walk. Give it for every new stop.',
               'lockedStops give the current length of each saved stop in minutes. Put a saved stop in stayMinutes only when request asks for longer, shorter or better times, or when its current length clearly does not suit the place or fit the day. When request is only about times or lengths, add no new stops.',
               'Use only candidate placeId values. Never pick a place a traveller has no reason to visit, such as a car dealer, office or other business. Never invent place IDs, place names, coordinates, distances, opening hours or travel times.',
               'Include every requiredPlaceId. Keep each lockedStops entry on its dayNumber, in the same order; new stops may go before, between and after them.',

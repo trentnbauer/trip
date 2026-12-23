@@ -15,7 +15,7 @@ The AI suggests places it knows itself as well as places the map lists nearby. E
 
 Trip then turns the choice into a day you could do: a sensible driving order, one lunch and one dinner at mealtimes, and an end by the end of your dinner time where it can. Stops that don't fit are left out and named in the notes. Meals are planned in a town with at least three places to eat, such as **Lunch in Daylesford**, so you can choose where to eat when you get there. A single restaurant is used only when the day passes no such town at mealtime.
 
-The AI also says how long to stay at each place. It can suggest a new length for a stop already on your trip too, for example when you ask "am I spending too long anywhere?". The draft shows the new length beside the one it has now, and **Keep** leaves that stop as it was. The visit lengths in [Settings](Settings) are used where the AI gives none.
+The AI also says how long to stay at each place, except that a new lunch is always 1 hour and a new dinner 1.5 hours. It can suggest a new length for a stop already on your trip too, for example when you ask "am I spending too long anywhere?". The draft shows the new length beside the one it has now, and **Keep** leaves that stop as it was. The visit lengths in [Settings](Settings) are used where the AI gives none.
 
 Each day begins at the start time shown beside it in the trip, or at the time in your request, such as "leaving at 7".
 

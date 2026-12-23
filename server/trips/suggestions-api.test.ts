@@ -896,3 +896,15 @@ test('stops in a draft can be moved, and one can be asked for along a drive', as
   assert.deepEqual(after.map(stop => stop.placeId), [extra, ids[1], ids[0], ...ids.slice(2)]);
   assert.deepEqual(new Set(saved.map(stop => stop.id)), new Set(after.slice(1).map(stop => stop.id)));
 });
+
+test('a new meal keeps its usual length when the AI gives another', async t => {
+  const cafe = { ...place('osm:node:1', 'Scenic Bistro'), category: 'lunch' as const };
+  const { origin, tripId } = await startSuggestionApi(t, {
+    requiredStops: [], includeSavedStop: false,
+    places: { search: async () => ({ data: [cafe], metadata: providerMetadata }) },
+    routing: { route: async () => ({ data: { distanceMetres: 1000, durationSeconds: 600, provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' }, metadata: providerMetadata }) },
+    itinerary: { suggest: async () => ({ data: { days: [{ dayNumber: 1, placeIds: [cafe.id], stayMinutes: { [cafe.id]: 25 } }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: { provider: 'test-ai', retrievedAt: '2026-12-20T00:00:00.000Z' } }) },
+  });
+  const draft = await (await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary?startTime=12:00', { method: 'POST' })).json() as { daySchedules: { days: Array<{ schedule: { stops: Array<{ visitDurationMinutes: number }> } }> } };
+  assert.deepEqual(draft.daySchedules.days[0].schedule.stops.map(stop => stop.visitDurationMinutes), [60]);
+});

@@ -93,3 +93,11 @@ test('does not warn for a lunch candidate scheduled inside the lunch window', ()
   assert.ok(!schedules.warnings.some(warning => warning.includes('No lunch stop')));
   assert.ok(!schedules.warnings.some(warning => warning.includes('outside the')));
 });
+
+test('a new lunch takes 1 hour and a new dinner 1.5, whatever the default visit is', () => {
+  for (const [category, minutes] of [['lunch', 60], ['dinner', 90]] as const) {
+    const meal = place(category, category);
+    const [day] = buildSuggestionSchedules(() => '09:00', 45, trip, suggestion(category), [meal], routeFor(meal)).days;
+    assert.equal(day.schedule.stops[0].visitDurationMinutes, minutes);
+  }
+});
