@@ -1,3 +1,4 @@
+import type { Coordinates } from '../trips/model.ts';
 import { UnsupportedProviderCapabilityError, type GeocodedLocation, type GeocodingProvider, type GeocodingSearch, type ProviderResponse } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
@@ -89,28 +90,35 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
     const limit = input.limit ?? 5;
     if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new RangeError('Nominatim result limits must be between 1 and 10.');
 
-    return this.responseCache.getOrLoad('nominatim:' + createProviderEndpointScope(this.baseUrl), 'search', input, async () => {
-    await this.waitForRateLimit();
-    const url = new URL('search', this.baseUrl);
-    url.searchParams.set('q', input.query.trim());
-    url.searchParams.set('format', 'jsonv2');
-    url.searchParams.set('limit', String(limit));
-    url.searchParams.set('extratags', '1'); // opening hours
-    const response = await requestProvider(url, {
-      headers: { 'user-agent': this.userAgent, accept: 'application/json' },
-    }, this.requestOptions);
-    if (!response.ok) throw new Error(`Nominatim geocoding request failed (HTTP ${response.status}).`);
-    let payload: unknown;
-    try { payload = await response.json(); } catch { throw new Error('Nominatim returned invalid JSON.'); }
-    const retrievedAt = new Date(this.now()).toISOString();
-    return {
-      data: parseResults(payload),
-      metadata: {
-        provider: 'nominatim',
-        retrievedAt,
-        attribution: 'Data © OpenStreetMap contributors, ODbL',
-      },
-    };
+    // extratags brings the opening hours.
+    return this.ask('search', input, { q: input.query.trim(), limit: String(limit), extratags: '1' });
+  }
+
+  async reverse(at: Coordinates): Promise<ProviderResponse<GeocodedLocation[]>> {
+    // Zoom 13 is a village or suburb, rather than the nearest house or the whole shire.
+    return this.ask('reverse', at, { lat: String(at.latitude), lon: String(at.longitude), zoom: '13' });
+  }
+
+  private ask(path: 'search' | 'reverse', key: GeocodingSearch | Coordinates, params: Record<string, string>): Promise<ProviderResponse<GeocodedLocation[]>> {
+    return this.responseCache.getOrLoad('nominatim:' + createProviderEndpointScope(this.baseUrl), path, key, async () => {
+      await this.waitForRateLimit();
+      const url = new URL(path, this.baseUrl);
+      for (const [name, value] of Object.entries({ ...params, format: 'jsonv2' })) url.searchParams.set(name, value);
+      const response = await requestProvider(url, {
+        headers: { 'user-agent': this.userAgent, accept: 'application/json' },
+      }, this.requestOptions);
+      if (!response.ok) throw new Error(`Nominatim geocoding request failed (HTTP ${response.status}).`);
+      let payload: unknown;
+      try { payload = await response.json(); } catch { throw new Error('Nominatim returned invalid JSON.'); }
+      return {
+        // A reverse lookup answers with one place, or an error object where there is none, which has no position and is left out.
+        data: parseResults(path === 'reverse' ? [payload] : payload),
+        metadata: {
+          provider: 'nominatim',
+          retrievedAt: new Date(this.now()).toISOString(),
+          attribution: 'Data © OpenStreetMap contributors, ODbL',
+        },
+      };
     });
   }
 }
