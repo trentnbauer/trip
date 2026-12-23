@@ -626,12 +626,34 @@ test('a road driven both ways counts as shared', async () => {
 
 test('selecting a road finds every drive on it, and not one that only crosses nearby', async () => {
   const { drivesAt } = await inApp('function drivesAt(', 'const ROAD_COLOURS=', ['drivesAt'], {});
-  const drives = [{ id: 'out', points: [[0, 0], [100, 0]] }, { id: 'back', points: [[100, 0], [50, 0], [50, 80]] }, { id: 'cross', points: [[70, -50], [70, 50]] }];
-  const at = (x: number, y: number) => [...drivesAt({ x, y }, drives, ([px, py]: number[]) => ({ x: px, y: py }), 8)].map((d: any) => d.id);
+  const line = (id: string, ...points: number[][]) => ({ id, flat: points.map(([x, y]) => ({ x: x / 4, y: y / 4 })) });
+  const drives = [line('out', [0, 0], [100, 0]), line('back', [100, 0], [50, 0], [50, 80]), line('cross', [70, -50], [70, 50])];
+  const at = (x: number, y: number) => [...drivesAt({ x: x / 4, y: y / 4 }, drives, 8, 4)].map((d: any) => d.id);
   assert.deepEqual(at(80, 2), ['out', 'back'], 'the shared road, though the crossing is close');
   assert.deepEqual(at(20, 2), ['out']);
   assert.deepEqual(at(70, 30), ['cross']);
   assert.deepEqual(at(20, 40), [], 'away from any road');
+});
+
+test('pointing at a road picks it out until the mouse leaves, and never changes one that was selected', async () => {
+  const calls: string[] = [], state: any = { drives: ['a', 'b'] };
+  let under: string[] = [];
+  const { hoverRoad } = await inApp('function hoverRoad(', '// Selecting a road on the map', ['hoverRoad'], {
+    state, roadsAt: () => under,
+    showRoad: (found: string[]) => { calls.push('show ' + found); state.road = found; state.roadOff = () => { calls.push('off'); state.road = state.roadOff = null; }; },
+  });
+  assert.equal(hoverRoad([1, 2]), false);
+  under = ['a'];
+  assert.equal(hoverRoad([1, 2]), true);
+  hoverRoad([1, 3]);
+  assert.deepEqual(calls, ['show a'], 'drawn once while the mouse stays on it');
+  under = ['a', 'b']; hoverRoad([1, 4]);
+  hoverRoad(null); hoverRoad(null);
+  assert.deepEqual(calls, ['show a', 'show a,b', 'off']);
+  state.roadPopup = {}; state.road = ['b'];
+  assert.equal(hoverRoad([1, 2]), true);
+  hoverRoad(null);
+  assert.equal(calls.length, 3, 'the selected road stays');
 });
 
 test('Other routes says which choices use toll or unsealed roads', async () => {
@@ -913,7 +935,7 @@ test('names from a trip reach map popups escaped, and map tips as text', () => {
 });
 
 test('Other routes shows only the drive being changed, and the trip comes back when it closes', async () => {
-  const calls: string[] = [], state: any = { alt: { remove: () => calls.push('choices gone') }, layers: { show: (on: boolean) => calls.push('trip ' + on) } };
+  const calls: string[] = [], state: any = { alt: { remove: () => calls.push('choices gone') }, altRoads: { remove: () => {} }, layers: { show: (on: boolean) => calls.push('trip ' + on) } };
   const { closeAlternatives } = await inApp('function closeAlternatives(', '\n', ['closeAlternatives'], { state });
   closeAlternatives(); closeAlternatives();
   assert.deepEqual(calls, ['choices gone', 'trip true']);
@@ -1389,7 +1411,7 @@ async function ideasApp(found: any, more: any = {}) {
     syncPrefs: async () => false, savePref(key: string, value: unknown) { prefs[key] = value; },
     state, $: (id: string) => elements[id] ??= element(), document: { createElement: element, body: element(), querySelector: () => null }, prefs, CSS: { escape: String }, encodeURIComponent,
     esc: String, tl: (text: string, v: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(v[key])), hm: (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)), fmtHm: (m: number) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'), fmtMinutes: (x: number) => x / 60 + 'm',
-    closeAlternatives() {}, showDrawer() {}, loadPlacePhotos() {}, categories: {}, placeDetails: () => ({}), refreshLegs() {}, selectTrip() {}, fitRoute() {}, toast: (text: string) => toasts.push(text), featureOn: () => false, colours: ['red'],
+    closeRoad() {}, closeAlternatives() {}, showDrawer() {}, loadPlacePhotos() {}, categories: {}, placeDetails: () => ({}), refreshLegs() {}, selectTrip() {}, fitRoute() {}, toast: (text: string) => toasts.push(text), featureOn: () => false, colours: ['red'],
     ideaCard: () => '', placePhotosHtml: () => '', photoName: () => '', googleMapsPlaceUrl: () => '', visitedBeforeBadge: () => '',
     dayStart: () => state.trip.startLocation, metresBetween: (a: any, b: any) => Math.abs(a.latitude - b.latitude), json: (method: string, body: any) => ({ method, body }),
     growDays: async (n: number) => { while (state.days.length < n) { state.days.push({ id: 'd' + (state.days.length + 1) }); stops.set(state.days.at(-1).id, []); } },
