@@ -27,7 +27,7 @@ New stops are spread along the drive, with no more than a couple in the town you
 
 The form closes as soon as you ask, and the **✦** in the bar at the top of the map pulses while the AI looks. Ideas appear as **✦ pins on the map** as they are found, over your trip, and you can open, add or dismiss each one straight away. Nothing is added until you say so. **Stop looking** keeps what was found so far. If something goes wrong, the bar says what, the pins stay, and **Try again** carries on.
 
-For a whole trip the times come last, once the AI has planned the days. Ideas that don't fit in that plan stay on the map as extras. With several days, each pin has its day's number. Select a pin to see:
+For a whole trip the times come last, once the AI has planned the days. Ideas that don't fit in that plan stay on the map as extras. With several days, each pin has its day's number. The icon on a pin, also on its card, is the kind of place: a building with columns for an attraction, mountains for a lookout, a beach umbrella, a camera, a cup for a cafe, a knife and fork for lunch or dinner, a bed, a fuel pump, or a picnic table for a rest stop. Select a pin to see:
 
 - about when you would arrive and leave, which stop it comes after, and how much driving it adds;
 - the day it goes to, which you can change;

@@ -1596,7 +1596,8 @@ async function ideasApp(found: any, more: any = {}) {
   const element = () => ({ dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, addEventListener() {}, querySelectorAll: () => [], setAttribute() {}, after() {}, insertAdjacentHTML() {}, getBoundingClientRect: () => ({}) });
   const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
   const { driveTimes } = await inApp('// Each drive of a day', '// The drive a meal goes into', ['driveTimes'], { todayTimes });
-  const app = await inApp('// The events of an answer that comes', "document.addEventListener('click',e=>{\n  const card", ['openIdeas', 'planIdeas', 'foundIdea', 'lookForIdeas', 'closeIdeas', 'addIdea', 'addAllIdeas', 'dropIdea', 'ideaWhen', 'saveIdeaForLater', 'forgetPlace', 'savedPlaces', 'syncIdeas'], {
+  const app = await inApp('// The events of an answer that comes', "document.addEventListener('click',e=>{\n  const card", ['openIdeas', 'planIdeas', 'foundIdea', 'lookForIdeas', 'closeIdeas', 'addIdea', 'addAllIdeas', 'dropIdea', 'ideaWhen', 'saveIdeaForLater', 'forgetPlace', 'savedPlaces', 'syncIdeas', 'ideaPin'], {
+    icon: (name: string) => '#i-' + name + '"',
     window: {}, viewOnly: () => false, dayStartMin: (day: any) => day.untimed ? NaN : 540, driveTimes, mapPadding: () => ({}), cardPadding: {}, phone: { matches: false },
     syncPrefs: async () => false, savePref(key: string, value: unknown) { prefs[key] = value; },
     state, $: (id: string) => elements[id] ??= element(), document: { createElement: element, body: element(), querySelector: () => null }, prefs, CSS: { escape: String }, encodeURIComponent,
@@ -1687,6 +1688,15 @@ test('an idea says when it is, and moves earlier once one before it is dismissed
   app.dropIdea(0);
   assert.match(app.ideaWhen(1), /about 10:20, leave about 10:50.*After A/);
   assert.match(app.ideaWhen(2), /After y/);
+});
+
+test('an idea pin shows the kind of place, beside the AI mark', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [], days: [] });
+  const { categories } = await inApp('const categories =', 'const iconFor', ['categories']);
+  app.openIdeas({ tripId: 't', params: {} });
+  const icons = Object.keys(categories).map(category => app.ideaPin({ place: { category }, dayNumber: 1 }).match(/#(i-\w+)".*✦/)?.[1]);
+  for (const id of icons) assert.ok(html.includes('<symbol id="' + id + '"'), id);
+  assert.equal(new Set(icons).size, icons.length - 1, 'only lunch and dinner share one');
 });
 
 test('an idea without a planned time gets a rough one, from the stop before it and the pace of its drive', async () => {
