@@ -201,7 +201,7 @@ A nearby coordinate is required. Radius is limited to 100–20,000 metres and th
 }
 ```
 
-OSRM can only honour `roadSurface: "any"`, and `avoidTolls: true` only where the server supports it (the bundled one does, the public ones don't). Valhalla can also leave out unpaved roads. A preference no configured server can honour returns `422`. Add `"relax": true` beside `options` to get the nearest route instead: the road surface is dropped first, then tolls.
+OSRM can only honour `roadSurface: "any"`, and `avoidTolls: true` only where the server supports it (the bundled one does, the public ones don't). Valhalla can also leave out unpaved roads. A preference no configured server can honour returns `422`. `POST /api/providers/route-alternatives` gives each route its own `tollMetres` (left out when the server doesn't say) and `tollAt`, the middle of each toll road as `[latitude, longitude]`. Add `"relax": true` beside `options` to get the nearest route instead: the road surface is dropped first, then tolls.
 
 ### Provider configuration
 
