@@ -183,7 +183,26 @@ function mealDrive(entries,legs,startMin,from,to){
 }
 // When a day sets off: its own time, else the usual one from Settings. Minutes after midnight.
 // A read-only link that leaves a drive out can't say when the day's stops are reached (NaN): the times would give away how long that drive is.
-const dayStartMin=day=>day.untimed?NaN:hm(day.startTime||prefs.dayStart)??540;
+// With a time to arrive at, it sets off early enough for the day's drives and visits, though never before midnight (as startOf in server/trips/store.ts).
+const dayStartMin=day=>day.untimed?NaN:day.arriveTime?Math.max(0,hm(day.arriveTime)-routeMinutes(day)):hm(day.startTime||prefs.dayStart)??540;
+// From setting off to the end of a day: getting to its last stop, or to where the drive after that one goes.
+function routeMinutes(day){
+  const drives=driveTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],0);
+  return (drives.at(-1).leg?drives.at(-1):drives.at(-2))?.arrive||0;
+}
+// A day's one time, and whether that is when to leave or when to be there.
+function dayTimeField(day,n){
+  if(day.untimed)return '';
+  const at=day.arriveTime;
+  if(viewOnly())return '<span class="day-start">'+esc(at?tl('Arrives {time}',{time:fmtHm(hm(at))}):tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>';
+  const option=(mode,label,on)=>'<button type="button" role="radio" aria-checked="'+on+'" tabindex="'+(on?0:-1)+'" data-day-mode="'+mode+'" data-day-id="'+esc(day.id)+'">'+esc(label)+'</button>';
+  return '<span class="day-start"><span class="seg" role="radiogroup" aria-label="'+esc(tl('Day {n}: leave or arrive at this time',{n}))+'">'+option('startTime',tl('Depart at'),!at)+option('arriveTime',tl('Arrive at'),Boolean(at))+'</span>'
+    +'<input type="time" required data-day-time="'+esc(day.id)+'" value="'+esc(at||day.startTime||prefs.dayStart)+'" aria-label="'+esc(at?tl('Day {n} arrival time',{n}):tl('Day {n} start time',{n}))+'"></span>';
+}
+function tooLongNote(day){
+  const minutes=day.arriveTime?routeMinutes(day):0;
+  return minutes>hm(day.arriveTime)&&!state.lifecycle?.outcome?'<div class="leg-warn day-weather-warn" role="note">⚠ '+esc(tl('Too much for one day: it takes {time}, so even leaving at midnight you arrive after {arrive}.',{time:fmtMinutes(minutes*60),arrive:fmtHm(hm(day.arriveTime))}))+'</div>':'';
+}
 const mealWindows=({lunchWindow:l,dinnerWindow:d})=>[['lunch',hm(l.start),hm(l.end)],['dinner',hm(d.start),hm(d.end)]];
 function addMeal(dayId,meal){
   const [,from,to]=mealWindows(state.trip.preferences).find(w=>w[0]===meal);
@@ -627,7 +646,7 @@ function renderSidebar(){
     const entries=state.stops.get(day.id)||[];
     const legs=state.legs.get(day.id)||[];
     const removeDayButton=state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'';
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(day.untimed?'':viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+removeDayButton+'</div>'+roadNote(day)+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+removeDayButton+dayTimeField(day,idx+1)+'</div>'+tooLongNote(day)+roadNote(day)+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
     const times=todayTimes(entries,legs,dayStartMin(day)),ends=dayEnds(idx);
     if(!query)html.push(dayEndRow('▶',day,ends.from,day.untimed?tl('Start'):tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
     entries.forEach((entry,i)=>{
@@ -658,7 +677,14 @@ function renderSidebar(){
   $('add-missing-days')?.addEventListener('click',async()=>{try{checkSpan(trip.startDate,trip.endDate);await growDays(span);await loadTrips();toast('Days added');}catch(err){toast(err.message);}});
   $('change-dates')?.addEventListener('click',openTripSettings);
   $('stop-list').querySelectorAll('[data-remove-day]').forEach(b=>b.addEventListener('click',()=>removeDay(b.dataset.removeDay).catch(err=>toast(err.message))));
-  $('stop-list').querySelectorAll('[data-day-start]').forEach(input=>input.addEventListener('change',()=>setDayStart(input.dataset.dayStart,input.value).catch(err=>{toast(err.message);renderSidebar();})));
+  $('stop-list').querySelectorAll('[data-day-time]').forEach(input=>input.addEventListener('change',()=>{
+    const id=input.dataset.dayTime;
+    setDayTime(id,state.days.find(d=>d.id===id)?.arriveTime?'arriveTime':'startTime',input.value).catch(err=>{toast(err.message);renderSidebar();});
+  }));
+  $('stop-list').querySelectorAll('[data-day-mode]').forEach(b=>{
+    b.addEventListener('click',()=>switchDayTime(b.dataset.dayId,b.dataset.dayMode).catch(err=>{toast(err.message);renderSidebar();}));
+    b.addEventListener('keydown',e=>{if(!e.key.startsWith('Arrow'))return;e.preventDefault();(b.nextElementSibling||b.previousElementSibling).click();});
+  });
   $('stop-list').querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',()=>{focusStop(el.dataset.stop);openStopDetails(el.dataset.stop);}));
   $('stop-list').querySelectorAll('[data-open-photos]').forEach(b=>b.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message))));
   $('stop-list').querySelectorAll('[data-retry-check]').forEach(b=>b.addEventListener('click',()=>{state[b.dataset.retryCheck].delete(b.dataset.key);renderSidebar();}));
@@ -2488,7 +2514,15 @@ function routeOf(days,lists,drive,each){
   let from=0,driving=0,cost=0;
   const long=days.map((day,d)=>{
     if(day.start!=null)from=day.start;
-    let clock=day.startMin,drove=0,off=0;
+    // A day with a time to arrive at sets off as early as this order needs.
+    let start=day.startMin;
+    if(day.arriveMin!=null){
+      let at=from,past=0,reached=0;
+      for(const list of [day.head,lists[d],day.tail])for(const s of list){reached=past+drive[at][s.at];past=reached+s.visit;at=s.at;}
+      if(day.endsThere)reached=past+drive[at][day.end];
+      start=Math.max(0,day.arriveMin-reached);
+    }
+    let clock=start,drove=0,off=0;
     const go=(at,visit,stop)=>{
       const minutes=drive[from][at];each?.(d,{stop,from,at,visit,leave:clock,arrive:clock+minutes});
       drove+=minutes;clock+=minutes;off+=Math.max(0,minutes-day.maxLeg);
@@ -2501,9 +2535,9 @@ function routeOf(days,lists,drive,each){
     for(const list of [day.head,lists[d],day.tail])for(const s of list)go(s.at,s.visit,s);
     if(day.end!=null)go(day.end,0);
     driving+=drove;
-    cost+=5*(off+Math.max(0,drove-day.maxDrive)+Math.max(0,clock-day.finish)+Math.max(0,clock-day.startMin-day.maxLong));
+    cost+=5*(off+Math.max(0,drove-day.maxDrive)+Math.max(0,clock-day.finish)+Math.max(0,clock-start-day.maxLong));
     if(day.keep&&!day.head.length&&!lists[d].length&&!day.tail.length)cost+=1000; // a day with stops isn't emptied
-    return clock-day.startMin;
+    return clock-start;
   });
   // Of two plans with much the same driving, the one with the more even days.
   const open=long.filter((_,d)=>!days[d].closed),mean=open.reduce((n,x)=>n+x,0)/open.length;
@@ -2582,7 +2616,7 @@ async function openBestOrder(dayId){
       return {id:stop.id,at:pointOf(stop.location),visit:stop.durationMinutes,window,by,booked,open:openOn(stop.details?.openingHours),night:stop.category==='accommodation',...(window||booked?{day:d}:{})};
     });
     const head=stopsOf(parts.head);lists.push(stopsOf(parts.free));const tail=stopsOf(parts.tail);
-    return {id:day.id,n:idx+1,start,end:to?pointOf(to):null,startMin:dayStartMin(day),head,tail,closed,keep:list.length>0,maxLeg,maxDrive:whole?trip.preferences.dailyDrivingMaxMinutes:Infinity,finish:whole?windows.get('dinner')[1]:Infinity,maxLong:Infinity};
+    return {id:day.id,n:idx+1,start,end:to?pointOf(to):null,startMin:dayStartMin(day),arriveMin:hm(day.arriveTime),endsThere:Boolean(day.endLocation||last),head,tail,closed,keep:list.length>0,maxLeg,maxDrive:whole?trip.preferences.dailyDrivingMaxMinutes:Infinity,finish:whole?windows.get('dinner')[1]:Infinity,maxLong:Infinity};
   });
   if(points.length>ORDER_POINTS)throw new Error(tl('This works for up to {n} places at a time.',{n:ORDER_POINTS}));
   let drive,rough;
@@ -2736,11 +2770,18 @@ async function addDay(){
   await growDays(before+1);const end=await moveEndDate(before);await loadTrips();
   toast(end?tl('Day added. The trip now ends {date}.',{date:fmtDate(end)}):'Day added');
 }
-async function setDayStart(id,startTime){
-  if(!startTime){renderSidebar();return;}
-  const {day}=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(id),json('PATCH',{startTime}));
+async function setDayTime(id,mode,time){
+  if(!time){renderSidebar();return;}
+  const {day}=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(id),json('PATCH',{[mode]:time}));
   const i=state.days.findIndex(d=>d.id===id);if(i<0)return;
   state.days[i]=day;renderSidebar();
+}
+// Changing between the two keeps the plan as it is: the field takes over the time the day now ends or starts.
+async function switchDayTime(id,mode){
+  const day=state.days.find(d=>d.id===id);if(!day||(mode==='arriveTime')===Boolean(day.arriveTime))return;
+  const start=dayStartMin(day),at=Math.min(1439,mode==='arriveTime'?start+routeMinutes(day):start);
+  await setDayTime(id,mode,String(Math.floor(at/60)).padStart(2,'0')+':'+String(at%60).padStart(2,'0'));
+  document.querySelector('[data-day-id="'+CSS.escape(id)+'"][data-day-mode="'+mode+'"]')?.focus();
 }
 async function removeDay(id){
   const i=state.days.findIndex(d=>d.id===id),before=state.days.length,n=state.stops.get(id)?.length||0;if(i<0||before<2)return;
@@ -2781,7 +2822,7 @@ function openAi(given=null){
   if(!state.trip||given){showDrawer('AI ideas',planTrip);bindAiTrip(given||{});return;}
   showDrawer('AI ideas','<div class="ai-intro"><p>'+esc(tl('Ask for something on {trip}. The AI sees the trip, its days and stops, and real places nearby.',{trip:state.trip.name}))+'</p><p class="muted">'+esc(tl('Each idea shows as a pin on the map. Nothing changes until you add one, and your stops stay as they are.'))+'</p></div><form id="ai-suggest-form" class="ai-controls">'
     +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Where to go and what to see on the way. Leave empty to fill the trip with good stops.'))+'">'+esc(state.aiRequest?.tripId===state.trip.id?state.aiRequest.prompt:'')+'</textarea></label>'+chips([...AI_EXAMPLES,...(longestDrive()?[AI_LONGEST]:[])],'ai-prompt')
-    +'<details><summary>'+esc(tl('Times and durations'))+'</summary>'+(state.days.length?'<small class="muted">'+esc(tl('Each day starts at the time set beside it in the trip.'))+'</small>':'<label>'+esc(tl('Day start time'))+'<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label>')+'<label>'+esc(tl('Default visit duration (hours)'))+'<input id="ai-visit-duration" '+HOURS_INPUT+' value="'+toHours(prefs.visitMinutes)+'" required></label><label>'+esc(tl('Photography stop duration (hours)'))+'<input id="ai-photo-duration" '+HOURS_INPUT+' value="'+toHours(prefs.photoMinutes)+'" required></label></details>'
+    +'<details><summary>'+esc(tl('Times and durations'))+'</summary>'+(state.days.length?'<small class="muted">'+esc(tl('Each day uses the time set beside it in the trip.'))+'</small>':'<label>'+esc(tl('Day start time'))+'<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label>')+'<label>'+esc(tl('Default visit duration (hours)'))+'<input id="ai-visit-duration" '+HOURS_INPUT+' value="'+toHours(prefs.visitMinutes)+'" required></label><label>'+esc(tl('Photography stop duration (hours)'))+'<input id="ai-photo-duration" '+HOURS_INPUT+' value="'+toHours(prefs.photoMinutes)+'" required></label></details>'
     +'<button id="ai-generate" class="primary-button" type="submit">'+esc(tl('Find ideas'))+'</button><p id="ai-error" class="form-error" role="alert"></p></form>');
   bindAiExamples();
   $('ai-suggest-form').addEventListener('submit',event=>{
@@ -2886,7 +2927,11 @@ function ideaArrival(i){
   const list=dayStops(day),before=list.findIndex(x=>x.stop.id===ideaPlace(ideas,i,planned)),at=before<0?list.length:before;
   const {leg,leave}=driveTimes(list,state.legs.get(day.id)||[],dayStartMin(day))[at],from=at?list[at-1].stop.location:dayStart(state.days.indexOf(day)),to=list[at]?.stop.location||leg?.toLocation;
   const straight=from&&to?metresBetween(from,to):0,pace=straight>5000&&leg?.durationSeconds?leg.durationSeconds/straight:1.3/(60/3.6); // else 60 km/h on a road with some bends
-  return from?leave+metresBetween(from,s.place.location)*pace/60:NaN;
+  if(!from)return NaN;
+  const there=metresBetween(from,s.place.location)*pace/60;
+  if(!day.arriveTime)return leave+there;
+  // A day with a time to arrive at leaves earlier to make room for the idea, and one that goes last is reached at that time.
+  return to?leave+(straight-metresBetween(s.place.location,to))*pace/60-s.durationMinutes:hm(day.arriveTime);
 }
 function ideaTime(i,arrive=ideaArrival(i)){
   if(!Number.isFinite(arrive))return '';
@@ -2968,8 +3013,8 @@ function planIdeas(ideas,{ideas:planned,stops,days,warnings=[]},known=0){
     around.splice(before<0?around.length:before,0,...at.map(idea=>({idea})));
     ideas.days=[{dayNumber:state.days.findIndex(d=>d.id===ideas.dayId)+1,id:ideas.dayId,stops:around}];
   }else if(first&&!ideas.around){
-    // Days are kept by id, since their numbers move when one is removed. A start time is only set when it is not the day's own already.
-    ideas.days=days.map(d=>{const saved=state.days[d.dayNumber-1];return {...d,id:saved?.id,startTime:d.startTime&&d.startTime!==(saved?.startTime||prefs.dayStart)?d.startTime:'',stops:d.stops.map(x=>x.idea===undefined?x:{idea:at[x.idea]})};});
+    // Days are kept by id, since their numbers move when one is removed. A start time is only set when it is not the day's own already, and never on a day with a time to arrive at.
+    ideas.days=days.map(d=>{const saved=state.days[d.dayNumber-1];return {...d,id:saved?.id,startTime:!saved?.arriveTime&&d.startTime&&d.startTime!==(saved?.startTime||prefs.dayStart)?d.startTime:'',stops:d.stops.map(x=>x.idea===undefined?x:{idea:at[x.idea]})};});
     // Pins and an open card now have their day and time.
     for(const i of ideas.left){
       const el=ideas.pins[i]?.marker.getElement(),plan=document.querySelector('[data-idea="'+i+'"] .idea-plan');

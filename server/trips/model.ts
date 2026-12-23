@@ -29,8 +29,10 @@ export interface Trip {
 }
 export interface TripDay {
   id: string; tripId: string; dayNumber: number; date?: string;
-  /** When the day sets off, as HH:mm; absent to use the viewer's usual start. */
+  /** When the day sets off, as HH:mm; absent to use the viewer's usual start. With an arriveTime it is worked out from that. */
   startTime?: string;
+  /** When to reach the end of the day, as HH:mm: its last stop, or where the drive after that one goes. */
+  arriveTime?: string;
   startLocation?: Location; endLocation?: Location; notes: string;
 }
 /** A reusable, provider-backed place record. AI-generated prose is not canonical place data. */

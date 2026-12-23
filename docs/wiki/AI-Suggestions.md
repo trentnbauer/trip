@@ -19,7 +19,7 @@ Trip then turns the choice into a day you could do: a sensible driving order, on
 
 The AI also says how long to stay at each place, except that a new lunch is always 1 hour and a new dinner 1.5 hours. Stops already on your trip keep their length. The visit lengths in [Settings](Settings) are used where the AI gives none.
 
-Each day begins at the start time shown beside it in the trip, or at the time in your request, such as "leaving at 7".
+Each day begins at the start time shown beside it in the trip, or at the time in your request, such as "leaving at 7". A day set to **Arrive at** is planned from the time it leaves now, and once you add ideas it leaves earlier to make room for them.
 
 New stops are spread along the drive, with no more than a couple in the town you are going to. Ask for "things to do in Bendigo" to have them there instead.
 
@@ -44,7 +44,7 @@ Asking again, for another drive or for the whole trip, keeps the ideas you haven
 
 **Add all** adds every idea left; when there are extras, it adds only the ones planned together. **More ideas** asks for others and leaves out every place already shown, dismissed ones too. **Clear all** clears the pins, on every device, and closes the bar. Anything worth knowing, such as a place that couldn't be found, is under **notes** in the same bar. The pins are gone after a reload, so ask again to get new ones.
 
-An added stop is like any other. Move, edit or remove it in the trip list, where you also set when each day starts. If your request says when you leave, the day's start time is set when you add its first idea.
+An added stop is like any other. Move, edit or remove it in the trip list, where you also set when each day starts. If your request says when you leave, the day's start time is set when you add its first idea, unless the day is set to **Arrive at**.
 
 **Save for another trip** takes the idea off this map and keeps the place for you. On any trip, press **＋ Add stop** or **＋ Stop** and open **Saved for another trip**: your places are listed there, nearest to the middle of the map first. Select one to fill in the form, then add it like any other stop. It leaves the list once it is added; the **×** beside it removes it without adding it. Up to 200 places are kept, with your [Settings](Settings), so they are on every device you sign in on and nobody else sees them. You can also fill the list from Google Maps, with [Import places](Planning-a-trip#trip-settings).
 

@@ -96,7 +96,7 @@ test('migrates a version 1 database to the current schema without losing trips',
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 21);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 22);
   check.close();
 });
 
@@ -247,7 +247,7 @@ test('migrates a version 2 database to the current schema', (t) => {
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 21);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 22);
   check.close();
   assert.deepEqual(store.listRouteLegs('no-day'), []);
 });
@@ -760,7 +760,7 @@ test('persists visited timestamps in trip snapshots and restores them', t => {
   assert.equal(store.listDayStops(day.id)[0].association.visitedAt, marked?.visitedAt);
 
   const schema = new DatabaseSync(databasePath);
-  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 21);
+  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 22);
   assert.ok((schema.prepare('PRAGMA table_info(trip_day_stops)').all() as Array<{ name: string }>).some(column => column.name === 'visited_at'));
   schema.close();
 });
@@ -832,4 +832,29 @@ test('deleting a trip deletes its places and notes, and leaves other trips able 
   assert.equal(store.getStop(gone.stop.id), undefined);
   store.restoreRevision(kept.trip.id, store.listRevisions(kept.trip.id)[0].id);
   assert.equal(store.listDayStops(kept.day.id)[0].stop.notes, 'Private note');
+});
+
+test('a day with an arrival time leaves early enough for its drives and visits', (t) => {
+  const store = openTripStore(':memory:');
+  t.after(() => store.close());
+  const trip = store.create(validInput()), at = (label: string) => ({ label, latitude: -37, longitude: 145 });
+  const day = store.createDay(trip.id, { dayNumber: 1, notes: '', arriveTime: '17:00' }), read = () => store.getDay(trip.id, day.id)!;
+  assert.deepEqual([day.startTime, day.arriveTime], ['17:00', '17:00'], 'nothing to drive yet');
+  const stop = store.createStop({ name: 'Lookout', category: 'scenic_lookout', location: at('Lookout'), durationMinutes: 30, origin: 'manual' });
+  store.addStopToDay(day.id, stop.id, 1);
+  const leg = (order: number, minutes: number, ends: object) => ({ order, fromLocation: at('a'), toLocation: at('b'), distanceMetres: 1, durationSeconds: minutes * 60 - 1, provider: 'test', calculatedAt: new Date().toISOString(), ...ends });
+  const there = leg(1, 90, { toStopId: stop.id }), back = leg(2, 60, { fromStopId: stop.id });
+  store.replaceRouteLegs(day.id, [there]);
+  assert.equal(read().startTime, '15:30', 'without a drive after it, the last stop is the end');
+  store.replaceRouteLegs(day.id, [there, back]);
+  assert.equal(read().startTime, '14:00');
+  store.updateStop({ ...store.getStop(stop.id)!, durationMinutes: 45 });
+  assert.equal(read().startTime, '13:45');
+  const revision = store.createRevision(trip.id);
+  store.updateDay({ ...read(), arriveTime: '02:00' });
+  assert.equal(read().startTime, '00:00', 'never the day before');
+  store.updateDay({ ...read(), startTime: '08:00', arriveTime: undefined });
+  assert.deepEqual([read().startTime, read().arriveTime], ['08:00', undefined]);
+  store.restoreRevision(trip.id, revision.id);
+  assert.deepEqual([read().startTime, read().arriveTime], ['13:45', '17:00']);
 });

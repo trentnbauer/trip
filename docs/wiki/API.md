@@ -151,7 +151,7 @@ Trip days belong to a trip and have a unique `dayNumber` within that trip.
 - `GET /api/trips/{tripId}/days` returns `{ "days": [...] }`.
 - `POST /api/trips/{tripId}/days` creates a day and returns `201 Created`, a `Location` header and `{ "day": ... }`.
 
-A day can include `dayNumber`, an optional `date` (without one, the day answers with the trip's `startDate` plus its place in the trip), optional `startLocation` and `endLocation`, an optional `startTime` (`HH:mm`, when the day sets off), and `notes`. Changing `startTime` moves the planned times of stops scheduled by AI ideas. The owning `tripId` is taken from the URL, not the request body.
+A day can include `dayNumber`, an optional `date` (without one, the day answers with the trip's `startDate` plus its place in the trip), optional `startLocation` and `endLocation`, an optional `startTime` (`HH:mm`, when the day sets off) or `arriveTime` (`HH:mm`, when to reach the end of the day: its last stop, or where the drive after that one goes), and `notes`. A day has one of the two: setting one takes the place of the other, and sending both is refused. A day with an `arriveTime` answers with the `startTime` worked out from it, the saved drives and the visit lengths, never before `00:00`. With `arriveTime: null` it keeps that start. Changing either moves the planned times of stops scheduled by AI ideas. The owning `tripId` is taken from the URL, not the request body.
 
 ### Retrieve, update and delete a trip day
 

@@ -64,3 +64,17 @@ test('rejects invalid day numbers, dates, locations and notes', () => {
     assert.ok(result.issues.some(issue => issue.path === 'notes'));
   }
 });
+
+test('a start time and an arrival time take each other’s place', () => {
+  const times = (input: object, existing: object = {}) => {
+    const result = parseTripDayUpdate(input, { ...existingDay(), ...existing });
+    return result.ok ? [result.value.startTime, result.value.arriveTime] : result.issues.map(issue => issue.path);
+  };
+  const arriving = { startTime: '07:40', arriveTime: '17:00' }; // the start is worked out
+  assert.deepEqual(times({ arriveTime: '17:00' }, { startTime: '09:00' }), [undefined, '17:00']);
+  assert.deepEqual(times({ startTime: '08:00' }, arriving), ['08:00', undefined]);
+  assert.deepEqual(times({ notes: 'x' }, arriving), [undefined, '17:00']);
+  assert.deepEqual(times({ arriveTime: null }, arriving), ['07:40', undefined]);
+  assert.deepEqual(times({ startTime: '08:00', arriveTime: '17:00' }), ['arriveTime']);
+  assert.deepEqual(times({ arriveTime: '25:00' }), ['arriveTime']);
+});
