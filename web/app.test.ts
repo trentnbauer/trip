@@ -1334,17 +1334,21 @@ test('a stop\'s popup on the map gives its day and the itinerary\'s planned time
 
 test('a missing meal is added into the drive under way at mealtime', async () => {
   const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
-  const { driveTimes, mealDrive } = await inApp('function driveTimes(', '// When a day sets off', ['driveTimes', 'mealDrive'], { todayTimes });
+  const { driveTimes, mealDrive, pointAlong } = await inApp('function driveTimes(', '// When a day sets off', ['driveTimes', 'mealDrive', 'pointAlong'], { todayTimes, metresBetween: (a: any, b: any) => Math.hypot(a.latitude - b.latitude, a.longitude - b.longitude) });
   const stop = (id: string, durationMinutes: number) => ({ stop: { id, durationMinutes }, association: {} });
   const leg = (toStopId: string | undefined, hours: number) => ({ toStopId, durationSeconds: hours * 3600 });
   const day = [stop('a', 120), stop('b', 240)], legs = [leg('a', 1), leg('b', 1), leg(undefined, 2)];
   // 9:00 drive, a 10:00 to 12:00, drive, b 13:00 to 17:00, drive home until 19:00.
   assert.deepEqual(plain(driveTimes(day, legs, 540).map((t: any) => [t.leave, t.arrive])), [[540, 600], [720, 780], [1020, 1140]], 'shown when a road is selected on the map');
   assert.deepEqual(plain(driveTimes([], [legs[2]], 540)), [{ leg: plain(legs[2]), leave: 540, arrive: 660 }], 'a day that is only a drive');
-  assert.equal(mealDrive(day, legs, 540, 660, 840).toStopId, 'b', 'lunch goes between a and b');
-  assert.equal(mealDrive(day, legs, 540, 1020, 1200), legs[2], 'dinner goes on the drive home');
-  assert.deepEqual(plain(mealDrive(day, [], 540, 660, 840)), { toStopId: 'b' }, 'also with no route worked out');
-  assert.equal(mealDrive([], [], 540, 660, 840), undefined, 'an empty day takes it last');
+  assert.equal(mealDrive(day, legs, 540, 660, 840).leg.toStopId, 'b', 'lunch goes between a and b');
+  assert.equal(mealDrive(day, legs, 540, 1020, 1200).leg, legs[2], 'dinner goes on the drive home');
+  assert.deepEqual([[660, 840], [1020, 1200], [540, 600]].map(([from, to]) => mealDrive(day, legs, 540, from, to).share), [0.5, 0.75, 0.5], 'how far along that drive the middle of the mealtime is');
+  assert.equal(mealDrive(day, legs, 540, 600, 700).share, 1, 'a mealtime spent at a stop looks around that stop');
+  assert.deepEqual(plain([0, 0.5, 0.75, 1].map(share => pointAlong([[0, 0], [0, 2], [0, 2], [2, 2]], share))), [[0, 0], [0, 2], [1, 2], [2, 2]].map(([latitude, longitude]) => ({ latitude, longitude })));
+  assert.deepEqual(plain(pointAlong([[1, 1], [1, 1]], 0.5)), { latitude: 1, longitude: 1 }, 'a drive to the same place');
+  assert.deepEqual(plain(mealDrive(day, [], 540, 660, 840).leg), { toStopId: 'b' }, 'also with no route worked out');
+  assert.equal(mealDrive([], [], 540, 660, 840).leg, undefined, 'an empty day takes it last');
   assert.match(source, /data-add-stop="'\+esc\(day\.id\)\+'" data-meal=/, 'data-add-stop also hides the button on a trip shared to look at');
 });
 

@@ -73,7 +73,7 @@
     if (method === 'GET' && trip(parts[3]) && p === tripPath(parts[3]) + '/road-alerts') return reply(503, { error: say('This is the demo, so this part is switched off. Install trip to use it.'), notConfigured: true });
     if (method === 'GET') return fx[p] ? reply(200, structuredClone(fx[p])) : reply(404, { error: say('Not found.') });
     if (p === '/api/providers/geocode') return reply(200, { data: places(body.query).slice(0, body.limit || 5).map(s => s.location) });
-    if (p === '/api/providers/places') return reply(200, { data: places(body.query).slice(0, body.limit || 10).map(s => ({ id: 'sample-' + s.id, name: s.name, category: s.category, location: s.location, ...(s.details || { source: { provider: 'sample' } }) })) });
+    if (p === '/api/providers/places') return reply(200, { data: places(body.query).filter(s => !body.categories || body.categories.includes(s.category) && Math.hypot(s.location.latitude - body.near.latitude, (s.location.longitude - body.near.longitude) * 0.8) * 111_000 < body.radiusMetres).slice(0, body.limit || 10).map(s => ({ id: 'sample-' + s.id, name: s.name, category: s.category, location: s.location, ...(s.details || { source: { provider: 'sample' } }) })) });
     // Straight lines, as the real app does with no routing server.
     if (p === '/api/providers/route-matrix') return reply(200, { data: body.points.map(a => body.points.map(b => Math.round(distance(a, b) / (60000 / 3600)))), metadata: { provider: 'straight-line', retrievedAt: now() } });
     // Sample weather so the demo shows the feature; it is not a real forecast.

@@ -50,9 +50,9 @@ const categorySelectors: Record<StopCategory, Selector[]> = {
     { key: 'man_made', value: 'lighthouse' }, { key: 'man_made', value: 'water_tower' },
     { key: 'leisure', value: 'park' }, { key: 'amenity', value: 'arts_centre' },
   ],
-  cafe: [{ key: 'amenity', value: 'cafe' }],
-  lunch: [{ key: 'amenity', value: 'restaurant' }, { key: 'amenity', value: 'fast_food' }, { key: 'amenity', value: 'cafe' }],
-  dinner: [{ key: 'amenity', value: 'restaurant' }, { key: 'amenity', value: 'fast_food' }],
+  cafe: [{ key: 'amenity', value: 'cafe' }, { key: 'shop', value: 'bakery' }],
+  lunch: ['restaurant', 'fast_food', 'cafe', 'pub'].map(value => ({ key: 'amenity', value })),
+  dinner: ['restaurant', 'fast_food', 'pub'].map(value => ({ key: 'amenity', value })),
   accommodation: ['hotel', 'motel', 'guest_house', 'hostel', 'camp_site'].map(value => ({ key: 'tourism', value })),
   fuel: [{ key: 'amenity', value: 'fuel' }],
   rest: [{ key: 'highway', value: 'rest_area' }, { key: 'amenity', value: 'toilets' }],
@@ -112,7 +112,7 @@ function buildQuery(input: PlacesSearch, limit: number): string {
     return 'nwr' + around + tag + business + nameFilter + ';';
   };
   // Places to eat are listed apart, or a town's restaurants use up the limit before anything else is reached.
-  const isFood = (selector: Selector) => ['restaurant', 'fast_food', 'cafe'].includes(selector.value ?? '');
+  const isFood = (selector: Selector) => ['restaurant', 'fast_food', 'cafe', 'pub', 'bakery'].includes(selector.value ?? '');
   const groups = [[...selectors.values()].filter(selector => !isFood(selector)), [...selectors.values()].filter(isFood)].filter(group => group.length);
   // Each town is followed by a count of what there is to eat within a short walk or drive of its centre.
   const towns = input.foodTowns
@@ -133,8 +133,10 @@ function categoryFor(tags: Record<string, unknown>, requested: StopCategory[] = 
     || tags.man_made === 'lighthouse' || tags.man_made === 'water_tower'
     || tags.leisure === 'park' || tags.amenity === 'arts_centre'
   )) return 'photography';
-  if (tags.amenity === 'cafe') return 'cafe';
-  if (tags.amenity === 'restaurant' || tags.amenity === 'fast_food') {
+  if (tags.amenity === 'cafe' || tags.shop === 'bakery') return 'cafe';
+  // An old pub found while looking for history is a sight, not a meal.
+  const pub = tags.amenity === 'pub' && (!tags.historic || requested.includes('lunch') || requested.includes('dinner'));
+  if (tags.amenity === 'restaurant' || tags.amenity === 'fast_food' || pub) {
     return requested.includes('dinner') && !requested.includes('lunch') ? 'dinner' : 'lunch';
   }
   if (tags.amenity === 'fuel') return 'fuel';

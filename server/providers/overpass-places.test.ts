@@ -136,6 +136,24 @@ test('maps restaurant candidates to the requested meal category and escapes name
   assert.ok(query.includes(String.raw`["name"~"a\\.b\\\\c\\{2\\}\"",i]`), query);
 });
 
+test('looking for a meal finds cafés, restaurants, pubs and bakeries, and nothing else', async () => {
+  let query = '';
+  const node = (id: number, tags: Record<string, string>) => ({ type: 'node', id, lat: 1, lon: 2, tags: { name: 'Place ' + id, ...tags } });
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      query = new URLSearchParams(String(init?.body)).get('data') || '';
+      return new Response(JSON.stringify({ elements: [node(1, { amenity: 'cafe' }), node(2, { shop: 'bakery' }), node(3, { amenity: 'restaurant' }), node(4, { amenity: 'pub', historic: 'yes' })] }));
+    } },
+  });
+  const near = { latitude: 1, longitude: 2 };
+  const { data } = await provider.search({ query: '', near, categories: ['cafe', 'dinner'] });
+  assert.deepEqual(data.map(p => p.category), ['cafe', 'cafe', 'dinner', 'dinner']);
+  assert.deepEqual([...query.matchAll(/\["(?:amenity|shop)"="(\w+)"\]/g)].map(m => m[1]).sort(), ['bakery', 'cafe', 'fast_food', 'pub', 'restaurant']);
+  assert.doesNotMatch(query, /tourism|historic|natural/);
+  assert.equal((await provider.search({ query: '', near, interests: ['history'] })).data.at(-1)?.category, 'attraction', 'an old pub is still a sight');
+});
+
 test('caches places results and refreshes them after the configured TTL', async () => {
   let clock = 1000;
   let calls = 0;
