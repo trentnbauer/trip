@@ -65,6 +65,7 @@ Check visible changes in the real app, in both themes, with long names and on a 
   - **Best order** (`openBestOrder`) (a day, or the whole trip) shows its proposal in a dialog and changes nothing until it is accepted. A meal is never moved by the app: it asks, with the planned place chosen first.
   - **Top bar, right: what's kept and shared.** Journal (with the trip's photos, tracks and history), Share ▾ (people, export files), theme and settings. Rarely used trip actions (import places, keep offline, delete trip) are in Trip settings.
   - **Driving mode asks once per trip whether to record**, with one button that turns recording on and off and shows the distance recorded, or says why it can't record.
+  - **What's ahead** in driving mode is a card between the turn card and your position, with four distances and no actions. It never covers the turn card or your position.
 - **Read-only links** open the planner itself with the `shared` class (`web/shared.js`), showing only what someone without an account can use. A new button or note in the planner is hidden there unless it works without the server.
 - **Phone (600 px and narrower, `web/phone.css`):** the map fills the screen under a one-row top bar, and the trip panel and tool drawers are sheets along the bottom.
   - A sheet is dragged by its heading and rests low, at half or full height. A tap on the grab bar or heading steps through them. Dragging a drawer down closes it. Use `makeSheet` in `web/app.js` rather than writing another one.

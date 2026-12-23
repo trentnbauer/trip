@@ -259,6 +259,20 @@ test('POST /api/providers/fuel-stations checks the path and says when the places
   } finally { await new Promise<void>(resolve => withFuel.close(() => resolve())); }
 });
 
+test('POST /api/providers/roadside checks the path and lists what is beside it', async () => {
+  const post = (base: string, body: unknown) => fetch(base + '/api/providers/roadside', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const path = [[-37.5, 144.1], [-37.9, 143.8]];
+  assert.equal((await post(origin, { path })).status, 422, 'the test places provider cannot list them');
+  assert.equal((await post(origin, { path: [[-37.5, 144.1]] })).status, 400, 'one point is not a path');
+  const place = { kinds: ['fuel' as const], name: 'Ampol', latitude: -37.6, longitude: 144 };
+  const withRoadside = createServer(createHandler({ providers: { ...providers, places: { ...providers.places, roadside: async () => ({ data: [place], metadata: { provider: 'test', retrievedAt: '2026-12-20T00:00:00.000Z' } }) } } }));
+  await new Promise<void>(resolve => withRoadside.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await post(`http://127.0.0.1:${(withRoadside.address() as AddressInfo).port}`, { path });
+    assert.deepEqual((await response.json() as { data: unknown }).data, [place]);
+  } finally { await new Promise<void>(resolve => withRoadside.close(() => resolve())); }
+});
+
 test('POST /api/providers/weather checks the date and answers the forecast', async () => {
   const off = await fetch(origin + '/api/providers/weather', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ latitude: -38, longitude: 144, date: '2026-12-23' }) });
   assert.equal(off.status, 503);

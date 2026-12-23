@@ -149,9 +149,16 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 /* Navigation mode: a tilted, heading-up map filling the screen. renderNav keeps your position under .drive-car, so its two heights here and there go together. */
 .drive-turn,.drive-then,.drive-car,.drive-fab,.drive-sheet{display:none}
 .drive-view[data-mode=nav]{display:block;padding:0;overflow:hidden}
-.drive-view[data-mode=nav] :is(.drive-next,.drive-compass,.drive-legend),.drive-view[data-mode=nav] .drive-head>:not(.drive-record,.drive-modes){display:none}.drive-view[data-mode=nav] .drive-head{display:contents}
+.drive-view[data-mode=nav] :is(.drive-next,.drive-compass,.drive-legend),.drive-view[data-mode=nav] .drive-head>:not(.drive-record,.drive-modes,.drive-ahead){display:none}.drive-view[data-mode=nav] .drive-head{display:contents}
 .drive-record{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface-solid);color:var(--text);font:600 13px var(--font);cursor:pointer;white-space:nowrap}.drive-record{display:inline-flex;align-items:center}
 .drive-view[data-mode=nav] .drive-record{position:absolute;z-index:2;right:14px;top:52%;min-height:54px;box-shadow:var(--shadow)}
+.drive-view[data-mode=nav] .drive-ahead-button{top:calc(52% + 62px)}.drive-ahead-button[aria-expanded=true]{background:var(--text);color:var(--surface-solid)}
+/* What's ahead: in navigation it sits between the turn card and your position, so neither is covered. */
+.drive-ahead{flex:1 0 100%;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:18px;background:var(--surface-solid);color:var(--text);font-size:14px}.drive-ahead p{margin:4px}
+.drive-view[data-mode=nav] .drive-ahead:not(.hidden){position:absolute;z-index:3;top:calc(var(--drive-top) + 192px);left:12px;right:12px;box-shadow:var(--shadow)}
+.drive-ahead dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:0}.drive-ahead dl>div{min-width:0;padding:2px 6px}.drive-ahead dt{font-size:13px;color:var(--muted)}.drive-ahead dd{margin:0}.drive-ahead .none dd{font-size:14px;color:var(--muted)}
+.drive-ahead strong{display:block;font-size:22px;line-height:1.15;font-weight:700}.drive-ahead dd span{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drive-ahead .ahead-problem{display:flex;align-items:center;gap:10px;margin-top:8px;color:var(--danger)}.drive-ahead .ahead-problem button{margin-left:auto;min-height:44px;white-space:nowrap}.drive-ahead-pin{font-size:11px;background:var(--text);color:var(--surface-solid)}
 .drive-view[data-mode=nav] .drive-modes{position:absolute;z-index:2;top:var(--drive-top);left:50%;transform:translateX(-50%);margin:0;background:var(--surface-solid);box-shadow:var(--shadow)}
 .drive-view[data-mode=nav] .drive-map{position:absolute;inset:0;border:0;border-radius:0;min-height:0;pointer-events:none}
 .drive-view[data-mode=nav] .drive-map .maplibregl-ctrl-attrib{display:none}
@@ -174,7 +181,9 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 .drive-view[data-mode=nav] .drive-actions{grid-template-columns:1fr 1.4fr;background:none;position:absolute;z-index:3;left:16px;right:16px;bottom:max(14px,env(safe-area-inset-bottom))}
 .drive-view[data-mode=nav] .drive-actions>*{min-height:54px}
 /* A phone on its side: the mode switch sits beside the turn card, so both clear the buttons under them. */
-@media(max-height:480px) and (min-width:560px){.drive-view[data-mode=nav] .drive-modes{left:12px;transform:none}.drive-view[data-mode=nav] .drive-turn:not(.hidden){top:var(--drive-top);left:260px}.drive-view[data-mode=nav] .drive-turn:not(.hidden)+.drive-then:not(.hidden){top:calc(var(--drive-top) + 74px);left:272px}.drive-view[data-mode=nav] :is(.drive-record,.drive-fab){top:calc(52% - 64px)}}
+@media(max-height:480px) and (min-width:560px){.drive-view[data-mode=nav] .drive-modes{left:12px;transform:none}.drive-view[data-mode=nav] .drive-turn:not(.hidden){top:var(--drive-top);left:260px}.drive-view[data-mode=nav] .drive-turn:not(.hidden)+.drive-then:not(.hidden){top:calc(var(--drive-top) + 74px);left:272px}.drive-view[data-mode=nav] :is(.drive-record,.drive-fab){top:calc(52% - 64px)}.drive-view[data-mode=nav] .drive-ahead-button{top:calc(var(--drive-top) + 60px);right:auto;left:14px}.drive-view[data-mode=nav] .drive-ahead:not(.hidden){top:calc(var(--drive-top) + 124px)}}
+/* A short phone has no room for the turn after next as well as what's ahead. */
+@media(max-height:740px) and (orientation:portrait){.drive-view[data-mode=nav] .drive-ahead:not(.hidden){top:calc(var(--drive-top) + 144px)}}
 .leg-warn,.leg-note{display:block;margin-top:3px;color:var(--warn);text-transform:none;letter-spacing:0;font-family:inherit;font-size:var(--text-sm)}.leg-note{color:var(--muted)}.route-tag{display:inline-block;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-full);color:var(--muted);text-transform:none;letter-spacing:0;font:500 var(--text-xs) var(--font);line-height:20px;white-space:nowrap}.route-tag.is-faster{border-color:currentColor;color:var(--accent)}
 .warn-mark{display:inline-grid;place-items:center;width:16px;height:16px;margin-right:6px;border-radius:var(--r-full);background:#8a5a00;color:#fff;font:700 var(--text-xs)/1 var(--font)}.map-warn{width:24px;height:24px;margin:0;border:2px solid #fff;font-size:var(--text-md);box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .alt-button{font-family:inherit;text-transform:none;letter-spacing:0;font-size:var(--text-sm);margin-left:6px}.alt-swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
