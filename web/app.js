@@ -245,22 +245,31 @@ function routeRuns(lines){
   });
   return runs.filter(run=>run.by===run.routes[0]);
 }
+// The same mark stands on the map, where the toll or unsealed road is, and beside the choice's words for it.
+const WARN_MARK='<span class="warn-mark" aria-hidden="true">!</span>';
+const addWarnPin=(layer,at,title)=>L.marker(at,{icon:L.divIcon({className:'',html:'<div class="warn-mark map-warn">!</div>',iconSize:[24,24],iconAnchor:[12,12]}),title,alt:title}).bindTooltip(esc(title)).addTo(layer);
 // What a choice in Other routes says about unsealed roads: undefined while asking, false when the check failed.
-const altUnsealed=metres=>metres===undefined?esc(tl('Checking for unsealed roads…')):metres===false?esc(tl('Couldn’t check this route for unsealed roads.')):metres<100?esc(tl('No unsealed roads found.')):'<span class="leg-warn">〰 '+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
+const altUnsealed=metres=>metres===undefined?esc(tl('Checking for unsealed roads…')):metres===false?esc(tl('Couldn’t check this route for unsealed roads.')):metres<100?esc(tl('No unsealed roads found.')):'<span class="leg-warn">'+WARN_MARK+esc(tl('About {distance} on unsealed roads.',{distance:fmtDist(metres)}))+'</span>';
 async function openAlternatives(dayId,legId){
   const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
   const res=await api('/api/providers/route-alternatives',json('POST',{from:leg.fromLocation,to:leg.toLocation,options:{avoidTolls:false,roadSurface:'any'},maxAlternatives:3}));
   const routes=(res?.data||[]).filter(r=>r.geometry);
   if(!routes.length){toast(tl('No other routes were found.'));return;}
-  showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p>'+(r.tollMetres>0?'<p><span class="leg-warn">'+esc(tl('Uses {distance} of toll road.',{distance:fmtDist(r.tollMetres)}))+'</span></p>':'')+(state.unsealedOff||!window.decodeTripPolyline?'':'<p data-alt-unsealed="'+i+'" role="status">'+altUnsealed()+'</p>')+'<div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
+  showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p>'+(r.tollMetres>0?'<p><span class="leg-warn">'+WARN_MARK+esc(tl('Uses {distance} of toll road.',{distance:fmtDist(r.tollMetres)}))+'</span></p>':'')+(state.unsealedOff||!window.decodeTripPolyline?'':'<p data-alt-unsealed="'+i+'" role="status">'+altUnsealed()+'</p>')+'<div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
   if(state.map&&window.decodeTripPolyline){
     const dash=14,line=(points,i,extra)=>L.polyline(points,{color:ALT_COLOURS[i%3],weight:6,opacity:.8,className:'alt-line',...extra});
     state.alt=L.layerGroup(routeRuns(routes.map(r=>decodeTripPolyline(r.geometry))).flatMap(({points,routes:on})=>on.map((i,k)=>line(points,i,on.length>1?{lineCap:'butt',dashArray:dash+' '+dash*(on.length-1),dashOffset:String(-k*dash)}:{})))).addTo(state.map);
+    routes.forEach((r,i)=>(r.tollAt||[]).forEach(at=>addWarnPin(state.alt,at,tl('Route {n}: toll road',{n:i+1}))));
     state.map.fitBounds(L.featureGroup(state.alt.getLayers()).getBounds().pad(.15),phone.matches?mapPadding():{});
   }
+  const drawn=state.alt; // pins that arrive after the panel closed go on a layer that is no longer on the map
   document.querySelectorAll('[data-alt-unsealed]').forEach(async p=>{
-    const r=routes[Number(p.dataset.altUnsealed)];
-    try{p.innerHTML=altUnsealed((await unsealedOn([decodeTripPolyline(r.geometry)],r.distanceMetres))[0]);}
+    const i=Number(p.dataset.altUnsealed),r=routes[i];
+    try{
+      const [found]=await unsealedOn([decodeTripPolyline(r.geometry)],r.distanceMetres);
+      p.innerHTML=altUnsealed(sumMetres(found));
+      if(drawn)found.filter(s=>s.metres>=100).forEach(s=>addWarnPin(drawn,s.at,tl('Route {n}: {distance} unsealed',{n:i+1,distance:fmtDist(s.metres)})));
+    }
     catch(err){if(featureOff(err)){state.unsealedOff=true;p.remove();}else p.innerHTML=altUnsealed(false);}
   });
   document.querySelectorAll('[data-alt-use]').forEach(b=>b.addEventListener('click',async()=>{
@@ -549,18 +558,25 @@ function metresToSegment(p,a,b){
   const t=dx||dy?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy))):0;
   return Math.hypot(ax+t*dx,ay+t*dy);
 }
-function unsealedMetres(path,roads,near=30){
+// Each stretch has its length and its middle point; ones less than 1 km apart count as one stretch.
+function unsealedStretches(path,roads,near=30){
   const on=path.map(p=>roads.some(r=>r.points.some((q,i)=>i&&Math.abs(q[0]-p[0])<0.05&&metresToSegment(p,r.points[i-1],q)<=near)));
-  let total=0;
-  for(let i=1;i<path.length;i++)if(on[i]&&on[i-1])total+=metresBetween(pt(path[i-1]),pt(path[i]));
-  return total;
+  const stretches=[];let gap=Infinity;
+  for(let i=1;i<path.length;i++){
+    const metres=metresBetween(pt(path[i-1]),pt(path[i]));
+    if(!on[i]||!on[i-1]){gap+=metres;continue;}
+    if(gap>=1000)stretches.push({metres:0,points:[path[i-1]]});
+    const last=stretches.at(-1);last.metres+=metres;last.points.push(path[i]);gap=0;
+  }
+  return stretches.map(({metres,points})=>({metres,at:points[Math.floor(points.length/2)]}));
 }
+const sumMetres=list=>list.reduce((n,s)=>n+s.metres,0);
 // What a route check shows while it runs and when it failed. Its answers are kept by key: null while asking, false after a failure.
 const checkNote=(text,retry,key)=>'<div class="day-weather" role="status">'+esc(text)+(retry?' <button class="text-button" data-retry-check="'+retry+'" data-key="'+esc(key)+'">'+esc(tl('Try again'))+'</button>':'')+'</div>';
-// Metres on unsealed roads for each of these paths, which together are one drive of `length` metres.
+// Stretches on unsealed roads for each of these paths, which together are one drive of `length` metres.
 async function unsealedOn(paths,length){
   const r=await api('/api/providers/unsealed-roads',json('POST',{path:samplePath(paths.flat(),Math.max(1000,length/190)).slice(0,200)}));
-  return paths.map(path=>unsealedMetres(samplePath(path,Math.max(100,length/3000)),r.data||[]));
+  return paths.map(path=>unsealedStretches(samplePath(path,Math.max(100,length/3000)),r.data||[]));
 }
 // The distance is in the key because every route in one Other routes answer has the same calculatedAt.
 const unsealedKey=(day,legs)=>day.id+'|'+legs.map(l=>l.calculatedAt+' '+l.distanceMetres).join();
@@ -572,7 +588,7 @@ function unsealedNote(day){
   if(known===undefined){state.unsealed.set(key,null);
     const paths=legs.map(l=>l.geometry&&window.decodeTripPolyline?decodeTripPolyline(l.geometry):[]);
     unsealedOn(paths,legs.reduce((n,l)=>n+l.distanceMetres,0))
-      .then(metres=>{state.unsealed.set(key,metres);renderSidebar();})
+      .then(found=>{state.unsealed.set(key,found.map(sumMetres));renderSidebar();})
       .catch(err=>{state.unsealed.set(key,false);if(featureOff(err))state.unsealedOff=true;renderSidebar();});
     return checkNote(tl('Checking for unsealed roads…'));}
   if(known===null)return checkNote(tl('Checking for unsealed roads…'));

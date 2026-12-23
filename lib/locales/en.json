@@ -901,6 +901,8 @@
  "Route leg order must be a contiguous sequence starting at one.": "Route leg order must be a contiguous sequence starting at one.",
  "Route verification: {status}. {warnings}": "Route verification: {status}. {warnings}",
  "Route {n}": "Route {n}",
+ "Route {n}: toll road": "Route {n}: toll road",
+ "Route {n}: {distance} unsealed": "Route {n}: {distance} unsealed",
  "Routing": "Routing",
  "Routing (Valhalla)": "Routing (Valhalla)",
  "Routing provider is not configured on this server.": "Routing provider is not configured on this server.",

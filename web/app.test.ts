@@ -449,7 +449,7 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
   const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));
   const fn = (key: string) => { const start = source.indexOf(key); return source.slice(start, source.indexOf('\n}\n', start) + 2); };
   const ctx: Record<string, unknown> = {};
-  runInNewContext([line('const toRad='), line('function metresBetween('), line('const pt='), fn('function metresToSegment('), fn('function unsealedMetres(')].join('\n') + ';this.f=unsealedMetres;', ctx);
+  runInNewContext([line('const toRad='), line('function metresBetween('), line('const pt='), fn('function metresToSegment('), fn('function unsealedStretches('), line('const sumMetres=')].join('\n') + ';this.stretches=unsealedStretches;this.f=(p,r)=>sumMetres(unsealedStretches(p,r));', ctx);
   // A route due east along latitude -37, a point every ~880 m (0.01°).
   const path = Array.from({ length: 11 }, (_, i) => [-37, 144 + i / 100]);
   const along = { points: [[-37.0001, 144.02], [-37.0001, 144.06]] };
@@ -458,6 +458,10 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
   assert.ok(Math.abs(f(path, [along]) - 4 * 889) < 20, 'four steps along the gravel road');
   assert.equal(f(path, [across]), 0, 'a crossing road touches one point only');
   assert.equal(f(path, []), 0);
+  const far = { points: [[-37.0001, 144.08], [-37.0001, 144.1]] }, near = { points: [[-37.0001, 144.07], [-37.0001, 144.1]] };
+  const spots = (...roads: unknown[]) => Array.from((ctx.stretches as Function)(path, roads), (s: any) => s.at[1]);
+  assert.deepEqual(spots(along, far), [144.04, 144.09], 'one mark in the middle of each stretch');
+  assert.equal(spots(along, near).length, 1, 'stretches under 1 km apart share a mark');
 });
 
 test('each drive on unsealed roads is marked in the itinerary with its own distance', async () => {
@@ -485,7 +489,7 @@ test('each drive on unsealed roads is marked in the itinerary with its own dista
 
 test('Other routes says which choices use toll or unsealed roads', async () => {
   const { altUnsealed } = await inApp('const altUnsealed=', 'async function openAlternatives(', ['altUnsealed'], {
-    esc: String, fmtDist: (m: number) => m + ' m', tl: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
+    WARN_MARK: '', esc: String, fmtDist: (m: number) => m + ' m', tl: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
   });
   assert.match(altUnsealed(4600), /leg-warn.*About 4600 m on unsealed roads/);
   assert.equal(altUnsealed(0), 'No unsealed roads found.');

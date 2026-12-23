@@ -34,6 +34,23 @@ export function tollMetres(legs: unknown): number | undefined {
   // No classes anywhere means unknown, not toll-free: the public demo server sends none.
   return classed ? Math.round(metres) : undefined;
 }
+/** Where a route's toll roads are: the middle of each run of steps that pass a tolled intersection, as [latitude, longitude]. */
+export function tollPlaces(legs: unknown): Array<[number, number]> {
+  const raw = Array.isArray(legs) && legs[0] && typeof legs[0] === 'object' ? (legs[0] as { steps?: unknown }).steps : undefined;
+  if (!Array.isArray(raw)) return [];
+  const places: Array<[number, number]> = [];
+  let run: Array<[number, number]> = [];
+  const close = () => { if (run.length) places.push(run[Math.floor(run.length / 2)]!); run = []; };
+  for (const step of raw) {
+    const tolled = (Array.isArray(step?.intersections) ? step.intersections : []).filter((i: { classes?: unknown }) => Array.isArray(i?.classes) && i.classes.includes('toll'));
+    if (!tolled.length) close();
+    for (const { location: at } of tolled) {
+      if (Array.isArray(at) && Number.isFinite(at[0]) && Number.isFinite(at[1]) && Math.abs(at[1]) <= 90 && Math.abs(at[0]) <= 180) run.push([at[1], at[0]]);
+    }
+  }
+  close();
+  return places.slice(0, 50);
+}
 export function parseSteps(legs: unknown): RouteStep[] {
   const raw = Array.isArray(legs) && legs[0] && typeof legs[0] === 'object' ? (legs[0] as { steps?: unknown }).steps : undefined;
   if (!Array.isArray(raw)) return [];
@@ -159,11 +176,14 @@ export class OsrmRoutingProvider implements RoutingProvider {
         if (!response.ok) throw new Error(`OSRM routing request failed (HTTP ${response.status}).`);
         let payload: unknown;
         try { payload = await response.json(); } catch { throw new Error('OSRM returned invalid JSON.'); }
-        const tolls = (payload as OsrmRouteResponse).routes?.map(route => tollMetres(route?.legs)) ?? [];
+        const legs = (payload as OsrmRouteResponse).routes?.map(route => route?.legs) ?? [];
         const routes = parseRoutes(payload).slice(0, maxAlternatives);
         const calculatedAt = this.now().toISOString();
         return {
-          data: routes.map((route, i) => ({ ...route, ...(tolls[i] !== undefined ? { tollMetres: tolls[i] } : {}), provider: this.providerName, calculatedAt })),
+          data: routes.map((route, i) => {
+            const tolls = tollMetres(legs[i]), tollAt = tollPlaces(legs[i]);
+            return { ...route, ...(tolls !== undefined ? { tollMetres: tolls } : {}), ...(tollAt.length ? { tollAt } : {}), provider: this.providerName, calculatedAt };
+          }),
           metadata: { provider: this.providerName, retrievedAt: calculatedAt, attribution: '© OpenStreetMap contributors' },
         };
       },
