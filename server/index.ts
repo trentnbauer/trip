@@ -9,6 +9,7 @@ import { openTripPhotoStore } from './trips/photo-store.ts';
 import { openTripTrackStore } from './trips/track-store.ts';
 import { openTripGarageVehicleStore } from './trips/garage-vehicle-store.ts';
 import { createSecretBox, SettingsService } from './settings.ts';
+import { GooglePlaces } from './google-maps.ts';
 import { openSavedChecks } from './providers/saved-checks.ts';
 import { Auth } from './auth.ts';
 import { envBool, securityIntegrations } from './env.ts';
@@ -43,6 +44,8 @@ const trackStore = openTripTrackStore(databasePath);
 const garageVehicleStore = openTripGarageVehicleStore(databasePath);
 const secretBox = createSecretBox();
 const settings = new SettingsService(tripStore, process.env, secretBox, openSavedChecks(join(dirname(databasePath), 'route-checks.sqlite')));
+// Not in backups: losing it costs a search per place, and Google's own daily limit still holds.
+const googlePlaces = new GooglePlaces(openSavedChecks(join(dirname(databasePath), 'google-places.sqlite'), Date.now, 5000));
 const backupConfig: BackupSchedulerConfig = { ...parseBackupSchedulerConfig([
   '--interval-hours=' + (settings.effective().BACKUP_INTERVAL_HOURS || '24'),
   '--retention-days=' + (settings.effective().BACKUP_RETENTION_DAYS || '30'),
@@ -170,7 +173,7 @@ const releases = createReleases(version);
 const checkForUpdate = () => void emailUpdate({ version, releases, mailer, store: tripStore, on: () => !envBool(settings.effective().UPDATE_EMAIL_DISABLE) });
 setTimeout(checkForUpdate, 60_000).unref();
 setInterval(checkForUpdate, 3_600_000).unref();
-const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, secretBox, auth, security, get securitySignals() { return crowdsecEnabled() ? securitySignals : undefined; }, securityAdmin, rateLimit: rateLimiter(() => Number.parseInt(settings.effective().RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, releases, activityLog, tunnelAdmin: {
+const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, googlePlaces, secretBox, auth, security, get securitySignals() { return crowdsecEnabled() ? securitySignals : undefined; }, securityAdmin, rateLimit: rateLimiter(() => Number.parseInt(settings.effective().RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, releases, activityLog, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),

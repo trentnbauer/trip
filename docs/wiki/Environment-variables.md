@@ -19,7 +19,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `OSRM_BASE_URL` | empty | Explicit OSRM-compatible routing endpoint; empty disables routing. |
 | `VALHALLA_BASE_URL` | empty | Valhalla routing servers, such as `https://valhalla1.openstreetmap.de`, asked before `OSRM_BASE_URL`. Needed to follow *Sealed roads only* and *Prefer sealed roads*. |
 | `WEATHER_BASE_URL` | empty | Open-Meteo-compatible forecast endpoint, such as `https://api.open-meteo.com`; empty turns the forecast off. |
-| `GOOGLE_MAPS_API_KEY` | empty | A Google Maps Platform key, for Google's photos, reviews and hours in a stop's details. See [Google Maps details](Google-Maps-Details). Everyone signed in can see it in their browser, so restrict it to Trip's address. |
+| `GOOGLE_MAPS_API_KEY` | empty | A Google Maps Platform key, for Google's photos, reviews and hours of each stop, up to Google's free monthly amount. See [Google Maps details](Google-Maps-Details). Everyone signed in can see it in their browser, so restrict it to Trip's address. |
 | `AI_BASE_URL` | empty | OpenAI-compatible API base URL. Configure together with `AI_MODEL`. |
 | `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. |
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |

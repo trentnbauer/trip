@@ -883,16 +883,17 @@ function addEndPin(layer,location,mark,title){
 const ROAD_LINE={width:4,edge:true},GUESS_LINE={width:3,dash:[2,2.7]};
 // A stop's popup on the map, with the same planned times as the itinerary, worked out when it opens.
 function stopPopup(day,index,photos){
-  const entries=state.stops.get(day.id)||[],entry=entries[index],stop=entry.stop,label=stop.location.label;
+  const entries=state.stops.get(day.id)||[],entry=entries[index],stop=entry.stop;
   const {planned}=todayTimes(entries,state.legs.get(day.id)||[],dayStartMin(day))[index];
-  // "Lunch in Daylesford" is pictured by the town, which is its address.
-  const place={id:stop.id,name:label&&['lunch','dinner'].includes(stop.category)&&stop.name.includes(label)?label:stop.name,location:stop.location};
-  const looking=photos&&featureOn('photos')&&!state.placePhotos.get(photoKey(place)),ids='="'+esc(stop.id)+'" data-day-id="'+esc(day.id)+'">';
+  const place=stopPlace(stop),google=photos&&googleOn();
+  const looking=photos&&!google&&featureOn('photos')&&!state.placePhotos.get(photoKey(place)),ids='="'+esc(stop.id)+'" data-day-id="'+esc(day.id)+'">';
   if(looking)findPhotos(place);
   return '<div class="stop-popup"><strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+(plannedStop(planned,stop.durationMinutes)?' · '+plannedStop(planned,stop.durationMinutes):''))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span>'
-    +(photos?'<div class="ai-photos'+(looking?' loading':'')+'" data-place-photos="'+esc(stop.id)+'">'+placePhotosHtml(place)+'</div>':'')
+    +(google?googleSmall(place):photos?'<div class="ai-photos'+(looking?' loading':'')+'" data-place-photos="'+esc(stop.id)+'">'+placePhotosHtml(place)+'</div>':'')
     +'<div class="popup-actions"><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Google Maps'))+'</a>'+(viewOnly()?'':'<button type="button" class="mini-button" data-popup-edit'+ids+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-popup-remove'+ids+esc(tl('Remove'))+'</button>')+'</div></div>';
 }
+// What a stop is looked up as. "Lunch in Daylesford" is pictured by the town, which is its address.
+function stopPlace(stop){const label=stop.location.label;return {id:stop.id,name:label&&['lunch','dinner'].includes(stop.category)&&stop.name.includes(label)?label:stop.name,location:stop.location};}
 function renderMap(){
   if(!state.map||!state.layers)return;
   closeRoad();state.drives=[];
@@ -929,7 +930,9 @@ function renderMap(){
         }else drawLine([coords[index-1],coords[index]],day,true,{fromStopId:entries[index-1].stop.id,toStopId:stop.id});
       }
       const active=state.selected===stop.id;
-      state.markers.set(stop.id,state.layers.pin(coords[index],'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',{title:stop.name,click:()=>{state.selected=stop.id;renderSidebar();},popup:pan=>stopPopup(day,index,pan!==false||!phone.matches),padding:mapPadding}));
+      state.markers.set(stop.id,state.layers.pin(coords[index],'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',{title:stop.name,click:()=>{state.selected=stop.id;renderSidebar();if(phone.matches&&googleOn())tripSheet.snap('peek');},popup:pan=>stopPopup(day,index,pan!==false||!phone.matches&&!googleOn()),
+        // Google's card is tall: on a phone the itinerary makes way for it, and may still be on its way down.
+        padding:()=>phone.matches&&googleOn()?{...mapPadding(),bottom:tripSheet.height('peek')+8}:mapPadding()}));
     });
     // The trip's last stop still shows the way to the destination when no leg for it was saved.
     if(entries.length&&!state.days.slice(state.days.indexOf(day)+1).some(d=>state.stops.get(d.id)?.length)&&!(state.legs.get(state.days[state.days.length-1].id)||[]).some(leg=>!leg.toStopId)){
@@ -1377,6 +1380,9 @@ async function loadAppInfo(){
   }catch{}
 }
 // AI ideas and Garage are optional: their buttons go when this server has them off. Until it has said so, they stay.
+// Google is asked without a press, so only once the server has said it is set up, and not again for a while after it failed.
+const googleSet=()=>!window.tripShared&&appInfo?.features?.google===true,googleOn=()=>googleSet()&&Date.now()>=googlePause.until;
+let googlePause={until:0};
 function featureOn(name){return !window.tripShared&&appInfo?.features?.[name]!==false;}
 document.addEventListener('visibilitychange',()=>{if(appInfo&&document.visibilityState==='visible'&&Date.now()-appInfoAt>600000)loadAppInfo();});
 function showReleases(){
@@ -1590,7 +1596,7 @@ async function loadGarage(){try{adminState.garage=await api('/api/admin/garage/s
 async function loadEmail(){adminState.email=await api('/api/admin/email').catch(()=>null);mailOn=!!adminState.email?.enabled;renderAdmin();}
 async function openAdmin(){$('settings-view').classList.add('hidden');$('admin-view').classList.remove('hidden');$('admin-back').focus();await loadAdmin();}
 function closeAdmin(){$('admin-view').classList.add('hidden');$('settings-button').focus();}
-async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security,adminState.tunnel,adminState.env]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status'),api('/api/admin/tunnel'),api('/api/admin/env')]);[adminState.garage,adminState.sso,adminState.email]=await Promise.all([api('/api/admin/garage/status').catch(()=>null),api('/api/admin/sso').catch(()=>null),api('/api/admin/email').catch(()=>null)]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
+async function loadAdmin(){try{[adminState.data,{users:adminState.users},adminState.security,adminState.tunnel,adminState.env]=await Promise.all([api('/api/admin/settings'),api('/api/admin/users'),api('/api/admin/security/status'),api('/api/admin/tunnel'),api('/api/admin/env')]);[adminState.google,adminState.garage,adminState.sso,adminState.email]=await Promise.all([api('/api/google-maps').catch(()=>null),api('/api/admin/garage/status').catch(()=>null),api('/api/admin/sso').catch(()=>null),api('/api/admin/email').catch(()=>null)]);}catch(err){$('admin-body').innerHTML='<div class="set-card">'+esc(err.message)+'</div>';return;}renderAdmin();}
 async function saveAdmin(values,errorEl){try{adminState.data=await api('/api/admin/settings',json('PATCH',{values}));renderAdmin();if(Object.keys(values).some(k=>/^(TURNSTILE|CROWDSEC|FAIL2BAN)_/.test(k))){adminState.security=await api('/api/admin/security/status');renderAdmin();}if(Object.keys(values).some(k=>k.startsWith('GARAGE_')))loadGarage();if(Object.keys(values).some(k=>/^(AI|GARAGE|OVERPASS|COMMONS|GOOGLE)_|^PROVIDER_/.test(k)))loadAppInfo();if(Object.keys(values).some(k=>/^(OAUTH|ACCESS)_/.test(k))){adminState.sso=await api('/api/admin/sso').catch(()=>null);renderAdmin();}if(Object.keys(values).some(k=>/^(SMTP|APP)_/.test(k)))await loadEmail();toast('Saved');return true;}catch(err){if(errorEl)errorEl.textContent=err.message;else toast(err.message);return false;}}
 function renderAdmin(){
   const d=adminState.data;if(!d)return;const s=Object.fromEntries(d.settings.map(v=>[v.key,v]));
@@ -1648,7 +1654,7 @@ function renderAdmin(){
     html+=card('Place photos','Up to three photos of each stop, on the map and with AI ideas, from Wikimedia Commons (free, no key). The names and positions of the stops are sent there, and each person\'s browser loads the photos from it. Needs Identify this app below.','COMMONS_DISABLE',s.PROVIDER_USER_AGENT.set,''); // i18n: labels
     // The key is used by each person's browser, so only a browser can test it: "Try it" opens the same card a stop gets.
     const google=s.GOOGLE_MAPS_API_KEY,link=(href,text)=>'<a href="'+href+'" target="_blank" rel="noopener">'+esc(tl(text))+'</a>';
-    html+=card('Google Maps','Optional. Adds a button to each stop\'s details that shows Google\'s photos, rating, reviews and opening hours. Needs a key from a Google Cloud project with billing on.','GOOGLE_MAPS_DISABLE',google.set, // i18n: labels
+    html+=card('Google Maps','Optional. Shows Google\'s photos, rating, reviews and opening hours for each stop you open, on the map and in its details. Wikimedia\'s photos are the backup. Needs a key from a Google Cloud project with billing on.','GOOGLE_MAPS_DISABLE',google.set, // i18n: labels
       '<div class="tunnel-sec"><details class="tunnel-help"'+(google.set?'':' open')+'><summary>'+esc(tl('How to get the API key'))+'</summary><ol class="hint">'
         +'<li>'+link('https://console.cloud.google.com/projectcreate','Create a Google Cloud project')+' '+esc(tl('and link a billing account to it. Google asks for a card even if you stay within the free amount.'))+'</li>' // i18n: labels
         +'<li>'+link('https://console.cloud.google.com/google/maps-apis/api-list','Open the list of Google Maps APIs')+' '+esc(tl('and enable these two: Maps JavaScript API and Places UI Kit.'))+'</li>' // i18n: labels
@@ -1658,7 +1664,8 @@ function renderAdmin(){
         +'<li>'+esc(tl('Paste the key below, save it, then press Try it. A new key can take a few minutes to work.'))+'</li></ol>'
         +'<div class="perm-table"><div class="perm-head">'+esc(tl('Key restrictions'))+'</div><div class="perm-row two"><span>'+esc(tl('Websites'))+'</span><span class="mono">'+esc(location.origin)+'/*</span><p class="hint">'+esc(tl('Add every address you open Trip at.'))+'</p></div><div class="perm-row two"><span>'+esc(tl('APIs'))+'</span><span>Maps JavaScript API, Places UI Kit</span></div></div></details>'
       +keyField(google,'Encrypted when saved and left out of backups. Unlike Trip\'s other keys it is sent to the browser of everyone signed in, because Google\'s card runs there.')+'</div>' // i18n: labels
-      +'<p class="hint">'+esc(tl('Opening a stop\'s Google card uses about 2 requests. The first 10,000 a month are free, then US$1 per 1,000 (Google\'s prices in December 2026). Nothing is asked until someone presses the button, and then the stop\'s name and position go to Google.'))+'</p>'
+      +'<p class="hint">'+esc(tl('Google gives 10,000 requests a month free. Trip counts its own and stops at that, then shows Wikimedia\'s photos until the 1st. A stop takes 2 requests the first time it is opened, and 1 after that: Google lets Trip save which place it is, but not its photos or reviews. The name and position of each stop someone opens go to Google.'))+'</p>'
+      +(adminState.google?'<div class="set-row"><div><strong>'+esc(tl('Used this month'))+'</strong><div class="hint">'+esc(tl('{used} of {limit} free requests',{used:adminState.google.used.toLocaleString(),limit:adminState.google.limit.toLocaleString()}))+'</div></div></div>':'')
       +(google.set&&s.GOOGLE_MAPS_DISABLE.value?.toLowerCase()!=='true'?'<div><button type="button" class="pill-button" id="google-test">'+esc(tl('Try it'))+'</button></div><div id="google-test-card"></div>':''));
     html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim, Overpass and Wikimedia ask every app to name itself and give a contact. Required for location search, places and place photos. Saving it fills in the public servers for any card that is empty.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
   }else if(adminState.section==='security'){
@@ -1816,11 +1823,11 @@ function renderAdmin(){
   $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}finally{const current=$('security-test');if(current){current.disabled=false;current.textContent=tl('Test connection');}}});
   $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
   $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
-  const KEY_REMOVED={TURNSTILE_SECRET_KEY:'Sign-in stops asking for the challenge until you add the secret key again. This can\'t be undone.',AI_API_KEY:'AI ideas stop working with services that need a key until you add one again. This can\'t be undone.',OAUTH_CLIENT_SECRET:'The provider\'s button goes away until you add the secret again. Passwords keep working. This can\'t be undone.',SMTP_PASSWORD:'Trip stops sending email if the mail server needs a password, until you add it again. This can\'t be undone.',GOOGLE_MAPS_API_KEY:'The Google button goes from every stop until you add a key again. This can\'t be undone.',GARAGE_API_KEY:'Trip stops reading from Garage until you add a key again. This can\'t be undone.'}; // i18n: labels
+  const KEY_REMOVED={TURNSTILE_SECRET_KEY:'Sign-in stops asking for the challenge until you add the secret key again. This can\'t be undone.',AI_API_KEY:'AI ideas stop working with services that need a key until you add one again. This can\'t be undone.',OAUTH_CLIENT_SECRET:'The provider\'s button goes away until you add the secret again. Passwords keep working. This can\'t be undone.',SMTP_PASSWORD:'Trip stops sending email if the mail server needs a password, until you add it again. This can\'t be undone.',GOOGLE_MAPS_API_KEY:'Stops show Wikimedia\'s photos instead of Google\'s until you add a key again. This can\'t be undone.',GARAGE_API_KEY:'Trip stops reading from Garage until you add a key again. This can\'t be undone.'}; // i18n: labels
   $('admin-body').querySelectorAll('[data-key-save]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.keySave,v=$('admin-body').querySelector('[data-key-input="'+key+'"]').value.trim();if(v)saveAdmin({[key]:v},$('admin-body').querySelector('[data-error="'+key+'"]'));}));
   $('admin-body').querySelectorAll('[data-key-remove]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.keyRemove;if(await askConfirm('Remove API key?',tl(KEY_REMOVED[key])))saveAdmin({[key]:null});}));
   $('email-test')?.addEventListener('click',async()=>{adminState.tests.email={pending:true};renderAdmin();try{adminState.tests.email=await api('/api/admin/email/test',{method:'POST'});}catch(err){adminState.tests.email={error:err.message};}await loadEmail();});
-  $('google-test')?.addEventListener('click',()=>showGooglePlace($('google-test-card'),'Sydney Opera House',{latitude:-33.8568,longitude:151.2153}));
+  $('google-test')?.addEventListener('click',()=>{googlePause={until:0};showGooglePlace($('google-test-card'),{id:'google-test',name:'Sydney Opera House',location:{latitude:-33.8568,longitude:151.2153}});});
   $('garage-test')?.addEventListener('click',async()=>{adminState.tests.garage={pending:true};renderAdmin();try{adminState.tests.garage=await api('/api/admin/garage/test',{method:'POST'});}catch(err){adminState.tests.garage={error:err.message};}await loadGarage();});
 }
 function closeEditor(){if($('editor').open)$('editor').close();}
@@ -2024,32 +2031,60 @@ function stopDetailsHtml(stop,association,day,visitedBefore){
     +row('Where this came from',esc(tl(origin))+(src?'<br><span class="muted">'+esc(checked?tl('Place details from {provider}, checked {date}.',{provider:providerNames[src.provider]||src.provider,date:checked}):tl('Place details from {provider}.',{provider:providerNames[src.provider]||src.provider}))+'</span>':'')))
     +'</dl><details class="pick-manual"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><p class="muted">'+esc(stop.location.latitude.toFixed(5)+', '+stop.location.longitude.toFixed(5))+'</p></details>';
 }
-// Google's photos, rating, reviews and hours for a place, in a frame of its own (server/google-maps.ts). Google bills each look, so only on a press.
-// Google's terms: nothing from it is saved, it stays apart from Trip's own details, and its terms and privacy policy are linked.
-async function showGooglePlace(box,name,{latitude,longitude}){
-  const say=text=>{box.innerHTML='<p class="hint" role="status">'+esc(text)+'</p>';};
-  say(tl('Asking Google…'));
-  if(window.tripDemo){say(tl('The demo can\'t ask Google.'));return;}
-  const problems={off:'Google Maps is not set up on this server.',none:'Google found no place with this name near this stop.',refused:'Google refused the request. An admin can check the key, its restrictions and its daily limit under Admin settings, Maps & places.',unreachable:'Couldn\'t reach Google. Check your connection, or whether something in your browser blocks it.'}; // i18n: labels
-  box.innerHTML='<div class="google-place"><p class="hint" role="status">'+esc(tl('Asking Google…'))+'</p><iframe title="'+esc(tl('{name} on Google Maps',{name}))+'"></iframe><button type="button" class="mini-button hidden">'+esc(tl('Not this place?'))+'</button><p class="hint">'+esc(tl('From Google Maps, not saved in Trip.'))+' <a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener">'+esc(tl('Google\'s terms'))+'</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">'+esc(tl('Google\'s privacy policy'))+'</a></p></div>';
+// Google's photos, rating, reviews and hours for a place, in a frame of its own (server/google-maps.ts).
+// Google's terms: only which place it is gets saved, its card stays apart from Trip's own details, and its terms and privacy policy are linked.
+// small: the short card for a popup on the map. Without an answer from Google, Wikimedia's photos take its place.
+function showGooglePlace(box,place,{small=false,again=false}={}){
+  const problems={off:'Google Maps is not set up on this server.',spent:'This month\'s free Google requests are used up. Google\'s photos and reviews come back on the 1st.',none:'Google found no place with this name near this stop.',refused:'Google refused the request. An admin can check the key, its restrictions and its daily limit under Admin settings, Maps & places.',unreachable:'Couldn\'t reach Google. Check your connection, or whether something in your browser blocks it.'}; // i18n: labels
+  const instead=problem=>{
+    // One place Google doesn't have says nothing about the next one. Anything else is left alone for 10 minutes.
+    if(problem!=='none')googlePause={until:Date.now()+600000,problem};
+    const photos=state.placePhotos.get(photoKey(place)),look=featureOn('photos')&&!photos;
+    box.innerHTML=(small?'':'<p class="hint" role="status">'+esc(tl(problems[problem]))+(problem==='none'?' <button type="button" class="text-button">'+esc(tl('Look again'))+'</button>':'')+'</p>')
+      +(featureOn('photos')?'<div class="ai-photos'+(look?' loading':'')+'" data-place-photos="'+esc(place.id)+'">'+placePhotosHtml(place)+'</div>':'');
+    box.querySelector('[role=status] button')?.addEventListener('click',()=>showGooglePlace(box,place,{again:true}));
+    if(look)findPhotos(place);
+  };
+  if(Date.now()<googlePause.until){instead(googlePause.problem);return;}
+  box.innerHTML='<div class="google-place'+(small?' small':'')+'"><p class="hint" role="status">'+esc(tl('Asking Google…'))+'</p><iframe title="'+esc(tl('{name} on Google Maps',{name:photoName(place)}))+'"></iframe>'+(small?'':'<button type="button" class="mini-button hidden">'+esc(tl('Not this place?'))+'</button>')+'<p class="hint">'+(small?'':esc(tl('From Google Maps, not saved in Trip.'))+' ')+'<a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener">'+esc(tl('Google\'s terms'))+'</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">'+esc(tl('Google\'s privacy policy'))+'</a></p></div>';
   const card=box.firstElementChild,frame=card.querySelector('iframe'),others=card.querySelector('button'),status=card.querySelector('[role=status]');
   const stop=()=>{clearTimeout(timer);removeEventListener('message',heard);};
   const heard=event=>{
     if(!frame.isConnected){stop();return;}
     if(event.source!==frame.contentWindow||event.origin!==location.origin)return;
-    const found=event.data?.google;
-    if(Object.hasOwn(problems,found)){stop();say(tl(problems[found]));return;}
-    clearTimeout(timer);status.remove();others.classList.toggle('hidden',found!=='several');
+    const {google:said,height}=event.data||{};
+    if(Object.hasOwn(problems,said)){stop();instead(said);return;}
+    if(said==='size'&&small&&height>0)frame.style.height=Math.min(height,400)+'px';
+    if(said==='shown'){clearTimeout(timer);status.remove();others?.classList.remove('hidden');}
   };
-  const timer=setTimeout(()=>{stop();if(frame.isConnected)say(tl(problems.unreachable));},20000);
+  const timer=setTimeout(()=>{stop();if(frame.isConnected)instead('unreachable');},20000);
   addEventListener('message',heard);
-  others.addEventListener('click',()=>{others.classList.add('hidden');frame.contentWindow.postMessage('others',location.origin);});
-  frame.src='/google#'+encodeURIComponent(JSON.stringify({name,latitude,longitude,dark:document.documentElement.dataset.theme==='dark'}));
+  others?.addEventListener('click',()=>{others.classList.add('hidden');frame.contentWindow.postMessage('others',location.origin);});
+  const {latitude,longitude}=place.location;
+  frame.src='/google#'+encodeURIComponent(JSON.stringify({name:photoName(place).slice(0,200),latitude,longitude,again,compact:small,dark:document.documentElement.dataset.theme==='dark'}));
+}
+// Room for the short card in a popup, filled in once the popup is on the page.
+function googleSmall(place){
+  setTimeout(()=>{const box=document.querySelector('.maplibregl-popup [data-google="'+CSS.escape(place.id)+'"]');if(box)showGooglePlace(box,place,{small:true});});
+  return '<div class="google-room" data-google="'+esc(place.id)+'"></div>';
+}
+// Google's card under a stop's details. Cards stay on the page, hidden, while the panel shows other stops, so going back to one asks Google nothing.
+function showGoogleDetails(host,place){
+  if(window.tripDemo){host.innerHTML='<p class="hint">'+esc(tl('With a Google Maps key, Google\'s photos and reviews show here. The demo can\'t ask Google.'))+'</p>';return;}
+  const key=photoKey(place);let card=[...host.children].find(x=>x.dataset.key===key);
+  if(card&&!card.querySelector('iframe')&&googleOn()){card.remove();card=null;} // it failed before: try again
+  for(const x of host.children)x.hidden=x!==card;
+  if(card||!googleSet())return;
+  if(host.children.length>=8)host.firstElementChild.remove();
+  card=document.createElement('div');card.dataset.key=key;host.append(card);
+  showGooglePlace(card,place);
 }
 function openStopDetails(id){
   const found=findStop(id);if(!found)return;const {day,entry}=found,s=entry.stop,visited=Boolean(entry.association.visitedAt);
-  showDrawer(s.name,stopDetailsHtml(s,entry.association,day,entry.visitedBefore)+'<div class="stop-actions"><button class="mini-button" id="details-edit">'+esc(tl('Edit'))+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Maps'))+'</a><button class="mini-button" id="details-visited" aria-pressed="'+visited+'">'+esc(tl(visited?'Undo visit':'Mark visited'))+'</button><button class="mini-button danger" id="details-remove" data-stop-id="'+esc(id)+'">'+esc(tl('Remove'))+'</button></div>'+(featureOn('google')?'<div class="google-ask" id="details-google"><button class="mini-button">'+esc(tl('Google photos and reviews'))+'</button></div>':''));
-  $('details-google')?.firstElementChild.addEventListener('click',()=>showGooglePlace($('details-google'),s.name,s.location));
+  const own=$('details-own'),html=stopDetailsHtml(s,entry.association,day,entry.visitedBefore)+'<div class="stop-actions"><button class="mini-button" id="details-edit">'+esc(tl('Edit'))+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Maps'))+'</a><button class="mini-button" id="details-visited" aria-pressed="'+visited+'">'+esc(tl(visited?'Undo visit':'Mark visited'))+'</button><button class="mini-button danger" id="details-remove" data-stop-id="'+esc(id)+'">'+esc(tl('Remove'))+'</button></div>';
+  if(own)showDrawer(s.name,html,'',own);else showDrawer(s.name,'<div id="details-own">'+html+'</div><div id="details-google"></div>');
+  if(own?.dataset.stop!==id)$('drawer-content').scrollTop=0;
+  $('details-own').dataset.stop=id;showGoogleDetails($('details-google'),stopPlace(s));
   $('details-edit').addEventListener('click',()=>editStop(id));
   $('details-visited').addEventListener('click',()=>toggleStopVisited(day.id,id).then(()=>openStopDetails(id)).catch(err=>toast(err.message)));
   $('details-remove').addEventListener('click',()=>removeStop(day.id,id).catch(err=>toast(err.message)));
@@ -2477,7 +2512,7 @@ async function openHistory(){
     try{await api(base+'/'+encodeURIComponent(r.id)+'/restore',{method:'POST'});await loadTrips();await openHistory();toast(tl('Version {n} restored.',{n:r.revisionNumber}));}catch(err){toast(err.message);}
   }));
 }
-function showDrawer(title,content,extra=''){closeAlternatives();state.drawer=title;$('drawer-title').textContent=tl(title);$('drawer-content').innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
+function showDrawer(title,content,extra='',into=$('drawer-content')){closeAlternatives();state.drawer=title;$('drawer-title').textContent=tl(title);into.innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
 // Example requests, offered as one-tap chips. i18n: labels
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
 // Trip knows the drives, so it finds the longest itself; anything typed after this is what to look for there.
@@ -2583,7 +2618,7 @@ function ideaWhen(i){
 const ideaDays=()=>Math.max(state.days.length,...state.ideas.days.map(d=>d.dayNumber));
 const ideaPlan=i=>state.ideas.leg?'':'<div class="idea-plan">'+(ideaDays()>1?'<label>'+esc(tl('Add to'))+' <select data-idea-day>'+Array.from({length:ideaDays()},(_,n)=>'<option value="'+(n+1)+'"'+(ideaDay(state.ideas.stops[i])===n+1?' selected':'')+'>'+esc(tl('Day {n}',{n:n+1}))+'</option>').join('')+'</select></label>':'')+'<div data-idea-when>'+ideaWhen(i)+'</div></div>';
 const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-card" data-idea="'+i+'"><strong><span role="img" aria-label="'+esc(tl('Suggested by AI'))+'">✦</span> '+esc(p.name)+'</strong><p>'+esc(categories[p.category]||p.category)+' · '+esc(tl('{time} visit',{time:fmtMinutes(durationMinutes*60)}))+(p.eateries?' · '+esc(tl('{n} places to eat',{n:p.eateries})):'')+visitedBeforeBadge(visitedBefore)+'</p>'+ideaPlan(i)
-  +'<div class="ai-photos'+(featureOn('photos')&&!state.placePhotos.has(photoKey(p))?' loading':'')+'" data-place-photos="'+esc(p.id)+'">'+placePhotosHtml(p)+'</div><a href="'+esc(googleMapsPlaceUrl(photoName(p),p.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(p)}))+'">'+esc(tl('Google Maps'))+'</a>'
+  +(googleOn()&&state.map?googleSmall(p):'<div class="ai-photos'+(featureOn('photos')&&!state.placePhotos.has(photoKey(p))?' loading':'')+'" data-place-photos="'+esc(p.id)+'">'+placePhotosHtml(p)+'</div>')+'<a href="'+esc(googleMapsPlaceUrl(photoName(p),p.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(p)}))+'">'+esc(tl('Google Maps'))+'</a>'
   +'<p class="form-error" role="alert"></p><div class="idea-actions"><button type="button" class="secondary-button" data-idea-dismiss>'+esc(tl('Dismiss'))+'</button><button type="button" class="primary-button" data-idea-add>'+esc(tl('Add to trip'))+'</button><button type="button" class="secondary-button" data-idea-later>'+esc(tl('Save for another trip'))+'</button></div></div>';
 // The day's number is on the pin when there are several, in that day's colour.
 const ideaPin=stop=>'<div class="map-pin idea-pin">✦'+(!state.ideas.leg&&ideaDays()>1?'<i style="background:'+colours[(ideaDay(stop)-1)%colours.length]+'">'+ideaDay(stop)+'</i>':'')+'</div>';
@@ -2774,7 +2809,7 @@ async function findPhotos(place){
   return on;
 }
 async function loadPlacePhotos(places,note){
-  if(!featureOn('photos'))return;
+  if(!featureOn('photos')||googleOn()&&state.map)return; // with Google, Wikimedia is only asked when Google has nothing
   const missing=places.filter(place=>!state.placePhotos.get(photoKey(place)));
   if(missing.length)note.textContent=tl('Looking for photos of each stop…');
   // One at a time, as Wikimedia asks of apps. Stops when the ideas are closed.

@@ -66,7 +66,7 @@
 
   function route(method, path, body) {
     const p = path.split('?')[0], parts = p.split('/').map(decodeURIComponent); // ['', 'api', 'trips', t, 'days', d, 'stops', s, ...]
-    if (p.startsWith('/api/garage/') || /^\/api\/trips\/[^/]+\/track(\/|$)/.test(p)) return refuse();
+    if (p.startsWith('/api/garage/') || p === '/api/google-maps' || /^\/api\/trips\/[^/]+\/track(\/|$)/.test(p)) return refuse();
     // The demo has one person, so there is nobody to share a trip with.
     if (method === 'GET' && parts[2] === 'trips' && trip(parts[3]) && parts[4] === 'sharing' && parts.length === 5) return reply(200, { ownerId: 'demo', ownerName: 'Demo', access: 'owner', canManage: true, link: false, shares: [], people: [] });
     if (method === 'GET') return fx[p] ? reply(200, structuredClone(fx[p])) : reply(404, { error: say('Not found.') });

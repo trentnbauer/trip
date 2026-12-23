@@ -1148,11 +1148,11 @@ test('a stop\'s popup on the map gives its day and the itinerary\'s planned time
   const stop = (id: string, name: string, durationMinutes: number) => ({ stop: { id, name, durationMinutes, category: name.startsWith('Lunch') ? 'lunch' : 'photo', location: { label: name.replace('Lunch in ', ''), latitude: 1, longitude: 2 } }, association: {} });
   const days = [{ id: 'one' }, { id: 'two' }];
   const state = { days, stops: new Map([['two', [stop('a', 'Lake', 60), stop('b', '<Ruins>', 15), stop('c', 'Cabin', 0), stop('d', 'Lunch in Daylesford', 60)]]]), legs: new Map([['two', [{ toStopId: 'a', durationSeconds: 1800 }, { toStopId: 'b', durationSeconds: 1800 }]]]) };
-  let viewing = false;
+  let viewing = false, google = false;
   const looked: string[] = [], known = new Map<string, unknown>(), photo = await inApp('// Photos of stops, from', 'async function findPhotos(', ['photoKey'], { esc: String });
   Object.assign(state, { placePhotos: known });
   const { stopPopup } = await inApp('function stopPopup(', 'function renderMap(', ['stopPopup'], {
-    ...times, state, featureOn: () => true, photoKey: photo.photoKey, placePhotosHtml: () => '', findPhotos: (place: any) => looked.push(place.name), viewOnly: () => viewing, categories: { photo: 'Photography' }, dayStartMin: () => 540, googleMapsStopUrl: () => '#',
+    ...times, state, featureOn: () => true, googleOn: () => google, googleSmall: (place: any) => 'GOOGLE ' + place.name, photoKey: photo.photoKey, placePhotosHtml: () => '', findPhotos: (place: any) => looked.push(place.name), viewOnly: () => viewing, categories: { photo: 'Photography' }, dayStartMin: () => 540, googleMapsStopUrl: () => '#',
     esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, values: any = {}) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]),
   });
   // 9:00 drive, Lake 9:30 to 10:30, drive, the ruins 11:00 to 11:15.
@@ -1169,6 +1169,10 @@ test('a stop\'s popup on the map gives its day and the itinerary\'s planned time
   known.set('Lake|1,2', []);
   assert.doesNotMatch(stopPopup(days[1], 0, true), /loading/);
   assert.equal(looked.length, 2, 'a place with no photos is not looked up again');
+  google = true; known.clear();
+  assert.match(stopPopup(days[1], 3, true), /GOOGLE Daylesford/);
+  assert.doesNotMatch(stopPopup(days[1], 3), /GOOGLE/, 'nor is Google when the details panel shows it already');
+  assert.equal(looked.length, 2, 'Wikimedia is only the backup while Google is on');
   viewing = true;
   assert.doesNotMatch(stopPopup(days[1], 1), /data-popup-(edit|remove)/, 'a trip shared to look at has no Edit or Remove');
 });
@@ -1294,7 +1298,7 @@ test('AI ideas show each stop\'s photos with their credit, and can ask again aft
   const asked: string[] = [];
   let down = true;
   const { loadPlacePhotos } = await inApp('// Photos of stops, from', '// The trip\'s Garage car.', ['loadPlacePhotos'], {
-    state: { placePhotos: new Map() }, featureOn: () => true, featureOff: () => false, json: (_: string, body: unknown) => ({ body }), document: { querySelectorAll: () => boxes },
+    state: { placePhotos: new Map() }, featureOn: () => true, googleOn: () => false, featureOff: () => false, json: (_: string, body: unknown) => ({ body }), document: { querySelectorAll: () => boxes },
     esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, v: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => v[key]),
     api: async (_: string, o: any) => {
       asked.push(o.body.label);
@@ -1439,7 +1443,7 @@ async function ideasApp(found: any, more: any = {}) {
     syncPrefs: async () => false, savePref(key: string, value: unknown) { prefs[key] = value; },
     state, $: (id: string) => elements[id] ??= element(), document: { createElement: element, body: element(), querySelector: () => null }, prefs, CSS: { escape: String }, encodeURIComponent,
     esc: String, tl: (text: string, v: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(v[key])), hm: (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)), fmtHm: (m: number) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'), fmtMinutes: (x: number) => x / 60 + 'm',
-    closeRoad() {}, closeAlternatives() {}, showDrawer() {}, loadPlacePhotos() {}, categories: {}, placeDetails: () => ({}), refreshLegs() {}, selectTrip() {}, fitRoute() {}, toast: (text: string) => toasts.push(text), featureOn: () => false, colours: ['red'],
+    closeRoad() {}, closeAlternatives() {}, showDrawer() {}, loadPlacePhotos() {}, categories: {}, placeDetails: () => ({}), refreshLegs() {}, selectTrip() {}, fitRoute() {}, toast: (text: string) => toasts.push(text), featureOn: () => false, googleOn: () => false, colours: ['red'],
     ideaCard: () => '', placePhotosHtml: () => '', photoName: () => '', googleMapsPlaceUrl: () => '', visitedBeforeBadge: () => '',
     dayStart: () => state.trip.startLocation, metresBetween: (a: any, b: any) => Math.abs(a.latitude - b.latitude), json: (method: string, body: any) => ({ method, body }),
     growDays: async (n: number) => { while (state.days.length < n) { state.days.push({ id: 'd' + (state.days.length + 1) }); stops.set(state.days.at(-1).id, []); } },
