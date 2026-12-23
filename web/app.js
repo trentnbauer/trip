@@ -1661,7 +1661,7 @@ function openStopDetails(id){
   $('details-visited').addEventListener('click',()=>toggleStopVisited(day.id,id).then(()=>openStopDetails(id)).catch(err=>toast(err.message)));
   $('details-remove').addEventListener('click',()=>removeStop(day.id,id).then(()=>{if(!findStop(id))$('drawer').classList.add('hidden');}).catch(err=>toast(err.message)));
 }
-const defaultVisit=category=>Number(category==='photography'?prefs.photoMinutes:prefs.visitMinutes);
+const defaultVisit=category=>Number(category==='lunch'?60:category==='dinner'?90:category==='photography'?prefs.photoMinutes:prefs.visitMinutes);
 function openStopEditor(existing,dayId,coords){
   const day=state.days.find(d=>d.id===dayId)||dayForNewStop();
   if(!day){toast('Add a trip day first');return;}

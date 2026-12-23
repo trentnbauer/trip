@@ -5,7 +5,7 @@ import { fitDays, type DayFitOptions } from './day-fit.ts';
 import type { Place, Trip } from './model.ts';
 import { straightLineMetres } from './route-refresh.ts';
 import { verifySuggestionRoutes } from './route-verification.ts';
-import { buildSuggestionSchedules } from './suggestion-schedule.ts';
+import { buildSuggestionSchedules, MEAL_MINUTES } from './suggestion-schedule.ts';
 import { parseTripCreate } from './validation.ts';
 
 const parsed = parseTripCreate({ name: 'Bendigo Day Trip', startLocation: { label: 'Ballarat', latitude: -37.5623, longitude: 143.8605 } });
@@ -26,7 +26,7 @@ const given = all.slice(0, 11).map(candidate => candidate.placeId);
 async function fit(placeIds: string[], more: Partial<DayFitOptions> = {}, metresPerSecond = 20, extra: AiStopCandidate[] = []) {
   const candidates = new Map([...all, ...extra].map(candidate => [candidate.placeId, candidate]));
   const places = () => [...candidates.values()].map(candidate => candidate.place);
-  const visitMinutes = (place: Place) => place.id === 'Bendigo' ? 150 : place.category === 'photography' ? 60 : 45;
+  const visitMinutes = (place: Place) => place.id === 'Bendigo' ? 150 : MEAL_MINUTES[place.category] ?? (place.category === 'photography' ? 60 : 45);
   const result = await fitDays({ days: [{ dayNumber: 1, placeIds }], warnings: [] }, {
     trip, tripDays: [], candidates, requiredPlaceIds: ['Bendigo'], lockedStops: [], startTime: () => '09:00', visitMinutes, kinds: ['photography', 'scenic_lookout'], differentWayBackFrom: 'Bendigo', addMeals: true,
     routes: suggestion => verifySuggestionRoutes(trip, [], suggestion, places(), { route: async (a, b) => {

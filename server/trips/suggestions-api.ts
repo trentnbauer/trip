@@ -9,7 +9,7 @@ import { restoreKeptStops, validateAiItinerarySuggestion } from '../providers/ai
 import { decodePolyline } from '../exports/gpx.ts';
 import { asMeal, fitDays, type DayFit } from './day-fit.ts';
 import { verifySuggestionRoutes, type SuggestionRouteVerification } from './route-verification.ts';
-import { buildSuggestionSchedules, type SuggestionSchedules } from './suggestion-schedule.ts';
+import { buildSuggestionSchedules, MEAL_MINUTES, type SuggestionSchedules } from './suggestion-schedule.ts';
 import { straightLineMetres } from './route-refresh.ts';
 import { goldenHourWarnings } from './golden-hour.ts';
 import { assessSuggestionOpeningHours, type SuggestionOpeningHoursResult } from './opening-hours.ts';
@@ -724,9 +724,9 @@ export async function handleItinerarySuggestionApi(
     const setsOff = redoDay ?? 1;
     const startOf = (dayNumber: number) => (dayNumber === setsOff ? brief?.startTime : undefined) ?? days.find(day => day.dayNumber === dayNumber)?.startTime ?? startTime;
     // How long the traveller means to stay at the place they are going to, unless it is saved with its own time.
-    // The AI may give any stop a length, and what the request says about the place it goes to wins over that.
+    // The AI may give any stop a length, and what the request says about the place it goes to wins over that. New meals always take MEAL_MINUTES.
     const durations = (stays: Array<[string, number]>) => new Map([
-      ...savedStopDurations, ...stays, ...(brief?.stayMinutes && destinations.length ? [[destinations[0].id, brief.stayMinutes] as const] : []),
+      ...savedStopDurations, ...stays.filter(([id]) => savedStopDurations.has(id) || !MEAL_MINUTES[candidates.get(id)!.place.category]), ...(brief?.stayMinutes && destinations.length ? [[destinations[0].id, brief.stayMinutes] as const] : []),
     ]);
     const verify = (suggestion: AiItinerarySuggestion) => verifySuggestionRoutes(trip, days, suggestion, [...candidates.values()].map(candidate => candidate.place), providers.routing);
     let fit: DayFit;
@@ -851,7 +851,7 @@ export async function handleItinerarySuggestionApi(
         // Nearer than this, the way there is hardly a drive.
         ...(turningPoint && brief?.where !== 'at' && straightLineMetres(trip.startLocation, turningPoint) > 40_000 ? { alongTheWayTo: { place: turningPlace!, only: !!brief?.where } } : {}),
         addMeals,
-        visitMinutes: place => plannedDurations.get(place.id) ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes),
+        visitMinutes: place => plannedDurations.get(place.id) ?? (MEAL_MINUTES[place.category] ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes)),
         routes: verify,
       });
     } else {

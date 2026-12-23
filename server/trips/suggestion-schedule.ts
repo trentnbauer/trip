@@ -1,8 +1,11 @@
 import { tl } from '../../lib/i18n.ts';
 import type { AiItinerarySuggestion } from '../providers/contracts.ts';
-import type { Place, Trip } from './model.ts';
+import type { Place, StopCategory, Trip } from './model.ts';
 import { buildDaySchedule, type DaySchedule } from './schedule.ts';
 import type { SuggestionRouteVerification } from './route-verification.ts';
+
+/** How long a new meal stop takes; web/app.js has the same for stops added by hand. */
+export const MEAL_MINUTES: Partial<Record<StopCategory, number>> = { lunch: 60, dinner: 90 };
 
 export interface SuggestedDaySchedule { dayNumber: number; schedule: DaySchedule }
 export interface SuggestionSchedules { days: SuggestedDaySchedule[]; status: 'complete' | 'unavailable'; warnings: string[] }
@@ -41,7 +44,7 @@ export function buildSuggestionSchedules(
     }
     const stops = resolvedPlaces.map((place, index) => ({
       association: { order: index + 1 },
-      stop: { id: place.id, name: place.name, category: place.category, durationMinutes: savedStopDurations.get(place.id) ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes) },
+      stop: { id: place.id, name: place.name, category: place.category, durationMinutes: savedStopDurations.get(place.id) ?? (MEAL_MINUTES[place.category] ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes)) },
     }));
     const drivingLegs = resolvedPlaces.map(place => ({ toStopId: place.id, durationSeconds: incomingDurations.get(place.id) ?? 0 }));
     let schedule: DaySchedule;
