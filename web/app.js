@@ -2847,13 +2847,12 @@ function renderDrive(){
   $('drive-view').dataset.mode=mode;$('drive-view').dataset.north=String(!!prefs.driveNorthUp);$('drive-north-up').setAttribute('aria-pressed',String(!!prefs.driveNorthUp));
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
   const target=driveTarget(),pos=drive.pos;
-  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited','drive-navigate'].forEach(id=>$(id).classList.add('hidden'));return;}
-  ['drive-skip','drive-visited','drive-navigate'].forEach(id=>$(id).classList.remove('hidden'));
+  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited'].forEach(id=>$(id).classList.add('hidden'));return;}
+  ['drive-skip','drive-visited'].forEach(id=>$(id).classList.remove('hidden'));
   const {day,entry}=target,stop=entry.stop,to=stop.location;
   $('drive-day').textContent=tl('Next stop · Day {n}',{n:state.days.indexOf(day)+1});
   $('drive-stop').textContent=stop.name;
   $('drive-meta').textContent=[categories[stop.category]||stop.category,stop.details?.address].filter(Boolean).join(' · ');
-  $('drive-navigate').href=googleNavUrl(to);
   if(!pos){$('drive-distance').textContent='—';$('drive-bearing').textContent=tl('Waiting for GPS');$('drive-time').textContent=tl('Waiting for GPS');$('drive-sub').textContent=stop.name;['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));return;}
   if(drive.route?.stopId!==stop.id)ensureDriveRoute(pos,stop,day);
   const points=drive.route?.stopId===stop.id?drive.route.points:[];
@@ -2904,7 +2903,6 @@ async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);
-$('drive-to-compass').addEventListener('click',()=>{savePref('driveMode','compass');renderDrive();setTimeout(()=>drive.map?.invalidateSize(),50);});
 $('drive-north-up').addEventListener('click',()=>{savePref('driveNorthUp',!prefs.driveNorthUp);renderDrive();});
 $('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
