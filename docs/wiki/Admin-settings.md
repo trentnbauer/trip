@@ -9,7 +9,7 @@ Only admins can open them. Keep sign-in on when Trip can be reached from beyond 
 - **People & roles:** add people with a one-time setup code, change their role, name or email address, give them a new code, or remove them. You can't remove yourself or the last admin. See [Signing in](Signing-in).
 - **Sign-in:** [single sign-on](Single-sign-on) with your identity provider and [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in), each with its last sign-in and last problem.
 - **Maps & places:** the location search (Nominatim), places (Overpass), routing (Valhalla and OSRM) and weather (Open-Meteo) servers, place photos (Wikimedia Commons), [Google Maps details](Google-Maps-Details), and the User-Agent that Nominatim, Overpass and Wikimedia require.
-- **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
+- **AI ideas:** the OpenAI-compatible server address, model, display name and API key. Also the [AI log](AI-Suggestions#the-ai-log), to read what the AI answered.
 - **Email:** your mail server, a test email, and the switch for update emails. See [Email](Email).
 - **Security:** [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) status and blocklists, [Turnstile](Turnstile), and the request limit.
 - **Cloudflare Tunnel:** reach Trip from outside your network with no open ports. See [Cloudflare Tunnel](Cloudflare-Tunnel).

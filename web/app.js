@@ -707,7 +707,7 @@ async function openStay(dayId){
   // The answer can take a while: leave the panel alone if something else was opened in it meanwhile.
   const waiting=$('drawer-content').firstElementChild,here=()=>waiting.isConnected;
   try{res=await api('/api/providers/places',json('POST',{query:'',near:{latitude:at.latitude,longitude:at.longitude},radiusMetres:20000,categories:['accommodation'],limit:30}));}
-  catch(err){if(here()){showDrawer(title,'<p class="form-error" role="alert">'+esc(err.message)+'</p>'+(featureOff(err)?'':'<div class="stop-actions"><button class="secondary-button" id="stay-retry">'+esc(tl('Try again'))+'</button></div>'));$('stay-retry')?.addEventListener('click',()=>openStay(dayId).catch(e=>toast(e.message)));}return;}
+  catch(err){if(here()){showDrawer(title,'<p class="form-error" role="alert">'+esc(err.message)+'</p>'+(featureOff(err)?'':'<div class="stop-actions"><button class="secondary-button" id="stay-retry">'+esc(tl('Try again'))+'</button>'+(featureOn('ai')?'<button class="secondary-button" id="stay-ai">'+esc(tl('✦ Find with AI'))+'</button>':'')+'</div>'));$('stay-ai')?.addEventListener('click',()=>findIdeas(state.trip.id,tl('Somewhere to stay the night in {place}',{place:shortPlace(at)})));$('stay-retry')?.addEventListener('click',()=>openStay(dayId).catch(e=>toast(e.message)));}return;}
   if(!here())return;
   const list=nearestFirst((res.data||[]).filter(p=>p.category==='accommodation'&&p.id!==staying?.placeId),at);
   showDrawer(title,'<p class="muted">'+esc(tl('Places to stay within 20 km of where day {n} ends, nearest first. Day {next} starts from the one you pick.',{n,next:n+1}))+'</p>'
@@ -1395,6 +1395,22 @@ function showReleases(){
     :'<p class="hint">'+esc(tl('Trip couldn\'t reach GitHub to list its releases. Try again later.'))+'</p>';
   $('releases-dialog').showModal();
 }
+/** What the AI answered lately, and what became of each place it named. */
+async function showAiLog(){
+  let entries;try{({entries}=await api('/api/admin/ai-log'));}catch(err){toast(err.message);return;}
+  // The answer inside the service's envelope, or the whole of it when it isn't the usual shape.
+  const answer=e=>{try{return JSON.parse(e.response).choices[0].message.content||e.response;}catch{return e.response||e.error||'';}};
+  const when=e=>new Date(e.at).toLocaleString();
+  $('ai-log-title').textContent=tl('AI log');
+  $('ai-log-close').setAttribute('aria-label',tl('Close'));
+  $('ai-log-list').innerHTML=entries.length?'<p class="hint">'+esc(tl('Newest first. Each search is followed by the AI’s own answers for it.'))+'</p><button type="button" id="ai-log-copy" class="pill-button">'+esc(tl('Copy all'))+'</button>'+entries.map(e=>e.type==='result'
+    ?'<article class="release"><h3>'+esc(e.request||tl('No words typed'))+'</h3><p class="hint">'+esc(when(e)+' · '+tl('{from} to {to}',{from:e.from,to:e.to}))+'</p>'+(e.error?'<p>'+esc(e.error)+'</p>':'')
+      +(e.suggestions.length?'<ul>'+e.suggestions.map(x=>'<li><strong>'+esc(x.name)+'</strong> · '+esc(x.outcome)+'</li>').join('')+'</ul>':'<p class="hint">'+esc(tl('No places were suggested.'))+'</p>')+e.notes.map(n=>'<p class="hint">'+esc(n)+'</p>').join('')+'</article>'
+    :'<details class="ai-log-entry"><summary>'+esc(tl('{when}: answer from {model} in {seconds} s',{when:when(e),model:e.model,seconds:Math.round(e.ms/1000)})+(e.error||e.status!==200?' ⚠':''))+'</summary><p class="hint">'+esc(tl('Answer'))+'</p><pre>'+esc(answer(e))+'</pre><p class="hint">'+esc(tl('Asked'))+'</p><pre>'+esc(e.request)+'</pre></details>').join('')
+    :'<p class="hint">'+esc(tl('Nothing is logged yet. With the switch on, ask the AI for ideas and look here again.'))+'</p>';
+  $('ai-log-copy')?.addEventListener('click',()=>(navigator.clipboard?navigator.clipboard.writeText(JSON.stringify(entries,null,1)):Promise.reject()).then(()=>toast(tl('AI log copied.')),()=>toast(tl('Couldn’t copy. Select the text and copy it by hand.'))));
+  $('ai-log-dialog').showModal();
+}
 function accountCard(){
   if(me.authDisabled)return '<section class="set-card"><h3>'+esc(tl('Account'))+'</h3><p class="hint">'+esc(tl('Sign-in is turned off on this server (AUTH_DISABLE), so everyone who can reach it is an admin.'))+'</p></section>';
   if(!me.user)return '';
@@ -1777,6 +1793,9 @@ function renderAdmin(){
       '<label class="admin-field"><span class="label">'+esc(tl('Provider'))+'</span><select class="set-field" id="ai-preset"'+(s.AI_BASE_URL?.locked?' disabled':'')+'>'+Object.entries(presets).map(([k,p])=>'<option value="'+k+'"'+(k===ai?' selected':'')+'>'+esc(p.label)+'</option>').join('')+'</select><span class="hint">'+esc(preset.hint)+'</span></label>'
       +input(s.AI_BASE_URL,'Server address',preset.base)+testButton(s.AI_BASE_URL)+testLine('AI_BASE_URL')+'<div class="set-grid">'+'<div>'+input(s.AI_MODEL,'Model',preset.model)+'</div><div>'+input(s.AI_PROVIDER_NAME,'Shown as',preset.name)+'</div></div>'
       +keyField(s.AI_API_KEY,'Write-only: it is encrypted and never shown again. Changing the server address removes it, so it is only sent where you saved it. Optional for local services.')); // i18n: labels
+    html+='<section class="set-card"><div class="card-top"><h3>'+esc(tl('AI log'))+'</h3><button type="button" class="switch" role="switch" data-ai-log aria-checked="'+(s.AI_LOG.value==='true')+'" aria-label="'+esc(tl('AI log'))+'"'+(s.AI_LOG.locked?' disabled':'')+'></button></div>'
+      +'<p class="hint">'+esc(tl('Keeps what the AI answered, which of its places were shown, and why the others weren’t. It holds everyone’s requests and trip places, and never the key. Only admins can read it.'))+'</p>'+lock(s.AI_LOG)
+      +'<button type="button" id="ai-log-open" class="pill-button">'+esc(tl('View AI log'))+'</button></section>';
   }
   $('admin-nav').innerHTML=ADMIN_SECTIONS.map(([k,l])=>{const on=k==='people'||(k==='signin'?!!(adminState.sso?.enabled||adminState.sso?.access?.enabled):k==='maps'?d.providers.geocoding||d.providers.places||d.providers.routing:k==='ai'?d.providers.itinerary:k==='security'?adminState.security?.provider!=='off':k==='env'?!!adminState.env?.enabled:k==='garage'?!!adminState.garage?.enabled:k==='email'?!!adminState.email?.enabled:!!adminState.tunnel?.enabled);
     // A tunnel switched on but not connected is broken, not on.
@@ -1793,6 +1812,8 @@ function renderAdmin(){
   $('tunnel-switch')?.addEventListener('click',async e=>{const on=e.currentTarget.getAttribute('aria-checked')!=='true';if(!on&&!await askConfirm('Turn the tunnel off?',tl('Trip can no longer be reached through Cloudflare. If you opened it that way, you can only turn the tunnel back on from your own network.'),'Turn off'))return;saveTunnel({TUNNEL_ENABLED:String(on)});});
   // A key typed but not saved yet goes along, so drawing the page again doesn't lose it.
   $('admin-body').querySelectorAll('[data-switch]').forEach(b=>b.addEventListener('click',()=>saveAdmin({[b.dataset.switch]:b.getAttribute('aria-checked')==='true'?'true':null,...Object.fromEntries([...b.closest('.set-card').querySelectorAll('[data-key-input]')].filter(i=>i.value.trim()).map(i=>[i.dataset.keyInput,i.value.trim()]))})));
+  $('admin-body').querySelector('[data-ai-log]')?.addEventListener('click',e=>saveAdmin({AI_LOG:e.currentTarget.getAttribute('aria-checked')==='true'?null:'true'}));
+  $('ai-log-open')?.addEventListener('click',showAiLog);
   $('admin-body').querySelectorAll('[data-tunnel-clear]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.tunnelClear;try{adminState.tunnel=await api('/api/admin/tunnel',json('PUT',{[key]:null}));adminState.data=await api('/api/admin/settings');renderAdmin();toast(tl('Saved token removed.'));}catch(err){toast(err.message);}}));
   $('tunnel-test')?.addEventListener('click',async()=>{const b=$('tunnel-test');b.disabled=true;try{const result=await api('/api/admin/tunnel/test',{method:'POST'});$('tunnel-error').textContent=result.ok?tl('The token works with this account.'):result.error;}catch(err){$('tunnel-error').textContent=err.message;}finally{b.disabled=false;}});
   // The server turns exporting off as it sends the file.
@@ -2635,7 +2656,7 @@ function ideaWhen(i){
 }
 const ideaDays=()=>Math.max(state.days.length,...state.ideas.days.map(d=>d.dayNumber));
 const ideaPlan=i=>state.ideas.leg?'':'<div class="idea-plan">'+(ideaDays()>1?'<label>'+esc(tl('Add to'))+' <select data-idea-day>'+Array.from({length:ideaDays()},(_,n)=>'<option value="'+(n+1)+'"'+(ideaDay(state.ideas.stops[i])===n+1?' selected':'')+'>'+esc(tl('Day {n}',{n:n+1}))+'</option>').join('')+'</select></label>':'')+'<div data-idea-when>'+ideaWhen(i)+'</div></div>';
-const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-card" data-idea="'+i+'"><strong><span role="img" aria-label="'+esc(tl('Suggested by AI'))+'">✦</span> '+esc(p.name)+'</strong><p>'+esc(categories[p.category]||p.category)+' · '+esc(tl('{time} visit',{time:fmtMinutes(durationMinutes*60)}))+(p.eateries?' · '+esc(tl('{n} places to eat',{n:p.eateries})):'')+visitedBeforeBadge(visitedBefore)+'</p>'+ideaPlan(i)
+const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-card" data-idea="'+i+'"><strong><span role="img" aria-label="'+esc(tl('Suggested by AI'))+'">✦</span> '+esc(p.name)+'</strong><p>'+esc(categories[p.category]||p.category)+' · '+esc(tl('{time} visit',{time:fmtMinutes(durationMinutes*60)}))+(p.eateries?' · '+esc(tl('{n} places to eat',{n:p.eateries})):'')+visitedBeforeBadge(visitedBefore)+'</p>'+(p.approximate?'<p class="idea-closed">'+esc(tl('The map doesn’t list this place, so its pin is only a guess near {town}. Check it in Google Maps first.',{town:shortPlace(p.location)}))+'</p>':'')+ideaPlan(i)
   +(googleOn()&&state.map?googleSmall(p):'<div class="ai-photos'+(featureOn('photos')&&!state.placePhotos.has(photoKey(p))?' loading':'')+'" data-place-photos="'+esc(p.id)+'">'+placePhotosHtml(p)+'</div>')+'<a href="'+esc(googleMapsPlaceUrl(photoName(p),p.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(p)}))+'">'+esc(tl('Google Maps'))+'</a>'
   +'<p class="form-error" role="alert"></p><div class="idea-actions"><button type="button" class="secondary-button" data-idea-dismiss>'+esc(tl('Dismiss'))+'</button><button type="button" class="primary-button" data-idea-add>'+esc(tl('Add to trip'))+'</button><button type="button" class="secondary-button" data-idea-later>'+esc(tl('Save for another trip'))+'</button></div></div>';
 // The day's number is on the pin when there are several, in that day's colour.
@@ -2660,7 +2681,7 @@ function openIdeas(request){
 }
 // Shows a new idea, or brings up to date one that is shown already, and gives its number. known: how many there were before this search; those are left as they are.
 function foundIdea(ideas,s,known=0){
-  const {place:p}=s,same=x=>x.id===p.id||(x.name.toLowerCase()===p.name.toLowerCase()&&metresBetween(x.location,p.location)<2000);
+  const {place:p}=s,same=x=>x.id===p.id||(x.name.toLowerCase()===p.name.toLowerCase()&&metresBetween(x.location,p.location)<(x.approximate||p.approximate?20000:2000));
   let i=ideas.stops.findIndex(x=>same(x.place));
   if(i>=0&&i<known)return i;
   const moved=i>=0&&ideas.stops[i].place.id!==p.id;

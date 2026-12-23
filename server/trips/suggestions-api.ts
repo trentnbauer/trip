@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { tl } from '../../lib/i18n.ts';
+import { tl, tx } from '../../lib/i18n.ts';
+import type { AiLogEntry } from '../providers/ai-log.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayStop } from './model.ts';
 import type { ApplyItineraryDayInput, AppUser, TripStore } from './store.ts';
 import { isProviderResponse, type AiItineraryRequest, type AiPlaceIdea, type AiPlaceIdeasRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
@@ -20,6 +21,7 @@ export interface ItinerarySuggestionProviders {
   places?: PlacesProvider;
   itinerary?: ItinerarySuggestionProvider;
   routing?: RoutingProvider;
+  aiLog?: (entry: AiLogEntry) => Promise<void>;
 }
 const validCategories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
 class RequestError extends Error {
@@ -233,24 +235,35 @@ async function readRequest(prompt: string, providers: ItinerarySuggestionProvide
 async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceIdeasRequest, onFound: (place: Place) => void = () => {}): Promise<{ places: Place[]; notFound: string[] }> {
   const { itinerary, geocoding } = providers;
   if (!itinerary?.ideas || !geocoding) return { places: [], notFound: [] };
-  let ideas: AiPlaceIdea[];
-  try { ideas = await itinerary.ideas(input); }
-  catch (error) { logProviderFailure('AI ideas, places the AI knows', error); return { places: [], notFound: [] }; }
+  let ideas: AiPlaceIdea[] = [];
+  // Asked twice at most: with the places service down this is all there is, and one bad answer is common.
+  for (let tries = 0; tries < 2 && !ideas.length; tries++) {
+    try { ideas = await itinerary.ideas(input); }
+    catch (error) { logProviderFailure('AI ideas, places the AI knows', error); }
+  }
   const notFound: string[] = [];
-  const places = await Promise.all(ideas.map(async ({ name, town, category }): Promise<Place[]> => {
+  const places = await Promise.all(ideas.map(async ({ name, town, category }, i): Promise<Place[]> => {
     // Further away than this it is another place of the same name.
     const nearby = (found: Location) => input.near.some(point => straightLineMetres({ label: '', ...point }, found) < 100_000);
-    let location: Location | undefined;
+    let location: Location | undefined, approximate = false;
     // The town the AI gives is often not the one the map files the place under, so then the name is tried by itself.
     try {
       for (const query of town ? [name + ', ' + town, name] : [name]) {
         location = (await geocoding.search({ query, limit: 3 })).data.find(nearby);
         if (location) break;
       }
-    } catch (error) { logProviderFailure('AI ideas, finding a place the AI knows', error); return []; }
+      // Small places are often missing from the map, but their town isn't.
+      const near = location || !town ? undefined : (await geocoding.search({ query: town, limit: 3 })).data.find(nearby);
+      if (near) {
+        approximate = true;
+        // Half a kilometre off, each its own way, so that several near one town don't hide each other.
+        const turn = i / 12 * 2 * Math.PI;
+        location = { label: near.label, latitude: near.latitude + Math.cos(turn) * 0.0045, longitude: near.longitude + Math.sin(turn) * 0.0045 / Math.cos(near.latitude * Math.PI / 180) };
+      }
+    } catch (error) { logProviderFailure('AI ideas, finding a place the AI knows', error); }
     if (!location) { notFound.push(name); return []; }
-    const id = 'geocoded:' + (location.providerPlaceId ?? location.latitude + ',' + location.longitude);
-    const place: Place = { id, name, category, location, source: { provider: 'geocoding' } };
+    const id = approximate ? 'ai:' + name : 'geocoded:' + (location.providerPlaceId ?? location.latitude + ',' + location.longitude);
+    const place: Place = { id, name, category, location, source: { provider: 'geocoding' }, ...(approximate ? { approximate } : {}) };
     onFound(place);
     return [place];
   }));
@@ -287,10 +300,12 @@ function alongTrip(store: TripStore, trip: Trip, days: TripDay[], { redoDay, kep
   if (!days.length && trip.endLocation) path.push(trip.startLocation, trip.endLocation);
   return spreadAlong(path);
 }
+/** How far apart two records with one name can be and still be the same place. */
+const sameNameMetres = (a: Place, b: Place) => a.approximate || b.approximate ? 20_000 : 2000;
 /** Whether two records are of one place, which the map's services and the AI name and number in their own ways. */
 function sameSpot(a: Place, b: Place): boolean {
   const metres = straightLineMetres(a.location, b.location);
-  return a.id === b.id || metres < 100 || (a.name.trim().toLocaleLowerCase() === b.name.trim().toLocaleLowerCase() && metres < 2000);
+  return a.id === b.id || metres < 100 || (a.name.trim().toLocaleLowerCase() === b.name.trim().toLocaleLowerCase() && metres < sameNameMetres(a, b));
 }
 /** Up to 5 points spread evenly along a path, to search around. */
 function spreadAlong(path: Point[]): Point[] {
@@ -575,8 +590,31 @@ export async function handleItinerarySuggestionApi(
   const { places, itinerary } = providers;
   let asking: 'places' | 'AI' = 'places';
   let stream: EventStream | undefined;
+  let asked = '';
+  let route = { from: trip.startLocation, to: trip.endLocation ?? trip.startLocation };
+  /** Places sent before the plan was ready. They stay on the traveller's map, in the plan or not. */
+  const early: Place[] = [];
+  /** For the AI log: the places the AI named itself, and why one isn't shown. */
+  const named: { places: Place[]; notFound: string[] } = { places: [], notFound: [] }, dropped = new Map<Place, string>();
+  const logResult = (body: { stops?: Array<{ place: Place }>; ideas?: Array<{ place: Place }>; warnings?: string[]; error?: string }) => {
+    const shown = [...new Set([...early, ...[...body.stops ?? [], ...body.ideas ?? []].map(item => item.place)])];
+    const isIt = (a: Place, b: Place) => a.id === b.id || (a.name === b.name && sameSpot(a, b));
+    void providers.aiLog?.({
+      type: 'result', at: new Date().toISOString(), request: asked, from: route.from.label, to: route.to.label, notes: body.warnings ?? [], ...(body.error ? { error: body.error } : {}),
+      suggestions: [
+        ...named.places.map(place => ({ name: place.name, outcome: shown.some(other => isIt(other, place)) ? place.approximate ? tx('Shown, with its pin near the town because the map doesn’t list it') : tx('Shown')
+          : dropped.get(place) ?? (shown.some(other => sameSpot(other, place)) ? tx('Not shown: the same spot as another suggestion') : tx('Not shown: not picked in the end')) })),
+        ...named.notFound.map(name => ({ name, outcome: tx('Not shown: neither the place nor its town was found on the map near the drive') })),
+        ...shown.filter(place => !named.places.some(other => isIt(other, place))).map(place => ({ name: place.name, outcome: tx('Shown, from the map’s own list of places') })),
+      ],
+    });
+  };
   /** The last word on this request, whichever way it is answered. */
-  const finish = (status: number, body: object) => stream ? stream.end(status === 200 ? { done: true, ...body } : body) : sendJson(res, status, body);
+  const finish = (status: number, body: Parameters<typeof logResult>[0] & Record<string, unknown>) => {
+    if (status !== 400) logResult(body);
+    if (stream) stream.end(status === 200 ? { done: true, ...body } : body);
+    else sendJson(res, status, body);
+  };
   try {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const radiusMetres = parseIntegerParameter(url, 'radiusMetres', 20_000, 100, 20_000);
@@ -589,6 +627,7 @@ export async function handleItinerarySuggestionApi(
     const asIdeas = url.searchParams.get('as') === 'ideas';
     if (url.searchParams.has('as') && (!asIdeas || redoDay !== undefined)) throw new RequestError(tl('Validation failed'));
     const { prompt, near, between, shown } = await readPrompt(req, false);
+    asked = prompt;
     // Taken now, so that a draft made while someone edits the trip can't be applied over the edit.
     const revisionNumber = store.listRevisions(tripId)[0]?.revisionNumber ?? 0;
     const days = store.listDays(tripId);
@@ -603,8 +642,6 @@ export async function handleItinerarySuggestionApi(
     const earlierVisit = (place: Place) => visitsElsewhere({ placeId: place.id, name: place.name, location: place.location });
     const usualMinutes = (place: Place) => MEAL_MINUTES[place.category] ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes);
     const shownBefore = (place: Place) => shown.some(item => sameSpot({ ...place, id: '', name: item.name, location: { label: '', latitude: item.latitude, longitude: item.longitude } }, place));
-    /** Places sent before the plan was ready. They stay on the traveller's map, in the plan or not. */
-    const early: Place[] = [];
     const showEarly = (place: Place, minutes?: number) => {
       if (!stream || shownBefore(place) || [...early, ...savedStops.map(stop => savedStopCandidate(stop).place)].some(other => sameSpot(other, place))) return;
       early.push(place);
@@ -612,6 +649,7 @@ export async function handleItinerarySuggestionApi(
       stream.send({ idea: { place, durationMinutes: minutes ?? usualMinutes(place), ...(visit ? { visitedBefore: visit } : {}) } });
     };
     const onlyKnown = () => tl('The places service didn’t answer, so these are only places the AI knows itself. Try again in a few minutes for more.');
+    const unplaced = (names: string[]) => new RequestError(tl('The places service didn’t answer, and the AI’s own suggestions couldn’t be placed on the map near the drive: {places}. Search for one by name in Add stop, or try again in a few minutes.', { places: names.join(', ') }), 503);
     const { brief, destinations, alreadyOnTrip, warnings: requestWarnings } = await readRequest(between ? '' : prompt, providers, [
       trip.startLocation, trip.endLocation, ...days.flatMap(day => [day.startLocation, day.endLocation]),
     ].filter(location => location !== undefined), savedStops);
@@ -703,8 +741,9 @@ export async function handleItinerarySuggestionApi(
       }
     }));
     const { places: known, notFound } = await ownPlaces;
+    named.places.push(...known); named.notFound.push(...notFound);
     // A plan can be made from part of the drive, or from the AI's own places alone, and says so; with nothing found anywhere there is no plan.
-    if (searchError && !found.some(Boolean) && !known.length) throw searchError;
+    if (searchError && !found.some(Boolean) && !known.length && !destinations.length) throw notFound.length ? unplaced(notFound) : searchError;
     if (searchError) requestWarnings.push(!found.some(Boolean) ? onlyKnown() : tl('The places service didn’t answer for part of the drive, so stops may be missing there. Try again in a few minutes.'));
     for (const place of destinations) candidates.set(place.id, { placeId: place.id, place, area: 'destination' });
     for (const item of found) {
@@ -719,12 +758,14 @@ export async function handleItinerarySuggestionApi(
     }
 
     for (const place of known) {
-      if (!isValidPlace(place) || excluded(place, exclusions) || shownBefore(place) || (!addMeals && !isSight(place.category))) continue;
+      const unfit = !isValidPlace(place) ? tx('Not shown: not a usable place') : excluded(place, exclusions) ? tx('Not shown: on the trip’s list of things to avoid')
+        : shownBefore(place) ? tx('Not shown: already shown before') : !addMeals && !isSight(place.category) ? tx('Not shown: not the kind of stop asked for') : undefined;
+      if (unfit) { dropped.set(place, unfit); continue; }
       const near = (other: Location) => straightLineMetres(other, place.location);
       const sameName = (name: string) => name.trim().toLocaleLowerCase() === place.name.toLocaleLowerCase();
-      if (savedStops.some(stop => near(stop.location) < 100 || (sameName(stop.name) && near(stop.location) < 2000))) continue;
+      if (savedStops.some(stop => near(stop.location) < 100 || (sameName(stop.name) && near(stop.location) < 2000))) { dropped.set(place, tx('Not shown: already on the trip')); continue; }
       // The places service's own record is kept when it has the place too, since it may have opening hours.
-      const listed = candidates.get(place.id) ?? [...candidates.values()].find(item => !item.place.eateries && sameName(item.place.name) && near(item.place.location) < 2000);
+      const listed = candidates.get(place.id) ?? [...candidates.values()].find(item => !item.place.eateries && sameName(item.place.name) && near(item.place.location) < sameNameMetres(item.place, place));
       if (listed) { candidates.set(listed.placeId, { ...listed, yourIdea: true }); continue; }
       const area = searchCenters.reduce((best, center) => near({ label: '', ...center }) < near({ label: '', ...best }) ? center : best).area;
       candidates.set(place.id, { placeId: place.id, place, ...(area ? { area } : {}), yourIdea: true });
@@ -759,7 +800,9 @@ export async function handleItinerarySuggestionApi(
         for (const near of searchCenters) {
           if (requiredLookups >= 10) break;
           requiredLookups++;
-          const response = await providers.places.search({ query: required, near, radiusMetres, limit: 10 });
+          const response = await providers.places.search({ query: required, near, radiusMetres, limit: 10 }).catch(error => { logProviderFailure('AI ideas, required stops', error); });
+          // Without an answer the stop is named in the notes, and the rest of the plan goes on.
+          if (!response) { requiredLookups = 10; break; }
           if (!isProviderResponse(response) || !Array.isArray(response.data)) throw new Error('Places provider returned an invalid response envelope.');
           candidateSources.push(response.metadata);
           for (const place of response.data) {
@@ -808,6 +851,7 @@ export async function handleItinerarySuggestionApi(
      * Answering as a stream, the places the AI knows are shown as they are found, and it picks from the rest only to make up the number.
      */
     const findAlong = async (planned: Place[], drive: { from: Location; to: Location; path: Point[]; durationSeconds: number }, prompt: string, most: number): Promise<Array<{ place: Place; minutes?: number }>> => {
+      route = drive;
       const { brief, destinations, warnings } = await readRequest(prompt, providers, [], []);
       if (brief && warnings.length) throw new RequestError(warnings[0], 422);
       const kinds = brief?.kinds ?? [], wantsMeal = kinds.includes('lunch') || kinds.includes('dinner');
@@ -817,11 +861,21 @@ export async function handleItinerarySuggestionApi(
       const length = metres(drive.from, drive.to);
       // How far off the road is still a small detour: less on a short drive.
       const detour = destinations.length ? 5_000 : Math.min(10_000, Math.max(2_000, length / 4));
-      const suits = (place: Place) => isValidPlace(place) && !excluded(place, exclusions) && !turnedDown.has(place.id) && !shownBefore(place) && (place.category !== 'accommodation' || kinds.includes('accommodation')) && (wantsMeal || (place.category !== 'lunch' && place.category !== 'dinner'))
-        && !planned.some(other => same(other, place))
+      /** Why a place doesn't suit this drive, as the AI log says it. */
+      const unfit = (place: Place, off = detour, ends = length / 10): string | undefined => {
+        if (!isValidPlace(place)) return tx('Not shown: not a usable place');
+        if (excluded(place, exclusions)) return tx('Not shown: on the trip’s list of things to avoid');
+        if (turnedDown.has(place.id) || shownBefore(place)) return tx('Not shown: already shown before');
+        if ((place.category === 'accommodation' && !kinds.includes('accommodation')) || (!wantsMeal && (place.category === 'lunch' || place.category === 'dinner'))) return tx('Not shown: not the kind of stop asked for');
+        if (planned.some(other => same(other, place))) return tx('Not shown: already on the trip');
         // Along the drive, and not back in the town at either end of it.
-        && (destinations.length ? true : Math.min(metres(drive.from, place.location), metres(drive.to, place.location)) > length / 10)
-        && onPath(path, place.location).metres <= detour;
+        if (!destinations.length && Math.min(metres(drive.from, place.location), metres(drive.to, place.location)) <= ends) return tx('Not shown: too close to the start or end of the drive');
+        const away = onPath(path, place.location).metres;
+        return away <= off ? undefined : tx('Not shown: {km} km from the road, too far', { km: Math.round(away / 1000) });
+      };
+      // The AI chose these for this drive, and there are few, so they may be further off the road and nearer its ends.
+      const unfitOwn = (place: Place) => unfit(place, Math.max(detour, Math.min(25_000, length / 4)), Math.min(length / 10, 5_000));
+      const suitsOwn = (place: Place) => !unfitOwn(place);
       const limit = trip.preferences.maxLegMinutes, driveMinutes = Math.round(drive.durationSeconds / 60);
       const tooLong = limit !== undefined && drive.durationSeconds > limit * 60;
       // One stop can break this drive up, but only near its middle: the middle third at least, since a drive just under twice the limit leaves no room.
@@ -841,20 +895,28 @@ export async function handleItinerarySuggestionApi(
           aiPlaces(providers, {
             ...(prompt ? { request: prompt } : {}), start: drive.from, end: drive.to, goingTo: [], alreadyOnTrip: [...[...planned, ...shown].map(place => place.name), ...[...turnedDown].flatMap(id => candidates.get(id)?.place.name ?? [])],
             near, kinds, interests: preferences.interests, exclusions: preferences.exclusions, days: 1,
-          }, place => { if (early.length < most && suits(place) && !MEAL_MINUTES[place.category] && ofKinds(place, kinds) && breaksUp(place)) showEarly(place); }),
+          }, place => { if (early.length < most && suitsOwn(place) && !MEAL_MINUTES[place.category] && ofKinds(place, kinds) && breaksUp(place)) showEarly(place); }),
           ...near.map(point => searchPlaces(places, { query: '', near: point, radiusMetres: 20_000, interests: kinds.length ? [] : preferences.interests, categories, limit: 50 }, wantsMeal)
             .then(response => response.data, error => { logProviderFailure('AI ideas, places', error); return undefined; })),
         ] as const;
         const own = await looking[0];
+        named.places.push(...own.places); named.notFound.push(...own.notFound);
+        for (const place of own.places) {
+          const why = unfitOwn(place) ?? (breaksUp(place) ? undefined : tx('Not shown: not near the middle of the drive'));
+          if (why) dropped.set(place, why);
+        }
         // Enough without the places service, which can take minutes to give up.
         if (early.length >= most) return early.map(place => ({ place }));
         const found = await Promise.all(looking.slice(1) as Array<Promise<Place[] | undefined>>);
-        const options = new Map<string, AiStopCandidate>(), fresh = (place: Place) => suits(place) && !early.some(other => same(other, place));
-        for (const place of spreadKinds(found.flatMap(item => item ?? []).filter(fresh), 40)) options.set(place.id, { placeId: place.id, place });
-        for (const place of own.places.filter(fresh)) options.set(place.id, { placeId: place.id, place, yourIdea: true });
+        const options = new Map<string, AiStopCandidate>(), notEarly = (place: Place) => !early.some(other => same(other, place));
+        for (const place of spreadKinds(found.flatMap(item => item ?? []).filter(place => !unfit(place) && notEarly(place)), 40)) options.set(place.id, { placeId: place.id, place });
+        for (const place of own.places.filter(place => suitsOwn(place) && notEarly(place))) options.set(place.id, { placeId: place.id, place, yourIdea: true });
         const nothing = () => new RequestError(tl('Nothing that suits was found along this drive. Ask for another kind of stop, or name a place.'), 422);
         const have = early.map(place => ({ place })), wanted = most - have.length;
-        if (!options.size && !have.length) throw found.some(Boolean) ? nothing() : new Error('No places search along the drive was answered.');
+        const names = [...own.places.map(place => place.name), ...own.notFound];
+        // Counts only: the log says why nothing came up, without saying where the trip goes.
+        if (!have.length) console.warn(`Trip AI ideas along a drive: the AI named ${names.length}, ${own.notFound.length} not found on the map, ${own.places.filter(place => !suitsOwn(place)).length} not along the drive; ${found.filter(Boolean).length} of ${found.length} places searches answered.`);
+        if (!options.size && !have.length) throw found.some(Boolean) ? nothing() : names.length ? unplaced(names) : new RequestError(tl('The places service didn’t answer, and the AI gave no suggestions of its own. Try again in a minute.'), 503);
         if (!found.some(Boolean)) requestWarnings.push(onlyKnown());
         if (wanted <= 0 || !options.size || stream?.closed) return have;
         const outside = [...options.values()].filter(({ place }) => !breaksUp(place));
@@ -931,7 +993,7 @@ export async function handleItinerarySuggestionApi(
       ...(prompt ? { request: prompt } : {}),
     };
     asking = 'AI';
-    if (stream?.closed) return true; // called off
+    if (stream?.closed) { finish(499, { error: tx('Stopped before the plan was finished.') }); return true; }
     const response = await itinerary.suggest(input);
     if (!isProviderResponse(response)) throw new Error('AI provider returned an invalid response envelope.');
     // Redoing a day: every other day stays exactly as saved, whatever the model returned for it.
@@ -968,7 +1030,7 @@ export async function handleItinerarySuggestionApi(
       const places = [...candidates.values()].map(candidate => candidate.place);
       const schedules = buildSuggestionSchedules(startOf, defaultVisitDurationMinutes, trip, fit.suggestion, places, fit.routes, plannedDurations, photographyVisitDurationMinutes);
       const hours = schedules.status === 'complete' ? assessSuggestionOpeningHours(trip, days, fit.suggestion, places, schedules.days).checks : [];
-      const ideas: Record<string, unknown>[] = [];
+      const ideas: Array<{ place: Place } & Record<string, unknown>> = [];
       const plan: Array<{ dayNumber: number; startTime: string; stops: Array<{ stopId: string } | { idea: number }> }> = [];
       for (const day of fit.suggestion.days) {
         const times = new Map(schedules.days.find(item => item.dayNumber === day.dayNumber)?.schedule.stops.map(stop => [stop.stopId, stop]));
@@ -992,6 +1054,7 @@ export async function handleItinerarySuggestionApi(
         plan.push({ dayNumber: day.dayNumber, startTime: startOf(day.dayNumber), stops });
       }
       if (!ideas.length && !early.length) throw new RequestError([tl('Nothing new that suits was found. Name a town, or ask for another kind of stop.'), ...requestWarnings].join(' '), 422);
+      for (const place of named.places) if (fit.leftOut.includes(place.name)) dropped.set(place, tx('Not shown: left out so the day isn’t too long'));
       const leftOut = fit.leftOut.filter(name => !early.some(place => place.name === name));
       finish(200, { ideas, days: plan, warnings: [
         ...requestWarnings,
