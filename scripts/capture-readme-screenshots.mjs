@@ -45,7 +45,7 @@ async function captureDriving() {
     await page.evaluate(([mode, light]) => { savePref('driveMode', mode); savePref('driveLight', light); return openDrive(); }, [mode, light]);
     await page.waitForFunction(() => drive.route?.source === 'live');
     await page.waitForTimeout(2500); // the map turns to face the road, and the colours fade
-    await page.waitForFunction(() => drive.map.gl.loaded() && drive.map.gl.areTilesLoaded()).catch(() => console.warn(`${name}: the map was still loading`));
+    await page.waitForFunction(() => !drive.map.gl.isMoving() && drive.map.gl.loaded() && drive.map.gl.areTilesLoaded()).catch(() => console.warn(`${name}: the map was still loading`));
     await page.waitForTimeout(400);
     await sharp(await page.screenshot({ caret: 'hide' })).webp({ quality: 75, effort: 5 }).toFile(`${output}/${name}.webp`);
     await page.evaluate(() => closeDrive());
