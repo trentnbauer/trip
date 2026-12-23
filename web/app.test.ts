@@ -324,8 +324,8 @@ test('driving mode: the compass follows the road, and navigation shows the next 
   const start = source.indexOf('const toRad='), end = source.indexOf('// Navigation mode:');
   const tl = (t: string, v: Record<string, unknown> = {}) => t.replace(/\{(\w+)\}/g, (_, k) => String(v[k]));
   const ctx: Record<string, unknown> = { tl, prefs: {}, fmtDist: (m: number) => (m / 1000).toFixed(1) + ' km' };
-  runInNewContext(source.slice(start, end) + ';this.guide=guide;this.bearingTo=bearingTo;this.stepsOnRoute=stepsOnRoute;this.turnText=turnText;this.shortDist=shortDist;', ctx);
-  const { guide, bearingTo, stepsOnRoute, turnText, shortDist } = ctx as any;
+  runInNewContext(source.slice(start, end) + ';this.guide=guide;this.bearingTo=bearingTo;this.stepsOnRoute=stepsOnRoute;this.turnText=turnText;this.thenText=thenText;this.shortDist=shortDist;', ctx);
+  const { guide, bearingTo, stepsOnRoute, turnText, thenText, shortDist } = ctx as any;
   // The stop is due north, but the road goes 3 km west first, then north: the compass says west.
   const here = { latitude: -38.27, longitude: 144.66 }, stop = { latitude: -38.11, longitude: 144.66 };
   const road: [number, number][] = [[-38.27, 144.66], [-38.27, 144.64], [-38.27, 144.625], [-38.20, 144.625], [-38.11, 144.66]];
@@ -343,6 +343,8 @@ test('driving mode: the compass follows the road, and navigation shows the next 
   assert.equal(turnText(steps[0], 'Pier'), 'Turn right');
   assert.equal(turnText(steps[1], 'Pier'), 'Arrive at Pier');
   assert.equal(turnText({ type: 'roundabout', exit: 2 }, 'Pier'), 'At the roundabout, take exit 2');
+  assert.equal(thenText({ type: 'arrive', name: '' }, 'Lorne Pier'), 'Then arrive at Lorne Pier');
+  assert.equal(thenText({ type: 'turn', modifier: 'left', name: 'Lighthouse Road' }, 'Lorne Pier'), 'Then turn left onto Lighthouse Road');
   assert.equal(shortDist(437), '450 m');
   assert.match(html, /id="drive-turn"/);
   assert.match(source, /'\/api\/providers\/unsealed-roads'/);
