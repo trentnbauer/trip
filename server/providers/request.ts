@@ -1,3 +1,9 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
+
+// Node gives each of a server's addresses only 250 ms to connect, then gives up with ETIMEDOUT. A server on the other
+// side of the world takes longer than that. This holds for every request the app makes, not only those sent here.
+setDefaultAutoSelectFamilyAttemptTimeout(2000);
+
 export interface ProviderRequestOptions {
   /** Maximum number of retries after the first attempt. Defaults to two. */
   maxRetries?: number;

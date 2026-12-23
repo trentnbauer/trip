@@ -176,6 +176,12 @@ test('map settings take several servers, each checked, saved in order and each t
       const result = await service.test('OSRM_BASE_URL');
       assert.equal(result.ok, true);
       assert.deepEqual(result.servers?.map(s => s.ok), [true, false]);
+      // A port just freed, as fetch itself won't ask port 1.
+      await new Promise(r => up.close(r));
+      service.save({ OSRM_BASE_URL: `http://127.0.0.1:${port}` });
+      assert.match((await service.test('OSRM_BASE_URL')).error!, /refused the connection/, 'a refusal is told apart from a wrong address');
+      service.save({ OSRM_BASE_URL: 'http://nowhere.invalid' });
+      assert.match((await service.test('OSRM_BASE_URL')).error!, /No server was found/);
     } finally { up.close(); }
   } finally { done(); }
 });
