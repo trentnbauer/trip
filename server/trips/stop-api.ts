@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
+import { validTimestamp } from './journal.ts';
 import type { AppUser, TripStore } from './store.ts';
 import { parseStopCreate } from './stop-validation.ts';
 import { parseStopUpdate } from './stop-update-validation.ts';
@@ -194,11 +195,15 @@ export async function handleTripStopApi(
         return true;
       }
       const body = await readJsonBody(req);
-      if (!isRecord(body) || Object.keys(body).length !== 1 || typeof body.visited !== 'boolean') {
+      if (isRecord(body) && body.visitedAt !== undefined && (typeof body.visitedAt !== 'string' || !validTimestamp(body.visitedAt))) {
+        sendJson(res, 400, { error: tl('Validation failed'), issues: [{ path: 'visitedAt', message: 'Expected an ISO 8601 time with a time zone.' }] });
+        return true;
+      }
+      if (!isRecord(body) || Object.keys(body).some(key => key !== 'visited' && key !== 'visitedAt') || typeof body.visited !== 'boolean') {
         sendJson(res, 400, { error: tl('Validation failed'), issues: [{ path: 'visited', message: 'Expected a boolean value.' }] });
         return true;
       }
-      const association = store.setStopVisited(dayId, stopId!, body.visited);
+      const association = store.setStopVisited(dayId, stopId!, body.visited, body.visitedAt as string | undefined);
       if (!association) sendJson(res, 404, { error: tl('Not found') });
       else sendJson(res, 200, { association });
       return true;

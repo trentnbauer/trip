@@ -45,9 +45,10 @@ const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
+async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
   for(const [day,found] of mapped)if(legs.has(day))legs.set(day,found); // worked out since the load began
+  showUnsentVisits(id,stops,[...before,...unsent()]);
   Object.assign(state,{days,stops,legs,lifecycle});for(const day of days)if(state.mapping.has(day.id))guessLegs(day.id);state.tracks=[];state.car=null;state.photos=[];render();if(!state.ideas)fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{}); }
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
@@ -144,6 +145,7 @@ function openCompleteTrip(){
   async v=>{
     if(hasStart&&v.endOdometer!==''&&Number(v.endOdometer)<life.startOdometer)throw new Error(tl('The reading is lower than the {start} it showed at the start.',{start:life.startOdometer}));
     const body=hasStart&&v.endOdometer!==''?{endOdometer:Number(v.endOdometer)}:{};
+    await pushUnsent(); // a visit still on this device would be recorded as skipped
     await api(lifecycleUrl('complete'),json('POST',body));const hadCar=state.car?.linked;await loadTrips();toast('Trip marked done.');if(hadCar)openGarageReturn().catch(err=>toast(err.message));
   },'<p class="field full muted">'+esc(tl('Stops you did not mark visited are recorded as skipped. The distance comes from a recorded track if there is one, then the odometer readings, then the planned route. Your plan is not changed.'))+'</p>');
 }
@@ -258,7 +260,7 @@ async function saveOffline(progress){
   // Straight from the server, past any older copy the browser still has.
   await cache.addAll(['/','/app.js','/polyline.js','/map.js','/styles.css','/phone.css','/admin-panels.js','/admin-panels.css'].map(path=>new Request(path,{cache:'reload'})));
   await cache.addAll(['https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js','https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css','/api/auth/me','/api/trips',base+'/days',...state.days.flatMap(d=>[base+'/days/'+encodeURIComponent(d.id)+'/stops',base+'/days/'+encodeURIComponent(d.id)+'/route-legs'])]);
-  await cache.add(base+'/lifecycle').catch(()=>{});
+  for(const path of ['/lifecycle','/journal','/costs'])await cache.add(base+path).catch(()=>{});
   let done=0,saved=0,bytes=0;const queue=[...tiles];
   for(const file of await styleFiles())await cache.add(file).catch(()=>{}); // a missing icon or letter doesn't spoil the map
   // "latest" stands for the map's version of the day, which is in each tile's address; web/sw.js looks tiles up the same way.
@@ -272,7 +274,7 @@ async function saveOffline(progress){
 }
 function openOffline(){
   const saved=offlineInfo(),here=saved?.trip===state.trip.id;
-  showDrawer(tl('Keep offline'),'<p class="muted">'+esc(tl('Keeps this trip and the map along its route on this device, for places with no signal. One trip at a time. Changes made with no signal are not saved.'))+'</p>'
+  showDrawer(tl('Keep offline'),'<p class="muted">'+esc(tl('Keeps this trip and the map along its route on this device, for places with no signal. One trip at a time. Visits, notes and costs you add with no signal are saved once you\'re back in range. Other changes need a signal.'))+'</p>'
     +(saved?'<p class="offline-status">'+esc(here?tl('Saved {date}, with {tiles} map tiles.',{date:new Date(saved.savedAt).toLocaleString(),tiles:saved.tiles}):tl('{trip} is kept offline now. Keeping this trip replaces it.',{trip:saved.name}))+'</p>':'')
     +'<div class="stop-actions"><button class="primary-button" id="offline-save">'+esc(here?tl('Update'):tl('Keep this trip offline'))+'</button>'+(saved?'<button class="secondary-button" id="offline-clear">'+esc(tl('Remove from this device'))+'</button>':'')+'</div><p class="muted" id="offline-progress" role="status"></p>');
   $('offline-save').addEventListener('click',async()=>{
@@ -282,6 +284,92 @@ function openOffline(){
   });
   $('offline-clear')?.addEventListener('click',()=>clearOffline().then(()=>{toast(tl('Removed from this device.'));openOffline();}));
 }
+// Changes made without signal: visits, journal notes and costs are kept on this device first and then sent, so one made out of range
+// waits instead of being lost. Each names its own id, so a change sent twice, because the answer never came back, is saved once.
+const UNSENT='trip-unsent';
+const KEPT='No connection to Trip. This is kept on this device and saved when you\'re back in range.'; // i18n: labels
+const allUnsent=()=>{try{const list=JSON.parse(localStorage.getItem(UNSENT)||'[]');return Array.isArray(list)?list:[];}catch{return [];}};
+// Only the signed-in person's: someone else's on this browser wait for them. A read-only link has nobody's.
+const unsent=()=>window.tripShared?[]:allUnsent().filter(e=>e.user===(me.user?.id||''));
+function storeUnsent(list){localStorage.setItem(UNSENT,JSON.stringify(list));renderUnsent();}
+// randomUUID is missing when Trip is opened over plain HTTP.
+const newId=()=>crypto.randomUUID?.()||'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+async function sendUnsent(e){
+  const base='/api/trips/'+encodeURIComponent(e.trip),send=async(path,options)=>{
+    const answer=await api(base+path,{...options,signal:AbortSignal.timeout(15000)});
+    if(typeof answer?.json==='function')throw new Error('Not an answer from Trip'); // such as a Wi-Fi sign-in page: try again later
+  };
+  if(e.kind==='visit')return send('/days/'+encodeURIComponent(e.day)+'/stops/'+encodeURIComponent(e.id)+'/visited',json('PATCH',e.visitedAt?{visited:true,visitedAt:e.visitedAt}:{visited:false}));
+  if(e.remove)return send('/'+e.kind+'/'+encodeURIComponent(e.id),{method:'DELETE'}).catch(err=>{if(err.status!==404)throw err;});
+  const save=body=>send('/'+e.kind,json('POST',{...body,id:e.id}));
+  // If its day was removed meanwhile, it is kept with the trip, as the day's other notes and costs were.
+  return save(e.body).catch(err=>{if(err.status!==400||!e.body.dayId)throw err;const{dayId,...rest}=e.body;return save(rest);});
+}
+let unsentPush=null,unsentTimer=0;
+/** Sends what is waiting, one at a time. What can't be sent now is tried again; what the server refuses is kept with the reason. */
+function pushUnsent(){
+  return unsentPush||=(async()=>{
+    const tried=new Set();
+    for(let e;!document.body.classList.contains('signed-out')&&(e=unsent().find(x=>!x.problem&&!tried.has(x.stamp)));){
+      tried.add(e.stamp);let problem='';
+      try{await sendUnsent(e);}
+      catch(err){
+        if(!err.status||err.status===401)break;
+        if(err.status>=500||[408,429].includes(err.status)||err.challenge)continue;
+        problem=err.status===404&&e.kind==='visit'?tl('This stop is no longer on that day.'):err.message;
+      }
+      storeUnsent(allUnsent().flatMap(x=>x.stamp!==e.stamp?[x]:problem?[{...x,problem}]:[]));
+      if(!problem&&window.caches&&offlineInfo()?.trip===e.trip)caches.open(OFFLINE).then(c=>c.add('/api/trips/'+encodeURIComponent(e.trip)+(e.kind==='visit'?'/days/'+encodeURIComponent(e.day)+'/stops':'/'+e.kind))).catch(()=>{});
+    }
+  })().finally(()=>{unsentPush=null;clearTimeout(unsentTimer);if(unsent().some(e=>!e.problem))unsentTimer=setTimeout(pushUnsent,30000);});
+}
+/** Saves a visit, note or cost. Resolves to true once the server has it and false while it waits on this device; throws if it is refused. */
+async function keepChange(change){
+  const entry={...change,user:me.user?.id||'',stamp:newId()},same=e=>e.user===entry.user&&e.trip===entry.trip&&e.kind===entry.kind&&e.id===entry.id&&e.day===entry.day;
+  const replaced=allUnsent().filter(same);
+  try{storeUnsent([...allUnsent().filter(e=>!same(e)),entry]);}
+  catch{await sendUnsent(entry);if(replaced.length)storeUnsent(allUnsent().filter(e=>!same(e)));return true;} // no room in this browser's storage: straight to the server, as nothing can be kept
+  await pushUnsent();
+  const left=unsent().find(e=>e.stamp===entry.stamp);
+  if(left?.problem){storeUnsent([...allUnsent().filter(e=>e.stamp!==entry.stamp),...replaced]);throw new Error(left.problem);}
+  return !left;
+}
+function showUnsentVisits(trip,stops,list){
+  for(const e of list)if(e.trip===trip&&e.kind==='visit'&&!e.problem){const entry=(stops.get(e.day)||[]).find(x=>x.stop.id===e.id);if(entry)entry.association={...entry.association,visitedAt:e.visitedAt||undefined};}
+}
+/** The saved notes or costs of a trip, with what is still waiting on this device. */
+function withUnsent(trip,kind,saved,list){
+  const all=new Map(saved.map(x=>[x.id,x]));
+  for(const e of list)if(e.trip===trip&&e.kind===kind){
+    if(!e.remove)all.set(e.id,{...e.body,id:e.id,...(all.get(e.id)?.garageCarId?{garageCarId:all.get(e.id).garageCarId}:{})});
+    else if(!e.problem)all.delete(e.id);
+  }
+  return [...all.values()];
+}
+const unsentText=e=>!e?'':e.problem?tl('⚠ Not saved: {reason}',{reason:e.problem}):tl('Waiting to be saved');
+const unsentMark=id=>'<span class="unsent-mark" data-unsent="'+esc(id)+'">'+esc(unsentText(unsent().find(e=>e.id===id)))+'</span>';
+function renderUnsent(){
+  const list=unsent(),refused=list.filter(e=>e.problem).length,waiting=list.length-refused;
+  $('unsent').classList.toggle('hidden',!list.length);
+  $('unsent').textContent=[refused?tl('⚠ Changes not saved: {n}',{n:refused}):'',waiting?tl('Changes waiting for signal: {n}',{n:waiting}):''].filter(Boolean).join(' · ');
+  document.querySelectorAll('[data-unsent]').forEach(el=>{el.textContent=unsentText(list.find(e=>e.id===el.dataset.unsent));});
+}
+function openUnsent(){
+  const list=unsent();
+  if(!list.length){$('drawer').classList.add('hidden');toast('Everything is saved.');return;}
+  const what=e=>e.kind==='visit'?(e.visitedAt?tl('Visited: {name}',{name:e.name}):tl('Not visited: {name}',{name:e.name})):e.remove?tl('Remove: {name}',{name:e.name}):e.kind==='journal'?tl('Note: {name}',{name:e.name}):tl('Cost: {name}',{name:e.name});
+  showDrawer('Changes not saved yet','<p class="muted">'+esc(tl('These are kept on this device and saved when Trip can be reached. Keep Trip open, or open it again once you have signal.'))+'</p>'
+    +list.map(e=>'<div class="history-item"><strong>'+esc(what(e))+'</strong><p>'+esc([state.trips.find(t=>t.id===e.trip)?.name,unsentText(e)].filter(Boolean).join(' · '))+'</p>'+(e.problem?'<button type="button" class="mini-button danger" data-unsent-drop="'+esc(e.stamp)+'">'+esc(tl('Discard'))+'</button>':'')+'</div>').join('')
+    +'<div class="stop-actions"><button type="button" class="primary-button" id="unsent-send">'+esc(tl('Try now'))+'</button></div>');
+  $('unsent-send').addEventListener('click',async()=>{$('unsent-send').disabled=true;const mine=unsent().map(e=>e.stamp);storeUnsent(allUnsent().map(e=>mine.includes(e.stamp)?{...e,problem:undefined}:e));await pushUnsent();if($('unsent-send')?.isConnected)openUnsent();});
+  $('drawer-content').querySelectorAll('[data-unsent-drop]').forEach(b=>b.addEventListener('click',async()=>{
+    if(!await askConfirm('Discard this change?',tl('It was never saved, so it is gone from this device too. It can\'t be undone.'),'Discard'))return;
+    storeUnsent(allUnsent().filter(e=>e.stamp!==b.dataset.unsentDrop));openUnsent();
+  }));
+}
+$('unsent').addEventListener('click',openUnsent);
+window.addEventListener('online',()=>pushUnsent());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pushUnsent();});
 // Toll roads a leg uses, from the router's step classes; unknown (no tollMetres) shows nothing.
 function tollNote(leg){
   if(!(leg.tollMetres>0))return '';
@@ -487,14 +575,15 @@ function googleMapsRouteUrls(day){
   }
   return urls;
 }
-async function toggleStopVisited(dayId,stopId){
+// Shown at once; sending it can take a while on a weak signal.
+async function toggleStopVisited(dayId,stopId,said='Stop marked visited'){
   const entry=(state.stops.get(dayId)||[]).find(item=>item.stop.id===stopId);
   if(!entry||!state.trip)return;
-  const visited=!entry.association.visitedAt;
-  const result=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(stopId)+'/visited',json('PATCH',{visited}));
-  entry.association=result.association;
-  renderSidebar();renderMap();
-  toast(visited?'Stop marked visited':'Visit status cleared');
+  const before=entry.association,visitedAt=before.visitedAt?null:new Date().toISOString();
+  const show=association=>{entry.association=association;renderSidebar();renderMap();};
+  show({...before,visitedAt:visitedAt||undefined});
+  keepChange({kind:'visit',trip:state.trip.id,day:dayId,id:stopId,visitedAt,name:entry.stop.name})
+    .then(saved=>toast(!saved?KEPT:visitedAt?said:'Visit status cleared'),err=>{show(before);toast(err.message);});
 }
 // A place marked visited on another trip, on a stop that isn't marked visited on this one.
 const visitedBeforeText=v=>tl('Visited on {date}, on the trip {trip}',{date:new Date(v.visitedAt).toLocaleDateString(),trip:v.tripName});
@@ -1161,11 +1250,13 @@ async function submitAuth(e){
     const r=await api('/api/auth/'+(AUTH_MODES[authMode].path||authMode),json('POST',body));
     if(authMode==='forgot'){showAuth('reset',{name:body.name});$('auth-hint').textContent=tl('If {email} has an account here, a code is on its way. It works for 1 hour. Nothing after a few minutes? Check your spam folder, or ask an admin.',{email:body.name});return;}
     if(me.user&&me.user.id!==r.user.id){location.reload();return;} // an emailed link used while someone else was signed in: start clean as the new person
-    me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await syncPrefs().catch(()=>{});await loadTrips();await openAddress();}
+    me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await syncPrefs().catch(()=>{});renderUnsent();pushUnsent();await loadTrips();await openAddress();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await pushPrefs();await api('/api/auth/logout',{method:'POST'});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{for(const k of Object.keys(localStorage))if(k===COMPARED||k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;location.reload();} // a fresh page: nothing of this person's trips is left for the next one
+async function signOut(){await pushPrefs();await pushUnsent();const left=unsent().length;
+  if(left&&!await askConfirm('Sign out and lose changes?',tl('Changes not saved yet: {n}. Signing out removes them from this device. It can\'t be undone.',{n:left}),'Sign out'))return;
+  await api('/api/auth/logout',{method:'POST'});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{const mine=unsent().map(e=>e.stamp);storeUnsent(allUnsent().filter(e=>!mine.includes(e.stamp)));for(const k of Object.keys(localStorage))if(k===COMPARED||k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;location.reload();} // a fresh page: nothing of this person's trips is left for the next one
 // Trips are grouped by where they stand: under way means started, whatever the dates say; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(state.started?.[t.id])return 'now';if(!t.startDate)return 'undated';return end>=now?'upcoming':'past';}
@@ -1207,10 +1298,13 @@ function closeTrips(){$('trip-menu').classList.add('hidden');$('trip-switch').se
 // Journal: finished trips, newest first, with the photos taken on them.
 // The selected trip's story, day by day: what was visited and when, the drive, photos and notes written during or after it.
 async function journalTimeline(){
-  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal',[notes,costs]=await Promise.all([api(base).catch(()=>[]),api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs').catch(()=>[]),loadPhotos().catch(()=>{})]);
-  state.journal=Array.isArray(notes)?notes:[];state.costs=Array.isArray(costs)?costs:[];
+  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal',id=state.trip.id,before=unsent(),last=state.journalOf===id?state:{};
+  // With no signal, what was last loaded is shown rather than nothing.
+  const [notes,costs]=await Promise.all([api(base).catch(()=>last.journal),api('/api/trips/'+encodeURIComponent(id)+'/costs').catch(()=>last.costs),loadPhotos().catch(()=>{})]);
+  const waiting=[...before,...unsent()];
+  state.journalOf=id;state.journal=withUnsent(id,'journal',Array.isArray(notes)?notes:[],waiting);state.costs=withUnsent(id,'costs',Array.isArray(costs)?costs:[],waiting);
   const time=iso=>new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-  const note=n=>'<div class="jt-note">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body)+'</p><span class="muted">'+esc(new Date(n.occurredAt).toLocaleString())+'</span>'
+  const note=n=>'<div class="jt-note">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body)+'</p><span class="muted">'+esc(new Date(n.occurredAt).toLocaleString())+'</span>'+unsentMark(n.id)
     +(viewOnly()?'':'<span class="jt-note-actions"><button class="mini-button" data-note-edit="'+esc(n.id)+'">'+esc(tl('Edit'))+'</button><button class="mini-button danger" data-note-remove="'+esc(n.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</div>';
   const photoGrid=list=>list.length?'<div class="journal-photos">'+list.map(p=>'<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>').join('')+'</div>':'';
   const add=dayId=>viewOnly()?'':'<button class="text-button" data-note-add="'+esc(dayId||'')+'">'+esc(tl('＋ Write a note'))+'</button>';
@@ -1240,7 +1334,7 @@ const COST_LABELS={fuel:'Fuel',food:'Food',accommodation:'Accommodation',entry:'
 const money=n=>prefs.currency+Number(n).toFixed(2);
 function costLines(list){
   if(!list.length)return '';
-  return '<ul class="jt-costs">'+list.map(c=>'<li><span>'+esc(tl(COST_LABELS[c.category]))+(c.note?' <span class="muted">'+esc(c.note)+'</span>':'')+(c.fillUp?' <span class="muted">'+esc(fillText(c.fillUp.volume,c.fillUp.odometer,...c.fillUp.units.split(':').reverse()))+'</span>':'')+'</span><span>'+esc(money(c.amount))+(viewOnly()?'':' <button class="mini-button" data-cost-edit="'+esc(c.id)+'">'+esc(tl('Edit'))+'</button> <button class="mini-button danger" data-cost-remove="'+esc(c.id)+'" aria-label="'+esc(tl('Remove cost'))+'">×</button>')+'</span></li>').join('')+'</ul>';
+  return '<ul class="jt-costs">'+list.map(c=>'<li><span>'+esc(tl(COST_LABELS[c.category]))+(c.note?' <span class="muted">'+esc(c.note)+'</span>':'')+(c.fillUp?' <span class="muted">'+esc(fillText(c.fillUp.volume,c.fillUp.odometer,...c.fillUp.units.split(':').reverse()))+'</span>':'')+unsentMark(c.id)+'</span><span>'+esc(money(c.amount))+(viewOnly()?'':' <button class="mini-button" data-cost-edit="'+esc(c.id)+'">'+esc(tl('Edit'))+'</button> <button class="mini-button danger" data-cost-remove="'+esc(c.id)+'" aria-label="'+esc(tl('Remove cost'))+'">×</button>')+'</span></li>').join('')+'</ul>';
 }
 const addCost=dayId=>viewOnly()?'':'<button class="text-button" data-cost-add="'+esc(dayId||'')+'">'+esc(tl('＋ Add a cost'))+'</button>';
 function costTotals(list,heading=total=>tl('Spent on this trip: {total}',{total})){
@@ -1250,11 +1344,14 @@ function costTotals(list,heading=total=>tl('Spent on this trip: {total}',{total}
 }
 const volumeName=unit=>unit==='L'?tl('L'):tl('gal');
 const fillText=(volume,odometer,volumeUnit,distanceUnit)=>tl('{volume} at {odometer}',{volume:Number(volume).toLocaleString()+' '+volumeName(volumeUnit),odometer:Number(odometer).toLocaleString()+' '+distanceUnit});
+const costName=c=>tl(COST_LABELS[c.category])+' '+money(c.amount);
+// The form closes as soon as the note or cost is safe, without waiting for the journal to load.
+function showKept(saved){if(!saved)toast(KEPT);openJournal().catch(err=>toast(err.message));}
 // With a Garage car on the trip, a fuel cost can also be logged as a fill-up, to send to Garage when the trip is done.
 function costEditor(dayId,existing){
   // A fill-up already logged keeps the units it was read in, whatever car the trip has now.
   const was=existing?.fillUp,[distanceUnit,volumeUnit]=was?.units.split(':')||[];
-  const car=was?{distanceUnit,volumeUnit}:state.car?.linked&&state.car.volumeUnit?state.car:null,planned=state.days.find(d=>d.id===dayId)?.date,now=localToday();
+  const car=was?{distanceUnit,volumeUnit}:state.car?.linked&&state.car.volumeUnit?state.car:null,planned=state.days.find(d=>d.id===dayId)?.date,now=localToday(),trip=state.trip.id,id=existing?.id||newId();
   const fill=car?[{name:'volume',label:tl('Fuel added, {unit} (optional)',{unit:volumeName(car.volumeUnit)}),type:'number',step:'any',value:was?.volume},{name:'odometer',label:tl('Odometer at the pump, {unit}',{unit:car.distanceUnit}),type:'number',step:'1',value:was?.odometer},{name:'fillDate',label:'Filled on',type:'date',value:was?.date||(planned&&planned<now?planned:now)},{name:'full',label:'Filled to the top',type:'select',value:was&&!was.full?'no':'yes',options:[{value:'yes',label:'Yes'},{value:'no',label:'No, only part'}]}]:[];
   openEditor(existing?'Edit cost':'Add a cost',[{name:'category',label:'What for',type:'select',value:existing?.category||'fuel',options:Object.entries(COST_LABELS).map(([value,label])=>({value,label}))},{name:'amount',label:'Amount',type:'number',step:'0.01',required:true,value:existing?.amount},{name:'note',label:'Note (optional)',full:true,placeholder:'Shell, Torquay',value:existing?.note},...fill],async v=>{
     const amount=Number(v.amount);
@@ -1262,19 +1359,19 @@ function costEditor(dayId,existing){
     const isFill=car&&v.category==='fuel'&&(v.volume!==''||v.odometer!=='');
     if(isFill&&!(Number(v.volume)>0&&Number(v.odometer)>0))throw new Error(tl('Enter both the fuel added and the odometer, or neither.'));
     if(isFill&&(!v.fillDate||v.fillDate>localToday()))throw new Error(tl('Enter the day you filled up, not one in the future.'));
-    await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs'+(existing?'/'+encodeURIComponent(existing.id):''),json(existing?'PUT':'POST',{category:v.category,amount,...(isFill?{fillUp:{date:v.fillDate,odometer:Number(v.odometer),volume:Number(v.volume),units:car.distanceUnit+':'+car.volumeUnit,full:v.full==='yes'}}:{}),...(dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}));
-    await openJournal();
+    const saved=await keepChange({kind:'costs',trip,id,name:costName({category:v.category,amount}),body:{category:v.category,amount,...(isFill?{fillUp:{date:v.fillDate,odometer:Number(v.odometer),volume:Number(v.volume),units:car.distanceUnit+':'+car.volumeUnit,full:v.full==='yes'}}:{}),...(dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}});
+    showKept(saved);
   },fill.length?'<p class="field full muted">'+esc(existing?.garageCarId?tl('This fill-up is already in Garage. Changes here don\'t reach it, so change it there too.'):tl('Add the fuel and odometer to log a fill-up you can send to Garage when the trip is done.'))+'</p>':'');
   const show=()=>fill.forEach(f=>$('f-'+f.name).closest('.field').classList.toggle('hidden',$('f-category').value!=='fuel'));
   $('f-category').addEventListener('change',show);show();
 }
+const noteName=n=>n.title||n.body.slice(0,80);
 function noteEditor(existing,dayId){
-  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal';
+  const trip=state.trip.id,id=existing?.id||newId();
   openEditor(existing?'Edit note':'Write a note',[{name:'title',label:'Title',value:existing?.title||'',full:true},{name:'body',label:'Note',type:'textarea',value:existing?.body||'',full:true}],async values=>{
     if(!String(values.body||'').trim())throw new Error(tl('Write something first.'));
     const body={title:String(values.title||''),body:String(values.body),occurredAt:existing?.occurredAt||new Date().toISOString(),...((existing?existing.dayId:dayId)?{dayId:existing?existing.dayId:dayId}:{})};
-    await api(existing?base+'/'+encodeURIComponent(existing.id):base,json(existing?'PATCH':'POST',body));
-    await openJournal();
+    showKept(await keepChange({kind:'journal',trip,id,name:noteName(body),body}));
   });
 }
 // Everything kept about a finished trip, for looking back: photos, notes, and its days with their stops.
@@ -1337,12 +1434,14 @@ async function openJournal(carId=''){
   content.querySelectorAll('[data-cost-edit]').forEach(b=>b.addEventListener('click',()=>{const cost=state.costs.find(c=>c.id===b.dataset.costEdit);costEditor(cost.dayId||'',cost);}));
   content.querySelectorAll('[data-cost-remove]').forEach(b=>b.addEventListener('click',async()=>{
     if(!await askConfirm('Remove this cost?',tl('It comes off the trip total. It can\'t be undone.')))return;
-    try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/costs/'+encodeURIComponent(b.dataset.costRemove),{method:'DELETE'});await openJournal();}catch(err){toast(err.message);}
+    const cost=state.costs.find(c=>c.id===b.dataset.costRemove);
+    try{showKept(await keepChange({kind:'costs',trip:state.trip.id,id:cost.id,name:costName(cost),remove:true}));}catch(err){toast(err.message);}
   }));
   content.querySelectorAll('[data-note-edit]').forEach(b=>b.addEventListener('click',()=>noteEditor(state.journal.find(n=>n.id===b.dataset.noteEdit))));
   content.querySelectorAll('[data-note-remove]').forEach(b=>b.addEventListener('click',async()=>{
     if(!await askConfirm('Remove this note?',tl('The note is deleted from the journal. It can\'t be undone.')))return;
-    try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/journal/'+encodeURIComponent(b.dataset.noteRemove),{method:'DELETE'});await openJournal();}catch(err){toast(err.message);}
+    const note=state.journal.find(n=>n.id===b.dataset.noteRemove);
+    try{showKept(await keepChange({kind:'journal',trip:state.trip.id,id:note.id,name:noteName(note),remove:true}));}catch(err){toast(err.message);}
   }));
 }
 // A read-only link: nobody signs in, and the page already holds the trip (web/shared.js).
@@ -1357,6 +1456,7 @@ async function boot(){
   loadAppInfo();
   // With no signal, this browser's own copy is used.
   await syncPrefs().catch(()=>{});
+  renderUnsent();pushUnsent();
   await loadTrips();
   await openAddress();
 }
@@ -1921,7 +2021,7 @@ async function deleteTrip(){
   const trip=state.trip;if(!trip)return;
   if(!await askConfirm('Delete this trip?',tl('{name} is deleted with its days, stops, photos, tracks, journal and costs, for everyone it is shared with. It can\'t be undone.',{name:trip.name}),'Delete trip'))return;
   try{await api('/api/trips/'+encodeURIComponent(trip.id),{method:'DELETE'});}catch(err){toast(err.message);return;}
-  try{for(const k of Object.keys(localStorage))if(k==='trip-fuel:'+trip.id||k===REC_CHOICE+trip.id||k.startsWith(REC_PREFIX+trip.id+':'))localStorage.removeItem(k);if(localStorage.getItem('trip-last')===trip.id)localStorage.removeItem('trip-last');}catch{}
+  try{storeUnsent(allUnsent().filter(e=>e.trip!==trip.id));for(const k of Object.keys(localStorage))if(k==='trip-fuel:'+trip.id||k===REC_CHOICE+trip.id||k.startsWith(REC_PREFIX+trip.id+':'))localStorage.removeItem(k);if(localStorage.getItem('trip-last')===trip.id)localStorage.removeItem('trip-last');}catch{}
   state.trip=null;await loadTrips();toast(tl('{name} was deleted.',{name:trip.name}));
 }
 async function duplicateTrip(){if(!state.trip)return;const sourceId=state.trip.id;const result=await api('/api/trips/'+encodeURIComponent(sourceId)+'/duplicate',json('POST',{}));state.trip=result.trip;await loadTrips();toast('Trip duplicated');}
@@ -3682,7 +3782,7 @@ async function loadUnsealed(pos,to){
     note.textContent=off?tl('Unsealed roads need a Places server in Admin › Maps & places.'):tl('Couldn’t check for unsealed roads.');
   }
 }
-async function driveVisited(){const t=driveTarget();if(!t)return;try{await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(t.day.id)+'/stops/'+encodeURIComponent(t.entry.stop.id)+'/visited',json('PATCH',{visited:true}));t.entry.association.visitedAt=new Date().toISOString();toast(tl('{name} visited',{name:t.entry.stop.name}));renderDrive();render();}catch(err){toast(err.message);}}
+async function driveVisited(){const t=driveTarget();if(!t)return;await toggleStopVisited(t.day.id,t.entry.stop.id,tl('{name} visited',{name:t.entry.stop.name}));renderDrive();renderLifecycle();}
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { tl } from '../../lib/i18n.ts';
+import { takeClientId } from './client-id.ts';
 import type { TripStore } from './store.ts';
 
 export const COST_CATEGORIES = ['fuel', 'food', 'accommodation', 'entry', 'other'] as const;
@@ -14,7 +15,8 @@ export interface TripCost { id: string; tripId: string; dayId?: string; category
 export interface CostInput { dayId?: string; category: CostCategory; amount: number; note?: string; fillUp?: FillUp }
 export interface TripCostStore {
   list(tripId: string): TripCost[];
-  create(tripId: string, input: CostInput): TripCost;
+  /** With an id, throws if another trip's cost has it. */
+  create(tripId: string, input: CostInput, id?: string): TripCost;
   update(tripId: string, costId: string, input: CostInput): TripCost | undefined;
   delete(tripId: string, costId: string): boolean;
   markSent(tripId: string, costId: string, garageCarId: string): void;
@@ -45,15 +47,15 @@ export function openTripCostStore(databasePath: string): TripCostStore {
   } catch (error) { db.close(); throw error; }
   const get = db.prepare('SELECT * FROM trip_costs WHERE trip_id = ? AND id = ?');
   const list = db.prepare('SELECT * FROM trip_costs WHERE trip_id = ? ORDER BY created_at, id');
-  const insert = db.prepare('INSERT INTO trip_costs (id, trip_id, day_id, category, amount, note, created_at, fill_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO trip_costs (id, trip_id, day_id, category, amount, note, created_at, fill_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING');
   const update = db.prepare('UPDATE trip_costs SET day_id = ?, category = ?, amount = ?, note = ?, fill_json = ? WHERE trip_id = ? AND id = ?');
   const sent = db.prepare('UPDATE trip_costs SET garage_car_id = ? WHERE trip_id = ? AND id = ?');
   const remove = db.prepare('DELETE FROM trip_costs WHERE trip_id = ? AND id = ?');
   return {
     list(tripId) { return (list.all(tripId) as CostRow[]).map(fromRow); },
-    create(tripId, input) {
-      const id = randomUUID();
-      insert.run(id, tripId, input.dayId ?? null, input.category, input.amount, input.note ?? null, new Date().toISOString(), input.fillUp ? JSON.stringify(input.fillUp) : null);
+    create(tripId, input, id = randomUUID()) {
+      const added = insert.run(id, tripId, input.dayId ?? null, input.category, input.amount, input.note ?? null, new Date().toISOString(), input.fillUp ? JSON.stringify(input.fillUp) : null);
+      if (!added.changes) throw new RangeError(tl('This id is already in use.'));
       return fromRow(get.get(tripId, id) as CostRow);
     },
     // garage_car_id stays: a fill-up already in Garage must not be sent there twice.
@@ -110,11 +112,17 @@ export async function handleTripCostApi(req: IncomingMessage, res: ServerRespons
   if (costId ? req.method === 'PUT' : req.method === 'POST') {
     let text = '';
     for await (const chunk of req) { text += chunk; if (text.length > 4096) { send(res, 413, { error: tl('Request is too large.') }); return true; } }
-    let input: CostInput;
-    try { input = parseCostInput(JSON.parse(text)); }
+    let input: CostInput, newId: string | undefined;
+    try { const body: unknown = JSON.parse(text); if (!costId) newId = takeClientId(body); input = parseCostInput(body); }
     catch (error) { send(res, 400, { error: error instanceof SyntaxError ? tl('Request must contain valid JSON.') : (error as Error).message }); return true; }
     if (input.dayId && !trips.getDay(tripId, input.dayId)) { send(res, 400, { error: tl('Choose a day of this trip.') }); return true; }
-    if (!costId) { send(res, 201, costs.create(tripId, input)); return true; }
+    if (!costId) {
+      const again = newId && costs.update(tripId, newId, input);
+      if (again) { send(res, 200, again); return true; }
+      try { send(res, 201, costs.create(tripId, input, newId)); }
+      catch (error) { if (!(error instanceof RangeError)) throw error; send(res, 409, { error: error.message }); }
+      return true;
+    }
     const changed = costs.update(tripId, costId, input);
     if (changed) send(res, 200, changed); else send(res, 404, { error: tl('Cost not found.') });
     return true;

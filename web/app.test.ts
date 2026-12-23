@@ -1607,7 +1607,7 @@ test('opening another trip while one is loading never mixes the two', async () =
   const slow = new Promise<void>(resolve => { release = resolve; });
   const state: any = { trips: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], stops: new Map(), legs: new Map(), mapping: new Map() };
   const { selectTrip } = await inApp('async function selectTrip(', 'function render()', ['selectTrip'], {
-    window: {}, state, mapped: new Map(), $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, closeIdeas() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, loadTracks: async () => {}, loadPhotos: async () => {},
+    unsent: () => [], showUnsentVisits() {}, window: {}, state, mapped: new Map(), $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, closeIdeas() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, loadTracks: async () => {}, loadPhotos: async () => {},
     api: async (path: string) => { if (path.startsWith('/api/trips/a')) await slow; return path.endsWith('/days') ? { days: [{ id: 'day-' + path[11] }] } : {}; },
   });
   const first = selectTrip('a'); await selectTrip('b'); release(); await first;
@@ -1831,4 +1831,102 @@ test('Best order changes nothing until accepted, and a meal only when another pl
   const parts = (list: any[]) => plain(Object.values(splitStops(list)).map((part: any) => part.map((e: any) => e.stop.id)));
   assert.deepEqual(parts([stop('inn', 'accommodation', at(1)), stop('a', 'beach', at(1)), stop('b', 'beach', at(1), 'yes'), stop('c', 'beach', at(1)), stop('motel', 'accommodation', at(1))]), [['inn', 'a', 'b'], ['c'], ['motel']]);
   assert.deepEqual(parts([stop('a', 'beach', at(1)), stop('motel', 'accommodation', at(1), 'yes')]), [['a', 'motel'], [], []]);
+});
+
+/** The app's own code for changes made without signal, over a stand-in server that adds a note or cost once per id. */
+async function unsentApp(browser: Record<string, string> = {}, user = 'ada') {
+  const net = { down: false, answersLost: false, refuse: 0 as number | undefined, calls: [] as any[] }, server = new Map<string, any>(), toasts: string[] = [];
+  const api = async (path: string, { method, body }: any) => {
+    if (net.down) throw new TypeError('Failed to fetch');
+    net.calls.push([method, path, body]);
+    if (net.refuse) throw Object.assign(new Error('Refused'), { status: net.refuse });
+    if (body?.dayId === 'gone') throw Object.assign(new Error('Choose a day of this trip.'), { status: 400 });
+    if (method === 'POST') server.set(body.id, body); else if (method === 'PATCH') server.set(path, body);
+    else if (!server.delete(path.split('/').at(-1)!)) throw Object.assign(new Error('Not found'), { status: 404 });
+    if (net.answersLost) throw new TypeError('Failed to fetch');
+    return {};
+  };
+  const element = { classList: { toggle() {} }, addEventListener() {}, textContent: '' };
+  const state: any = { trip: { id: 't' }, trips: [], stops: new Map([['d', [{ stop: { id: 's', name: 'Pier' }, association: {} }]]]) };
+  const shared = {
+    state, api, me: { user: { id: user } }, window: { addEventListener() {} }, crypto, AbortSignal, encodeURIComponent, setTimeout: () => 0, clearTimeout() {}, $: () => element, esc: String,
+    tl: (text: string, v: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(v[key])), json: (method: string, body: any) => ({ method, body }),
+    localStorage: { getItem: (k: string) => browser[k] ?? null, setItem: (k: string, v: string) => { browser[k] = v; } },
+    document: { body: { classList: { contains: () => false } }, addEventListener() {}, querySelectorAll: () => [] }, toast: (text: string) => toasts.push(text), renderSidebar() {}, renderMap() {},
+  };
+  const app = await inApp('// Changes made without signal:', '// Toll roads a leg uses', ['keepChange', 'pushUnsent', 'unsent', 'withUnsent', 'showUnsentVisits', 'KEPT'], shared);
+  const { toggleStopVisited } = await inApp('async function toggleStopVisited(', '// A place marked visited on another trip', ['toggleStopVisited'], { ...shared, keepChange: app.keepChange, KEPT: app.KEPT });
+  return { ...app, toggleStopVisited, net, server, state, toasts, element } as Record<string, any>;
+}
+const aNote = (more = {}) => ({ kind: 'journal', trip: 't', id: 'n1', name: 'Lunch', body: { body: 'Lunch by the river', dayId: 'd' }, ...more });
+
+test('a visit, note and cost made with no signal survive a reload and are saved once back in range', async () => {
+  const browser: Record<string, string> = {}, app = await unsentApp(browser);
+  app.net.down = true;
+  await app.toggleStopVisited('d', 's');
+  const at = app.state.stops.get('d')[0].association.visitedAt;
+  assert.ok(at, 'ticked at once');
+  assert.equal(await app.keepChange(aNote()), false);
+  assert.equal(await app.keepChange({ kind: 'costs', trip: 't', id: 'c1', name: 'Food', body: { category: 'food', amount: 12 } }), false);
+  assert.deepEqual([app.server.size, app.toasts, app.element.textContent], [0, [app.KEPT], 'Changes waiting for signal: 3']);
+
+  const reopened = await unsentApp(browser), stops = new Map([['d', [{ stop: { id: 's' }, association: { order: 1 } }]]]);
+  reopened.showUnsentVisits('t', stops, reopened.unsent());
+  assert.deepEqual(plain(stops.get('d')![0].association), { order: 1, visitedAt: at });
+  assert.deepEqual(plain(reopened.withUnsent('t', 'journal', [{ id: 'n0' }], reopened.unsent())).map((n: any) => n.id), ['n0', 'n1']);
+  await reopened.pushUnsent();
+  assert.deepEqual(plain(reopened.server.get('/api/trips/t/days/d/stops/s/visited')), { visited: true, visitedAt: at }, 'with the time it was marked, not the time it was sent');
+  assert.deepEqual([...reopened.server.keys()].slice(1), ['n1', 'c1']);
+  assert.deepEqual([reopened.unsent().length, reopened.element.textContent], [0, '']);
+});
+
+test('a note whose answer was lost is sent again under the same id, with any change made since', async () => {
+  const app = await unsentApp();
+  app.net.answersLost = true;
+  assert.equal(await app.keepChange(aNote()), false);
+  await app.keepChange(aNote({ body: { body: 'Dinner' } }));
+  app.net.answersLost = false; await app.pushUnsent();
+  assert.deepEqual([[...app.server.values()].map((n: any) => n.body), app.unsent().length], [['Dinner'], 0]);
+  app.net.down = true; await app.keepChange(aNote({ remove: true, body: undefined }));
+  assert.equal(app.withUnsent('t', 'journal', [{ id: 'n1' }], app.unsent()).length, 0);
+  app.net.down = false; await app.pushUnsent();
+  assert.deepEqual([app.server.size, app.unsent().length], [0, 0]);
+});
+
+test('a change the server refuses says why, and one refused later is kept with the reason', async () => {
+  const app = await unsentApp();
+  app.net.refuse = 403;
+  await assert.rejects(app.keepChange(aNote()), /Refused/);
+  assert.equal(app.unsent().length, 0, 'the form is still open with the text');
+  await app.toggleStopVisited('d', 's'); await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual([app.state.stops.get('d')[0].association.visitedAt, app.toasts], [undefined, ['Refused']]);
+  app.net.down = true; await app.keepChange(aNote()); app.net.down = false; await app.pushUnsent();
+  assert.deepEqual(plain(app.unsent()).map((e: any) => [e.id, e.problem]), [['n1', 'Refused']]);
+  const calls = app.net.calls.length; await app.pushUnsent();
+  assert.equal(app.net.calls.length, calls, 'not sent again by itself');
+  await assert.rejects(app.keepChange(aNote({ body: { body: 'Shorter' } })));
+  assert.equal(app.unsent()[0].body.body, 'Lunch by the river', 'refused again while editing, the kept one stays');
+});
+
+test('a server that is failing keeps the change, and one that fails does not hold up the rest', async () => {
+  const app = await unsentApp();
+  app.net.refuse = 503;
+  assert.equal(await app.keepChange(aNote()), false); assert.equal(await app.keepChange(aNote({ id: 'n2' })), false);
+  assert.deepEqual(app.net.calls.map((c: any) => c[2].id), ['n1', 'n1', 'n2']);
+});
+
+test('a note from a day that was removed meanwhile stays with the trip', async () => {
+  const app = await unsentApp();
+  assert.equal(await app.keepChange(aNote({ body: { body: 'Lunch', dayId: 'gone' } })), true);
+  assert.deepEqual(plain(app.server.get('n1')), { body: 'Lunch', id: 'n1' });
+});
+
+test('changes waiting on a shared browser are never sent as someone else', async () => {
+  const browser: Record<string, string> = {}, ada = await unsentApp(browser);
+  ada.net.down = true; await ada.keepChange(aNote());
+  const mia = await unsentApp(browser, 'mia');
+  await mia.pushUnsent();
+  assert.deepEqual([mia.unsent().length, mia.net.calls.length], [0, 0]);
+  const back = await unsentApp(browser); await back.pushUnsent();
+  assert.equal(back.server.size, 1);
 });

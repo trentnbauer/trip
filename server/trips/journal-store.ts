@@ -13,7 +13,8 @@ const fromRow = (row: JournalRow): JournalEntry => ({
 });
 
 export interface JournalStore {
-  create(tripId: string, input: JournalEntryInput): JournalEntry;
+  /** With an id, throws if another trip's entry has it. */
+  create(tripId: string, input: JournalEntryInput, id?: string): JournalEntry;
   get(tripId: string, entryId: string): JournalEntry | undefined;
   list(tripId: string): JournalEntry[];
   search(tripId: string, query: string, limit?: number): JournalEntry[];
@@ -45,16 +46,17 @@ export function openJournalStore(databasePath: string): JournalStore {
   const list = db.prepare('SELECT * FROM trip_journal_entries WHERE trip_id = ? ORDER BY occurred_at ASC, created_at ASC, id ASC');
   const insert = db.prepare(`INSERT INTO trip_journal_entries
     (id, trip_id, day_id, title, body, occurred_at, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`);
   const update = db.prepare(`UPDATE trip_journal_entries SET day_id = ?, title = ?, body = ?, occurred_at = ?, updated_at = ?
     WHERE trip_id = ? AND id = ?`);
   const remove = db.prepare('DELETE FROM trip_journal_entries WHERE trip_id = ? AND id = ?');
 
   return {
-    create(tripId, raw) {
+    create(tripId, raw, id = randomUUID()) {
       const input = validateJournalEntryInput(raw);
-      const id = randomUUID(), now = new Date().toISOString();
-      insert.run(id, tripId, input.dayId ?? null, input.title ?? null, input.body, input.occurredAt, now, now);
+      const now = new Date().toISOString();
+      const added = insert.run(id, tripId, input.dayId ?? null, input.title ?? null, input.body, input.occurredAt, now, now);
+      if (!added.changes) throw new RangeError('This id is already in use.');
       return fromRow(get.get(tripId, id) as JournalRow);
     },
     get(tripId, entryId) {
