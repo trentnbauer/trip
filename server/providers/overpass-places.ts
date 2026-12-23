@@ -1,7 +1,7 @@
 import type { Place, StopCategory } from '../trips/model.ts';
 import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, UnsealedRoad } from './contracts.ts';
 import { MemoryProviderCache } from './cache.ts';
-import { failureReason, ProviderPausedError, requestProvider, type ProviderRequestOptions } from './request.ts';
+import { failureReason, ProviderPausedError, replyExcerpt, requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
 export interface OverpassPlacesProviderOptions {
@@ -262,12 +262,12 @@ export class OverpassPlacesProvider implements PlacesProvider {
     }
   }
 
-  /** Sends one query, holding back while the server is busy or has blocked us. A first failure is tried once more after the pause. */
-  private async send(query: string, what: string): Promise<Response> {
+  /** Sends one query and gives the JSON it answers with, holding back while the server is busy, broken or has blocked us. A first failure is tried once more after the pause. */
+  private async send(query: string, what: string): Promise<unknown> {
     for (;;) {
       const wait = this.pausedUntil - this.now();
       if (wait > 0) {
-        if (this.hasFallback || wait > FIRST_PAUSE_MS) throw new ProviderPausedError('Overpass ' + what + ' request not sent: the server is left alone for another ' + Math.ceil(wait / 1000) + ' seconds.');
+        if (this.hasFallback || wait > FIRST_PAUSE_MS) throw new ProviderPausedError(this.endpoint.host + ' ' + what + ' request not sent: the server is left alone for another ' + Math.ceil(wait / 1000) + ' seconds.');
         await this.sleep(wait);
       }
       await this.waitForRateLimit();
@@ -278,9 +278,15 @@ export class OverpassPlacesProvider implements PlacesProvider {
           headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': this.userAgent, accept: 'application/json' },
           body: new URLSearchParams({ data: query }).toString(),
         }, this.requestOptions);
-        if (response.ok) { this.pauseMs = 0; return response; }
-        failure = new Error('Overpass ' + what + ' request failed (HTTP ' + response.status + ').');
-        await response.body?.cancel().catch(() => undefined);
+        const reply = await response.text();
+        if (response.ok) {
+          let payload: unknown;
+          // An Overpass server without its database answers every query with an error page and HTTP 200.
+          try { payload = JSON.parse(reply); } catch { throw new Error('it returned invalid JSON (HTTP ' + response.status + ', ' + (response.headers.get('content-type') ?? 'no content type') + '): ' + replyExcerpt(reply)); }
+          this.pauseMs = 0;
+          return payload;
+        }
+        failure = new Error(this.endpoint.host + ' ' + what + ' request failed (HTTP ' + response.status + ').');
         // Any other refusal is about this query, not about how busy the server is.
         if (response.status !== 429 && response.status < 500) throw failure;
       } catch (error) {
@@ -299,14 +305,16 @@ export class OverpassPlacesProvider implements PlacesProvider {
     if (this.running) await new Promise<void>(resolve => { if (first) this.waiting.unshift(resolve); else this.waiting.push(resolve); });
     else this.running = true;
     try {
-      const response = await this.send(query, what);
-      let payload: unknown;
-      try { payload = await response.json(); } catch { throw new Error('Overpass returned invalid JSON.'); }
-      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Overpass returned an invalid response.');
+      const payload = await this.send(query, what);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(this.endpoint.host + ' returned an invalid response.');
       const data = payload as ResponseData;
-      if (typeof data.remark === 'string' && data.remark.trim()) throw new Error('Overpass could not complete the query: ' + data.remark.trim());
-      if (!Array.isArray(data.elements)) throw new Error('Overpass returned an invalid elements list.');
+      if (typeof data.remark === 'string' && data.remark.trim()) throw new Error(this.endpoint.host + ' could not complete the query: ' + data.remark.trim());
+      if (!Array.isArray(data.elements)) throw new Error(this.endpoint.host + ' returned an invalid elements list.');
       return data;
+    } catch (error) {
+      // The next server's answer hides this one's failure from everyone else. A pause has been logged already.
+      if (this.hasFallback && !(error instanceof ProviderPausedError)) console.warn(`Trip provider (${what}): ${failureReason(error)}`);
+      throw error;
     } finally {
       const next = this.waiting.shift();
       if (next) next(); else this.running = false;

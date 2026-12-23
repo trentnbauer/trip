@@ -326,3 +326,15 @@ test('the key made in the data folder can move to APP_SECRET_KEY without losing 
     assert.equal(createSecretBox({ APP_SECRET_KEY: 'z'.repeat(40) }, dir).open(sealed), undefined);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Test says so when a places server answers with an error page instead of data', async () => {
+  const { service, done } = setup();
+  const up = createServer((_req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<html><body><p>Error: runtime error: no database</p></body></html>')).listen(0, '127.0.0.1');
+  await new Promise<void>(r => up.once('listening', r));
+  try {
+    service.save({ PROVIDER_USER_AGENT: 'trip test', OVERPASS_ENDPOINT: `http://127.0.0.1:${(up.address() as { port: number }).port}/api/interpreter` });
+    const result = await service.test('OVERPASS_ENDPOINT');
+    assert.equal(result.ok, false);
+    assert.match(result.error!, /error page instead of data: Error: runtime error: no database/);
+  } finally { up.close(); done(); }
+});

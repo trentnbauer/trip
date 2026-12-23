@@ -10,6 +10,12 @@ export function failureReason(error: unknown): string {
   return (error instanceof Error ? error.message.slice(0, 300) : 'failed') + cause;
 }
 
+/** The start of a reply that should have been JSON, as one line of plain text: an error page says what went wrong. */
+export function replyExcerpt(text: string): string {
+  const plain = text.replace(/<head[\s\S]*?<\/head>|<[^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
+  return plain.slice(Math.max(0, plain.search(/\berror\b/i))).slice(0, 160) || 'an empty reply';
+}
+
 /** Nothing is being sent to a server for now. The pause was logged when it began, so requests skipped because of it are not. */
 export class ProviderPausedError extends Error {}
 

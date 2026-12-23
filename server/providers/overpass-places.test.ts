@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { parseStopDetails } from '../trips/stop-validation.ts';
 import type { ValidationIssue } from '../trips/validation.ts';
 import { logProviderFailure } from './api.ts';
+import { createProvidersFromEnv } from './config.ts';
 import { OverpassPlacesProvider } from './overpass-places.ts';
 
 test('queries nearby OSM elements and maps them into canonical places', async () => {
@@ -104,7 +105,7 @@ test('surfaces Overpass remarks, HTTP failures and malformed JSON', async () => 
   await assert.rejects(timeout.search({ query: '', near: { latitude: 0, longitude: 0 } }), /Query timed out/i);
   const unavailable = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', sleep: async () => {}, request: { maxRetries: 0, fetchImpl: async () => new Response('unavailable', { status: 503 }) } });
   await assert.rejects(unavailable.search({ query: '', near: { latitude: 0, longitude: 0 } }), /HTTP 503/i);
-  const invalid = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', request: { maxRetries: 0, fetchImpl: async () => new Response('{') } });
+  const invalid = new OverpassPlacesProvider({ endpoint: 'https://overpass.example', userAgent: 'TripPlanner/1.0', sleep: async () => {}, request: { maxRetries: 0, fetchImpl: async () => new Response('{') } });
   await assert.rejects(invalid.search({ query: '', near: { latitude: 0, longitude: 0 } }), /invalid JSON/i);
 });
 
@@ -348,4 +349,20 @@ test('the log says once why a server is left alone, not again for each request s
   assert.deepEqual(lines, [30, 60].map(seconds => `Trip provider (unsealed roads): overpass.example is left alone for ${seconds} seconds, because: fetch failed (ETIMEDOUT)`));
   logProviderFailure('weather', refused);
   assert.equal(lines[2], 'Trip provider (weather): fetch failed (ETIMEDOUT)');
+});
+
+test('an error page with HTTP 200 counts as a broken server: the next one is asked, and the log says what the page said', async t => {
+  const lines: string[] = [], asked: string[] = [];
+  t.mock.method(console, 'warn', (line: string) => { lines.push(line); });
+  const page = '<?xml version="1.0"?><html><head><title>OSM3S Response</title></head><body><p>The data included in this document is from www.openstreetmap.org.</p>\n<p><strong>Error</strong>: runtime error: open64: 2 No such file or directory</p></body></html>';
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    asked.push(url.host);
+    return url.host === 'broken.example' ? new Response(page, { headers: { 'content-type': 'text/html' } })
+      : url.host === 'refusing.example' ? new Response('', { status: 406 }) : new Response('{"elements":[]}');
+  });
+  const { places } = createProvidersFromEnv({ PROVIDER_USER_AGENT: 'TripPlanner/1.0', OVERPASS_ENDPOINT: 'https://broken.example/api,https://refusing.example/api,https://good.example/api' });
+  for (const n of [1, 2]) assert.deepEqual((await places!.fuelStations!(drive(n))).data, []);
+  assert.deepEqual(asked, ['broken.example', 'refusing.example', 'good.example', 'refusing.example', 'good.example']);
+  assert.equal(lines[0], 'Trip provider (fuel stations): broken.example is left alone for 30 seconds, because: it returned invalid JSON (HTTP 200, text/html): Error : runtime error: open64: 2 No such file or directory');
+  assert.equal(lines[1], 'Trip provider (fuel stations): refusing.example fuel stations request failed (HTTP 406).');
 });

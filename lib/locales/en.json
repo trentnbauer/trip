@@ -1190,6 +1190,7 @@
  "This removes the stop from this day.": "This removes the stop from this day.",
  "This removes the uploaded GPX file from the trip. It can't be undone.": "This removes the uploaded GPX file from the trip. It can't be undone.",
  "This server already has an admin. Sign in instead.": "This server already has an admin. Sign in instead.",
+ "This server answers, but with an error page instead of data: {reply}": "This server answers, but with an error page instead of data: {reply}",
  "This setting couldn’t be saved to your account, so it stays on this device.": "This setting couldn’t be saved to your account, so it stays on this device.",
  "This stop is already on that day": "This stop is already on that day",
  "This suggestion has warnings that need confirmation before applying.": "This suggestion has warnings that need confirmation before applying.",

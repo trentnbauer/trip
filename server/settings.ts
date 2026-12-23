@@ -7,6 +7,7 @@ import { tl, tlog, tx } from '../lib/i18n.ts';
 import { envBool } from './env.ts';
 import { audienceTag, teamDomain } from './access.ts';
 import { safeIssuer } from './oidc.ts';
+import { replyExcerpt } from './providers/request.ts';
 import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
 import { CommonsPhotosProvider } from './providers/commons-photos.ts';
@@ -319,7 +320,7 @@ export class SettingsService {
     const servers = await Promise.all(splitServers(value).map(async url => {
       // Under the address's own path (…/routed-car), as the providers do; Overpass's address is the endpoint itself.
       const base = probe.startsWith('?') ? url : url.replace(/\/*$/, '/');
-      const result = { url, ...await this.testOne(new URL(probe, base).href) };
+      const result = { url, ...await this.testOne(new URL(probe, base).href, key === 'OVERPASS_ENDPOINT') };
       // Public OSRM servers answer but can't leave out toll roads, so say which can.
       if (result.status !== 200) return result;
       if (key === 'OSRM_BASE_URL') return { ...result, tolls: await this.avoidsTolls(base), unpaved: false };
@@ -362,11 +363,15 @@ export class SettingsService {
     };
   }
 
-  private async testOne(url: string): Promise<{ ok: boolean; status?: number; ms: number; error?: string }> {
+  private async testOne(url: string, wantsJson = false): Promise<{ ok: boolean; status?: number; ms: number; error?: string }> {
     const started = Date.now();
     try {
       const response = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': this.views().find(v => v.key === 'PROVIDER_USER_AGENT')?.value || 'trip' } });
-      await response.body?.cancel();
+      if (wantsJson && response.status === 200) {
+        const reply = await response.text();
+        try { JSON.parse(reply); }
+        catch { return { ok: false, status: 200, ms: Date.now() - started, error: tl('This server answers, but with an error page instead of data: {reply}', { reply: replyExcerpt(reply) }) }; }
+      } else await response.body?.cancel();
       return { ok: true, status: response.status, ms: Date.now() - started };
     } catch (error) {
       return { ok: false, ms: Date.now() - started, error: connectionProblem(error) };
