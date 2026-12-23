@@ -1321,3 +1321,39 @@ test('trying an AI trip again after the draft fails never makes the trip twice',
   assert.deepEqual(await run('load'), { made: 1, opened: [], error: undefined });
   assert.deepEqual(await run('draft'), { made: 1, opened: [{ tripId: 't', prompt: 'beaches', params: {} }], error: 'Too busy' }, 'the open trip\'s own form carries on, with the request in it');
 });
+
+test('moving a stop shows at once, then saves its day and its place in it', async () => {
+  const entry = (id: string) => ({ stop: { id } });
+  const run = async (move: (app: any) => unknown, failing = false) => {
+    const saved: unknown[] = [], legs: string[] = [], toasts: string[] = [];
+    let reloaded = 0;
+    const state = { trip: { id: 't' }, days: [{ id: 'd1' }, { id: 'd2' }], stops: new Map([['d1', ['a', 'b', 'c'].map(entry)], ['d2', ['x', 'y'].map(entry)]]) };
+    const app = await inApp('let stopMoves=', '// Stops are dragged by their card', ['placeStop', 'moveStop', 'dropRow'], {
+      state, render() {}, tl: (text: string) => text, toast: (text: string) => { toasts.push(text); }, json: (_: string, body: unknown) => body,
+      api: async (path: string, body: unknown) => { if (failing) throw new Error('offline'); saved.push([path.split('/days/')[1], body]); },
+      refreshLegs: async (id: string) => { legs.push(id); }, selectTrip: async () => { reloaded++; },
+    });
+    const done = move(app), shown = [...state.stops.values()].map(list => list.map(x => x.stop.id).join(''));
+    await done;
+    return plain({ shown, saved, legs, toasts, reloaded });
+  };
+  const within = await run(app => app.placeStop('d1', 'c', 'd1', 'a'));
+  assert.deepEqual(within, { shown: ['cab', 'xy'], saved: [['d1/stops', { orderedStopIds: ['c', 'a', 'b'] }]], legs: ['d1'], toasts: [], reloaded: 0 });
+  const across = await run(app => app.placeStop('d1', 'a', 'd2', 'y'));
+  assert.deepEqual(across.shown, ['bc', 'xay']);
+  assert.deepEqual(across.saved, [['d1/stops/a', { dayId: 'd2' }], ['d2/stops', { orderedStopIds: ['x', 'a', 'y'] }]]);
+  assert.deepEqual(across.legs, ['d1', 'd2']);
+  assert.deepEqual((await run(app => app.placeStop('d1', 'a', 'd2'))).saved, [['d1/stops/a', { dayId: 'd2' }]], 'last on another day needs no order');
+  assert.deepEqual((await run(app => app.placeStop('d1', 'a', 'd1', 'b'))).saved, [], 'dropped where it was');
+  assert.deepEqual((await run(app => app.moveStop('d1', 'a', 1))).shown, ['bac', 'xy']);
+  assert.deepEqual((await run(app => app.moveStop('d1', 'c', -1))).shown, ['acb', 'xy']);
+  assert.deepEqual((await run(app => app.moveStop('d1', 'c', 1))).saved, []);
+  const failed = await run(app => app.placeStop('d1', 'c', 'd1', 'a'), true);
+  assert.deepEqual([failed.reloaded, failed.toasts], [1, ['offline']], 'what was not saved is not left on show');
+});
+
+test('a dragged stop lands before the first row whose middle is below the pointer', async () => {
+  const { dropRow } = await inApp('function dropRow(', '\n', ['dropRow']);
+  const rows = [0, 100, 200].map(top => ({ top, getBoundingClientRect: () => ({ top, height: 60 }) }));
+  assert.deepEqual([-50, 29, 31, 170, 900].map(y => dropRow(rows, y).top), [0, 0, 100, 200, 200]);
+});

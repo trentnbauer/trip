@@ -395,7 +395,10 @@ async function toggleStopVisited(dayId,stopId){
 // A place marked visited on another trip, on a stop that isn't marked visited on this one.
 const visitedBeforeText=v=>tl('Visited on {date}, on the trip {trip}',{date:new Date(v.visitedAt).toLocaleDateString(),trip:v.tripName});
 const visitedBeforeBadge=v=>v?'<span class="visited-badge before" title="'+esc(visitedBeforeText(v))+'">'+esc(tl('Visited before'))+'</span>':'';
+// The stop being dragged in the list, if any. on: it has left its place; stale: the list has to be drawn again once it lands.
+let stopDrag=null;
 function renderSidebar(){
+  if(stopDrag?.on){stopDrag.stale=true;return;}
   const trip=state.trip;
   const days=activeDays();
   const stats=totalStats(days);
@@ -425,7 +428,7 @@ function renderSidebar(){
       if(incoming)html.push('<div class="leg-row"><span>↳ '+legSummary(incoming)+'</span>'+altButton(incoming,day)+rangeWarning(incoming)+tollNote(incoming)+unsealedLegNote(incoming,day)+'</div>');
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
-      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta"><strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · '+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
+      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta"><strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · '+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     // On a day with no stops this is the whole day's drive, from where the day before ended.
@@ -1948,7 +1951,84 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   $('place-search-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search();}});
 }
 async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});await refreshLegs(dayId);await selectTrip(state.trip.id);toast('Stop removed');}
-async function moveStop(dayId,id,direction){const entries=state.stops.get(dayId)||[];const ids=entries.map(x=>x.stop.id);const index=ids.indexOf(id),next=index+direction;if(index<0||next<0||next>=ids.length)return;[ids[index],ids[next]]=[ids[next],ids[index]];await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops',json('PATCH',{orderedStopIds:ids}));await refreshLegs(dayId);await selectTrip(state.trip.id);}
+// Puts a stop before another one on a day, or last without one. The list shows it at once; moves are saved one after the other.
+let stopMoves=Promise.resolve();
+function placeStop(dayId,id,toDayId,beforeId){
+  const trip=state.trip,from=state.stops.get(dayId)||[],entry=from.find(x=>x.stop.id===id),moved=toDayId!==dayId;if(!entry)return;
+  if(moved&&state.stops.get(toDayId)?.some(x=>x.stop.id===id)){toast('This stop is already on that day');return;}
+  const to=(moved?state.stops.get(toDayId)||[]:from).filter(x=>x!==entry),at=to.findIndex(x=>x.stop.id===beforeId);
+  to.splice(at<0?to.length:at,0,entry);
+  if(!moved&&to.every((x,i)=>x===from[i]))return;
+  if(moved)state.stops.set(dayId,from.filter(x=>x!==entry));
+  state.stops.set(toDayId,to);render();
+  const days='/api/trips/'+encodeURIComponent(trip.id)+'/days/',orderedStopIds=to.map(x=>x.stop.id);
+  stopMoves=stopMoves.then(async()=>{
+    if(moved)await api(days+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),json('PATCH',{dayId:toDayId}));
+    if(!moved||at>=0)await api(days+encodeURIComponent(toDayId)+'/stops',json('PATCH',{orderedStopIds}));
+    if(state.trip?.id!==trip.id)return;
+    if(moved)await refreshLegs(dayId);
+    await refreshLegs(toDayId);
+    if(state.trip?.id!==trip.id)return;
+    render();if(moved)toast(tl('Stop moved to day {n}',{n:state.days.findIndex(d=>d.id===toDayId)+1}));
+  }).catch(async err=>{if(state.trip?.id===trip.id)await selectTrip(trip.id).catch(()=>{});toast(err.message);});
+  return stopMoves;
+}
+function moveStop(dayId,id,direction){const ids=(state.stops.get(dayId)||[]).map(x=>x.stop.id),next=ids.indexOf(id)+direction;if(next<0||next>=ids.length)return;return placeStop(dayId,id,dayId,ids[direction<0?next:next+1]);}
+// Where a dragged stop lands: before the first row whose middle is below the pointer, else at the last row (a day's Add stop).
+function dropRow(rows,y){return rows.find(r=>{const b=r.getBoundingClientRect();return b.top+b.height/2>y;})||rows.at(-1);}
+// Stops are dragged by their card: at once with a mouse, after a short hold with a finger, so that a swipe still scrolls the list.
+{
+  const list=$('stop-list'),panel=$('itinerary');
+  const start=()=>{
+    const d=stopDrag;d.on=true;
+    d.rows=[...list.querySelectorAll('[data-stop],.list-adds')].filter(r=>r!==d.card);
+    list.setPointerCapture(d.pointer);list.classList.add('sorting');d.card.classList.add('dragged');
+    // A small copy goes along beside the pointer, above a finger, so it doesn't cover where the stop lands.
+    d.ghost=document.createElement('div');d.ghost.className='stop-ghost';d.ghost.style.cssText=d.card.style.cssText;
+    d.ghost.append(d.card.querySelector('.stop-number').cloneNode(true),d.card.querySelector('.stop-title>span').firstChild.cloneNode());
+    document.body.append(d.ghost);follow();
+  };
+  const follow=()=>{
+    const d=stopDrag;if(!d?.on)return;
+    // Near the top or bottom of what shows of the list, it scrolls. The heading and the AI bar can cover its ends.
+    const box=panel.getBoundingClientRect(),top=Math.max(box.top,panel.querySelector('.panel-heading').getBoundingClientRect().bottom),bottom=Math.min(box.bottom,panel.querySelector('.panel-footer').getBoundingClientRect().top||box.bottom);
+    const over=d.y<top+48?d.y-top-48:d.y>bottom-48?d.y-bottom+48:0;
+    if(over)panel.scrollTop+=Math.max(-12,Math.min(12,over/4));
+    d.ghost.style.transform='translate('+(d.x+(d.mouse?12:-60))+'px,'+(d.y+(d.mouse?12:-72))+'px)';
+    const row=d.x>=box.left&&d.x<=box.right?dropRow(d.rows,d.y):null; // let go beside the list: it stays where it was
+    if(row!==d.row){d.row?.classList.remove('drop-before');row?.classList.add('drop-before');d.row=row;}
+    requestAnimationFrame(follow);
+  };
+  const end=drop=>{
+    const d=stopDrag;stopDrag=null;if(!d)return;
+    clearTimeout(d.hold);if(!d.on)return;
+    list.classList.remove('sorting');d.card.classList.remove('dragged');d.ghost.remove();d.row?.classList.remove('drop-before');
+    // The click that ends a drag doesn't open the stop.
+    const swallow=e=>{e.stopPropagation();e.preventDefault();};
+    window.addEventListener('click',swallow,true);setTimeout(()=>window.removeEventListener('click',swallow,true));
+    if(d.stale)renderSidebar();
+    if(drop&&d.row)placeStop(d.card.dataset.onDay,d.card.dataset.stop,d.row.dataset.onDay||d.row.querySelector('[data-add-stop]').dataset.addStop,d.row.dataset.stop);
+  };
+  list.addEventListener('pointerdown',e=>{
+    const card=e.target.closest('[data-stop]');
+    // A search hides stops, so there is no telling where between them one would land.
+    if(!card||!e.isPrimary||e.button||e.target.closest('button,a')||viewOnly()||$('stop-search').value.trim())return;
+    end(false);
+    stopDrag={card,pointer:e.pointerId,mouse:e.pointerType==='mouse',startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY};
+    if(!stopDrag.mouse)stopDrag.hold=setTimeout(()=>{if(card.isConnected)start();else end(false);},350);
+  });
+  window.addEventListener('pointermove',e=>{
+    const d=stopDrag;if(!d||e.pointerId!==d.pointer)return;
+    d.x=e.clientX;d.y=e.clientY;
+    if(d.on||Math.hypot(d.x-d.startX,d.y-d.startY)<6)return;
+    if(d.mouse&&e.buttons&1&&d.card.isConnected)start();else end(false);
+  });
+  window.addEventListener('pointerup',e=>{if(e.pointerId===stopDrag?.pointer)end(true);});
+  window.addEventListener('pointercancel',e=>{if(e.pointerId===stopDrag?.pointer)end(false);});
+  list.addEventListener('touchmove',e=>{if(stopDrag?.on)e.preventDefault();},{passive:false});
+  list.addEventListener('contextmenu',e=>{if(stopDrag&&!stopDrag.mouse)e.preventDefault();});
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&stopDrag?.on){e.stopPropagation();end(false);}},true);
+}
 // Adds empty days at the end until there are this many. The day that was last no longer ends the trip, so its drive is worked out again.
 async function growDays(total){
   const last=state.days[state.days.length-1];
