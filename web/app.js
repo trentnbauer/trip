@@ -6,7 +6,7 @@ const tl = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, key) => vars[key]
   for(const a of ['placeholder','aria-label','title'])document.querySelectorAll('body ['+a+']').forEach(el=>{const t=el.getAttribute(a).trim();if(/\p{L}/u.test(t))el.setAttribute(a,tl(t));});
 })();
 const $ = (id) => document.getElementById(id);
-const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), placePhotos: new Map(), fuel: new Map(), unsealed: new Map(), photos: [], addPin: false /* or {dayId, leg}: where the next map click adds a stop */, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
+const state = { trips: [], trip: null, days: [], stops: new Map(), legs: new Map(), filter: 'all', selected: null, map: null, layers: null, markers: new Map(), tracks: [], weather: new Map(), placePhotos: new Map(), fuel: new Map(), unsealed: new Map(), photos: [], addPin: false /* or {dayId, leg, meal}: where the next map click adds a stop */, drawer: null, aiDraft: null, theme: document.documentElement.dataset.theme };
 const colours = ['#16845b','#3976c7','#bd842e','#b94f68','#8061bb','#238d9b'];
 const categories = { attraction:'Attraction', scenic_lookout:'Scenic lookout', beach:'Beach', photography:'Photography', cafe:'Cafe', lunch:'Lunch', dinner:'Dinner', accommodation:'Accommodation', fuel:'Fuel', rest:'Rest stop' }; // i18n: labels
 const iconFor = { attraction:'⌖',scenic_lookout:'◉',beach:'≈',photography:'◎',cafe:'☕',lunch:'◷',dinner:'◷',accommodation:'⌂',fuel:'⛽',rest:'Ⅱ' };
@@ -157,13 +157,30 @@ function missingMeals(entries,legs,startMin,windows){
   const finish=last<0?startMin:times[last].planned+entries[last].stop.durationMinutes+legs.filter(l=>!l.toStopId).reduce((n,l)=>n+l.durationSeconds/60,0);
   return windows.filter(([,from,to])=>startMin<to&&finish>from&&!entries.some(({stop},i)=>FOOD_STOPS.has(stop.category)&&times[i].planned<=to&&times[i].planned+stop.durationMinutes>=from));
 }
+// The drive a meal goes into: the one under way nearest the middle of its window. Without one, it goes last on the day.
+function mealDrive(entries,legs,startMin,from,to){
+  const times=todayTimes(entries,legs,startMin),middle=(from+to)/2;
+  let best,nearest=Infinity;
+  for(let i=0;i<=entries.length;i++){
+    const next=entries[i]?.stop.id,leg=legs.find(l=>next?l.toStopId===next:!l.toStopId)||(next&&{toStopId:next});
+    const leave=i?times[i-1].planned+entries[i-1].stop.durationMinutes:startMin,arrive=next?times[i].planned:leave+(leg?.durationSeconds||0)/60;
+    const off=Math.max(leave-middle,middle-arrive,0);
+    if(off<nearest){nearest=off;best=leg;}
+  }
+  return best;
+}
 // When a day sets off: its own time, else the usual one from Settings. Minutes after midnight.
 const dayStartMin=day=>hm(day.startTime||prefs.dayStart)??540;
+const mealWindows=({lunchWindow:l,dinnerWindow:d})=>[['lunch',hm(l.start),hm(l.end)],['dinner',hm(d.start),hm(d.end)]];
+function addMeal(dayId,meal){
+  const [,from,to]=mealWindows(state.trip.preferences).find(w=>w[0]===meal);
+  openStopEditor(undefined,dayId,undefined,mealDrive(state.stops.get(dayId)||[],state.legs.get(dayId)||[],dayStartMin(state.days.find(d=>d.id===dayId)),from,to),meal);
+}
 function mealNote(day){
-  const entries=state.stops.get(day.id)||[],p=state.trip.preferences;
+  const entries=state.stops.get(day.id)||[];
   if(state.lifecycle?.outcome||entries.every(e=>e.association.visitedAt))return '';
-  const missing=missingMeals(entries,state.legs.get(day.id)||[],dayStartMin(day),[['lunch',hm(p.lunchWindow.start),hm(p.lunchWindow.end)],['dinner',hm(p.dinnerWindow.start),hm(p.dinnerWindow.end)]]);
-  return missing.map(([meal,from,to])=>'<div class="leg-warn day-weather-warn" role="note">'+esc(meal==='lunch'?tl('No food stop at lunchtime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}):tl('No food stop at dinnertime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}))+'</div>').join('');
+  const missing=missingMeals(entries,state.legs.get(day.id)||[],dayStartMin(day),mealWindows(state.trip.preferences));
+  return missing.map(([meal,from,to])=>'<div class="leg-warn day-weather-warn" role="note">'+esc(meal==='lunch'?tl('No food stop at lunchtime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}):tl('No food stop at dinnertime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}))+' <button class="text-button" data-add-stop="'+esc(day.id)+'" data-meal="'+meal+'" aria-label="'+esc(meal==='lunch'?tl('Add a lunch stop'):tl('Add a dinner stop'))+'">'+esc(tl('＋ Add stop'))+'</button></div>').join('');
 }
 // "No car for this trip" rules out the Garage ones, so none of them stands in as the default.
 function tripVehicle(){let id;try{id=JSON.parse(localStorage.getItem('trip-fuel:'+state.trip?.id)||'{}').vehicleId;}catch{}const all=state.car?.declined?prefs.vehicles.filter(v=>!v.garageId):prefs.vehicles;return all.find(v=>v.id===id)||(state.car?.linked&&all.find(v=>v.garageId===state.car.carId))||all[0];}
@@ -388,7 +405,7 @@ function renderSidebar(){
   }
   $('stop-list').innerHTML=(html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>')
     +(state.days.length?'':'<div class="list-adds">'+addDayButton+'</div>');
-  $('stop-list').querySelectorAll('[data-add-stop]').forEach(b=>b.addEventListener('click',()=>openStopEditor(undefined,b.dataset.addStop)));
+  $('stop-list').querySelectorAll('[data-add-stop]').forEach(b=>b.addEventListener('click',()=>b.dataset.meal?addMeal(b.dataset.addStop,b.dataset.meal):openStopEditor(undefined,b.dataset.addStop)));
   $('add-day')?.addEventListener('click',()=>addDay().catch(err=>toast(err.message)));
   $('add-missing-days')?.addEventListener('click',async()=>{try{checkSpan(trip.startDate,trip.endDate);await growDays(span);await loadTrips();toast('Days added');}catch(err){toast(err.message);}});
   $('change-dates')?.addEventListener('click',openTripSettings);
@@ -1818,8 +1835,8 @@ async function insertStops(dayId,leg,bodies,onAdded=()=>{}){
   finally{if(at>=0&&added.length)await api(path,json('PATCH',{orderedStopIds:ids.toSpliced(at,0,...added)}));}
   return added;
 }
-// leg: the drive a new stop goes into; without one it goes last on its day.
-function openStopEditor(existing,dayId,coords,leg){
+// leg: the drive a new stop goes into; without one it goes last on its day. meal: 'lunch' or 'dinner', when that is what the stop is for.
+function openStopEditor(existing,dayId,coords,leg,meal){
   const day=state.days.find(d=>d.id===dayId)||dayForNewStop();
   if(!day){toast('Add a trip day first');return;}
   const s=existing?.stop;
@@ -1830,8 +1847,8 @@ function openStopEditor(existing,dayId,coords,leg){
     +fields([
       {name:'name',label:'Stop name',required:true,value:s?.name||''},
       {name:'dayId',label:'Day',type:'select',value:day.id,options:state.days.map((d,i)=>({value:d.id,label:dayLabel(d,i)}))},
-      {name:'category',label:'Category',type:'select',value:s?.category||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},
-      {name:'visitHours',label:'Visit duration (hours)',type:'hours',required:true,value:toHours(s?.durationMinutes??defaultVisit())},
+      {name:'category',label:'Category',type:'select',value:s?.category||meal||'attraction',options:Object.entries(categories).map(([value,label])=>({value,label}))},
+      {name:'visitHours',label:'Visit duration (hours)',type:'hours',required:true,value:toHours(s?.durationMinutes??defaultVisit(meal))},
       {name:'label',label:'Address',value:s?.location.label||'',placeholder:tl('Street address or a short description')},
       {name:'notes',label:'Notes',type:'textarea',full:true,value:s?.notes||''}])
     +'<details class="pick-manual field full"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><div class="pick-coords"><input id="f-latitude" name="latitude" type="number" step="any" min="-90" max="90" value="'+esc(s?.location.latitude??coords?.lat??'')+'" placeholder="'+esc(tl('Latitude'))+'" aria-label="'+esc(tl('Latitude'))+'"><input id="f-longitude" name="longitude" type="number" step="any" min="-180" max="180" value="'+esc(s?.location.longitude??coords?.lng??'')+'" placeholder="'+esc(tl('Longitude'))+'" aria-label="'+esc(tl('Longitude'))+'"></div></details>';
@@ -1855,7 +1872,7 @@ function openStopEditor(existing,dayId,coords,leg){
   },html);
   if(!s&&featureOn('ai')){
     $('editor-submit').parentElement.insertAdjacentHTML('afterbegin','<button type="button" id="stop-with-ai" class="secondary-button">'+esc(tl('✦ Find with AI'))+'</button>');
-    const button=$('stop-with-ai'),kind=$('f-category').value;
+    const button=$('stop-with-ai'),kind=meal?'':$('f-category').value;
     button.addEventListener('click',async()=>{
       const legs=state.legs.get($('f-dayId').value)||[],drive=legs.includes(leg)?leg:legs.at(-1),label=button.textContent;
       if(!drive){$('editor-error').textContent=tl('This day has no drive to look along yet. Add its first stop yourself.');return;}
@@ -1870,11 +1887,11 @@ function openStopEditor(existing,dayId,coords,leg){
   }
   const results=$('place-search-results');
   // The visit follows the category's default until a length is typed.
-  let suggested=toHours(defaultVisit());
+  let suggested=toHours(defaultVisit(meal));
   const suggestVisit=()=>{const input=$('f-visitHours');if(s||input.value!==String(suggested))return;suggested=toHours(defaultVisit($('f-category').value));input.value=suggested;};
   $('f-category').addEventListener('change',suggestVisit);
   if(!s&&!coords)$('place-search-query').focus();
-  $('pick-on-map')?.addEventListener('click',()=>{closeEditor();state.addPin={dayId:$('f-dayId').value,leg};showMap();toast('Click the map to place the stop');});
+  $('pick-on-map')?.addEventListener('click',()=>{closeEditor();state.addPin={dayId:$('f-dayId').value,leg,meal};showMap();toast('Click the map to place the stop');});
   const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;details=null;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
   for(const id of ['f-latitude','f-longitude'])$(id).addEventListener('input',moved);
   const choose=(location,label)=>{$('f-latitude').value=location.latitude;$('f-longitude').value=location.longitude;$('f-label').value=label;providerPlaceId=location.providerPlaceId;$('stop-where').textContent='📍 '+label;results.innerHTML='';$('editor-error').textContent='';};
@@ -1895,7 +1912,7 @@ function openStopEditor(existing,dayId,coords,leg){
     // One of the two failed just now: say what is missing from the list.
     if(places.status==='rejected'&&!featureOff(places.reason))results.insertAdjacentHTML('beforeend','<p class="muted" role="status">'+esc(tl('Shops, cafés and sights couldn’t be searched just now, so only addresses are listed.'))+'</p>');
     if(addresses.status==='rejected'&&!featureOff(addresses.reason))results.insertAdjacentHTML('beforeend','<p class="muted" role="status">'+esc(tl('Addresses couldn’t be searched just now, so only places are listed.'))+'</p>');
-    results.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>{const p=placeList[Number(b.dataset.place)];selectedPlace=p;details=placeDetails(p,places.value.metadata);clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=p.category;suggestVisit();choose(p.location,p.address||p.location.label);}));
+    results.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>{const p=placeList[Number(b.dataset.place)];selectedPlace=p;details=placeDetails(p,places.value.metadata);clearPlaceReference=false;$('f-name').value=p.name;$('f-category').value=meal&&FOOD_STOPS.has(p.category)?meal:p.category;suggestVisit();choose(p.location,p.address||p.location.label);}));
     results.querySelectorAll('[data-address]').forEach(b=>b.addEventListener('click',()=>{const a=addressList[Number(b.dataset.address)];selectedPlace=null;details={address:a.label,source:{provider:addresses.value.metadata?.provider||'nominatim',...(a.providerPlaceId?{providerPlaceId:a.providerPlaceId}:{}),...(addresses.value.metadata?.retrievedAt?{verifiedAt:addresses.value.metadata.retrievedAt}:{})}};clearPlaceReference=true;if(!$('f-name').value.trim())$('f-name').value=a.label.split(',')[0];choose(a,a.label);}));
   };
   $('place-search-button').addEventListener('click',search);
@@ -2542,7 +2559,7 @@ function renderPhoneView(){
 $('phone-views').addEventListener('click',e=>{const b=e.target.closest('button');if(b){state.phoneView=b.dataset.view;renderPhoneView();}});
 // "Leave by" and late times are worked out from the clock, so bring them up to date when the phone is picked up again.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderPhoneView();});
-function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin){if(!state.map.getContainer().classList.contains('picking'))selectRoad(e.latlng);return;}const {dayId,leg}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.latlng,leg);});}
+function initMap(){if(!window.L){$('map').innerHTML='<div class="empty-state">'+esc(tl('The map library could not be loaded. Check your network connection.'))+'</div>';return;}state.map=L.map('map',{zoomControl:false}).setView([-37.8,144.5],7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(state.map);state.layers=L.layerGroup().addTo(state.map);state.photoLayer=L.layerGroup().addTo(state.map);state.map.on('zoomend',renderPhotoPins);state.map.on('click',e=>{if(!state.addPin){if(!state.map.getContainer().classList.contains('picking'))selectRoad(e.latlng);return;}const {dayId,leg,meal}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.latlng,leg,meal);});}
 $('trip-switch').addEventListener('click',e=>{e.stopPropagation();$('trip-menu').classList.contains('hidden')?openTrips():closeTrips();});
 document.addEventListener('click',e=>{if(!e.target.closest?.('#trip-menu'))closeTrips();});
 // Plan, Memories and Share: one open at a time; a pick, a click elsewhere or Escape closes it.
