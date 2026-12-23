@@ -284,7 +284,7 @@ It returns `422` when there is nothing new to suggest.
 
 The body can also have `shown`, up to 200 places not to suggest again, as `{ "name", "latitude", "longitude" }`.
 
-With `Accept: text/event-stream` (here and with `between`, below) the answer comes in pieces, each a `data:` line of JSON:
+With `Accept: text/event-stream` (here and with `between` or `around`, below) the answer comes in pieces, each a `data:` line of JSON:
 
 - `{ "idea": { "place", "durationMinutes", "visitedBefore" } }` for each place the AI knows itself, as soon as it is found on the map. It has no day or time yet, and may not be in the plan.
 - `{ "done": true, … }` last, with the same fields as the usual answer, or `{ "error" }` when it failed. Problems with the request itself are still answered with a normal status code.
@@ -318,6 +318,8 @@ Answers like the suggestion endpoint, with a new `draftId` and new times. It ret
 ```
 
 Finds one stop along the drive to `beforePlaceId`, or along the day's last drive without it. `prompt` is optional. It returns `422` when nothing suits. For the saved trip, send `{ "between": { "dayNumber": 1, "beforeStopId": "stop-id" }, "prompt": "a café" }` to the suggestion endpoint. Add `afterStopId` to look along several drives in a row, from that stop (`null` for the start of the day). It answers `{ "stops": [{ "place", "durationMinutes", "visitedBefore" }], "warnings": [] }` with up to 10 stops in driving order, and saves nothing.
+
+Send `{ "around": { "latitude": -37.35, "longitude": 144.53 }, "prompt": "a café" }` instead to find up to 10 places near one spot, within `radiusMetres` (default 20,000). It answers the same way, best first. `around` can't be combined with `between`, `as=ideas` or `redoDay`.
 
 ### Apply an AI itinerary suggestion
 
