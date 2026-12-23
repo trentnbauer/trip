@@ -159,13 +159,20 @@ function missingMeals(entries,legs,startMin,windows){
   const finish=last<0?startMin:times[last].planned+entries[last].stop.durationMinutes+legs.filter(l=>!l.toStopId).reduce((n,l)=>n+l.durationSeconds/60,0);
   return windows.filter(([,from,to])=>startMin<to&&finish>from&&!entries.some(({stop},i)=>FOOD_STOPS.has(stop.category)&&times[i].planned<=to&&times[i].planned+stop.durationMinutes>=from));
 }
+// Each drive of a day, the one after the last stop included, with when it is planned to leave and arrive. Minutes after midnight.
+function driveTimes(entries,legs,startMin){
+  const times=todayTimes(entries,legs,startMin);
+  return [...entries,null].map((entry,i)=>{
+    const next=entry?.stop.id,leg=legs.find(l=>next?l.toStopId===next:!l.toStopId)||(next&&{toStopId:next});
+    const leave=i?times[i-1].planned+entries[i-1].stop.durationMinutes:startMin;
+    return {leg,leave,arrive:next?times[i].planned:leave+Math.ceil((leg?.durationSeconds||0)/60)};
+  });
+}
 // The drive a meal goes into: the one under way nearest the middle of its window. Without one, it goes last on the day.
 function mealDrive(entries,legs,startMin,from,to){
-  const times=todayTimes(entries,legs,startMin),middle=(from+to)/2;
+  const middle=(from+to)/2;
   let best,nearest=Infinity;
-  for(let i=0;i<=entries.length;i++){
-    const next=entries[i]?.stop.id,leg=legs.find(l=>next?l.toStopId===next:!l.toStopId)||(next&&{toStopId:next});
-    const leave=i?times[i-1].planned+entries[i-1].stop.durationMinutes:startMin,arrive=next?times[i].planned:leave+(leg?.durationSeconds||0)/60;
+  for(const {leg,leave,arrive} of driveTimes(entries,legs,startMin)){
     const off=Math.max(leave-middle,middle-arrive,0);
     if(off<nearest){nearest=off;best=leg;}
   }
@@ -833,7 +840,12 @@ function selectRoad(at){
     for(const day of state.days){const list=state.stops.get(day.id)||[],i=list.findIndex(x=>x.stop.id===id);if(i>=0)return (i+1)+'. '+list[i].stop.name;}
     return shortPlace(location);
   };
-  const rows=found.map((d,i)=>'<div class="road-drive"><span class="alt-swatch" style="background:'+roadColour(i)+'"></span><div><strong>'+esc(tl('{from} → {to}',{from:name(d.fromStopId,d.from),to:name(d.toStopId,d.to)}))+'</strong><small>'+esc(tl('Day {n}',{n:state.days.indexOf(d.day)+1})+(d.leg?' · '+legSummary(d.leg):''))+'</small></div></div>');
+  // The planned times, as in the itinerary. A drive with no route worked out has no length to go by.
+  const when=({day,leg})=>{
+    const time=leg&&driveTimes(state.stops.get(day.id)||[],state.legs.get(day.id)||[],dayStartMin(day)).find(t=>t.leg===leg);
+    return time?' · '+fmtHm(time.leave)+' – '+fmtHm(time.arrive):'';
+  };
+  const rows=found.map((d,i)=>'<div class="road-drive"><span class="alt-swatch" style="background:'+roadColour(i)+'"></span><div><strong>'+esc(tl('{from} → {to}',{from:name(d.fromStopId,d.from),to:name(d.toStopId,d.to)}))+'</strong><small>'+esc(tl('Day {n}',{n:state.days.indexOf(d.day)+1})+when(d))+'</small>'+(d.leg?'<small>'+esc(legSummary(d.leg))+'</small>':'')+'</div></div>');
   state.map.closePopup(); // a road picked before clears itself first
   const lines=state.map.group();addStripedRoutes(lines,found.map(d=>d.points),roadColour,{width:7,opacity:1});
   state.road=found;state.layers.fade(true);
