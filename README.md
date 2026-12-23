@@ -58,6 +58,16 @@ Then open http://localhost:3000.
 
 <br>
 
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/driving.webp" alt="Driving mode on a phone: the next turn, the road ahead and the time to the next stop"><br><br><sub><b>Driving mode</b>: the next turn and the time to go</sub><br><br></td>
+    <td width="33%"><img src="docs/screenshots/driving-dark.webp" alt="Driving mode on a phone in the dark theme"><br><br><sub><b>Driving mode</b> after dark</sub><br><br></td>
+    <td width="33%"><img src="docs/screenshots/driving-compass.webp" alt="Driving mode on a phone, with a compass pointing to the next stop"><br><br><sub><b>Compass</b>: the way to the next stop</sub><br><br></td>
+  </tr>
+</table>
+
+<br>
+
 <p align="center"><a href="../../wiki"><b>Explore the documentation →</b></a></p>
 
 <br>
