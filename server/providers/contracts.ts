@@ -29,6 +29,8 @@ export interface GeocodingSearch {
 
 export interface GeocodingProvider {
   search(input: GeocodingSearch): Promise<ProviderResponse<Location[]>>;
+  /** The town or locality at a position, or none. */
+  reverse?(at: Coordinates): Promise<ProviderResponse<Location[]>>;
 }
 
 export interface PlacesSearch {
@@ -196,8 +198,12 @@ export interface AiPlaceIdeasRequest {
   /** Names of the places the trip goes to, and of the stops it has. */
   goingTo: string[];
   alreadyOnTrip: string[];
-  /** Points the new stops should be near. */
-  near: Array<{ latitude: number; longitude: number }>;
+  /** Points the new stops should be near, with the town or locality there where it is known. */
+  near: Array<{ latitude: number; longitude: number; place?: string }>;
+  /** For one drive: only places on the way, and not in the towns it starts and ends in. */
+  onTheWay?: true;
+  /** Earlier answers that couldn't be used, and why. */
+  unsuitable?: Array<{ name: string; why: string }>;
   kinds: StopCategory[];
   interests: string[];
   exclusions: string[];

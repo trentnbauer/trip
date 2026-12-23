@@ -48,6 +48,10 @@ export type StopDetails = Pick<Place, 'address' | 'website' | 'openingHours' | '
 export interface Stop {
   id: string; placeId?: string; name: string; category: StopCategory; location: Location;
   description?: string; durationMinutes: number; notes?: string; details?: StopDetails;
+  /** The latest time to arrive on its day, as HH:mm. */
+  mustArriveBy?: string;
+  /** Private, like notes: never on a read-only link. */
+  bookingReference?: string;
   origin: 'manual' | 'generated' | 'imported';
 }
 export interface TripDayStop {
