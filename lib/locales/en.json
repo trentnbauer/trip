@@ -298,6 +298,7 @@
  "Drive": "Drive",
  "Driven: {distance}": "Driven: {distance}",
  "Driver's licence": "Driver's licence",
+ "Drives to and from where it starts and ends are left out.": "Drives to and from where it starts and ends are left out.",
  "Driving": "Driving",
  "Driving mode": "Driving mode",
  "Driving times and route lines that can leave out unpaved roads for \"Sealed roads only\", such as https://valhalla1.openstreetmap.de. Used before the OSRM servers below.": "Driving times and route lines that can leave out unpaved roads for \"Sealed roads only\", such as https://valhalla1.openstreetmap.de. Used before the OSRM servers below.",
