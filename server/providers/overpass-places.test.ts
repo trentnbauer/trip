@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseStopDetails } from '../trips/stop-validation.ts';
 import type { ValidationIssue } from '../trips/validation.ts';
+import { logProviderFailure } from './api.ts';
 import { OverpassPlacesProvider } from './overpass-places.ts';
 
 test('queries nearby OSM elements and maps them into canonical places', async () => {
@@ -332,4 +333,19 @@ test('what anyone can write on the map is trimmed to what a stop accepts, and on
     assert.deepEqual(issues, []);
     assert.equal(place.description?.length, 2000);
   }
+});
+
+test('the log says once why a server is left alone, not again for each request skipped meanwhile', async t => {
+  const lines: string[] = [];
+  t.mock.method(console, 'warn', (line: string) => { lines.push(line); });
+  const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('late'), { code: 'ETIMEDOUT' }) });
+  let now = 0;
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0', now: () => now, sleep: async ms => { now += ms; },
+    request: { maxRetries: 0, fetchImpl: async () => { throw refused; } },
+  });
+  for (let n = 0; n < 3; n++) await provider.unsealedRoads(drive(n)).catch(error => logProviderFailure('unsealed-roads', error));
+  assert.deepEqual(lines, [30, 60].map(seconds => `Trip provider (unsealed roads): overpass.example is left alone for ${seconds} seconds, because: fetch failed (ETIMEDOUT)`));
+  logProviderFailure('weather', refused);
+  assert.equal(lines[2], 'Trip provider (weather): fetch failed (ETIMEDOUT)');
 });

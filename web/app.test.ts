@@ -463,6 +463,13 @@ test('today view keeps planned times, and a late start moves later stops but nev
   assert.deepEqual(times(760).slice(1).map((t: any) => [t.arrive, t.late]), [[820, true], [910, true]]);
 });
 
+test('a stop says when it is planned and how long for', async () => {
+  const { fmtMinutes } = await inApp('function fmtMinutes(', '\n', ['fmtMinutes']);
+  const { plannedStop, fmtHm } = await inApp('const hm=', 'function todayTimes(', ['plannedStop', 'fmtHm'], { fmtMinutes });
+  assert.equal(plannedStop(570, 90), `${fmtHm(570)} – ${fmtHm(660)} · 1h 30m`);
+  assert.equal(plannedStop(570, 0), fmtHm(570), 'no length, only the arrival');
+});
+
 test('offline trip keeps the tiles under the route, with no gaps, and the area around stops', async () => {
   const { runInNewContext } = await import('node:vm');
   const start = source.indexOf('function tileXY('), end = source.indexOf('async function saveOffline(');
