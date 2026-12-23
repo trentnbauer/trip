@@ -101,6 +101,26 @@ Apart from the time you must be there by, these need a places, routing or weathe
 
 **Where to stay tonight** lists places to stay within 20 km of where a day ends. The one you pick becomes the day's last stop, and the next day starts there.
 
+### Fires, floods and closed roads
+
+A day dated today or tomorrow says what the State of Victoria lists on or near its route right now. So does **Start trip**, and **Today's plan** once you are under way. **It covers Victoria only.** Always check [VicEmergency](https://emergency.vic.gov.au/respond/) and [VicTraffic](https://traffic.transport.vic.gov.au/) before you leave; every note links to them.
+
+| What | When it shows |
+|---|---|
+| Official warnings (Advice, Watch & Act, Emergency Warning, evacuation), except ones about animals | Your route goes through the warning area or within 1 km of it, or within 5 km when the warning is only a point. Statewide warnings always show. |
+| Bushfires that aren't safe yet | Within 5 km of your route, or 1 km once under control or contained. The distance is to the fire's point on the official map, not its edge. |
+| Floods | Within 1 km of your route |
+| Closed roads, and roads with flooding, fire or a landslip on them | On your route or right beside it. Needs a free key set by an admin in [Admin settings](Admin-settings#fires-floods-and-closed-roads). |
+
+- **No note is not an all-clear.** The official lists can be late or miss something. Trip never says a road is open. When a list couldn't be read, or is out of date, the day says so instead.
+- Not shown: burning off, building and rubbish fires, crashes, fallen trees, roadworks, and marine warnings.
+- A day partly outside Victoria says that the rest isn't checked. A day outside it says it isn't checked at all.
+- A drive shown as a straight line is only checked at each end, because Trip doesn't know the road.
+- It is checked again every 10 minutes while Trip is open. It needs a signal, and isn't in a trip kept offline or on a shared link.
+- Trip downloads the lists for the whole state, so nobody is told where you are going.
+
+Data: State of Victoria, Australia. Emergencies are under [CC BY 3.0 AU](https://creativecommons.org/licenses/by/3.0/au/), road closures from Transport Victoria under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## The map
 
 The map comes from [OpenFreeMap](https://openfreemap.org), which is free and needs no key. Your browser loads it straight from there. It is light or dark with Trip's theme. Each day's drives are in the colour of its dot in the itinerary.

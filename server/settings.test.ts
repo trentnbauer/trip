@@ -303,6 +303,15 @@ test('place photos are on once the app is identified, until they are switched of
   } finally { done(); }
 });
 
+test('fire and road closure warnings are on until they are switched off', () => {
+  const { service, done } = setup({});
+  try {
+    assert.ok(service.providers.alerts);
+    service.save({ ROAD_ALERTS_DISABLE: 'true' });
+    assert.equal(service.providers.alerts, undefined);
+  } finally { done(); }
+});
+
 test('an off switch set to true in the environment wins and is locked; false leaves it to the app', () => {
   const locked = setup({ TURNSTILE_DISABLE: 'true', CROWDSEC_DISABLE: 'false' });
   try {

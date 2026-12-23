@@ -73,6 +73,8 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `NOMINATIM_DISABLE`, `OVERPASS_DISABLE`, `VALHALLA_DISABLE`, `OSRM_DISABLE`, `WEATHER_DISABLE` | `false` | `true` turns off location search, places, Valhalla routing, OSRM routing or the weather, and keeps its servers saved. |
 | `COMMONS_DISABLE` | `false` | `true` turns off the Wikimedia Commons photos of stops, on the map and with [AI ideas](AI-Suggestions). |
 | `GOOGLE_MAPS_DISABLE` | `false` | `true` turns off [Google Maps details](Google-Maps-Details) and keeps the key. |
+| `VICTORIA_ROADS_API_KEY` | empty | A free key from [Transport Victoria's open data site](https://opendata.transport.vic.gov.au/), to warn about [closed roads](Planning-a-trip#fires-floods-and-closed-roads) in Victoria. Fires and floods need no key. |
+| `ROAD_ALERTS_DISABLE` | `false` | `true` turns off the warnings about fires, floods and closed roads in Victoria, and keeps the key. |
 | `AI_DISABLE` | `false` | `true` turns AI ideas off and keeps its settings. |
 | `AI_LOG` | `false` | `true` turns on the [AI log](AI-Suggestions#the-ai-log), which can also be switched on in Admin settings. It is `ai-log.jsonl` in the data folder and holds your trips' places. Above 10 MB it is moved to `ai-log.jsonl.1`, replacing the last one. Not in backups. |
 | `GARAGE_DISABLE` | `false` | `true` disconnects [Garage](Garage) and keeps its address and key. |

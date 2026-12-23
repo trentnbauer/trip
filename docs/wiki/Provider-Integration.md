@@ -109,6 +109,22 @@ Public Overpass instances have shared capacity and apply resource/load-shedding 
 
 Commons can answer HTTP 200 with an error inside, such as "Search is currently too busy". That is tried three times and then reported as a failure. Asked to slow down (HTTP 429), the app waits as long as Wikimedia says, up to 20 seconds. Requests name Trip, its version and its GitHub address before your `PROVIDER_USER_AGENT`, because Wikimedia allows [far fewer requests](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits) without a contact. Answers, including that there are no photos, are saved for 30 days in the same `route-checks.sqlite` as the route checks, so a restart doesn't ask again; failures aren't saved. With AI ideas the app asks for one stop at a time, as [Wikimedia's API etiquette](https://www.mediawiki.org/wiki/API:Etiquette) asks.
 
+## Victorian fires, floods and closed roads
+
+`VictoriaAlerts` in `server/providers/victoria-alerts.ts` reads two official lists, each for the whole state, so no trip data is sent. `GET /api/trips/:tripId/road-alerts` compares them with a trip's route; see [Trip API](API#fires-floods-and-closed-roads).
+
+| | VicEmergency | Transport Victoria |
+|---|---|---|
+| What | Warnings, fires and floods | Unplanned road disruptions, on state and council roads |
+| Address | `emergency.vic.gov.au/public/osom-geojson.json` | `api.opendata.transport.vic.gov.au/api/opendata/roads/disruptions/unplanned/v3` |
+| Key | None | `VICTORIA_ROADS_API_KEY`, sent as `KeyId` |
+| Licence | [CC BY 3.0 AU](https://www.emv.vic.gov.au/responsibilities/victorias-warning-system/emergency-data) | CC BY 4.0 |
+
+- Each list is kept for 5 minutes, or 1 minute after a failure.
+- This is safety information, so a doubtful list counts as not checked (`ok: false`): a failed page, an empty list, one last updated over 3 hours ago, or a warning or closure whose place or shape can't be read. What could be read still shows.
+- Other states and planned roadworks aren't read.
+- Tested against stand-ins only. The emergency sample was cut from the real list; the road one was made from Transport Victoria's published description.
+
 ## Runtime configuration
 
 The production entry point (`server/index.ts`) calls `createProvidersFromEnv()` and injects the resulting adapters into the HTTP handler. Configuration is read from environment variables:
@@ -120,9 +136,10 @@ The production entry point (`server/index.ts`) calls `createProvidersFromEnv()` 
 - `AI_API_KEY` is optional and is used only as a bearer token for the AI endpoint.
 - `PROVIDER_USER_AGENT` is required if either Nominatim or Overpass is enabled.
 - `PROVIDER_USER_AGENT` also turns on place photos from Wikimedia Commons, unless `COMMONS_DISABLE` is `true`.
+- `VICTORIA_ROADS_API_KEY` adds closed roads to the Victorian warnings, which are on unless `ROAD_ALERTS_DISABLE` is `true`.
 - `AI_PROVIDER_NAME` optionally sets the AI provider identifier in response metadata.
 
-Unset values disable the corresponding adapter. No public endpoint is selected automatically, except Wikimedia Commons for place photos. Incomplete AI configuration or missing required User-Agent settings cause startup to fail rather than silently disabling a partially configured provider.
+Unset values disable the corresponding adapter. No public endpoint is selected automatically, except Wikimedia Commons for place photos and the State of Victoria's fires and floods. Incomplete AI configuration or missing required User-Agent settings cause startup to fail rather than silently disabling a partially configured provider.
 
 See [Environment variables](Environment-variables) for the deployment settings. Provider configuration is process-local; caches and Nominatim/Overpass rate limiters are not shared across multiple replicas.
 

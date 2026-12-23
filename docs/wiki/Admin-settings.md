@@ -51,6 +51,17 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 - Saving *Identify this app* fills in the public servers above for any card that is empty and not set by the environment. To run your own instead, see [Self-hosting maps](Self-hosting-maps), which also lists the disk space each needs.
 - When everything works, export the env file (**Env file** section) so these settings can be restored. See [Environment variables](Environment-variables).
 
+## Fires, floods and closed roads
+
+This card in Maps & places warns about [emergencies and closed roads](Planning-a-trip#fires-floods-and-closed-roads) on trips about to start, in Victoria only.
+
+- **Fires and floods** need no key and are on from the start. Your server asks `emergency.vic.gov.au` when someone has a trip in Victoria open that starts today or tomorrow, or is under way, at most once every 5 minutes.
+- **Closed roads** need a free key. Make an account on [Transport Victoria's open data site](https://opendata.transport.vic.gov.au/), copy the API key from your profile, paste it here and press **Test connection**. Without one, each day says that closed roads aren't checked.
+- **"Couldn't fully check"** on a trip means a list couldn't be read, was out of date or held something Trip didn't understand. The reason is in the container's log, on a line starting `Trip provider (VicEmergency)` or `Trip provider (Victorian road closures)`.
+- The switch turns all of it off and keeps the key.
+
+This has been tested against copies of the two services, not yet the live ones from a running Trip. Check that a trip starting today shows a "Checked" time.
+
 ## Filling in AI ideas
 
 1. Pick a **Provider**. *OpenAI-compatible* fills in `https://api.openai.com/v1` and model `gpt-6.2-sol`; change the address for OpenRouter, Groq, LM Studio and similar. Small models name fewer places that are really along your road. OpenAI switches `gpt-4o-mini`, the earlier default, off on 14 January 2027. *Ollama (local)* fills in `http://localhost:11434/v1` and `llama3.1`. In Docker, use the address of the machine running Ollama instead of `localhost`.

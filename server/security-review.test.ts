@@ -14,7 +14,7 @@ const pw = (tag: string) => [tag, 'review', 'words', 'here'].join('-');
 const appPaths = () => {
   const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
   const paths = new Set([...app.matchAll(/'(\/api\/[a-zA-Z/-]*)'/g)].map(m => m[1].endsWith('/') ? m[1] + 'x' : m[1]));
-  for (const tripPath of ['days', 'stops', 'photos', 'journal', 'costs', 'checklist', 'lifecycle', 'revisions', 'share-link', 'fuel-estimate', 'route-legs', 'track']) paths.add('/api/trips/x/' + tripPath);
+  for (const tripPath of ['days', 'stops', 'photos', 'journal', 'costs', 'checklist', 'lifecycle', 'revisions', 'share-link', 'fuel-estimate', 'road-alerts', 'route-legs', 'track']) paths.add('/api/trips/x/' + tripPath);
   return [...paths].filter(p => !p.startsWith('/api/auth/'));
 };
 
