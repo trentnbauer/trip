@@ -130,6 +130,7 @@
  "Architecture": "Architecture",
  "Archived trips cannot be completed.": "Archived trips cannot be completed.",
  "Archived trips cannot be started.": "Archived trips cannot be started.",
+ "Arrive about {time}, leave about {leave}": "Arrive about {time}, leave about {leave}",
  "Arrive at {stop}": "Arrive at {stop}",
  "Ask AI for ideas": "Ask AI for ideas",
  "Ask an admin to change your email.": "Ask an admin to change your email.",

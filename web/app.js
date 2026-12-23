@@ -2878,18 +2878,34 @@ function ideaPlace(ideas,i,day){
   const last=leg?.toStopId?index(leg.toStopId):-1;
   return list[leastWay(state.days.findIndex(d=>d.id===day.id),ideas.stops[i].place.location,leg?index(leg.fromStopId)+1:0,last<0?list.length:last).at]?.stop.id;
 }
+// Roughly when you would get to an idea added now, in minutes after midnight: when the plan has you leave the stop before it, and
+// the way there as the crow flies, at the pace of the drive it goes into. Other ideas still waiting are not counted. NaN when it can't be told.
+function ideaArrival(i){
+  const {ideas}=state,s=ideas.stops[i],planned=ideas.days.find(d=>d.dayNumber===ideaDay(s))||{id:state.days[ideaDay(s)-1]?.id,stops:[]},day=state.days.find(d=>d.id===planned.id);
+  if(!day)return NaN;
+  const list=dayStops(day),before=list.findIndex(x=>x.stop.id===ideaPlace(ideas,i,planned)),at=before<0?list.length:before;
+  const {leg,leave}=driveTimes(list,state.legs.get(day.id)||[],dayStartMin(day))[at],from=at?list[at-1].stop.location:dayStart(state.days.indexOf(day)),to=list[at]?.stop.location||leg?.toLocation;
+  const straight=from&&to?metresBetween(from,to):0,pace=straight>5000&&leg?.durationSeconds?leg.durationSeconds/straight:1.3/(60/3.6); // else 60 km/h on a road with some bends
+  return from?leave+metresBetween(from,s.place.location)*pace/60:NaN;
+}
+function ideaTime(i,arrive=ideaArrival(i)){
+  if(!Number.isFinite(arrive))return '';
+  arrive=Math.round(arrive/5)*5;
+  return '<p><strong>'+esc(tl('Arrive about {time}, leave about {leave}',{time:fmtHm(arrive),leave:fmtHm(arrive+state.ideas.stops[i].durationMinutes)}))+'</strong></p>';
+}
 function ideaWhen(i){
   const s=state.ideas.stops[i];
-  if(planAt(state.ideas,i,state.ideas.days.find(d=>d.dayNumber===s.dayNumber))<0)return '<p>'+esc(state.ideas.looking&&!state.ideas.days.length&&!state.ideas.around&&!s.kept?tl('The AI is still working out the times. Added now, it goes where it adds the least driving on that day.'):tl('Goes where it adds the least driving on that day.'))+'</p>';
-  const {after,freed}=ideaBefore(state.ideas,i),arrive=s.arrivalTime?Math.round((hm(s.arrivalTime)-freed)/5)*5:null,more=s.extraDrivingMinutes;
-  return (arrive===null?'':'<p><strong>'+esc(fmtHm(arrive)+' – '+fmtHm(arrive+s.durationMinutes))+'</strong></p>')
+  if(ideaLeg(state.ideas,s))return ideaTime(i);
+  if(planAt(state.ideas,i,state.ideas.days.find(d=>d.dayNumber===s.dayNumber))<0)return ideaTime(i)+'<p>'+esc(state.ideas.looking&&!state.ideas.days.length&&!state.ideas.around&&!s.kept?tl('The AI is still working out the times. Added now, it goes where it adds the least driving on that day.'):tl('Goes where it adds the least driving on that day.'))+'</p>';
+  const {after,freed}=ideaBefore(state.ideas,i),more=s.extraDrivingMinutes;
+  return ideaTime(i,s.arrivalTime?hm(s.arrivalTime)-freed:undefined)
     +'<p>'+esc((after?tl('After {place}',{place:after}):tl('First stop of the day'))+(more===undefined?'':' · '+(more>1?tl('{time} more driving',{time:fmtMinutes(more*60)}):tl('on the way'))))+'</p>'
     +(s.closed&&!freed?'<p class="idea-closed">'+esc(tl('Its opening hours say it is closed then.'))+'</p>':'');
 }
 const ideaDays=()=>Math.max(state.days.length,...state.ideas.days.map(d=>d.dayNumber));
 // Whether an idea belongs to the one drive that is searched. One left from an earlier search can go on any day.
 const ideaLeg=(ideas,stop)=>stop.kept?null:ideas.leg;
-const ideaPlan=i=>ideaLeg(state.ideas,state.ideas.stops[i])?'':'<div class="idea-plan">'+(ideaDays()>1?'<label>'+esc(tl('Add to'))+' <select data-idea-day>'+Array.from({length:ideaDays()},(_,n)=>'<option value="'+(n+1)+'"'+(ideaDay(state.ideas.stops[i])===n+1?' selected':'')+'>'+esc(tl('Day {n}',{n:n+1}))+'</option>').join('')+'</select></label>':'')+'<div data-idea-when>'+ideaWhen(i)+'</div></div>';
+const ideaPlan=i=>'<div class="idea-plan">'+(!ideaLeg(state.ideas,state.ideas.stops[i])&&ideaDays()>1?'<label>'+esc(tl('Add to'))+' <select data-idea-day>'+Array.from({length:ideaDays()},(_,n)=>'<option value="'+(n+1)+'"'+(ideaDay(state.ideas.stops[i])===n+1?' selected':'')+'>'+esc(tl('Day {n}',{n:n+1}))+'</option>').join('')+'</select></label>':'')+'<div data-idea-when>'+ideaWhen(i)+'</div></div>';
 const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-card" data-idea="'+i+'"><strong><span role="img" aria-label="'+esc(tl('Suggested by AI'))+'">✦</span> '+esc(p.name)+'</strong><p>'+esc(categories[p.category]||p.category)+' · '+esc(tl('{time} visit',{time:fmtMinutes(durationMinutes*60)}))+(p.eateries?' · '+esc(tl('{n} places to eat',{n:p.eateries})):'')+visitedBeforeBadge(visitedBefore)+'</p>'+(p.approximate?'<p class="idea-closed">'+esc(tl('The map doesn’t list this place, so its pin is only a guess near {town}. Check it in Google Maps first.',{town:shortPlace(p.location)}))+'</p>':'')+ideaPlan(i)
   +(googleOn()&&state.map?googleSmall(p):'<div class="ai-photos'+(featureOn('photos')&&!state.placePhotos.has(photoKey(p))?' loading':'')+'" data-place-photos="'+esc(p.id)+'">'+placePhotosHtml(p)+'</div>')+'<a href="'+esc(googleMapsPlaceUrl(photoName(p),p.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(p)}))+'">'+esc(tl('Google Maps'))+'</a>'
   +'<p class="form-error" role="alert"></p><div class="idea-actions"><button type="button" class="secondary-button" data-idea-dismiss>'+esc(tl('Dismiss'))+'</button><button type="button" class="primary-button" data-idea-add>'+esc(tl('Add to trip'))+'</button><button type="button" class="secondary-button" data-idea-later>'+esc(tl('Save for another trip'))+'</button></div></div>';
