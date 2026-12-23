@@ -27,18 +27,20 @@ New stops are spread along the drive, with no more than a couple in the town you
 
 The form closes as soon as you ask, and the **✦** in the bar at the top of the map pulses while the AI looks. Ideas appear as **✦ pins on the map** as they are found, over your trip, and you can open, add or dismiss each one straight away. Nothing is added until you say so. **Stop looking** keeps what was found so far. If something goes wrong, the bar says what, the pins stay, and **Try again** carries on.
 
-For a whole trip the times come last, once the AI has planned the days. Ideas that don't fit in that plan stay on the map as extras, without a time. With several days, each pin has its day's number. Select a pin to see:
+For a whole trip the times come last, once the AI has planned the days. Ideas that don't fit in that plan stay on the map as extras. With several days, each pin has its day's number. Select a pin to see:
 
-- when you would be there, which stop it comes after, and how much driving it adds;
+- about when you would arrive and leave, which stop it comes after, and how much driving it adds;
 - the day it goes to, which you can change;
 - its photos and a Google Maps link;
 - **Add to trip**, **Dismiss** and **Save for another trip**.
 
-The times assume you add the ideas before it too, and move earlier when you dismiss one. They need a routing server; without one, ideas come without times. A trip set to *Sealed roads only* needs a Valhalla one.
+The times assume you add the ideas before it too, and move earlier when you dismiss one. They need a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
 
-Ideas you haven't added, dismissed or cleared are saved with the trip, so they are still there after a reload and on your other devices, up to 200 a trip. What you do with one on one device happens on the others too, within about half a minute or when you open the trip. People who can change the trip see them; people who can only view it, and read-only links, don't. Without a time, they go where they add the least driving.
+Ideas for one drive or around a spot, extras, and ones from an earlier search get a rougher time: from when you leave the stop before, at the pace of the drive the idea goes into, as if you added only that one. It can be well off where the road to the place is slow or winding. A day without times, or one that isn't in the trip yet, gives none.
 
-Asking again, for another drive or for the whole trip, keeps the ideas you haven't added, dismissed or saved. They stay on the map without a time, and you choose which day each goes to.
+Ideas you haven't added, dismissed or cleared are saved with the trip, so they are still there after a reload and on your other devices, up to 200 a trip. What you do with one on one device happens on the others too, within about half a minute or when you open the trip. People who can change the trip see them; people who can only view it, and read-only links, don't. They go where they add the least driving.
+
+Asking again, for another drive or for the whole trip, keeps the ideas you haven't added, dismissed or saved. They stay on the map, and you choose which day each goes to.
 
 **Add all** adds every idea left; when there are extras, it adds only the ones planned together. **More ideas** asks for others and leaves out every place already shown, dismissed ones too. **Clear all** clears the pins, on every device, and closes the bar. Anything worth knowing, such as a place that couldn't be found, is under **notes** in the same bar. The pins are gone after a reload, so ask again to get new ones.
 

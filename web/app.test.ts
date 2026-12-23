@@ -1589,13 +1589,15 @@ test('new stops go into the chosen drive in order, and stay there when a later o
 /** The app's own code for AI ideas on a trip with one day: stops a and b, and whatever is added. */
 async function ideasApp(found: any, more: any = {}) {
   const spot = (latitude: number) => ({ label: '', latitude, longitude: 0 });
-  const stops = new Map<string, any[]>([['d1', [{ stop: { id: 'a', name: 'A', location: spot(1) } }, { stop: { id: 'b', name: 'B', location: spot(3) } }]]]);
+  const stops = new Map<string, any[]>([['d1', [{ association: {}, stop: { id: 'a', name: 'A', location: spot(1), durationMinutes: 60 } }, { association: {}, stop: { id: 'b', name: 'B', location: spot(3), durationMinutes: 60 } }]]]);
   const prefs: Record<string, unknown> = { dayStart: '09:00' };
   const state: any = { trip: { id: 't', name: 'Trip', startLocation: spot(0) }, days: [{ id: 'd1' }], stops, legs: new Map(), ...more };
   const net = { offline: false, starts: [] as string[], saved: new Map<string, any>() }, elements: Record<string, any> = {}, toasts: string[] = [];
   const element = () => ({ dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, addEventListener() {}, querySelectorAll: () => [], setAttribute() {}, after() {}, insertAdjacentHTML() {}, getBoundingClientRect: () => ({}) });
+  const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
+  const { driveTimes } = await inApp('// Each drive of a day', '// The drive a meal goes into', ['driveTimes'], { todayTimes });
   const app = await inApp('// The events of an answer that comes', "document.addEventListener('click',e=>{\n  const card", ['openIdeas', 'planIdeas', 'foundIdea', 'lookForIdeas', 'closeIdeas', 'addIdea', 'addAllIdeas', 'dropIdea', 'ideaWhen', 'saveIdeaForLater', 'forgetPlace', 'savedPlaces', 'syncIdeas'], {
-    window: {}, viewOnly: () => false, mapPadding: () => ({}), cardPadding: {}, phone: { matches: false },
+    window: {}, viewOnly: () => false, dayStartMin: (day: any) => day.untimed ? NaN : 540, driveTimes, mapPadding: () => ({}), cardPadding: {}, phone: { matches: false },
     syncPrefs: async () => false, savePref(key: string, value: unknown) { prefs[key] = value; },
     state, $: (id: string) => elements[id] ??= element(), document: { createElement: element, body: element(), querySelector: () => null }, prefs, CSS: { escape: String }, encodeURIComponent,
     esc: String, tl: (text: string, v: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(v[key])), hm: (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)), fmtHm: (m: number) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'), fmtMinutes: (x: number) => x / 60 + 'm',
@@ -1615,7 +1617,7 @@ async function ideasApp(found: any, more: any = {}) {
       if (net.offline) throw new Error('No signal');
       onAdded();
       const list = [...stops.get(day)!], at = list.findIndex(x => x.stop.id === leg?.toStopId);
-      list.splice(at < 0 ? list.length : at, 0, { stop: { id: 'new-' + body.name, name: body.name, location: body.location } }); stops.set(day, list);
+      list.splice(at < 0 ? list.length : at, 0, { association: {}, stop: { id: 'new-' + body.name, name: body.name, location: body.location, durationMinutes: body.durationMinutes } }); stops.set(day, list);
       return ['new-' + body.name];
     },
   });
@@ -1680,11 +1682,26 @@ test('an idea put on another day goes where it adds the least distance there', a
 
 test('an idea says when it is, and moves earlier once one before it is dismissed', async () => {
   const app = await ideasApp({ tripId: 't', stops: [anIdea('x', 2, { arrivalTime: '10:00', extraDrivingMinutes: 10 }), anIdea('y', 2, { arrivalTime: '11:00', extraDrivingMinutes: 0 }), anIdea('z')], days: [{ dayNumber: 1, stops: [{ stopId: 'a' }, { idea: 0 }, { idea: 1 }, { idea: 2 }] }] });
-  assert.match(app.ideaWhen(1), /11:00 – 11:30.*After x · on the way/);
-  assert.match(app.ideaWhen(0), /10:00 – 10:30.*After A · 10m more driving/);
+  assert.match(app.ideaWhen(1), /about 11:00, leave about 11:30.*After x · on the way/);
+  assert.match(app.ideaWhen(0), /about 10:00, leave about 10:30.*After A · 10m more driving/);
   app.dropIdea(0);
-  assert.match(app.ideaWhen(1), /10:20 – 10:50.*After A/);
-  assert.doesNotMatch(app.ideaWhen(2), /strong/, 'no routes worked out, so no time');
+  assert.match(app.ideaWhen(1), /about 10:20, leave about 10:50.*After A/);
+  assert.match(app.ideaWhen(2), /After y/);
+});
+
+test('an idea without a planned time gets a rough one, from the stop before it and the pace of its drive', async () => {
+  const app = await ideasApp({ tripId: 't', stops: [], days: [] }), { state } = app;
+  // From 09:00: 30 minutes to A, an hour there, then 100 km as the crow flies to B in 2 hours.
+  state.stops.get('d1').forEach((x: any, i: number) => { x.stop.location.latitude = [0, 100_000][i]; });
+  state.legs.set('d1', [{ toStopId: 'a', durationSeconds: 1800 }, { toStopId: 'b', durationSeconds: 7200 }]);
+  const leg = { fromStopId: 'a', toStopId: 'b', fromLocation: {}, toLocation: {} };
+  const show = (idea: any, request: any) => { app.closeIdeas(); app.foundIdea(app.openIdeas({ tripId: 't', params: {}, ...request }), idea); return app.ideaWhen(0); };
+  assert.match(show(anIdea('half way', 50_000), { leg, dayId: 'd1' }), /^<p><strong>Arrive about 11:30, leave about 12:00<\/strong><\/p>$/);
+  assert.match(show(anIdea('half way', 50_000), { around: {} }), /about 11:30.*least driving/);
+  state.legs.set('d1', []); // no routes: 60 km/h with some bends
+  assert.match(show(anIdea('near A', 10_000), { around: {} }), /about 10:15/);
+  state.days[0].untimed = true;
+  assert.doesNotMatch(show(anIdea('half way', 50_000), { around: {} }), /Arrive/);
 });
 
 test('a new search keeps the ideas nobody has acted on, once each, and still gets its own plan', async () => {
