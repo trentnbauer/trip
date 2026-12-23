@@ -41,6 +41,7 @@ import { handlePreferencesApi } from './preferences.ts';
 import { handleSecurityAdminApi, type SecurityAdminService } from './security-api.ts';
 import { handleTunnelAdminApi, type TunnelAdminService } from './tunnel-api.ts';
 import type { ReleasesInfo } from './releases.ts';
+import { handleGoogleMapsApi, handleGooglePage } from './google-maps.ts';
 import { handleGarageAdminApi, handleGarageVehiclesApi, type GarageAdminService } from './garage-api.ts';
 
 // The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
@@ -107,7 +108,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
     `connect-src 'self' ${MAPLIBRE} https://tiles.openfreemap.org`,
-    'frame-src https://challenges.cloudflare.com',
+    "frame-src 'self' https://challenges.cloudflare.com",
     "worker-src 'self' blob:", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; '),
   'x-content-type-options': 'nosniff',
@@ -205,6 +206,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     return;
   }
 
+  if (handleGooglePage(req, res)) return;
   // Public, no sign-in: a trip's read-only page, opened by its secret link.
   if (handleSharedTripPage(req, res, tripStore)) return;
   if (options.auth && (path === '/api/v1' || path.startsWith('/api/v1/')) && options.auth.apiKeyRequest(req, res)) return;
@@ -220,10 +222,11 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     // Behind sign-in (auth.handle above); without a releases source the version alone is still shown.
     const info = options.releases ? await options.releases(version) : { current: version, releases: [], all: [], source: 'none' };
     // Which optional parts work here, so the page can leave out buttons that would only lead to an error. AI ideas pick from real places.
-    const features = { ai: !!options.providers?.itinerary && !!options.providers.places, garage: !!options.garageAdmin?.status().enabled, photos: !!options.providers?.photos };
+    const features = { ai: !!options.providers?.itinerary && !!options.providers.places, garage: !!options.garageAdmin?.status().enabled, photos: !!options.providers?.photos, google: !!options.settings?.effective().GOOGLE_MAPS_API_KEY };
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ ...info, features }));
     return;
   }
+  if (handleGoogleMapsApi(req, res, options.settings)) return;
   if (await handleGarageAdminApi(req, res, options.garageAdmin)) return;
   if (await handleGarageVehiclesApi(req, res, options.garageAdmin)) return;
   if (await handleEnvExportApi(req, res, options.settings, options.auth)) return;

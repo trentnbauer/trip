@@ -21,6 +21,7 @@
 - [Admin settings](Admin-settings)
 - [Environment variables](Environment-variables)
 - [Self-hosting maps](Self-hosting-maps)
+- [Google Maps details](Google-Maps-Details)
 - [Cloudflare Tunnel](Cloudflare-Tunnel)
 - [Email](Email)
 - [Turnstile](Turnstile)

@@ -66,6 +66,8 @@ export const SETTINGS = [
   { key: 'OSRM_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'WEATHER_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'COMMONS_DISABLE', section: 'maps', url: false, secret: false },
+  { key: 'GOOGLE_MAPS_API_KEY', section: 'maps', url: false, secret: true },
+  { key: 'GOOGLE_MAPS_DISABLE', section: 'maps', url: false, secret: false },
   { key: 'AI_DISABLE', section: 'ai', url: false, secret: false },
   { key: 'GARAGE_DISABLE', section: 'garage', url: false, secret: false },
   { key: 'OAUTH_DISABLE', section: 'signin', url: false, secret: false },
@@ -83,7 +85,7 @@ const SWITCHES: Record<string, string[]> = {
   WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
   SMTP_DISABLE: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM'], UPDATE_EMAIL_DISABLE: [],
-  COMMONS_DISABLE: [], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
+  GOOGLE_MAPS_DISABLE: ['GOOGLE_MAPS_API_KEY'], COMMONS_DISABLE: [], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
 };
 /** Settings that take one of a few words, and whole numbers with their limits. */
 const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], SMTP_SECURITY: ['starttls', 'ssl', 'none'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
