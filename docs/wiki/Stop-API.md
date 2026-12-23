@@ -42,6 +42,21 @@ Send the complete ordered list of stop IDs:
 
 Every stop currently associated with the day must appear exactly once. The server rewrites order positions to a contiguous sequence starting at one. Invalid, incomplete or duplicate orders return `400 Bad Request`.
 
+### Several days at once
+
+`PATCH /api/trips/{tripId}/stops`
+
+```json
+{
+  "days": [
+    { "dayId": "day-1", "orderedStopIds": ["stop-id-3", "stop-id-1"] },
+    { "dayId": "day-2", "orderedStopIds": ["stop-id-2"] }
+  ]
+}
+```
+
+Stops can move between the days listed; every stop on those days must appear exactly once. It is all or nothing and saves one revision. A stop that changes day keeps whether it was visited and loses its planned times. Refresh the [route legs](Route-Legs-API) of those days afterwards.
+
 ## Retrieve, update and remove a stop association
 
 - `GET /api/trips/{tripId}/days/{dayId}/stops/{stopId}` returns the stop and its association.

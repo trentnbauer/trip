@@ -120,6 +120,12 @@
       days.splice(days.findIndex(x => x.id === rest[1]), 1); days.forEach((x, i) => number(x, i + 1));
       return reply(204);
     }
+    // The order of several days at once; stops can change day.
+    if (rest[0] === 'stops' && rest.length === 1 && method === 'PATCH') {
+      const moving = new Map(body.days.flatMap(x => stopsOf(t, x.dayId)).map(x => [x.stop.id, x]));
+      for (const { dayId, orderedStopIds } of body.days) stopsOf(t, dayId).splice(0, Infinity, ...orderedStopIds.map((stopId, i) => { const x = moving.get(stopId); Object.assign(x.association, { tripDayId: dayId, order: i + 1 }); return x; }));
+      return reply(200, { days: body.days.map(x => ({ dayId: x.dayId, stops: stopsOf(t, x.dayId) })) });
+    }
     if (rest[0] !== 'days' || !rest[1] || !stopsOf(t, rest[1])) return refuse();
     const d = rest[1], stops = stopsOf(t, d), entry = stops.find(x => x.stop.id === rest[3]);
     const renumber = () => stops.forEach((x, i) => { x.association.order = i + 1; });

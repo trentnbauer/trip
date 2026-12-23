@@ -28,13 +28,18 @@ The last day ends with the drive to the destination, or home on a loop, even whe
 
 ### Best order
 
-**⇅ Best order**, beside **＋ Add stop**, works out the order with the least driving for that day and shows it with the new times and what it saves. Nothing changes until you choose **Use this order**. It shows on days with at least two stops that can move, and works for up to 15 stops a day.
+**⇅ Best order**, beside **＋ Add stop**, works out the order with the least driving for that day and shows it with the new times and what it saves. Nothing changes until you choose **Use this order**. It shows on days with at least two stops that can move, and works for up to 50 places at a time.
 
 - Lunch and dinner keep their places. The other stops go around them, so that each meal is still reached within the trip's meal times if that can be done without a lot more driving.
 - When lunch or dinner costs 10 minutes of driving or more, it asks whether you want to change it. **Find lunch closer to the route** offers up to three towns or places to eat near where you would be at that time, with what each saves. Lunch only moves if you pick one. Its notes and visit length stay as they were. This needs a places server.
-- Visited stops and places to stay keep their position in the day. Stops never move to another day.
+- Visited stops and places to stay keep their position in the day.
 - The drive to where the day ends counts too, or to the next day's first stop.
 - It doesn't look at opening hours, sunset or how far your fuel lasts, so check the new times.
+
+**⇅ Best order for the whole trip**, at the end of the list when all days are shown, does the same for every day at once and can move stops to another day. A stop that changes day says which day it came from.
+
+- Lunch, dinner and places to stay keep their day. Days before the last one with a visited stop don't change, nor do past days once the trip is under way.
+- Driving comes first, but it avoids days longer than your longest one is now, over the trip's daily driving maximum, or ending after dinner time. It never empties a day that has stops, and prefers more even days when the driving is much the same.
 
 Drive times come from the routing server. If none answers, it uses straight lines and says so. To go back to the old order, use **Journal › History**.
 

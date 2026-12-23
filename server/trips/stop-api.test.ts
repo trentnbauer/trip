@@ -220,3 +220,24 @@ test('a stop moves to the end of another day of the same trip, keeping its visit
   store.addStopToDay(dayId, there, 9);
   assert.equal((await fetch(`${target}/${there}`, json({ dayId }, 'PATCH'))).status, 409, 'a stop is on a day once');
 });
+
+test('reorders several days at once, moving stops between them, all or nothing', async t => {
+  const { base, collection, store, dayId } = await startApi(t);
+  const tripId = store.list()[0].id, second = store.createDay(tripId, { dayNumber: 2, notes: '' }).id, path = `${base}/api/trips/${tripId}/stops`;
+  const add = async (day: string, name: string) => (await (await fetch(collection.replace(dayId, day), json(stopInput(name)))).json() as { stop: { id: string } }).stop.id;
+  const a = await add(dayId, 'A'), b = await add(dayId, 'B'), c = await add(second, 'C'), d = await add(second, 'D');
+  store.setStopVisited(dayId, a, true);
+  const names = () => [dayId, second].map(day => store.listDayStops(day).map(item => item.stop.name + item.association.order));
+  const revisions = store.listRevisions(tripId).length;
+  const response = await fetch(path, json({ days: [{ dayId, orderedStopIds: [d, a] }, { dayId: second, orderedStopIds: [b, c] }] }, 'PATCH'));
+  assert.equal(response.status, 200);
+  assert.deepEqual(names(), [['D1', 'A2'], ['B1', 'C2']]);
+  assert.ok(store.listDayStops(dayId)[1].association.visitedAt, 'still visited');
+  assert.equal(store.listRevisions(tripId).length, revisions + 1, 'one step to go back');
+  for (const days of [[], [{ dayId, orderedStopIds: [d] }], [{ dayId, orderedStopIds: [d, a, a] }], [{ dayId, orderedStopIds: [d, c] }], [{ dayId: 'other', orderedStopIds: [] }],
+    [{ dayId, orderedStopIds: [d, a] }, { dayId, orderedStopIds: [] }], [null], 'x']) assert.equal((await fetch(path, json({ days }, 'PATCH'))).status, 400, JSON.stringify(days));
+  assert.equal((await fetch(path, json([], 'PATCH'))).status, 400);
+  assert.equal((await fetch(path)).status, 405);
+  assert.equal((await fetch(`${base}/api/trips/nope/stops`, json({ days: [] }, 'PATCH'))).status, 404);
+  assert.deepEqual(names(), [['D1', 'A2'], ['B1', 'C2']]);
+});

@@ -102,6 +102,8 @@ export interface TripStore {
   /** Every stop marked visited, on any trip, latest visit first. */
   listVisitedStops(): Array<{ tripId: string; tripName: string; visitedAt: string; stop: Stop }>;
   reorderDayStops(tripDayId: string, orderedStopIds: readonly string[]): TripDayStop[];
+  /** Puts the stops of several days of a trip in a new order, which can move them between those days. All or nothing, with one revision. */
+  reorderTripStops(tripId: string, days: ReadonlyArray<{ dayId: string; orderedStopIds: readonly string[] }>): void;
   removeStopFromDay(tripDayId: string, stopId: string): boolean;
   /** snapshot: false when the edit that caused the recalculation already saved a revision. */
   replaceRouteLegs(tripDayId: string, legs: readonly Omit<TripDayRouteLeg, 'id' | 'tripDayId'>[], options?: { snapshot?: boolean }): TripDayRouteLeg[];
@@ -901,6 +903,30 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         if (!stop) throw new Error('Trip-day stop references a missing stop.');
         return { association: fromAssociationRow(row), stop: fromStopRow(stop) };
       });
+    },
+    reorderTripStops(tripId, days) {
+      if (!days.length || new Set(days.map(day => day.dayId)).size !== days.length
+        || days.some(day => (selectTripIdForDay.get(day.dayId) as { trip_id: string } | undefined)?.trip_id !== tripId)) {
+        throw new RangeError('Every day must belong to the trip and be listed once.');
+      }
+      const current = days.flatMap(day => (selectAssociations.all(day.dayId) as TripDayStopRow[]).map(fromAssociationRow));
+      reorderTripDayStops(current, days.flatMap(day => day.orderedStopIds));
+      const from = new Map(current.map(item => [item.stopId, item]));
+      const offset = Math.max(0, ...current.map(item => item.order)) + current.length + 1;
+      createRevisionSnapshot(tripId, 'Before stop reordering');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const day of days) offsetOrders.run(offset, day.dayId);
+        for (const day of days) day.orderedStopIds.forEach((stopId, index) => {
+          const item = from.get(stopId)!;
+          if (item.tripDayId === day.dayId) setOrder.run(index + 1, day.dayId, item.id);
+          else moveAssociation.run(day.dayId, index + 1, item.tripDayId, stopId);
+        });
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
     reorderDayStops(tripDayId, orderedStopIds) {
       const current = (selectAssociations.all(tripDayId) as TripDayStopRow[]).map(fromAssociationRow);
