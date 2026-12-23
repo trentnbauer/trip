@@ -69,6 +69,11 @@ test('a trip’s stops say where they were visited before, only from trips the p
   assert.equal((await stops(adas.stopsPath, ada.cookie))[0].visitedBefore, undefined, 'an admin’s own trip is not marked with someone else’s visits');
   store.setTripShares(past.id, [{ userId: ada.id, access: 'view' }]);
   assert.equal((await stops(adas.stopsPath, ada.cookie))[0].visitedBefore?.tripName, 'Bob’s secret trip', 'until it is shared');
+  const added = await fetch(origin + adas.stopsPath, { method: 'POST', headers: { cookie: ada.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ ...pier, category: 'beach', durationMinutes: 30 }) });
+  const { stop, visitedBefore } = await added.json() as { stop: { id: string }; visitedBefore?: { tripName: string } };
+  assert.equal(visitedBefore?.tripName, 'Bob’s secret trip', 'a stop says so as it is added');
+  const moved = await fetch(`${origin}${adas.stopsPath}/${stop.id}`, { method: 'PATCH', headers: { cookie: ada.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Hill', location: at('Hill', -37, 145) }) });
+  assert.deepEqual([moved.status, (await moved.json() as { visitedBefore?: object }).visitedBefore], [200, undefined], 'and stops saying so once it is somewhere else');
 });
 
 test('AI ideas get places visited on another trip last and marked, unless the trip needs them', async t => {
