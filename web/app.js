@@ -774,7 +774,7 @@ const ROAD_LINE={width:4,edge:true},GUESS_LINE={width:3,dash:[2,2.7]};
 function stopPopup(day,index){
   const entries=state.stops.get(day.id)||[],entry=entries[index],stop=entry.stop;
   const {planned}=todayTimes(entries,state.legs.get(day.id)||[],dayStartMin(day))[index];
-  return '<strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+' · '+plannedStop(planned,stop.durationMinutes))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span><br><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Google Maps'))+'</a>';
+  return '<strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+' · '+plannedStop(planned,stop.durationMinutes))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span><div class="popup-actions"><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Google Maps'))+'</a>'+(viewOnly()?'':'<button type="button" class="mini-button danger" data-popup-remove="'+esc(stop.id)+'" data-day-id="'+esc(day.id)+'">'+esc(tl('Remove'))+'</button>')+'</div>';
 }
 function renderMap(){
   if(!state.map||!state.layers)return;
@@ -1863,10 +1863,10 @@ function stopDetailsHtml(stop,association,day,visitedBefore){
 }
 function openStopDetails(id){
   const found=findStop(id);if(!found)return;const {day,entry}=found,s=entry.stop,visited=Boolean(entry.association.visitedAt);
-  showDrawer(s.name,stopDetailsHtml(s,entry.association,day,entry.visitedBefore)+'<div class="stop-actions"><button class="mini-button" id="details-edit">'+esc(tl('Edit'))+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Maps'))+'</a><button class="mini-button" id="details-visited" aria-pressed="'+visited+'">'+esc(tl(visited?'Undo visit':'Mark visited'))+'</button><button class="mini-button danger" id="details-remove">'+esc(tl('Remove'))+'</button></div>');
+  showDrawer(s.name,stopDetailsHtml(s,entry.association,day,entry.visitedBefore)+'<div class="stop-actions"><button class="mini-button" id="details-edit">'+esc(tl('Edit'))+'</button><a class="mini-button" href="'+esc(googleMapsStopUrl(s))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Maps'))+'</a><button class="mini-button" id="details-visited" aria-pressed="'+visited+'">'+esc(tl(visited?'Undo visit':'Mark visited'))+'</button><button class="mini-button danger" id="details-remove" data-stop-id="'+esc(id)+'">'+esc(tl('Remove'))+'</button></div>');
   $('details-edit').addEventListener('click',()=>editStop(id));
   $('details-visited').addEventListener('click',()=>toggleStopVisited(day.id,id).then(()=>openStopDetails(id)).catch(err=>toast(err.message)));
-  $('details-remove').addEventListener('click',()=>removeStop(day.id,id).then(()=>{if(!findStop(id))$('drawer').classList.add('hidden');}).catch(err=>toast(err.message)));
+  $('details-remove').addEventListener('click',()=>removeStop(day.id,id).catch(err=>toast(err.message)));
 }
 const defaultVisit=category=>Number(category==='lunch'?60:category==='dinner'?90:category==='photography'?prefs.photoMinutes:prefs.visitMinutes);
 // Adds stops in order into a drive of the day, or after its last stop. The caller works the route out again.
@@ -1959,7 +1959,8 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   $('place-search-button').addEventListener('click',search);
   $('place-search-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search();}});
 }
-async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});await refreshLegs(dayId);await selectTrip(state.trip.id);toast('Stop removed');}
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-popup-remove]');if(b)removeStop(b.dataset.dayId,b.dataset.popupRemove).catch(err=>toast(err.message));});
+async function removeStop(dayId,id){if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id),{method:'DELETE'});if($('details-remove')?.dataset.stopId===id)$('drawer').classList.add('hidden');await refreshLegs(dayId);await selectTrip(state.trip.id);toast('Stop removed');}
 // Puts a stop before another one on a day, or last without one. The list shows it at once; moves are saved one after the other.
 let stopMoves=Promise.resolve();
 function placeStop(dayId,id,toDayId,beforeId){
