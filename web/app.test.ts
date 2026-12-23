@@ -41,7 +41,7 @@ test('AI ideas shows one text field, for the open trip or for a new one', async 
   const el = { addEventListener() {} };
   const run = async (trip: unknown, given?: unknown) => {
     const { openAi } = await inApp('// given: what the New trip dialog had filled in', '// The request is kept, so Regenerate', ['openAi'], {
-      state: { trip, days: [], stops: new Map() }, prefs: { home: null, dayStart: '09:00', visitMinutes: 45, photoMinutes: 60 }, AI_EXAMPLES: [], AI_TRIP_EXAMPLES: [], toHours: Number, HOURS_INPUT: '',
+      state: { trip, days: [], stops: new Map() }, prefs: { home: null, dayStart: '09:00', visitMinutes: 45, photoMinutes: 60 }, AI_EXAMPLES: [], AI_TRIP_EXAMPLES: [], longestDrive: () => null, toHours: Number, HOURS_INPUT: '',
       $: () => el, tl: (text: string) => text, esc: (text: string) => text, chips: () => '', bindAiTrip() {}, bindAiExamples() {}, showDrawer: (_: string, body: string) => { shown.push(body); },
     });
     openAi(given);
@@ -715,7 +715,7 @@ async function run(names: string[], from: string, to: string, ctx: Record<string
 
 test('Save sends a form once however often it is pressed, and works again after a failure', async () => {
   const elements: Record<string, any> = {};
-  const $ = (id: string) => elements[id] ??= { textContent: '', innerHTML: '', open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+  const $ = (id: string) => elements[id] ??= { textContent: '', innerHTML: '', open: false, remove() {}, showModal() { this.open = true; }, close() { this.open = false; } };
   const { openEditor } = await run(['openEditor'], 'function openEditor(', '\n', { $, fields: () => '', FormData: class { entries() { return []; } } });
   const press = () => $('editor-form').onsubmit({ preventDefault() {} });
   let saves = 0, finish!: (error?: Error) => void;
@@ -1049,4 +1049,26 @@ test('each day shows where it starts, and the last one where the trip ends', asy
   assert.equal(ends(1), '{"from":"Bendigo Motel","to":"Ballarat"}');
   state.trip.endLocation = at('Echuca, Victoria');
   assert.equal(ends(1), '{"from":"Bendigo Motel","to":"Echuca"}');
+});
+
+test('new stops go into the chosen drive in order, and stay there when a later one fails', async () => {
+  const patched: string[][] = [];
+  let failAt = 9, n = 0;
+  const { insertStops } = await inApp('// Adds stops in order into a drive', '// leg: the drive a new stop goes into', ['insertStops'], {
+    state: { trip: { id: 't' }, stops: new Map([['d', [{ stop: { id: 'a' } }, { stop: { id: 'b' } }]]]) }, json: (method: string, body: any) => ({ method, body }),
+    api: async (_: string, { method, body }: any) => { if (method === 'PATCH') { patched.push([...body.orderedStopIds]); return; } if (++n === failAt) throw new Error('No signal'); return { stop: { id: 'new' + n } }; },
+  });
+  await insertStops('d', { toStopId: 'b' }, [{}, {}]);
+  await insertStops('d', {}, [{}]);
+  failAt = 5;
+  await assert.rejects(insertStops('d', { toStopId: 'a' }, [{}, {}]), /No signal/);
+  assert.deepEqual(patched, [['a', 'new1', 'new2', 'b'], ['new4', 'a', 'b']], 'the drive home adds after the last stop, which needs no reordering');
+});
+
+test('the longest drive is found over all days', async () => {
+  const { longestDrive } = await inApp('const longestDrive=', 'const AI_TRIP_EXAMPLES=', ['longestDrive'], {
+    state: { days: [{ id: 'd1' }, { id: 'd2' }, { id: 'd3' }], legs: new Map([['d1', [{ durationSeconds: 600 }]], ['d2', [{ durationSeconds: 900 }, { durationSeconds: 7200 }]]]) },
+  });
+  const { day, leg } = longestDrive();
+  assert.deepEqual([day.id, leg.durationSeconds], ['d2', 7200]);
 });

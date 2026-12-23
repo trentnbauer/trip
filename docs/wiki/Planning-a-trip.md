@@ -12,7 +12,7 @@ Choose **＋ New trip** from the list of trips. It needs a name and a starting p
 
 ## Days and stops
 
-- Each day lists where it starts, its stops, and on the last day where the trip ends and when you get there. **＋ Add stop** and **＋ Add day** sit between the start and the end. A new stop goes last on that day; move it with the arrows.
+- Each day lists where it starts, its stops, and on the last day where the trip ends and when you get there. **＋ Add stop** and **＋ Add day** sit between the start and the end. **Change** beside the start or the end picks another place, and the drives and times are worked out again. A new stop goes last on that day; move it with the arrows.
 - **＋ Add day** adds a day at the end. A day starts where the one before it ended.
 - **Starts**, beside each day, is when you set off. Change it and the times on that day's stops move with it. Until you do, it is *Day starts* from your [Settings](Settings). Each stop shows when you arrive and leave, worked out from the drives and visit lengths, and the end shows when you get there.
 - **Remove day**, beside the day's name, removes it with its stops, and later days move up by one. Photos, journal notes and costs from that day stay with the trip.
@@ -45,7 +45,7 @@ A stop you marked visited on another trip shows **Visited before** in the list, 
 
 ## Routes and warnings
 
-The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. **Suggest a stop** asks the AI for a stop along that drive or a short way off it; see [AI suggestions](AI-Suggestions).
+The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. **＋ Stop** adds a stop into that drive; **✦ Find with AI** in its form finds some for you to pick from, see [AI suggestions](AI-Suggestions).
 
 Trip warns when:
 
