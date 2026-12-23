@@ -52,6 +52,17 @@ test('merges partial preferences and meal windows without resetting other settin
   }
 });
 
+test('the longest drive in one go is optional, checked and can be cleared', () => {
+  const save = (maxLegMinutes: unknown, trip = existingTrip()) => parseTripUpdate({ preferences: { maxLegMinutes } }, trip);
+  const set = save(90);
+  assert.ok(set.ok && set.value.preferences.maxLegMinutes === 90);
+  const kept = parseTripUpdate({ preferences: { dailyDrivingTargetMinutes: 150 } }, { ...existingTrip(), ...set.value } as Trip);
+  assert.ok(kept.ok && kept.value.preferences.maxLegMinutes === 90);
+  const cleared = save(null, { ...existingTrip(), ...set.value } as Trip);
+  assert.ok(cleared.ok && !('maxLegMinutes' in cleared.value.preferences));
+  for (const wrong of [0, 1.5, 1441, '60']) assert.equal(save(wrong).ok, false, String(wrong));
+});
+
 test('allows nullable optional fields to clear dates and end location', () => {
   const result = parseTripUpdate({ startDate: null, endDate: null, endLocation: null }, existingTrip());
   assert.equal(result.ok, true);

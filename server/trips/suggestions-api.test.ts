@@ -910,6 +910,13 @@ test('up to 5 stops are suggested along one drive of the saved trip, in driving 
   assert.deepEqual(stops.map(item => item.durationMinutes), stops.map(item => item.place.id === 'osm:way:7' ? 20 : 45));
   assert.equal(store.listDayStops(dayId!).length, 1);
   assert.equal(store.listRevisions(tripId).length, revisions);
+
+  // The drive takes 67 minutes: with 40 as the most in one go, one stop in its middle third breaks it up.
+  const trip = store.get(tripId)!;
+  store.update({ ...trip, preferences: { ...trip.preferences, maxLegMinutes: 40 } });
+  assert.equal((await find({ dayNumber: 1, beforeStopId: stop.id })).status, 200);
+  assert.ok(asked!.candidates.length > 0 && asked!.candidates.every(({ place }) => place.location.latitude > -37.34 && place.location.latitude < -37.06), asked!.candidates.map(item => item.place.location.latitude).join());
+  assert.match(asked!.request!, /at most 40 minutes in one go/);
 });
 
 test('a new meal keeps its usual length when the AI gives another', async t => {

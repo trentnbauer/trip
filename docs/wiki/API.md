@@ -81,6 +81,7 @@ Returns `200 OK` with `{ "trip": ... }`, or `404 Not Found` when the ID does not
 Only supplied fields are changed. Supported fields are `name`, `status`, `startDate`, `endDate`, `startLocation`, `endLocation` and `preferences`.
 
 - Set `startDate`, `endDate` or `endLocation` to `null` to clear that optional field.
+- `preferences.maxLegMinutes` is the longest drive between two stops, 1 to 1440; `null` removes the limit.
 - A supplied `preferences` object is merged with the current preferences. Meal-window objects are merged individually; supplied lists replace their existing lists.
 - The server controls the trip ID and creation/update timestamps.
 

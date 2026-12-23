@@ -991,6 +991,27 @@ const inApp = async (from: string, to: string, names: string[], globals: Record<
 };
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
+test('a drive longer than the most in 1 go asks for a stop in between', async () => {
+  const tl = (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+  const state: any = { trip: { preferences: { maxLegMinutes: 60 } }, stops: new Map([['d', [{ stop: { id: 'b' }, association: {} }]]]) };
+  let viewing = false, ai = true;
+  const { longDriveNote } = await inApp('function longDriveNote(', "// Offline trip: this trip's", ['longDriveNote'], { state, fmtMinutes: String, tl, esc: String, viewOnly: () => viewing, featureOn: () => ai });
+  const note = (hours: number) => longDriveNote({ id: 'leg', toStopId: 'b', durationSeconds: hours * 3600 }, { id: 'd' });
+  assert.equal(note(1), '');
+  assert.match(note(2), /Add a stop in between.*data-break-leg="leg".*Find a stop/);
+  assert.match(note(3.5), /at least 3 stops/);
+  ai = false;
+  assert.match(note(2), /＋ Add stop/);
+  viewing = true;
+  assert.doesNotMatch(note(2), /button/);
+  state.stops.get('d')[0].association.visitedAt = 'now';
+  assert.equal(note(2), '', 'already driven');
+  state.stops.clear(); state.trip.preferences = {};
+  assert.equal(note(9), '', 'no limit set');
+  assert.match(source, /longDriveNote\(incoming,day\)/);
+  assert.match(source, /longDriveNote\(returnLeg,day\)/);
+});
+
 test('a day on the road over a meal with no food stop at the time says so', async () => {
   const { todayTimes } = await inApp('const hm=', '// The day to drive now', ['todayTimes']);
   const { missingMeals } = await inApp('const FOOD_STOPS=', 'function mealNote(', ['missingMeals'], { todayTimes });

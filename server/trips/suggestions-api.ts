@@ -724,7 +724,7 @@ export async function handleItinerarySuggestionApi(
     // Places taken out of the draft aren't offered for it again.
     const turnedDown = new Set<string>();
     /** Finds stops along a drive, best first: the AI picks from what is on the road or a short way off it, and what was asked for comes first. */
-    const findAlong = async (planned: Place[], drive: { from: Location; to: Location; geometry?: string }, prompt: string, most: number): Promise<Array<{ place: Place; minutes?: number }>> => {
+    const findAlong = async (planned: Place[], drive: { from: Location; to: Location; geometry?: string; durationSeconds: number }, prompt: string, most: number): Promise<Array<{ place: Place; minutes?: number }>> => {
       const { brief, destinations, warnings } = await readRequest(prompt, providers, [], []);
       if (brief && warnings.length) throw new RequestError(warnings[0], 422);
       const kinds = brief?.kinds ?? [], wantsMeal = kinds.includes('lunch') || kinds.includes('dinner');
@@ -760,12 +760,22 @@ export async function handleItinerarySuggestionApi(
         for (const place of own.places.filter(suits)) options.set(place.id, { placeId: place.id, place, yourIdea: true });
         const nothing = () => new RequestError(tl('Nothing that suits was found along this drive. Ask for another kind of stop, or name a place.'), 422);
         if (!options.size) throw nothing();
+        const limit = trip.preferences.maxLegMinutes, minutes = Math.round(drive.durationSeconds / 60);
+        const tooLong = limit !== undefined && drive.durationSeconds > limit * 60;
+        // One stop can break this drive up, but only near its middle: the middle third at least, since a drive just under twice the limit leaves no room.
+        if (tooLong && minutes <= limit * 2) {
+          const most = Math.max(limit / minutes, 2 / 3);
+          const share = ({ location }: Place) => { const before = metres(drive.from, location); return before / (before + metres(location, drive.to)); };
+          const outside = [...options.values()].filter(({ place }) => share(place) > most || share(place) < 1 - most);
+          if (outside.length < options.size) for (const { placeId } of outside) options.delete(placeId);
+        }
         const seen = (placeId: string) => !!earlierVisit(options.get(placeId)!.place);
         const input: AiItineraryRequest = {
           trip: { startLocation: drive.from, endLocation: drive.to, preferences },
           candidates: [...options.values()].map(option => seen(option.placeId) ? { ...option, visitedBefore: true as const } : option).sort((a, b) => Number(!!a.visitedBefore) - Number(!!b.visitedBefore)),
           requiredPlaceIds: [], lockedStops: [], dayCount: 1,
-          request: (most === 1 ? 'Choose exactly one stop for this one drive, the best one for me' : `Name the ${most} best stops for this one drive, best first. I will pick from them, so ignore the limits on meals and on how much fits in a day. Give fewer only when fewer suit`) + ', and no meals unless I ask for one.' + (prompt ? ' ' + prompt : ''),
+          request: (most === 1 ? 'Choose exactly one stop for this one drive, the best one for me' : `Name the ${most} best stops for this one drive, best first. I will pick from them, so ignore the limits on meals and on how much fits in a day. Give fewer only when fewer suit`) + ', and no meals unless I ask for one.'
+            + (tooLong ? ` This drive takes about ${minutes} minutes and I want to drive at most ${limit} minutes in one go, so choose stops that break it up evenly.` : '') + (prompt ? ' ' + prompt : ''),
         };
         const response = await itinerary.suggest(input);
         if (!isProviderResponse(response)) throw new Error('AI provider returned an invalid response envelope.');
@@ -792,7 +802,7 @@ export async function handleItinerarySuggestionApi(
       const leg = day && (beforeStop || between.beforeStopId === undefined) && store.listRouteLegs(day.id).find(item => item.toStopId === between.beforeStopId && item.fromStopId === fromStop?.id);
       if (!leg) throw new RequestError(tl('That drive isn’t part of the trip any more. Reload the page and try again.'), 422);
       asking = 'AI';
-      const found = await findAlong(savedStops.map(stop => savedStopCandidate(stop).place), { from: leg.fromLocation, to: leg.toLocation, geometry: leg.geometry }, prompt, 5);
+      const found = await findAlong(savedStops.map(stop => savedStopCandidate(stop).place), { from: leg.fromLocation, to: leg.toLocation, geometry: leg.geometry, durationSeconds: leg.durationSeconds }, prompt, 5);
       const path = leg.geometry ? decodePolyline(leg.geometry) : [leg.fromLocation, leg.toLocation];
       // In the order the drive reaches them, which is the order they are added in.
       sendJson(res, 200, { stops: found.sort((a, b) => onPath(path, a.place.location).at - onPath(path, b.place.location).at).map(({ place, minutes }) => ({

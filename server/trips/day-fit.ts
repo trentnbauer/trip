@@ -48,12 +48,13 @@ const pathDrive = (points: Location[]) => points.slice(1).reduce((sum, point, i)
  * Turns the AI's choice of stops into days a person could do. Models pick good places but are poor at order, clock and
  * distance, so those are settled here: stops go in a short driving order, a day has one lunch and one dinner at
  * mealtimes, and stops are left out until the driving is within the daily maximum and the day ends by the end of dinner time.
+ * Drives longer than the trip's maximum in one go get a stop on the way where there is one.
  * Stops of the kinds asked for are added when the AI gives none. Required and saved stops are never left out, and saved
  * ones keep their order.
  */
 export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFitOptions): Promise<DayFit> {
   const { trip, candidates, lockedStops, redoDay } = options;
-  const { dailyDrivingMaxMinutes, lunchWindow, dinnerWindow } = trip.preferences;
+  const { dailyDrivingMaxMinutes, maxLegMinutes, lunchWindow, dinnerWindow } = trip.preferences;
   const startOf = (dayNumber: number) => minutesOf(options.startTime(dayNumber));
   // A day that starts late still gets some hours.
   const finishBy = (start: number) => Math.min(1439, Math.max(minutesOf(dinnerWindow.end), start + 360));
@@ -228,16 +229,10 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
     const mustTake = mustDrive + must.reduce((sum, place) => sum + options.visitMinutes(place), 0);
     return driving > Math.max(dailyDrivingMaxMinutes, mustDrive + 60) || start + minutes > Math.min(1439, Math.max(finishBy(start), start + mustTake + 120));
   };
-  let retimed = false;
-  for (;;) {
-    const planned = arrange();
-    filling = 0;
-    const routes = await options.routes(planned);
-    const done = { suggestion: planned, routes, leftOut, noOtherWay };
-    if (routes.status !== 'complete') return done;
-    let guess = 0, real = 0;
-    let long: { day: number; order: Place[]; begin: Location; end?: Location; minutes: number } | undefined;
-    let mealMissed = false;
+  /** How a routed plan works out against the clock: the days with too much in them, and whether a new meal misses its window. */
+  const check = (planned: AiItinerarySuggestion, routes: SuggestionRouteVerification) => {
+    let guess = 0, real = 0, mealMissed = false;
+    const long: Array<{ day: number; order: Place[]; begin: Location; end: Location; minutes: number }> = [];
     for (const day of routes.days) {
       if (redoDay !== undefined && day.dayNumber !== redoDay) continue;
       const start = startOf(day.dayNumber);
@@ -245,8 +240,8 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
       guess += day.segments.reduce((sum, leg) => sum + roughDrive(leg.from, leg.to), 0);
       real += day.totalDrivingSeconds / 60;
       const minutes = day.totalDrivingSeconds / 60 + order.reduce((sum, place) => sum + options.visitMinutes(place), 0);
-      if (!long && day.segments.length && tooLong(start, day.segments[0].from, order, day.segments.at(-1)!.to, day.totalDrivingSeconds / 60, minutes)) {
-        long = { day: day.dayNumber, order, minutes: start + minutes, begin: day.segments[0].from, end: day.segments.at(-1)!.to };
+      if (day.segments.length && tooLong(start, day.segments[0].from, order, day.segments.at(-1)!.to, day.totalDrivingSeconds / 60, minutes)) {
+        long.push({ day: day.dayNumber, order, minutes: start + minutes, begin: day.segments[0].from, end: day.segments.at(-1)!.to });
       }
       let clock = start;
       for (const place of order) {
@@ -256,15 +251,70 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
         clock += options.visitMinutes(place);
       }
     }
-    if (guess > 1) pace = real / guess;
+    return { long, mealMissed, pace: guess > 1 ? real / guess : pace };
+  };
+  let retimed = false;
+  for (;;) {
+    const planned = arrange();
+    filling = 0;
+    const routes = await options.routes(planned);
+    const done = { suggestion: planned, routes, leftOut, noOtherWay };
+    if (routes.status !== 'complete') return done;
+    const checked = check(planned, routes), long = checked.long[0];
+    pace = checked.pace;
     const drop = long && leastUseful(long);
     if (drop) {
-      picks.set(long!.day, picks.get(long!.day)!.filter(place => place.id !== drop.id));
+      picks.set(long.day, picks.get(long.day)!.filter(place => place.id !== drop.id));
       leftOut.push(drop.name);
       // The AI's own picks were all too far; nearer ones get one try.
       if (!refilled && ![...picks.values()].flat().some(far ? alongTheWay : optional)) { filling = stopsMissing(); refilled = true; }
-    } else if (mealMissed && !retimed) retimed = true;
-    else return done;
+    } else if (checked.mealMissed && !retimed) retimed = true;
+    else return breakUp(done);
+  }
+
+  /** Puts stops into drives longer than the maximum in one go, one at a time, where the day still works out with them. */
+  async function breakUp(done: DayFit): Promise<DayFit> {
+    if (!maxLegMinutes) return done;
+    const isBreak = (place: Place) => options.kinds.length ? asked(place) : SIGHTS.includes(place.category) || place.category === 'cafe' || place.category === 'rest';
+    const tried = new Set<string>();
+    // shortcut: at most 10 tries, each routing the plan again; raise it if long trips keep drives that have places along them.
+    for (let tries = 0; tries < 10; tries++) {
+      let best: { cost: number; plan: AiItinerarySuggestion; place: Place; day: number } | undefined;
+      const ids = done.suggestion.days.flatMap(day => day.placeIds);
+      for (const day of done.routes.days) {
+        if (redoDay !== undefined && day.dayNumber !== redoDay) continue;
+        const planned = done.suggestion.days.find(item => item.dayNumber === day.dayNumber)!.placeIds;
+        const daysBefore = done.suggestion.days.filter(item => item.dayNumber < day.dayNumber).reduce((sum, item) => sum + item.placeIds.length, 0);
+        for (const leg of day.segments) {
+          const at = leg.toPlaceId ? planned.indexOf(leg.toPlaceId) : planned.length;
+          const whole = leg.durationSeconds / 60, direct = roughDrive(leg.from, leg.to);
+          if (whole <= maxLegMinutes || direct < 1) continue;
+          for (const { placeId, place, yourIdea, area } of candidates.values()) {
+            if (used.has(placeId) || tried.has(placeId) || !optional(place) || !isBreak(place)) continue;
+            const before = roughDrive(leg.from, place.location) * whole / direct, after = roughDrive(place.location, leg.to) * whole / direct;
+            const longest = Math.max(before, after);
+            // A stop near either end leaves the drive about as long as it was, and nobody goes far out of the way for a break.
+            if (longest > whole * 0.75 || before + after - whole > 25) continue;
+            const cost = Math.max(longest, maxLegMinutes) + before + after - whole - (yourIdea ? 20 : 0);
+            if (best && cost >= best.cost) continue;
+            const goingBack = (turn: string) => daysBefore + at > ids.indexOf(turn);
+            if (options.newStops && goingBack(options.newStops.place) !== (options.newStops.side === 'back')) continue;
+            if (options.differentWayBackFrom && area?.startsWith('way') && goingBack(options.differentWayBackFrom) !== (area === 'way 2')) continue;
+            best = { cost, place, day: day.dayNumber, plan: { ...done.suggestion, days: done.suggestion.days.map(item => item.dayNumber !== day.dayNumber ? item
+              : { ...item, placeIds: [...planned.slice(0, at), placeId, ...planned.slice(at)] }) } };
+          }
+        }
+      }
+      if (!best) break;
+      tried.add(best.place.id);
+      const { plan, day } = best, routes = await options.routes(plan);
+      if (routes.status !== 'complete') break;
+      const now = check(plan, routes);
+      if (now.long.some(item => item.day === day) || (now.mealMissed && !check(done.suggestion, done.routes).mealMissed)) continue;
+      used.add(best.place.id);
+      done = { ...done, suggestion: plan, routes };
+    }
+    return done;
   }
 
   /** The stop to leave out: one of a kind nobody asked for, else the one that takes the most time. */

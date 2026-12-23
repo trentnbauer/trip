@@ -108,6 +108,7 @@ Models choose good places but are poor at order, clock and distance, so `fitDays
 - A different way back uses stops found along one way before the destination and along the other way after it.
 - If the model gives none of the kinds asked for, the nearest suitable candidates are added, the model's own ideas first.
 - When the place the trip goes to is over 40 km away, at least two stops go along the drive if there are suitable ones. New stops within 15 km of that place are kept to two a day, or none when the request says "on the way". `where: "at"` in the brief turns this off.
+- When the trip has a `maxLegMinutes` (max drive in 1 go), drives longer than it get a stop near their middle, from the places found along the way, as long as the day still ends in time. Only kinds of stop that were asked for are used. A drive with nothing suitable along it stays long, and the trip says so once it is there. Not yet tried with a live AI service.
 - Stops are left out until driving is within the daily maximum and the day ends by the end of the dinner window. When the saved and named stops alone are already longer, new stops may add up to an hour of driving and two hours in all.
 
 ## Ideas and drafts

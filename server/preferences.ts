@@ -24,7 +24,7 @@ const PREFERENCES: Record<string, Check> = {
   distance: oneOf('km', 'mi'), currency: text(8), accent: value => value === '' || (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)),
   fuelPrice: amount, dueMargin: number(0, 5000),
   dayStart: time, lunchStart: time, lunchEnd: time, dinnerStart: time, dinnerEnd: time,
-  visitMinutes: number(0, 1440), photoMinutes: number(0, 1440), maxDrivingHours: number(0.5, 24),
+  visitMinutes: number(0, 1440), photoMinutes: number(0, 1440), maxDrivingHours: number(0.5, 24), maxLegHours: optional(number(0, 24)),
   sealed: isBoolean, avoidTolls: isBoolean,
   garageUnits: oneOf('km:L', 'mi:us_gal', 'mi:imp_gal'),
   home: value => value === null || object({ label: text(500), latitude: number(-90, 90), longitude: number(-180, 180), providerPlaceId: optional(text(500)) })(value),
