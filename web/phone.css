@@ -39,6 +39,7 @@
 .phone-views{align-self:end;padding:0}.phone-views button{min-width:64px;min-height:44px;font-size:var(--text-md)}
 .itinerary-panel[data-view=drive]>:is(.stats,.get-ready,.search-row,.day-filters,.stop-list,.panel-footer),.two-views[data-view=plan]>:is(.lifecycle,.phone-drive),.today-link{display:none}
 .itinerary-panel:not([data-view=drive])>.phone-drive{display:none}
+.ai-stop-links .mini-button{display:inline-flex;align-items:center;min-height:44px}
 .itinerary-panel>.panel-footer{padding:8px 16px}.save-status,.itinerary-panel>.panel-footer:has(#ai-button.hidden){display:none}
 .phone-drive{padding:14px 16px 20px}.phone-drive h2{font:600 var(--title-sm) var(--serif);margin-bottom:6px}
 .phone-drive .today-actions>*{min-height:52px;font-size:var(--text-lg);justify-content:center}.phone-drive .today-name{font-size:var(--text-lg)}.phone-drive .today-time{font-size:var(--text-md)}

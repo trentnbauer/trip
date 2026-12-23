@@ -286,6 +286,17 @@ test('switching a feature off hides its settings from the running app and keeps 
   } finally { done(); }
 });
 
+test('place photos are on once the app is identified, until they are switched off', () => {
+  const { service, done } = setup({});
+  try {
+    assert.equal(service.providers.photos, undefined);
+    service.save({ PROVIDER_USER_AGENT: 'trip test' });
+    assert.ok(service.providers.photos);
+    service.save({ COMMONS_DISABLE: 'true' });
+    assert.equal(service.providers.photos, undefined);
+  } finally { done(); }
+});
+
 test('an off switch set to true in the environment wins and is locked; false leaves it to the app', () => {
   const locked = setup({ TURNSTILE_DISABLE: 'true', CROWDSEC_DISABLE: 'false' });
   try {

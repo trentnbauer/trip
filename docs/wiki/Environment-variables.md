@@ -13,7 +13,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `AUTH_DISABLE` | `false` | `true` turns sign-in off, so **everyone who can reach Trip is an admin**. Only for getting back in; see [Signing in](Signing-in). |
 | `ALLOW_ENV_EXPORT` | `true` | `false` locks off the env file download in Admin settings. |
 | `TRUST_PROXY` | `false` | Trusts `X-Forwarded-Proto` for secure-cookie handling behind a proxy. For client IPs, use the exact `CROWDSEC_TRUSTED_PROXIES` list. |
-| `PROVIDER_USER_AGENT` | empty | Descriptive application User-Agent required when Nominatim or Overpass is configured. |
+| `PROVIDER_USER_AGENT` | empty | Descriptive application User-Agent required when Nominatim or Overpass is configured. Setting it also turns on place photos. |
 | `NOMINATIM_BASE_URL` | empty | Explicit Nominatim-compatible geocoding endpoint; empty disables geocoding. |
 | `OVERPASS_ENDPOINT` | empty | Explicit Overpass interpreter endpoint; empty disables place search. |
 | `OSRM_BASE_URL` | empty | Explicit OSRM-compatible routing endpoint; empty disables routing. |
@@ -60,6 +60,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `TURNSTILE_FAILURE_ACTION` | `pass` | When Cloudflare can't be reached: `pass` lets sign-in through, `block` refuses it. |
 | `TURNSTILE_DISABLE` | `false` | `true` turns [Turnstile](Turnstile) off, as if no keys were set. Use it to get back in. |
 | `NOMINATIM_DISABLE`, `OVERPASS_DISABLE`, `VALHALLA_DISABLE`, `OSRM_DISABLE`, `WEATHER_DISABLE` | `false` | `true` turns off location search, places, Valhalla routing, OSRM routing or the weather, and keeps its servers saved. |
+| `COMMONS_DISABLE` | `false` | `true` turns off the Wikimedia Commons photos in [AI drafts](AI-Suggestions). |
 | `AI_DISABLE` | `false` | `true` turns AI ideas off and keeps its settings. |
 | `GARAGE_DISABLE` | `false` | `true` disconnects [Garage](Garage) and keeps its address and key. |
 | `OAUTH_DISABLE` | `false` | `true` turns [single sign-on](Single-sign-on) off and keeps its settings. Passwords keep working. |

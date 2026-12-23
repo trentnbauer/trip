@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
 import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
-import { isProviderResponse, routeAsNearAsPossible, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
+import { isProviderResponse, routeAsNearAsPossible, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PhotosProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
 
 export interface ProviderApiOptions {
   geocoding?: GeocodingProvider;
@@ -9,6 +9,7 @@ export interface ProviderApiOptions {
   routing?: RoutingProvider;
   itinerary?: ItinerarySuggestionProvider;
   weather?: WeatherProvider;
+  photos?: PhotosProvider;
 }
 const MAX_BODY_BYTES = 1024 * 1024;
 const categories = new Set<StopCategory>(['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest']);
@@ -146,7 +147,7 @@ function parseRouteInput(value: unknown): { from: Location; to: Location; option
   };
 }
 
-/** Handles POST /api/providers/{geocode,places,route,route-alternatives,unsealed-roads,fuel-stations,weather}. Providers are injected by the server configuration. */
+/** Handles POST /api/providers/{geocode,places,route,route-alternatives,unsealed-roads,fuel-stations,weather,photos}. Providers are injected by the server configuration. */
 export async function handleProviderApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -159,18 +160,20 @@ export async function handleProviderApi(
         : pathname === '/api/providers/route-alternatives' ? 'route-alternatives'
           : pathname === '/api/providers/unsealed-roads' ? 'unsealed-roads'
           : pathname === '/api/providers/fuel-stations' ? 'fuel-stations'
-            : pathname === '/api/providers/weather' ? 'weather' : undefined;
+            : pathname === '/api/providers/weather' ? 'weather'
+              : pathname === '/api/providers/photos' ? 'photos' : undefined;
   if (!operation) return false;
   if (req.method !== 'POST') {
     res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', allow: 'POST' });
     res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
-  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? providers.places : operation === 'weather' ? providers.weather : providers.routing;
+  const provider = operation === 'geocode' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? providers.places : operation === 'weather' ? providers.weather : operation === 'photos' ? providers.photos : providers.routing;
   if (!provider) {
     const message = operation === 'geocode' ? tl('Geocoding provider is not configured on this server.')
       : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? tl('Places provider is not configured on this server.')
       : operation === 'weather' ? tl('Weather provider is not configured on this server.')
+      : operation === 'photos' ? tl('Place photos are turned off on this server.')
       : tl('Routing provider is not configured on this server.');
     sendJson(res, 503, { error: message, notConfigured: true });
     return true;
@@ -187,6 +190,10 @@ export async function handleProviderApi(
         throw new RequestError(400, tl('Validation failed: {field}', { field: 'date' }));
       }
       result = await providers.weather!.forecast(at, date);
+    }
+    else if (operation === 'photos') {
+      const at = parseLocation(body, 'location');
+      result = await providers.photos!.photos(at.label, at);
     }
     else if (operation === 'unsealed-roads') {
       const area = isRecord(body) && 'path' in body ? parsePath(body) : parseBoundingBox(body);
@@ -226,6 +233,7 @@ export async function handleProviderApi(
       sendJson(res, 503, { error: provider === providers.geocoding ? tl('The address search isn’t answering right now. Try again in a minute.')
         : provider === providers.places ? tl('The places service isn’t answering right now. Try again in a minute.')
         : provider === providers.weather ? tl('The weather service isn’t answering right now. Try again in a minute.')
+        : provider === providers.photos ? tl('Wikimedia Commons isn’t answering right now. Try again in a minute.')
         : tl('The routing service isn’t answering right now. Try again in a minute.') });
     }
     return true;

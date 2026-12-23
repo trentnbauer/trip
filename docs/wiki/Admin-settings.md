@@ -8,7 +8,7 @@ Only admins can open them. Keep sign-in on when Trip can be reached from beyond 
 
 - **People & roles:** add people with a one-time setup code, change their role, name or email address, give them a new code, or remove them. You can't remove yourself or the last admin. See [Signing in](Signing-in).
 - **Sign-in:** [single sign-on](Single-sign-on) with your identity provider and [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in), each with its last sign-in and last problem.
-- **Maps & places:** the location search (Nominatim), places (Overpass), routing (Valhalla and OSRM) and weather (Open-Meteo) servers, and the User-Agent that Nominatim and Overpass require.
+- **Maps & places:** the location search (Nominatim), places (Overpass), routing (Valhalla and OSRM) and weather (Open-Meteo) servers, place photos (Wikimedia Commons), and the User-Agent that Nominatim, Overpass and Wikimedia require.
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
 - **Security:** [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) status and blocklists, [Turnstile](Turnstile), and the request limit.
 - **Cloudflare Tunnel:** reach Trip from outside your network with no open ports. See [Cloudflare Tunnel](Cloudflare-Tunnel).
@@ -33,13 +33,14 @@ Each card lists servers that are tried in order: if one doesn't answer, the next
 
 | Card | What to enter | Example |
 |---|---|---|
-| **Identify this app** | A name for this app and a way to contact you. Nominatim and Overpass refuse requests that don't say who is asking. | `trip (you@example.com)` |
+| **Identify this app** | A name for this app and a way to contact you. Nominatim, Overpass and Wikimedia refuse requests that don't say who is asking. | `trip (you@example.com)` |
 | **Location search** | A Nominatim server. It finds start points, destinations and stops by name, and is needed for Home, New trip and *Plan a whole trip*. | `https://nominatim.openstreetmap.org` |
 | **Places** | An Overpass server, for lookouts, beaches, cafés and places to stay along the route. AI ideas needs it. | `https://overpass-api.de/api/interpreter` |
 | **Routing** | An OSRM server, for driving times, distances and route lines. Without one, legs are straight-line estimates. | `http://osrm:5000`, the routing container in `compose.yaml`, or a public server such as `https://router.project-osrm.org` |
 | **Routing (Valhalla)** | A Valhalla server, asked before the OSRM ones. Unlike OSRM it can leave out unpaved roads, so *Sealed roads only* and *Prefer sealed roads* are followed. | `https://valhalla1.openstreetmap.de` (public, light use) |
 | **Weather** | An Open-Meteo server, for a forecast on each dated day. No key is needed. | `https://api.open-meteo.com` |
 
+- **Place photos** has nothing to fill in. It is on once *Identify this app* is saved, and shows Wikimedia Commons photos in [AI drafts](AI-Suggestions).
 - The public Nominatim and Overpass servers are free for light use: about one request a second, with a real contact in *Identify this app*. Read their usage policies, or run your own for heavy use.
 - `compose.yaml` already sets Routing to its own OSRM container, so that card shows locked. That container downloads the roads for `OSRM_REGION` (Australia by default) on first start, which can take a while. A separate `osrm-fetch` container downloads them first, retrying if Geofabrik doesn't answer.
 - **Public routing instead of the container:** `https://router.project-osrm.org` and `https://routing.openstreetmap.de/routed-car` answer like the bundled one, with no download and no disk space. They are shared demo services: fine for planning a few trips, not for heavy use, and they can be slow or down. They can't avoid toll roads, so routes may use them. To switch, delete the `OSRM_BASE_URL` line and the `osrm-fetch` and `osrm` services from your compose file (or set `OSRM_REGION=off`), restart, then add the server here.

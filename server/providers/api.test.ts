@@ -276,6 +276,26 @@ test('POST /api/providers/weather checks the date and answers the forecast', asy
   }
 });
 
+test('POST /api/providers/photos needs a named place and answers its photos', async () => {
+  const post = (base: string, body: unknown) => fetch(base + '/api/providers/photos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const place = { label: 'Hanging Rock', latitude: -37.33, longitude: 144.595 };
+  const off = await post(origin, place);
+  assert.equal(off.status, 503);
+  assert.equal((await off.json() as { notConfigured?: boolean }).notConfigured, true);
+  const photo = { thumbUrl: 'https://thumb.wikimedia.org/a.jpg', pageUrl: 'https://commons.wikimedia.org/wiki/File:A.jpg', title: 'Hanging Rock', license: 'CC0' };
+  const asked: unknown[] = [];
+  const withPhotos = createServer(createHandler({ providers: { ...providers, photos: { photos: async (name, at) => { asked.push([name, at.latitude]); return { data: [photo], metadata: { provider: 'test-photos', retrievedAt: '2026-12-20T00:00:00.000Z' } }; } } } }));
+  await new Promise<void>(resolve => withPhotos.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + (withPhotos.address() as AddressInfo).port;
+  try {
+    const ok = await post(base, place);
+    assert.equal(ok.status, 200);
+    assert.deepEqual((await ok.json() as { data: unknown }).data, [photo]);
+    assert.deepEqual(asked, [['Hanging Rock', -37.33]]);
+    for (const bad of [{ ...place, label: ' ' }, { ...place, latitude: 95 }, []]) assert.equal((await post(base, bad)).status, 400);
+  } finally { await new Promise<void>(resolve => withPhotos.close(() => resolve())); }
+});
+
 test('POST /api/providers/route with relax drops only what the server cannot promise', async () => {
   const asked: string[] = [];
   const strict = createServer(createHandler({ providers: { routing: { route: async (from, to, options) => {
