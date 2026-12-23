@@ -115,7 +115,7 @@
           shown: true, lines: [],
           // dash: lengths of line and gap, in line widths. grow: how much thicker the line is close up.
           line(points, { colour, width = 4, opacity = 1, dash, edge = false, grow = 2, tip: text, click }) { group.lines.push({ group, points, style: { colour, width, opacity, edge, grow, ...(dash && { dash }) }, tip: text, click }); changed(); },
-          // popup: escaped HTML, or a function that gives it each time it opens. padding: a function for what covers the map then. box: the pin's size, when it isn't a 28 px circle on its place.
+          // popup: escaped HTML, or a function that gives it each time it opens (told false when the map is moved for it). padding: a function for what covers the map then. box: the pin's size, when it isn't a 28 px circle on its place.
           pin(at, html, { title = '', className = '', size: [w, h] = [28, 28], anchor = 'center', order = 1, click, popup: content, padding } = {}) {
             const el = document.createElement('div');
             el.className = className; el.innerHTML = html; el.title = title; el.setAttribute('aria-label', title);
@@ -123,7 +123,7 @@
             const marker = new maplibregl.Marker({ element: el, anchor }).setLngLat(flip(at)), pin = { at, marker };
             pin.open = pan => {
               el.classList.add('selected');
-              pin.popup = map.popup(at, typeof content === 'function' ? content() : content, { padding: padding?.(), offset: anchor === 'bottom' ? h : h / 2, pan, onClose: () => { el.classList.remove('selected'); pin.popup = null; } });
+              pin.popup = map.popup(at, typeof content === 'function' ? content(pan) : content, { padding: padding?.(), offset: anchor === 'bottom' ? h : h / 2, pan, onClose: () => { el.classList.remove('selected'); pin.popup = null; } });
             };
             pin.remove = () => { pin.popup?.remove(); marker.remove(); pins.splice(pins.indexOf(pin), 1); };
             const press = () => { click?.(); if (content) pin.open(); };
