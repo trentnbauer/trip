@@ -1121,7 +1121,7 @@ test('an AI draft shows each stop\'s photos with their credit, and can ask again
   const note: any = { isConnected: true, textContent: '', insertAdjacentHTML() {}, querySelector: () => ({ addEventListener(_: string, f: () => Promise<void>) { note.retry = f; } }) };
   const place = (id: string, name: string, extra = {}) => ({ id, name, location: { label: name, latitude: 1, longitude: 2 }, ...extra });
   const rock = place('a', 'Rock'), lunch = { ...place('b', 'Daylesford', { eateries: 9 }), name: 'Lunch in Daylesford' };
-  const boxes = [{ dataset: { placePhotos: 'a' }, innerHTML: '' }, { dataset: { placePhotos: 'b' }, innerHTML: '' }];
+  const classList = { remove() {} }, boxes = [{ dataset: { placePhotos: 'a' }, innerHTML: '', classList }, { dataset: { placePhotos: 'b' }, innerHTML: '', classList }];
   const asked: string[] = [];
   let down = true;
   const { loadDraftPhotos } = await inApp('// Photos of a draft\'s stops', 'function renderAiDraft(', ['loadDraftPhotos'], {
@@ -1239,6 +1239,29 @@ test('new stops go into the chosen drive in order, and stay there when a later o
   assert.deepEqual(patched, [['a', 'new1', 'new2', 'b'], ['new4', 'a', 'b']], 'the drive home adds after the last stop, which needs no reordering');
 });
 
+test('AI ideas are added in the order the drive reaches them, whichever is picked first', async () => {
+  const stops = new Map([['d', [{ stop: { id: 'a' } }, { stop: { id: 'b' } }]]]), before: string[] = [], dropped: number[] = [];
+  const idea = (id: string) => ({ place: { id, name: id, category: 'cafe', location: {} }, durationMinutes: 30 });
+  const error = { textContent: '' }, card = { querySelectorAll: () => [], querySelector: () => error };
+  const state: any = { trip: { id: 't' }, stops, ideas: { tripId: 't', dayId: 'd', leg: { toStopId: 'b' }, stops: ['x', 'y', 'z'].map(idea), added: new Map() } };
+  let offline = false;
+  const { addIdea } = await inApp('async function addIdea(', "document.addEventListener('click',e=>{\n  const card", ['addIdea'], {
+    state, placeDetails: () => ({}), refreshLegs() {}, selectTrip() {}, toast() {}, dropIdea: (i: number) => dropped.push(i), CSS: { escape: String }, document: { querySelector: () => null },
+    insertStops: async (_: string, leg: any, [body]: any[], onAdded: () => void) => {
+      if (offline) throw new Error('No signal');
+      before.push(body.name + '<' + leg.toStopId); onAdded();
+      const list = stops.get('d')!; list.splice(list.findIndex(x => x.stop.id === leg.toStopId), 0, { stop: { id: 'new-' + body.name } });
+      return ['new-' + body.name];
+    },
+  });
+  await addIdea(2, card); await addIdea(0, card);
+  offline = true; await addIdea(1, card);
+  assert.equal(error.textContent, 'No signal');
+  assert.deepEqual(dropped, [2, 0], 'one that could not be saved stays on the map');
+  offline = false; await addIdea(1, card);
+  assert.deepEqual(before, ['z<b', 'x<new-z', 'y<new-z']);
+});
+
 test('the longest drive is found over all days', async () => {
   const { longestDrive } = await inApp('const longestDrive=', 'const AI_TRIP_EXAMPLES=', ['longestDrive'], {
     state: { days: [{ id: 'd1' }, { id: 'd2' }, { id: 'd3' }], legs: new Map([['d1', [{ durationSeconds: 600 }]], ['d2', [{ durationSeconds: 900 }, { durationSeconds: 7200 }]]]) },
@@ -1269,7 +1292,7 @@ test('opening another trip while one is loading never mixes the two', async () =
   const slow = new Promise<void>(resolve => { release = resolve; });
   const state: any = { trips: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], stops: new Map(), legs: new Map() };
   const { selectTrip } = await inApp('async function selectTrip(', 'function render()', ['selectTrip'], {
-    state, $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, loadTracks: async () => {}, loadPhotos: async () => {},
+    state, $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, closeIdeas() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, loadTracks: async () => {}, loadPhotos: async () => {},
     api: async (path: string) => { if (path.startsWith('/api/trips/a')) await slow; return path.endsWith('/days') ? { days: [{ id: 'day-' + path[11] }] } : {}; },
   });
   const first = selectTrip('a'); await selectTrip('b'); release(); await first;
@@ -1278,7 +1301,7 @@ test('opening another trip while one is loading never mixes the two', async () =
 
 test('with no trips left, nothing of the last one stays on the map', async () => {
   const state: any = { trip: { id: 'a' }, days: [{}], stops: new Map([['d', []]]), legs: new Map([['d', []]]), tracks: [{}], photos: [{}], car: {}, lifecycle: {}, everywhere: { remove() {} } };
-  const { loadTrips } = await inApp('async function loadTrips(', 'async function selectTrip(', ['loadTrips'], { state, api: async () => ({ trips: [] }), $: () => ({}), tl: String, render() {} });
+  const { loadTrips } = await inApp('async function loadTrips(', 'async function selectTrip(', ['loadTrips'], { state, api: async () => ({ trips: [] }), $: () => ({}), tl: String, render() {}, closeIdeas() {} });
   await loadTrips();
   assert.deepEqual([state.trip, state.days, state.stops.size, state.legs.size, state.tracks, state.photos, state.car, state.lifecycle, state.everywhere].map(plain), [null, [], 0, 0, [], [], null, null, null]);
 });

@@ -280,7 +280,13 @@ input[type=checkbox]:not(.switch){width:18px;height:18px;accent-color:var(--acce
 .leg-links{display:flex;flex-basis:100%;flex-wrap:wrap;gap:0 16px}.leg-links .alt-button{margin-left:0}
 #stop-with-ai{margin-right:auto}
 .day-end .mini-button{margin-left:auto}
-.ai-picks p{margin:4px 0}.ai-picks strong{color:var(--text)}
+/* Stops the AI found along a drive: pins on the map, each with a card to add or dismiss it, and a bar that says what they are. */
+.idea-pin{width:36px;height:36px;background:var(--accent);color:var(--accent-fg);font-size:var(--text-lg)}.selected>.idea-pin{outline:3px solid var(--text)}
+.idea-card{width:270px;margin-right:-18px}.idea-card strong{display:block;padding-right:20px}.idea-card .form-error:empty{display:none}.maplibregl-popup .idea-card .ai-photo{color:var(--muted)}.idea-card p{margin:4px 0}.idea-card .ai-photos{margin:8px 0}.idea-card .ai-photos.loading{display:grid;min-height:108px}.idea-card .ai-photo small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.idea-actions{display:flex;gap:8px;margin-top:12px}.idea-actions button{flex:1}.drawer .idea-card{width:auto;margin-right:0;padding:12px 0;border-bottom:1px solid var(--line)}
+.ideas-bar{position:absolute;z-index:360;left:390px;bottom:22px;max-width:min(520px,calc(100vw - 620px));display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--surface-solid);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);font-size:var(--text-md)}.ideas-bar.hidden,.has-ideas :is(.map-note,.demo-banner){display:none}.ideas-bar p{margin:0}.ideas-bar .hint{margin-top:4px}.ideas-bar button{flex:none}
+@media(max-width:1000px){.ideas-bar{left:374px;right:12px;bottom:72px;max-width:none}}
+@media(pointer:coarse){.idea-card :is(button,a:not(.ai-photo)),.ideas-bar button{min-height:44px}.idea-card>a{display:inline-flex;align-items:center}}
 .road-drive{display:flex;align-items:baseline}.road-drive+.road-drive{margin-top:8px}.road-drive .alt-swatch{flex:none}.road-drive small{display:block;font-size:var(--text-sm)}
 .on-road:is(.stop-card,.day-end){outline:3px solid var(--road);outline-offset:-1px;border-radius:var(--r-md)}
 /* Dragging a stop to another place in the list: a small copy follows the pointer, and a line shows where it lands. */
