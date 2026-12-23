@@ -932,7 +932,7 @@ test('stops in a draft can be moved, and one can be asked for along a drive', as
   assert.deepEqual(after.filter(stop => ids.includes(stop.placeId!)).map(stop => stop.id), [saved[1].id, saved[0].id, ...saved.slice(2).map(stop => stop.id)]);
 });
 
-test('up to 5 stops are suggested along one drive of the saved trip, in driving order, and nothing is changed', async t => {
+test('up to 10 stops are suggested along one drive of the saved trip, in driving order, and nothing is changed', async t => {
   const lookouts = Array.from({ length: 9 }, (_, i): Place => ({ ...place('osm:way:' + i, 'Lookout ' + i), location: { label: 'Lookout ' + i, latitude: -37.5 + i * 0.08, longitude: 144 } }));
   const far = { ...place('osm:way:far', 'Far Lookout'), location: { label: 'Far', latitude: -37.2, longitude: 144.4 } };
   let asked: AiItineraryRequest | undefined;
@@ -951,7 +951,7 @@ test('up to 5 stops are suggested along one drive of the saved trip, in driving 
   assert.equal(response.status, 200);
   const { stops } = await response.json() as { stops: Array<{ place: Place; durationMinutes: number }> };
   assert.ok(!asked!.candidates.some(item => item.placeId === far.id), 'too far off the road');
-  assert.equal(stops.length, 5);
+  assert.equal(stops.length, 8, 'all but the ones back at the ends');
   assert.deepEqual(stops.map(item => item.place.location.latitude), stops.map(item => item.place.location.latitude).sort((a, b) => a - b));
   assert.deepEqual(stops.map(item => item.durationMinutes), stops.map(item => item.place.id === 'osm:way:7' ? 20 : 45));
   assert.equal(store.listDayStops(dayId!).length, 1);
@@ -1011,4 +1011,77 @@ test('ideas still come without a routing server, just with no times, and none at
   const response = await fetch(none.origin + '/api/trips/' + none.tripId + '/suggest-itinerary?as=ideas', { method: 'POST' });
   assert.equal(response.status, 422);
   assert.match((await response.json() as { error: string }).error, /Nothing new that suits/);
+});
+
+/** The events of an answer asked for as a stream. */
+async function askStream(url: string, body: object = {}): Promise<any[]> {
+  const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'text/event-stream' }, body: JSON.stringify(body) });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type')!, /^text\/event-stream/);
+  return (await response.text()).split('\n\n').filter(part => part.startsWith('data: ')).map(part => JSON.parse(part.slice(6)));
+}
+const found = (label: string, latitude: number, longitude = 144.9) => ({ label, latitude, longitude, providerPlaceId: label });
+const knowing = (names: string[], suggest: ItinerarySuggestionProvider['suggest']): ItinerarySuggestionProvider => ({ suggest, ideas: async () => names.map(name => ({ name, town: 'Town', category: 'attraction' as const })) });
+const geocoder = (spots: Record<string, ReturnType<typeof found>>): GeocodingProvider => ({ search: async ({ query }) => ({ data: spots[query] ? [spots[query]] : [], metadata: providerMetadata }) });
+const down: PlacesProvider = { search: async () => { throw new Error('HTTP 429'); } };
+
+test('streamed, the AI’s own places come before the plan, and one that isn’t in the plan stays an extra', async t => {
+  let planning = false;
+  const { origin, tripId } = await startSuggestionApi(t, {
+    requiredStops: [], geocoding: geocoder({ 'Old Bridge, Town': found('Old Bridge', -37.85), 'Mill': found('Mill', -37.86), 'Tower, Town': found('Tower', -37.87) }),
+    itinerary: knowing(['Old Bridge', 'Mill', 'Tower', 'Nowhere'], async input => {
+      planning = true;
+      assert.ok(input.candidates.some(item => item.place.name === 'Mill'), 'found by its name alone, not under the town the AI gave');
+      return { data: { days: [{ dayNumber: 1, placeIds: ['geocoded:Old Bridge'] }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: providerMetadata };
+    }),
+  });
+  const url = origin + '/api/trips/' + tripId + '/suggest-itinerary?as=ideas';
+  const events = await askStream(url);
+  assert.ok(planning);
+  assert.deepEqual(events.slice(0, -1).map(event => event.idea.place.name).sort(), ['Mill', 'Old Bridge', 'Tower']);
+  const last = events.at(-1);
+  assert.equal(last.done, true);
+  assert.deepEqual(last.ideas.map((idea: any) => idea.place.name), ['Old Bridge']);
+  assert.ok(last.warnings.some((warning: string) => warning.includes('Nowhere')));
+
+  const more = await askStream(url, { shown: [{ name: 'old bridge', latitude: -37.851, longitude: 144.9 }, { name: 'Tower', latitude: -37.87, longitude: 144.9 }] }).catch(error => error);
+  assert.deepEqual(more.slice(0, -1).map((event: any) => event.idea.place.name), ['Mill'], 'nothing shown before comes again');
+  assert.equal((await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"shown":[{"name":"x"}]}' })).status, 400);
+});
+
+test('with the places service down, the AI’s own places are still suggested, for the trip and for one drive', async t => {
+  const names = Array.from({ length: 12 }, (_, i) => 'Bridge ' + i), spots = Object.fromEntries(names.map((name, i) => [name + ', Town', found(name, -37.5 + i * 0.04, 144)]));
+  let suggested = 0;
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+    requiredStops: [], places: down, geocoding: geocoder({ ...spots, 'Bridge 0, Town': found('Bridge 0', -37.82, 144.95) }),
+    itinerary: knowing(names, async input => { suggested++; return { data: { days: [{ dayNumber: 1, placeIds: [input.candidates.find(item => item.yourIdea)!.placeId] }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: providerMetadata }; }),
+  });
+  const url = origin + '/api/trips/' + tripId + '/suggest-itinerary';
+  const whole = (await askStream(url + '?as=ideas')).at(-1);
+  assert.equal(whole.done, true);
+  assert.ok(whole.warnings.some((warning: string) => /only places the AI knows/.test(warning)));
+  assert.equal(suggested, 1);
+  const [{ stop }] = store.listDayStops(dayId!);
+  const leg = { order: 1, toStopId: stop.id, fromLocation: { label: 'A', latitude: -37.6, longitude: 144 }, toLocation: { label: 'B', latitude: -36.8, longitude: 144 }, distanceMetres: 90_000, durationSeconds: 4000, provider: 'test', calculatedAt: '2026-12-20T00:00:00.000Z' };
+  store.replaceRouteLegs(dayId!, [leg]);
+  const drive = await askStream(url, { prompt: 'bridges', between: { dayNumber: 1, beforeStopId: stop.id, afterStopId: null } });
+  assert.equal(drive.length, 11, 'ten at most, then the end');
+  assert.equal(suggested, 1, 'enough found, so nothing more is asked of the AI');
+  assert.equal(drive.at(-1).stops.length, 10);
+});
+
+test('a drive with no places from anywhere blames the places service, and a failure keeps what was found', async t => {
+  const run = async (names: string[]) => {
+    const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+      requiredStops: [], geocoding: geocoder({ 'Bridge, Town': found('Bridge', -37.2, 144) }),
+      places: names.length ? { search: async () => ({ data: [{ ...place('osm:way:1', 'Lookout'), location: { label: 'Lookout', latitude: -37.3, longitude: 144 } }], metadata: providerMetadata }) } : down,
+      itinerary: knowing(names, async () => { throw new Error('cut off'); }),
+    });
+    store.replaceRouteLegs(dayId!, [{ order: 1, toStopId: store.listDayStops(dayId!)[0].stop.id, fromLocation: { label: 'A', latitude: -37.6, longitude: 144 }, toLocation: { label: 'B', latitude: -36.8, longitude: 144 }, distanceMetres: 90_000, durationSeconds: 4000, provider: 'test', calculatedAt: '2026-12-20T00:00:00.000Z' }]);
+    return askStream(origin + '/api/trips/' + tripId + '/suggest-itinerary', { between: { dayNumber: 1, beforeStopId: store.listDayStops(dayId!)[0].stop.id } });
+  };
+  assert.match((await run([]))[0].error, /places service/);
+  const [first, second] = await run(['Bridge']);
+  assert.equal(first.idea.place.name, 'Bridge');
+  assert.match(second.error, /AI service/);
 });
