@@ -4,19 +4,24 @@ import type { StopCategory } from '../trips/model.ts';
 import { isTime } from '../trips/day-validation.ts';
 import type { ValidationIssue } from '../trips/validation.ts';
 import { MemoryProviderCache, createProviderCacheKey } from './cache.ts';
-import { requestProvider, type ProviderRequestOptions } from './request.ts';
+import { failureReason, requestProvider, type ProviderRequestOptions } from './request.ts';
 
 const STOP_KINDS: StopCategory[] = ['attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest'];
 /** Each is looked up on the map, which public servers allow once a second. */
 const MAX_IDEAS = 12;
 const MAX_RESPONSE_CHARS = 1_000_000;
+/** With another model to ask, one gets this long to answer, and is asked last for a while when it fails. */
+const NEXT_MODEL_MS = 30_000, REST_MS = 5 * 60_000;
 
 export interface OpenAICompatibleProviderOptions {
   /** Base URL, for example an OpenAI-compatible API root ending in /v1. */
   baseUrl: string;
+  /** One model, or several with commas between them: the next is asked when one is busy or doesn't answer. */
   model: string;
   /** Optional for local providers that do not require authentication. */
   apiKey?: string;
+  /** Another service, asked when no model of the first one answers. Its key is only ever sent there. */
+  backup?: { baseUrl: string; model: string; apiKey?: string };
   providerName?: string;
   fetchImpl?: typeof fetch;
   /** Optional bounded cache for validated suggestions. The caller chooses the provider-appropriate TTL. */
@@ -48,18 +53,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** One model to ask, and what is known about it. */
+interface AiModel { service: { endpoint: URL; apiKey?: string }; model: string; noTemperature: boolean; /** It was busy or silent, so until then it is asked last. */ restsUntil: number }
+
+/** The models of one service, in the order they are asked. */
+function modelsOf({ baseUrl: address, model, apiKey }: { baseUrl: string; model: string; apiKey?: string }): AiModel[] {
+  if (typeof address !== 'string' || !address.trim()) throw new TypeError('AI provider base URL is required.');
+  const baseUrl = new URL(address);
+  if (baseUrl.protocol !== 'http:' && baseUrl.protocol !== 'https:') throw new TypeError('AI provider URLs must use HTTP or HTTPS.');
+  const names = typeof model === 'string' ? [...new Set(model.split(',').map(name => name.trim()).filter(Boolean))] : [];
+  if (!names.length) throw new TypeError('AI provider model is required.');
+  const service = { endpoint: new URL('chat/completions', baseUrl.toString().endsWith('/') ? baseUrl : `${baseUrl.toString()}/`), apiKey: apiKey?.trim() || undefined };
+  return names.map(name => ({ service, model: name, noTemperature: false, restsUntil: 0 }));
+}
+
 /**
  * Adapter for local or hosted OpenAI-compatible chat-completions APIs.
  * The response is parsed and validated against real place candidates before it is returned.
  */
 export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionProvider {
-  private readonly endpoint: URL;
-  private readonly model: string;
-  private readonly apiKey?: string;
+  private readonly models: AiModel[];
   private readonly providerName: string;
   private readonly fetchImpl: typeof fetch;
-  /** This model turned a request down for its temperature, so it is left out from now on. */
-  private noTemperature = false;
   private readonly cache?: MemoryProviderCache<ProviderResponse<AiItinerarySuggestion>>;
   private readonly cacheTtlMs?: number;
   private readonly requestOptions: Omit<ProviderRequestOptions, 'fetchImpl'>;
@@ -67,21 +82,9 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
   private lastBrief?: { prompt: string; brief: TripBrief };
 
   constructor(options: OpenAICompatibleProviderOptions) {
-    if (typeof options.baseUrl !== 'string' || !options.baseUrl.trim()) {
-      throw new TypeError('AI provider base URL is required.');
-    }
-    const baseUrl = new URL(options.baseUrl);
-    if (baseUrl.protocol !== 'http:' && baseUrl.protocol !== 'https:') {
-      throw new TypeError('AI provider URLs must use HTTP or HTTPS.');
-    }
-    if (typeof options.model !== 'string' || !options.model.trim()) {
-      throw new TypeError('AI provider model is required.');
-    }
+    this.models = [...modelsOf(options), ...(options.backup ? modelsOf(options.backup) : [])];
     const providerName = options.providerName ?? 'openai-compatible';
     if (!providerName.trim()) throw new TypeError('AI provider name cannot be empty.');
-    this.endpoint = new URL('chat/completions', baseUrl.toString().endsWith('/') ? baseUrl : `${baseUrl.toString()}/`);
-    this.model = options.model.trim();
-    this.apiKey = options.apiKey?.trim() || undefined;
     this.providerName = providerName.trim();
     this.fetchImpl = options.fetchImpl ?? fetch;
     if (options.cacheTtlMs !== undefined && (!Number.isFinite(options.cacheTtlMs) || options.cacheTtlMs <= 0)) {
@@ -97,7 +100,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
 
   async suggest(input: AiItineraryRequest): Promise<ProviderResponse<AiItinerarySuggestion>> {
     const cacheKey = this.cache
-      ? createProviderCacheKey(this.providerName, 'itinerary-suggestion', JSON.parse(JSON.stringify({ model: this.model, request: input })))
+      ? createProviderCacheKey(this.providerName, 'itinerary-suggestion', JSON.parse(JSON.stringify({ models: this.models.map(one => [one.service.endpoint.href, one.model]), request: input })))
       : undefined;
     const cached = cacheKey ? this.cache?.get(cacheKey) : undefined;
     if (cached) return cached;
@@ -214,18 +217,39 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
   }
 
   private async post(temperature: number, messages: Array<{ role: string; content: string }>): Promise<Response> {
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
-    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
-    const ask = (settings: object) => requestProvider(this.endpoint, {
-      method: 'POST', headers, body: JSON.stringify({ model: this.model, ...settings, response_format: { type: 'json_object' }, messages }),
-    }, { ...this.requestOptions, fetchImpl: this.fetchImpl });
-    if (this.noTemperature) return ask({});
-    const response = await ask({ temperature });
-    if (response.status !== 400) return response;
-    // OpenAI's newer models refuse a temperature, and older and local ones answer more steadily with a low one.
-    const plain = await ask({});
-    this.noTemperature = plain.ok;
-    return plain;
+    const askModel = async (one: AiModel, timeoutMs: number) => {
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      if (one.service.apiKey) headers.authorization = `Bearer ${one.service.apiKey}`;
+      const ask = (settings: object) => requestProvider(one.service.endpoint, {
+        method: 'POST', headers, body: JSON.stringify({ model: one.model, ...settings, response_format: { type: 'json_object' }, messages }),
+      }, { ...this.requestOptions, timeoutMs, fetchImpl: this.fetchImpl });
+      if (one.noTemperature) return ask({});
+      const response = await ask({ temperature });
+      if (response.status !== 400) return response;
+      // OpenAI's newer models refuse a temperature, and older and local ones answer more steadily with a low one.
+      const plain = await ask({});
+      one.noTemperature = plain.ok;
+      return plain;
+    };
+    const timeoutMs = this.requestOptions.timeoutMs!, now = Date.now();
+    let left = [...this.models.filter(one => one.restsUntil <= now), ...this.models.filter(one => one.restsUntil > now)];
+    for (;;) {
+      const [one, ...others] = left;
+      if (!others.length) return askModel(one, timeoutMs);
+      let why: string;
+      left = others;
+      try {
+        const response = await askModel(one, Math.min(timeoutMs, NEXT_MODEL_MS));
+        if (response.ok) return response;
+        // Gone, out of allowance or overloaded: another model may still answer. Anything else is about the key or the service itself.
+        if (response.status !== 404 && response.status !== 429 && response.status < 500) left = others.filter(other => other.service !== one.service);
+        if (!left.length) return response;
+        await response.body?.cancel().catch(() => undefined);
+        why = `HTTP ${response.status}`;
+      } catch (error) { why = failureReason(error); }
+      one.restsUntil = Date.now() + REST_MS;
+      console.warn(`Trip AI service: ${one.model} gave no answer (${why}), so ${left[0].model} is asked.`);
+    }
   }
 
   private async askJson(what: string, rules: string[], question: string, temperature = 0): Promise<unknown> {

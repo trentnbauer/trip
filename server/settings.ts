@@ -26,6 +26,9 @@ export const SETTINGS = [
   { key: 'AI_MODEL', section: 'ai', url: false, secret: false },
   { key: 'AI_PROVIDER_NAME', section: 'ai', url: false, secret: false },
   { key: 'AI_API_KEY', section: 'ai', url: false, secret: true },
+  { key: 'AI_BACKUP_BASE_URL', section: 'ai', url: true, secret: false },
+  { key: 'AI_BACKUP_MODEL', section: 'ai', url: false, secret: false },
+  { key: 'AI_BACKUP_API_KEY', section: 'ai', url: false, secret: true },
   { key: 'TUNNEL_ENABLED', section: 'tunnel', url: false, secret: false },
   { key: 'TUNNEL_NAME', section: 'tunnel', url: false, secret: false },
   { key: 'CLOUDFLARE_ACCOUNT_ID', section: 'tunnel', url: false, secret: false },
@@ -86,7 +89,7 @@ export const SETTINGS = [
 /** Each feature's off switch, and the settings the running app doesn't see while it is off. They stay saved. AI_LOG is an on switch, and like the others false in the environment leaves it to the app. */
 const SWITCHES: Record<string, string[]> = {
   NOMINATIM_DISABLE: ['NOMINATIM_BASE_URL'], OVERPASS_DISABLE: ['OVERPASS_ENDPOINT'], VALHALLA_DISABLE: ['VALHALLA_BASE_URL'], OSRM_DISABLE: ['OSRM_BASE_URL'],
-  WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
+  WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME', 'AI_BACKUP_BASE_URL', 'AI_BACKUP_MODEL', 'AI_BACKUP_API_KEY'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
   SMTP_DISABLE: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM'], UPDATE_EMAIL_DISABLE: [],
   GOOGLE_MAPS_DISABLE: ['GOOGLE_MAPS_API_KEY'], COMMONS_DISABLE: [], ROAD_ALERTS_DISABLE: ['VICTORIA_ROADS_API_KEY'], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [], AI_LOG: [],
@@ -217,7 +220,7 @@ export class SettingsService {
     // Each service is built on its own, so one half-filled service never turns the others off.
     const next: ProviderApiOptions = {}, problems: string[] = [];
     const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => effective[k]).map(k => [k, effective[k]]));
-    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), { ...pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY', 'AI_LOG'), DATA_DIR: this.env.DATA_DIR }]) {
+    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), { ...pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY', 'AI_BACKUP_BASE_URL', 'AI_BACKUP_MODEL', 'AI_BACKUP_API_KEY', 'AI_LOG'), DATA_DIR: this.env.DATA_DIR }]) {
       try { Object.assign(next, createProvidersFromEnv(part, this.savedChecks)); }
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }
@@ -300,8 +303,10 @@ export class SettingsService {
     }
     // The key is only ever sent to the address it was saved with, so a new address needs the key again.
     // A key saved before any address goes to the first one, which the admin sees filled in beside it.
-    const ai = views.get('AI_BASE_URL');
-    if ('AI_BASE_URL' in changes && !('AI_API_KEY' in changes) && !views.get('AI_API_KEY')!.locked && ai?.value && (changes.AI_BASE_URL ?? '') !== ai.value) changes.AI_API_KEY = null;
+    for (const [address, secret] of [['AI_BASE_URL', 'AI_API_KEY'], ['AI_BACKUP_BASE_URL', 'AI_BACKUP_API_KEY']] as const) {
+      const ai = views.get(address);
+      if (address in changes && !(secret in changes) && !views.get(secret)!.locked && ai?.value && (changes[address] ?? '') !== ai.value) changes[secret] = null;
+    }
     const garageUrl = views.get('GARAGE_BASE_URL');
     if ('GARAGE_BASE_URL' in changes && !('GARAGE_API_KEY' in changes) && !views.get('GARAGE_API_KEY')!.locked
       && (changes.GARAGE_BASE_URL ?? '') !== (garageUrl?.value ?? '')) changes.GARAGE_API_KEY = null;

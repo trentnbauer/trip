@@ -72,6 +72,13 @@ test('the AI key is stored sealed, never returned, and dropped when the AI addre
     assert.deepEqual([view.set, 'value' in view], [true, false]);
     service.save({ AI_MODEL: 'model-b' });
     assert.equal(service.views().find(v => v.key === 'AI_API_KEY')!.set, true);
+    // The backup's key goes with the backup's address, and half a backup leaves the first service on.
+    const other = fakeKey();
+    service.save({ AI_BACKUP_BASE_URL: 'https://backup.example.org/v1', AI_BACKUP_API_KEY: other });
+    assert.ok(service.providers.itinerary);
+    assert.ok(!JSON.stringify([store.listAppSettings(), service.views()]).includes(other));
+    service.save({ AI_BACKUP_BASE_URL: 'https://elsewhere.example.org/v1' });
+    assert.deepEqual(['AI_BACKUP_API_KEY', 'AI_API_KEY'].map(key => service.views().find(v => v.key === key)!.set), [false, true]);
     service.save({ AI_BASE_URL: 'https://elsewhere.example.org/v1' });
     assert.equal(service.views().find(v => v.key === 'AI_API_KEY')!.set, false);
   } finally { done(); }
