@@ -45,12 +45,12 @@ A stop you marked visited on another trip shows **Visited before** in the list, 
 
 ## Routes and warnings
 
-The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. **＋ Stop** adds a stop into that drive; **✦ Find with AI** in its form finds some for you to pick from, see [AI suggestions](AI-Suggestions).
+The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. Each says how much of it is toll road (when the routing server knows) and how much is on unsealed roads, and a **!** on the map shows where. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. **＋ Stop** adds a stop into that drive; **✦ Find with AI** in its form finds some for you to pick from, see [AI suggestions](AI-Suggestions).
 
 Trip warns when:
 
 - a leg is longer than your vehicle's range (worked out from its tank size and economy), or a long stretch has no fuel station near the road (or charging station, for an electric vehicle);
-- part of the day is on unsealed roads and the trip prefers sealed ones;
+- part of the day is on unsealed roads and the trip prefers sealed ones. Each drive that uses them is marked 〰 with its distance, so you know where to try **Other routes**. A trip that doesn't prefer sealed roads shows the same distances without the warning;
 - a leg uses a toll road;
 - rain is likely at an outdoor stop on a dated day.
 

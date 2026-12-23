@@ -449,7 +449,7 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
   const line = (key: string) => source.slice(source.indexOf(key), source.indexOf('\n', source.indexOf(key)));
   const fn = (key: string) => { const start = source.indexOf(key); return source.slice(start, source.indexOf('\n}\n', start) + 2); };
   const ctx: Record<string, unknown> = {};
-  runInNewContext([line('const toRad='), line('function metresBetween('), line('const pt='), fn('function metresToSegment('), fn('function unsealedMetres(')].join('\n') + ';this.f=unsealedMetres;', ctx);
+  runInNewContext([line('const toRad='), line('function metresBetween('), line('const pt='), fn('function metresToSegment('), fn('function unsealedStretches('), line('const sumMetres=')].join('\n') + ';this.stretches=unsealedStretches;this.f=(p,r)=>sumMetres(unsealedStretches(p,r));', ctx);
   // A route due east along latitude -37, a point every ~880 m (0.01°).
   const path = Array.from({ length: 11 }, (_, i) => [-37, 144 + i / 100]);
   const along = { points: [[-37.0001, 144.02], [-37.0001, 144.06]] };
@@ -458,6 +458,45 @@ test('unsealed distance counts roads the route runs along, not ones it only cros
   assert.ok(Math.abs(f(path, [along]) - 4 * 889) < 20, 'four steps along the gravel road');
   assert.equal(f(path, [across]), 0, 'a crossing road touches one point only');
   assert.equal(f(path, []), 0);
+  const far = { points: [[-37.0001, 144.08], [-37.0001, 144.1]] }, near = { points: [[-37.0001, 144.07], [-37.0001, 144.1]] };
+  const spots = (...roads: unknown[]) => Array.from((ctx.stretches as Function)(path, roads), (s: any) => s.at[1]);
+  assert.deepEqual(spots(along, far), [144.04, 144.09], 'one mark in the middle of each stretch');
+  assert.equal(spots(along, near).length, 1, 'stretches under 1 km apart share a mark');
+});
+
+test('each drive on unsealed roads is marked in the itinerary with its own distance', async () => {
+  const day = { id: 'd' }, legs = [{ calculatedAt: 'now', distanceMetres: 9000 }, { calculatedAt: 'now', distanceMetres: 8000 }];
+  const state = { trip: { preferences: { roadSurface: 'sealed_preferred' } }, legs: new Map([['d', legs]]), unsealed: new Map<string, unknown>() };
+  const app = await inApp('const unsealedKey=', '// Weather per day', ['unsealedKey', 'unsealedNote', 'unsealedLegNote'], {
+    state, strictestSurface: (surface: string) => surface, tripVehicle: () => null, esc: String, fmtDist: (m: number) => m + ' m',
+    tl: (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
+  });
+  const known = (...metres: number[]) => { state.unsealed.clear(); state.unsealed.set(app.unsealedKey(day, legs), metres); return legs.map(leg => app.unsealedLegNote(leg, day)); };
+  assert.deepEqual(legs.map(leg => app.unsealedLegNote(leg, day)), ['', ''], 'nothing before the check answers');
+  const [sealed, gravel] = known(0, 5000);
+  assert.equal(sealed, '');
+  assert.match(gravel, /leg-warn.*5000 m on unsealed roads/);
+  assert.deepEqual(known(0, 500), ['', ''], 'too little for the day to mention');
+  assert.ok(known(600, 600).every(Boolean), 'short stretches show when together they earn the day its note');
+  state.trip.preferences.roadSurface = 'any';
+  assert.match(known(0, 5000)[1], /leg-note/, 'no warning when the trip takes any road');
+  const before = app.unsealedKey(day, legs);
+  legs[1]!.distanceMetres = 8500;
+  assert.notEqual(app.unsealedKey(day, legs), before, 'another route from the same answer is checked again');
+  assert.match(source, /tollNote\(incoming\)\+unsealedLegNote\(incoming,day\)/);
+  assert.match(source, /tollNote\(returnLeg\)\+unsealedLegNote\(returnLeg,day\)/);
+});
+
+test('Other routes says which choices use toll or unsealed roads', async () => {
+  const { altUnsealed } = await inApp('const altUnsealed=', 'async function openAlternatives(', ['altUnsealed'], {
+    WARN_MARK: '', esc: String, fmtDist: (m: number) => m + ' m', tl: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]!),
+  });
+  assert.match(altUnsealed(4600), /leg-warn.*About 4600 m on unsealed roads/);
+  assert.equal(altUnsealed(0), 'No unsealed roads found.');
+  assert.match(altUnsealed(undefined), /Checking/);
+  assert.match(altUnsealed(false), /Couldn’t check/, 'a failed check never reads as sealed');
+  assert.match(source, /r\.tollMetres>0\?/);
+  assert.match(source, /geometry:r\.geometry,tollMetres:r\.tollMetres\}/, 'the picked route brings its own tolls, not the old one\'s');
 });
 
 test('electric economy units become kWh per 100 km, the same way MPG becomes litres', async () => {

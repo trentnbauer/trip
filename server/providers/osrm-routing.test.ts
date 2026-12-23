@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OsrmRoutingProvider, tollMetres } from './osrm-routing.ts';
+import { OsrmRoutingProvider, tollMetres, tollPlaces } from './osrm-routing.ts';
 import { UnsupportedProviderCapabilityError } from './contracts.ts';
 import type { Location } from '../trips/model.ts';
 const origin: Location = { label: 'Origin', latitude: -37.8136, longitude: 144.9631 };
@@ -165,4 +165,16 @@ test('counts the metres of steps that pass a toll intersection', async () => {
   assert.equal(tollMetres([{}]), undefined);
   const provider = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async () => response({ code: 'Ok', routes: [{ distance: 4000, duration: 300, geometry: 'g', legs }] }) } });
   assert.equal((await provider.route(origin, destination, options)).data.tollMetres, 2800);
+  const two = new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async url => {
+    assert.equal(new URL(String(url)).searchParams.get('steps'), 'true', 'toll classes come with the steps');
+    return response({ code: 'Ok', routes: [{ distance: 4000, duration: 300, geometry: 'g', legs }, { distance: 5000, duration: 400, geometry: 'h', legs: [{ steps: [step(5000)] }] }] });
+  } } });
+  assert.deepEqual((await two.routeAlternatives(origin, destination, options, 2)).data.map(r => r.tollMetres), [2800, undefined], 'each alternative has its own tolls');
+});
+
+test('finds the middle of each toll road, skipping unusable positions', () => {
+  const step = (toll: boolean, ...at: unknown[]) => ({ distance: 100, intersections: at.map(location => ({ location, classes: toll ? ['toll'] : [] })) });
+  assert.deepEqual(tollPlaces([{ steps: [step(true, [144.1, -37]), step(true, [144.2, -37], [144.3, -37]), step(false, [144.4, -37]), step(true, [144.5, -37], [999, -37], null)] }]),
+    [[-37, 144.2], [-37, 144.5]]);
+  assert.deepEqual(tollPlaces(undefined), []);
 });

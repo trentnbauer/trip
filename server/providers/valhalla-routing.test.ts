@@ -71,3 +71,10 @@ test('"Prefer unsealed" does not leave unpaved roads out', async () => {
   await provider.route(from, to, { avoidTolls: false, roadSurface: 'unsealed_preferred' });
   assert.deepEqual(asked, [{}]);
 });
+
+test('each Valhalla alternative says how much of it is tolled', async () => {
+  const route = (toll: boolean) => ({ distance: 500, duration: 60, geometry: 'abc', legs: tolled(toll) });
+  const { provider } = valhalla(() => json({ code: 'Ok', routes: [route(true), route(false)] }));
+  const result = await provider.routeAlternatives(from, to, { avoidTolls: false, roadSurface: 'any' }, 2);
+  assert.deepEqual(result.data.map(r => r.tollMetres), [500, 0]);
+});
