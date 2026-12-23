@@ -64,7 +64,7 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env): 
 
   return {
     ...(nominatim.length ? { geocoding: firstThatAnswers(nominatim.map(baseUrl => new NominatimGeocodingProvider({ baseUrl, userAgent: userAgent! }))) } : {}),
-    ...(overpass.length ? { places: firstThatAnswers(overpass.map(endpoint => new OverpassPlacesProvider({ endpoint, userAgent: userAgent! }))) } : {}),
+    ...(overpass.length ? { places: firstThatAnswers(overpass.map((endpoint, i) => new OverpassPlacesProvider({ endpoint, userAgent: userAgent!, hasFallback: i < overpass.length - 1 }))) } : {}),
     // Valhalla first: it can leave out unpaved roads, which OSRM can't. OSRM servers are next if it doesn't answer.
     ...(valhalla.length || osrm.length ? { routing: firstThatAnswers<RoutingProvider>([
       ...valhalla.map(baseUrl => new ValhallaRoutingProvider({ baseUrl })), ...osrm.map(baseUrl => new OsrmRoutingProvider({ baseUrl }))]) } : {}),

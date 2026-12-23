@@ -116,7 +116,7 @@ export function createSecretBox(env: ProviderEnvironment = process.env, dataDir 
       mkdirSync(dataDir, { recursive: true, mode: 0o700 });
       writeFileSync(file, raw, { mode: 0o600 });
     }
-    console.warn('APP_SECRET_KEY is not set, so stored secrets use a key kept in the data folder. Set APP_SECRET_KEY to keep it outside.');
+    console.warn('APP_SECRET_KEY is not set, so stored secrets use a key kept in the data folder. To keep it outside, set APP_SECRET_KEY to the contents of secret.key in that folder: a different key can’t read what is already saved.');
   }
   const key = createHash('sha256').update(raw).digest();
   return {
