@@ -76,6 +76,18 @@ test('a sensible short day is left as the AI gave it', async () => {
   assert.deepEqual([order, leftOut], [['Castlemaine Gallery', 'Bendigo', 'Talbot Arch'], []]);
 });
 
+test('a round trip with a night away goes out one way and comes back the other', async () => {
+  const candidates = new Map(all.map(candidate => [candidate.placeId, candidate]));
+  const places = all.map(candidate => candidate.place), away = candidates.get('Bendigo')!.place.location;
+  const tripDays = [{ id: 'a', tripId: 't', dayNumber: 1, notes: '', endLocation: away }, { id: 'b', tripId: 't', dayNumber: 2, notes: '', startLocation: away }];
+  const plan = async (first: string[], second: string[]) => (await fitDays({ days: [{ dayNumber: 1, placeIds: first }, { dayNumber: 2, placeIds: second }], warnings: [] }, {
+    trip, tripDays, candidates, requiredPlaceIds: [], lockedStops: [], startTime: () => '09:00', visitMinutes: () => 45, kinds: [], turnAfterDay: 1, addMeals: false,
+    routes: suggestion => verifySuggestionRoutes(trip, tripDays, suggestion, places, undefined),
+  })).suggestion.days.map(day => day.placeIds);
+  assert.deepEqual(await plan([], []), [['Castlemaine Gallery'], ['Talbot Arch']], 'one is added each way');
+  assert.deepEqual(await plan(['Talbot Arch'], ['Castlemaine Gallery']), [['Castlemaine Gallery'], ['Talbot Arch']], 'picks on the wrong day change over');
+});
+
 test('stops asked for on the way back are added there, even when the AI adds none and the day is long already', async () => {
   const saved = ['Observatory', 'Lal Lal Falls', 'Bendigo'];
   const lockedStops = saved.map((placeId, i) => ({ placeId, dayNumber: 1, order: i + 1 }));

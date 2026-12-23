@@ -4,7 +4,11 @@
 
 ## Start a trip
 
-Choose **＋ New trip** from the list of trips. It needs a name and a starting place, which is your home if you saved one in [Settings](Settings). Leave the destination empty for a trip that ends where it started. Dates are optional: with a start and an end date the trip gets a day for each, up to 100, and without them it begins with one empty day.
+Choose **＋ New trip** from the list of trips. It needs a name and a starting place, which is your home if you saved one in [Settings](Settings). Leave the destination empty for a trip that ends where it started.
+
+Tick **Return to starting point** for a round trip, such as Ballarat to Bendigo and back. On a one-day trip the destination becomes a stop. With dates for several days, you get there on the middle day and spend that night there. **✦ Plan it with AI instead** then needs nothing typed: it looks for a different way home, with stops both ways. Without AI ideas, or if you add none of them, the drive back may use the same roads.
+
+Dates are optional: with a start and an end date the trip gets a day for each, up to 100, and without them it begins with one empty day.
 
 **✦ Plan it with AI instead** builds the whole trip from a sentence, such as "2 day road trip from home to Geelong and back". The name, dates, start and destination you have already filled in are kept, and win over what the sentence says. See [AI suggestions](AI-Suggestions).
 

@@ -145,6 +145,8 @@ export interface AiItineraryRequest {
   lockedStops: Array<{ placeId: string; dayNumber: number; order: number; /** How long the traveller means to stay now. */ minutes?: number }>;
   /** Candidates for the places the traveller asked to go to by name. They are in requiredPlaceIds too. */
   destinations?: string[];
+  /** Where a round trip turns back to the start, and the day it stays the night there when it has several. */
+  turnsBackAt?: { label: string; afterDay?: number };
   /** The one day being redone; the others stay as they are. */
   flexibleDay?: number;
   /** How many days the trip has, for trips without dates. */
@@ -171,6 +173,8 @@ export interface TripBrief {
   kinds: StopCategory[];
   /** True when the user asks to come back a different way. */
   differentWayBack: boolean;
+  /** True when the user asks to come back the same way; a round trip otherwise plans another one. */
+  sameWayBack?: true;
   /** How long to stay at the destination, guessed from the reason for going; absent when the model gives none. */
   stayMinutes?: number;
   /** Where new stops are for: on the way to the place named, on the way back from it, both ways, or at that place; empty when not said. */

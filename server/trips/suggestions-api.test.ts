@@ -701,6 +701,52 @@ test('a plan goes to the place named in the request, looks along two ways there,
   assert.equal(asked()?.destinations, undefined, 'a place the trip already goes to is not added twice');
 });
 
+test('a round trip comes back a different way without being asked to', async t => {
+  type Ideas = { ideas: Array<{ dayNumber: number; place: { location: { longitude: number } } }>; days: Array<{ dayNumber: number; stops: Array<{ stopId?: string; idea?: number }> }> };
+  const start = async (brief: object = {}, geocoding: GeocodingProvider = { search: async () => ({ data: [], metadata: providerMetadata }) }) =>
+    startBallaratTrip(t, async () => ({ ...await briefFor([])() as object, ...brief }) as never, geocoding, input => input.requiredPlaceIds.length ? input.requiredPlaceIds : [input.candidates.find(item => item.area === 'way 2' && item.place.category === 'photography')!.placeId]);
+  const ideas = async (api: Awaited<ReturnType<typeof start>>, prompt = '') => {
+    const response = await fetch(api.origin + '/api/trips/' + api.tripId + '/suggest-itinerary?as=ideas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(prompt ? { prompt } : {}) });
+    return { status: response.status, body: await response.json() as Ideas };
+  };
+  const addBendigo = (api: Awaited<ReturnType<typeof start>>) => {
+    const day = api.store.createDay(api.tripId, { dayNumber: 1, notes: '' });
+    const stop = api.store.createStop({ name: 'Bendigo', category: 'attraction', location: bendigo, durationMinutes: 45, origin: 'manual' });
+    api.store.addStopToDay(day.id, stop.id, 1);
+  };
+  // One day, with the place it goes to saved as its only stop.
+  const day = await start();
+  addBendigo(day);
+  const { body } = await ideas(day);
+  assert.deepEqual(day.asked()?.turnsBackAt, { label: 'Bendigo' });
+  const stops = body.days[0].stops, turn = stops.findIndex(stop => stop.stopId);
+  const sides = (list: typeof stops) => list.map(stop => body.ideas[stop.idea!].place.location.longitude > 144);
+  assert.ok(sides(stops.slice(0, turn)).includes(true) && sides(stops.slice(turn + 1)).includes(false), 'out on one side, back on the other: ' + JSON.stringify(stops));
+
+  // Several days, with a night there.
+  const nights = await start();
+  nights.store.createDay(nights.tripId, { dayNumber: 1, notes: '', endLocation: bendigo });
+  nights.store.createDay(nights.tripId, { dayNumber: 2, notes: '', startLocation: bendigo });
+  const away = (await ideas(nights)).body;
+  assert.deepEqual(nights.asked()?.turnsBackAt, { label: bendigo.label, afterDay: 1 });
+  assert.ok(away.ideas.some(idea => idea.dayNumber === 1 && idea.place.location.longitude > 144.2));
+  assert.ok(away.ideas.some(idea => idea.dayNumber === 2 && idea.place.location.longitude < 144));
+
+  // Not when the request says otherwise, or is only about a meal.
+  for (const brief of [{ sameWayBack: true }, { kinds: ['lunch'] }]) {
+    const other = await start(brief);
+    addBendigo(other);
+    await ideas(other, 'something else');
+    assert.equal(other.asked()?.turnsBackAt, undefined, JSON.stringify(brief));
+  }
+  // A place named on the way is not where the trip turns back.
+  const maldon = { label: 'Maldon, Victoria', latitude: -36.99, longitude: 144.07, providerPlaceId: 'relation:2' };
+  const via = await start({ visit: ['Maldon'] }, { search: async () => ({ data: [maldon], metadata: providerMetadata }) });
+  addBendigo(via);
+  await ideas(via, 'stop in Maldon');
+  assert.deepEqual(via.asked()?.turnsBackAt, { label: 'Bendigo' });
+});
+
 test('a plan says so when a place in the request can’t be found, or the request can’t be read', async t => {
   const warnings = async (response: Response) => { assert.equal(response.status, 200); return (await response.json() as { suggestion: { warnings: string[] } }).suggestion.warnings.join(' '); };
   const lost = await startBallaratTrip(t, briefFor(['Nowhere']), { search: async () => ({ data: [], metadata: providerMetadata }) });
