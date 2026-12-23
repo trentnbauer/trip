@@ -23,7 +23,7 @@ Plan a road trip on a map, drive it, then keep a record of it. **[Live demo](htt
 - [Admin settings](Admin-settings): maps, places, routing, AI, security, backups and people.
 - [Environment variables](Environment-variables): every setting you can put in `.env`.
 - [Self-hosting maps](Self-hosting-maps): run location search and places yourself, and the disk space each needs.
-- [Google Maps details](Google-Maps-Details): show Google's photos, rating, reviews and hours for a stop, and get the API key.
+- [Google Maps details](Google-Maps-Details): show Google's photos, rating, reviews and hours for each stop, and get the API key.
 - [Cloudflare Tunnel](Cloudflare-Tunnel): reach Trip from outside your network with no open ports.
 - [Email](Email): invites, password resets and update notices through your mail server.
 - [Turnstile](Turnstile): a challenge at sign-in.

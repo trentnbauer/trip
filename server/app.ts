@@ -41,7 +41,7 @@ import { handlePreferencesApi } from './preferences.ts';
 import { handleSecurityAdminApi, type SecurityAdminService } from './security-api.ts';
 import { handleTunnelAdminApi, type TunnelAdminService } from './tunnel-api.ts';
 import type { ReleasesInfo } from './releases.ts';
-import { handleGoogleMapsApi, handleGooglePage } from './google-maps.ts';
+import { GooglePlaces, handleGoogleMapsApi, handleGooglePage } from './google-maps.ts';
 import { handleGarageAdminApi, handleGarageVehiclesApi, type GarageAdminService } from './garage-api.ts';
 
 // The starting point of the app: replace the page with your own. /healthz must stay: Docker's health check and CI use it.
@@ -71,6 +71,8 @@ export interface AppOptions {
   garageVehicleStore?: TripGarageVehicleStore;
   providers?: ProviderApiOptions;
   settings?: SettingsService;
+  /** Which Google place each stop is, and the month's count of requests. In memory without it. */
+  googlePlaces?: GooglePlaces;
   /** Seals what has to be shown again later: read-only links. */
   secretBox?: SecretBox;
   /** Sign-in. Without it every route is open (tests that don't need accounts). */
@@ -228,7 +230,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ ...info, features }));
     return;
   }
-  if (handleGoogleMapsApi(req, res, options.settings)) return;
+  if (await handleGoogleMapsApi(req, res, options.settings, options.googlePlaces ??= new GooglePlaces())) return;
   if (await handleGarageAdminApi(req, res, options.garageAdmin)) return;
   if (await handleGarageVehiclesApi(req, res, options.garageAdmin)) return;
   if (await handleEnvExportApi(req, res, options.settings, options.auth)) return;

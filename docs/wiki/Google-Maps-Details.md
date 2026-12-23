@@ -1,6 +1,11 @@
 # Google Maps details
 
-With a Google Maps key, a stop's details get a **Google photos and reviews** button. It shows Google's own card for the place: photos, rating, reviews, opening hours and phone number, where Google has them.
+With a Google Maps key, Trip shows what Google knows about each stop you open:
+
+- **Selecting a pin on the map**, of a stop or an AI idea, shows Google's photo, rating and whether it is open now.
+- **A stop's details** show its photos, rating, reviews, opening hours and phone number, where Google has them.
+
+**Wikimedia is the backup.** Its photos are shown when Google doesn't have the place, can't be reached or refuses, or when the month's free requests are used up. When Google has the place but no photo of it, its card shows without one: Google doesn't tell Trip that a photo is missing.
 
 It is optional. Links that open a stop or a day in Google Maps need no key: see [Google Maps navigation](Google-Maps-Navigation).
 
@@ -21,9 +26,18 @@ An admin sets this up under **Admin settings → Maps & places → Google Maps**
 
 You can set `GOOGLE_MAPS_API_KEY` in `.env` instead. The switch on the card, or `GOOGLE_MAPS_DISABLE=true`, turns it off and keeps the key.
 
-## Cost
+## Cost, and when Trip stops asking
 
-Opening the card uses about 2 requests: one to find the place and one to show it. Google's price in December 2026 is 10,000 free requests a month, then US$1 per 1,000. Check [Google's price list](https://developers.google.com/maps/billing-and-pricing/pricing), as it can change. Trip asks Google nothing until someone presses the button.
+Google gives 10,000 requests a month free, then charges US$1 per 1,000 (its price in December 2026; check [Google's price list](https://developers.google.com/maps/billing-and-pricing/pricing)). Trip counts its requests and **stops at 10,000**. Wikimedia's photos are shown until Google's count starts again, at midnight Pacific time on the 1st. The Google Maps card in Admin settings shows how many are used.
+
+| What | Requests |
+|---|---|
+| Opening a stop for the first time | 2: one to find the place, one to show it |
+| Opening it again, by anyone, for a year | 1 |
+| Going back to a stop in the details panel without closing Trip | 0, for the last 8 stops |
+| A place Google doesn't have | 1, then none for 30 days, unless you press **Look again** |
+
+So 10,000 requests is about 5,000 to 10,000 stops opened each month. The daily limit in step 5 can stop Google earlier on a very busy day. Trip can only count its own requests: use the key, and its billing account's free amount, for nothing else.
 
 ## The key is visible to people who sign in
 
@@ -31,15 +45,20 @@ Google's card runs in the browser, so the browser needs the key. Trip gives it o
 
 ## What goes to Google
 
-When someone presses the button, their browser sends Google the stop's name and position, and Google sees their IP address, as on any page with Google Maps in it. [Google's terms](https://maps.google.com/help/terms_maps/) and [privacy policy](https://policies.google.com/privacy) apply.
+When someone opens a stop, their browser sends Google the stop's name and position, and Google sees their IP address, as on any page with Google Maps in it. [Google's terms](https://maps.google.com/help/terms_maps/) and [privacy policy](https://policies.google.com/privacy) apply. People who open a read-only link never load anything from Google.
 
-Google's terms don't let Trip keep its photos, reviews or hours, so they are never saved, exported or available offline.
+## What Trip saves
+
+Trip saves **which Google place a stop is** (its place ID), in `google-places.sqlite` in the data folder. [Google's terms](https://cloud.google.com/maps-platform/terms/maps-service-terms) let apps keep that. They don't let apps keep photos, links to photos, reviews, ratings or hours, so those are asked for each time a stop is opened, and are never exported or available offline. The file isn't in backups. Without it, each place is searched for once more and the month's count starts again.
 
 ## If it doesn't work
 
 | Message | What to check |
 |---|---|
 | Google refused the request | Both APIs are enabled, billing is linked, the website restriction matches the address you are using now, and the daily limit isn't used up. |
-| Google found no place with this name | Trip looks within about 5 km of the stop for its name. Rename the stop to what Google calls it. |
+| Google found no place with this name | Press **Look again**. Trip looks within about 5 km of the stop for its name. Rename the stop to what Google calls it. |
+| This month's free Google requests are used up | Nothing is wrong. Google's photos and reviews come back on the 1st. |
 | Couldn't reach Google | An ad or tracker blocker can stop Google's script. |
-| It shows the wrong place | Press **Not this place?** to choose from the other matches. |
+| It shows the wrong place | Press **Not this place?** in the stop's details and choose from the matches. Trip remembers it for everyone. |
+
+After Google refuses or can't be reached, Trip waits 10 minutes before asking it again.

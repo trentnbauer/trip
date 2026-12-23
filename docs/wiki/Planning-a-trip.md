@@ -60,7 +60,7 @@ Open a stop from the list to see:
 | Visited | When you marked it visited, on this trip or another one |
 | Where this came from | Added by hand, suggested by AI ideas or imported, with the source of the place's details and when they were checked |
 
-From here you can edit it, open it in Google Maps, mark it visited or remove it. If an admin has set up [Google Maps details](Google-Maps-Details), **Google photos and reviews** shows what Google knows about the place.
+From here you can edit it, open it in Google Maps, mark it visited or remove it. If an admin has set up [Google Maps details](Google-Maps-Details), Google's photos, rating, reviews and hours are shown below them.
 
 A stop you marked visited on another trip shows **Visited before** in the list, and its details say when and on which trip. Trip knows it is the same place when both stops came from the same search result, or have the same name within 300 m of each other. Only trips you can open count: yours, ones shared with you, and ones open to everyone.
 
@@ -70,7 +70,7 @@ A stop you marked visited on another trip shows **Visited before** in the list, 
 
 The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. The rest of the trip is hidden from the map until you close it. Each says how much of it is toll road (when the routing server knows) and how much is on unsealed roads, and a **!** on the map shows where. Where routes share a road, the line is striped in the colours of each route that uses it. Point at a route, on the map or in the list, to make it stand out. Your choice lasts until that day's route is recalculated. Once you have opened **Other routes** for a drive, the itinerary says whether you have the **Fastest route** or a **Faster route available**, and whether yours has the least unsealed road. Trip doesn't look for other routes by itself, so a drive has no tag until then. The routes are saved for 30 days, so opening them again for the same drive asks no map server; the tags are kept in the browser you opened them in. **＋ Stop** adds a stop into that drive; **✦ Find with AI** in its form finds some for you to pick from, see [AI suggestions](AI-Suggestions).
 
-**Click a stop's pin on the map** to see its day, when you are planned to arrive and leave, photos of it where Wikimedia Commons has some, a link to Google Maps, and **Edit** and **Remove**. An admin can turn the photos off; see [Admin settings](Admin-settings).
+**Click a stop's pin on the map** to see its day, when you are planned to arrive and leave, photos of it from Wikimedia Commons, or Google's card for it with [Google Maps details](Google-Maps-Details) set up, a link to Google Maps, and **Edit** and **Remove**. An admin can turn the photos off; see [Admin settings](Admin-settings).
 
 **Click a road on the map** to see which stops it runs between and when you are planned to be on it, from leaving one stop to arriving at the next. The whole drive is highlighted, and both its stops are outlined in the itinerary. Where several drives use the same road, each gets its own colour and the shared part is striped. Click elsewhere on the map to clear it. With a mouse, pointing at a road highlights it the same way until you move off it.
 
