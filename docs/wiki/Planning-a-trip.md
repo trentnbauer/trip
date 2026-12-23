@@ -45,7 +45,7 @@ A stop you marked visited on another trip shows **Visited before** in the list, 
 
 ## Routes and warnings
 
-The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated.
+The drive to each stop shows its distance and time. A **≈** and "straight line" mean no routing server answered, so it is only an estimate. **Other routes** draws up to three ways to drive a leg and lets you pick one. Where routes share a road, the line is striped in the colours of each route that uses it. Your choice lasts until that day's route is recalculated. **Suggest a stop** asks the AI for a stop along that drive or a short way off it; see [AI suggestions](AI-Suggestions).
 
 Trip warns when:
 

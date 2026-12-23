@@ -268,6 +268,26 @@ Both a places server and an AI service must be set up; until then it returns `50
 
 Answers like the suggestion endpoint, with a new `draftId` and new times. It returns `410` when the draft has expired, `409` when the trip has changed since, and `422` for a saved stop, or the last one. For a saved stop listed in `changedFrom`, it keeps that stop's present length instead. The response's `savedPlaceIds` lists the stops that were already on the trip.
 
+### Move a stop in an AI draft
+
+`POST /api/trips/{tripId}/suggest-itinerary/move-stop`
+
+```json
+{ "draftId": "the-draft-id", "placeId": "osm:node:1", "dayNumber": 1, "position": 2 }
+```
+
+`position` counts from 1. Answers like removing a stop, with `422` when the stop can't go there: a saved stop stays on its day.
+
+### Add a stop along one drive
+
+`POST /api/trips/{tripId}/suggest-itinerary/add-stop`
+
+```json
+{ "draftId": "the-draft-id", "dayNumber": 1, "beforePlaceId": "osm:node:1", "prompt": "a café" }
+```
+
+Finds one stop along the drive to `beforePlaceId`, or along the day's last drive without it. `prompt` is optional. It returns `422` when nothing suits. To do this on the saved trip, send `{ "between": { "dayNumber": 1, "beforeStopId": "stop-id" }, "prompt": "a café" }` to the suggestion endpoint. `between.skip` can list up to 50 place IDs not to suggest.
+
 ### Apply an AI itinerary suggestion
 
 `POST /api/trips/{tripId}/apply-suggestion`

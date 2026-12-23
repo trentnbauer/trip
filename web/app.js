@@ -231,7 +231,7 @@ function tollNote(leg){
 }
 // Route alternatives: other ways between a leg's two ends, drawn on the map; picking one saves it as the leg.
 const ALT_COLOURS=['#2f63e0','#d9480f','#f2c200'];
-const altButton=(leg,day)=>' <button class="text-button alt-button" data-alt-leg="'+esc(leg.id)+'" data-alt-day="'+esc(day.id)+'">'+esc(tl('Other routes'))+'</button>';
+const altButton=(leg,day)=>' <button class="text-button alt-button" data-alt-leg="'+esc(leg.id)+'" data-alt-day="'+esc(day.id)+'">'+esc(tl('Other routes'))+'</button>'+(featureOn('ai')&&!viewOnly()?' <button class="text-button alt-button" data-suggest-leg="'+esc(leg.id)+'" data-suggest-day="'+esc(day.id)+'">'+esc(tl('Suggest a stop'))+'</button>':'');
 // Splits routes where they join or part, so road they share is drawn once, striped in each one's colour. Routing servers give shared road the same points.
 function routeRuns(lines){
   const key=(a,b)=>a+'|'+b,users=new Map(),runs=[];
@@ -379,6 +379,7 @@ function renderSidebar(){
   $('stop-list').querySelectorAll('[data-open-photos]').forEach(b=>b.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message))));
   $('stop-list').querySelectorAll('[data-retry-check]').forEach(b=>b.addEventListener('click',()=>{state[b.dataset.retryCheck].delete(b.dataset.key);renderSidebar();}));
   $('stop-list').querySelectorAll('[data-stay]').forEach(b=>b.addEventListener('click',()=>openStay(b.dataset.stay).catch(err=>toast(err.message))));
+  $('stop-list').querySelectorAll('[data-suggest-leg]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();openSuggestStop(b.dataset.suggestDay,b.dataset.suggestLeg);}));
   $('stop-list').querySelectorAll('[data-alt-leg]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();openAlternatives(b.dataset.altDay,b.dataset.altLeg).catch(err=>toast(err.message));}));
   $('stop-list').querySelectorAll('[data-visited]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();toggleStopVisited(b.dataset.dayId,b.dataset.visited).catch(err=>toast(err.message))}));
   $('stop-list').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();editStop(b.dataset.edit)}));
@@ -699,7 +700,8 @@ function renderMap(){
   if(!loop&&shows(state.days[state.days.length-1]))endPin(to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
 }
 // A draft is drawn in place of the trip until it is applied or its panel closes.
-function showDraftOnMap(data){
+// fit: move the map to it. ask: called with a drive when its road is selected.
+function showDraftOnMap(data,fit=true,ask=()=>{}){
   hideDraftOnMap();
   if(!state.map||!state.layers)return;
   const layer=state.draftLayer=L.featureGroup(),places=new Map((data.candidates||[]).map(place=>[place.id,place]));
@@ -707,6 +709,8 @@ function showDraftOnMap(data){
   for(const day of data.routeVerification?.days||[])for(const leg of day.segments||[]){
     const line=leg.geometry&&window.decodeTripPolyline?decodeTripPolyline(leg.geometry):[],routed=line.length>1;
     L.polyline(routed?line:[at(leg.from),at(leg.to)],{color:dayColour(day.dayNumber),weight:routed?4:3,opacity:.8,...(routed?{}:{dashArray:'6 8'})}).addTo(layer);
+    // A wide unseen line on top, since a road is too thin to hit with a finger.
+    if(!data.redoDay||data.redoDay===day.dayNumber)L.polyline(routed?line:[at(leg.from),at(leg.to)],{weight:26,opacity:0}).bindTooltip(esc(tl('Suggest a stop between {from} and {to}',{from:places.get(leg.fromPlaceId)?.name||shortPlace(leg.from),to:places.get(leg.toPlaceId)?.name||shortPlace(leg.to)})),{sticky:true}).on('click',()=>ask(day.dayNumber+':'+(leg.toPlaceId||''))).addTo(layer);
   }
   for(const day of data.suggestion?.days||[])(day.placeIds||[]).forEach((id,index)=>{
     const place=places.get(id);if(!place)return;
@@ -716,7 +720,7 @@ function showDraftOnMap(data){
   addEndPin(layer,from,loop?'▶⚑':'▶',tl('Start: {place}',{place:shortPlace(from)}));
   if(!loop)addEndPin(layer,to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
   state.layers.remove();layer.addTo(state.map);
-  if(layer.getLayers().length)state.map.fitBounds(layer.getBounds(),phone.matches?mapPadding():{paddingTopLeft:[400,100],paddingBottomRight:[400,60],maxZoom:12});
+  if(fit&&layer.getLayers().length)state.map.fitBounds(layer.getBounds(),phone.matches?mapPadding():{paddingTopLeft:[400,100],paddingBottomRight:[400,60],maxZoom:12});
 }
 function hideDraftOnMap(){if(!state.draftLayer)return;state.draftLayer.remove();state.draftLayer=null;state.layers.addTo(state.map);}
 function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){const z=Math.max(11,state.map.getZoom()),at=state.map.project(marker.getLatLng(),z).add([0,phone.matches?(drawerSheet.height('half')-SHEET_TOP)/2:0]);state.map.flyTo(state.map.unproject(at,z),z,{duration:.5});marker.openPopup();}}
@@ -1784,7 +1788,7 @@ function openAi(given=null){
   // One box: it plans a new trip, or changes the open one.
   if(!state.trip||given){showDrawer('AI ideas',planTrip);bindAiTrip(given||{});return;}
   showDrawer('AI ideas','<div class="ai-intro"><p>'+esc(tl('Ask for something on {trip}. The AI sees the trip, its days and stops, and real places nearby.',{trip:state.trip.name}))+'</p><p class="muted">'+esc(tl('Existing stops stay in their current day and order. You see a draft before anything changes.'))+'</p></div><form id="ai-suggest-form" class="ai-controls">'
-    +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Where to go and what to see on the way. Leave empty to fill the trip with good stops.'))+'">'+esc(state.aiRequest?.tripId===state.trip.id?state.aiRequest.prompt:'')+'</textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
+    +'<label>'+esc(tl('What should the AI do?'))+'<textarea id="ai-prompt" rows="3" maxlength="500" placeholder="'+esc(tl('Where to go and what to see on the way. Leave empty to fill the trip with good stops.'))+'">'+esc(state.aiRequest?.tripId===state.trip.id&&!state.aiRequest.between?state.aiRequest.prompt:'')+'</textarea></label>'+chips(AI_EXAMPLES,'ai-prompt')
     +(state.days.some(d=>state.stops.get(d.id)?.length)?'<label>'+esc(tl('Plan'))+'<select id="ai-redo-day"><option value="">'+esc(tl('The whole trip, adding to it'))+'</option>'+state.days.map((d,i)=>'<option value="'+d.dayNumber+'">'+esc(tl('Redo day {n}',{n:i+1}))+'</option>').join('')+'</select><small class="muted">'+esc(tl('Redoing a day replaces its AI stops. Stops you added or edited stay, in the same order, and other days are not changed.'))+'</small></label>':'')
     +'<details><summary>'+esc(tl('Times and durations'))+'</summary>'+(state.days.length?'<small class="muted">'+esc(tl('Each day starts at the time set beside it in the trip.'))+'</small>':'<label>'+esc(tl('Day start time'))+'<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label>')+'<label>'+esc(tl('Default visit duration (hours)'))+'<input id="ai-visit-duration" '+HOURS_INPUT+' value="'+toHours(prefs.visitMinutes)+'" required></label><label>'+esc(tl('Photography stop duration (hours)'))+'<input id="ai-photo-duration" '+HOURS_INPUT+' value="'+toHours(prefs.photoMinutes)+'" required></label></details>'
     +'<button id="ai-generate" class="primary-button" type="submit">'+esc(tl('Make a draft'))+'</button><p id="ai-error" class="form-error" role="alert"></p></form>');
@@ -1800,10 +1804,27 @@ function openAi(given=null){
   });
 }
 // The request is kept, so Regenerate can run it again and the form still has it.
-function aiDraft(tripId,prompt,params={}){
-  state.aiRequest={tripId,prompt,params};
+// between: one drive of the trip to add a stop to, instead of planning all of it.
+function aiDraft(tripId,prompt,params={},between=null){
+  state.aiRequest={tripId,prompt,params,between};
   const query=new URLSearchParams({startTime:prefs.dayStart,visitDurationMinutes:String(prefs.visitMinutes),photographyVisitDurationMinutes:String(prefs.photoMinutes),...params});
-  return api('/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+query.toString(),json('POST',prompt?{prompt}:{}));
+  return api('/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+query.toString(),json('POST',{...(prompt?{prompt}:{}),...(between?{between}:{})}));
+}
+// Asks what to stop for on one drive, in the trip or in a draft. find does the work and says what went wrong by throwing.
+const stopAskHtml=(from,to)=>'<form id="stop-ask" class="ai-controls"><p>'+esc(tl('A stop between {from} and {to}, on the way or a short detour.',{from,to}))+'</p><label>'+esc(tl('What kind of stop? (optional)'))+'<input id="stop-ask-prompt" maxlength="200" autocomplete="off" placeholder="'+esc(tl('A lookout, a café, or a place by name'))+'"></label><button class="primary-button" type="submit">'+esc(tl('Find a stop'))+'</button><p class="form-error" role="alert"></p></form>';
+function bindStopAsk(find){
+  const form=$('stop-ask'),button=form.querySelector('button'),error=form.querySelector('.form-error');
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();const label=button.textContent;button.disabled=true;button.textContent=tl('Looking along this drive…');error.textContent='';
+    try{await find($('stop-ask-prompt').value.trim(),()=>form.isConnected&&!$('drawer').classList.contains('hidden'));}catch(err){error.textContent=err.message;}
+    button.disabled=false;button.textContent=label;
+  });
+}
+function openSuggestStop(dayId,legId){
+  const tripId=state.trip.id,day=state.days.find(d=>d.id===dayId),leg=(state.legs.get(dayId)||[]).find(l=>l.id===legId);if(!leg)return;
+  const name=(id,location)=>(state.stops.get(dayId)||[]).find(x=>x.stop.id===id)?.stop.name||shortPlace(location);
+  showDrawer('Suggest a stop',stopAskHtml(name(leg.fromStopId,leg.fromLocation),name(leg.toStopId,leg.toLocation)));
+  bindStopAsk(async(prompt,here)=>{const next=await aiDraft(tripId,prompt,{},{dayNumber:day.dayNumber,...(leg.toStopId?{beforeStopId:leg.toStopId}:{})});if(here()&&state.trip?.id===tripId)renderAiDraft(next);});
 }
 function bindAiExamples(){document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{const t=$(b.dataset.example);t.value=b.textContent;t.focus();}));}
 // given: details from the New trip dialog. They win over what the AI reads in the request.
@@ -1869,7 +1890,20 @@ function renderAiDraft(data,showsMap=true){
   const openingChecks=new Map((data.openingHoursChecks?.checks||[]).map(check=>[check.placeId,check]));
   // Stops already in the trip are changed in the trip, and a draft needs at least one stop.
   const saved=new Set(data.savedPlaceIds||[]),total=(data.suggestion?.days||[]).flatMap(day=>day.placeIds||[]).length,removable=id=>total>1&&!saved.has(id);
-  const daysHtml=(data.suggestion?.days||[]).filter(day=>!data.redoDay||day.dayNumber===data.redoDay).map(day=>{
+  const shown=(data.suggestion?.days||[]).filter(day=>!data.redoDay||day.dayNumber===data.redoDay);
+  // One place up or down; past either end of a day a new stop goes to the day beside it. Saved stops stay on their day.
+  const moveTo=(day,index,by)=>{
+    if(day.placeIds[index+by])return {day:day.dayNumber,position:index+by+1};
+    const next=!saved.has(day.placeIds[index])&&shown[shown.indexOf(day)+by];
+    return next?{day:next.dayNumber,position:by<0?next.placeIds.length+1:1}:null;
+  };
+  const moveButton=(day,index,by)=>{const to=moveTo(day,index,by);return '<button type="button" class="mini-button" data-draft-move="'+esc(day.placeIds[index])+'" data-by="'+by+'" '+(to?'data-day="'+to.day+'" data-position="'+to.position+'"':'disabled')+' aria-label="'+esc(by<0?tl('Move {place} up',{place:places.get(day.placeIds[index])?.name||''}):tl('Move {place} down',{place:places.get(day.placeIds[index])?.name||''}))+'">'+(by<0?'↑':'↓')+'</button>';};
+  const drives=new Map((data.routeVerification?.days||[]).map(day=>[day.dayNumber,day.segments||[]]));
+  const driveRow=(day,before)=>{
+    const leg=drives.get(day.dayNumber)?.find(item=>item.toPlaceId===before);
+    return leg?'<div class="leg-row"><span>↳ '+fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds)+'</span> <button type="button" class="text-button alt-button" data-draft-drive="'+esc(day.dayNumber+':'+(before||''))+'">'+esc(tl('Suggest a stop'))+'</button></div>':'';
+  };
+  const daysHtml=shown.map(day=>{
     const schedule=scheduleDays.get(day.dayNumber);
     const scheduled=new Map((schedule?.stops||[]).map(stop=>[stop.stopId,stop]));
     const stops=(day.placeIds||[]).map((placeId,index)=>{
@@ -1880,9 +1914,9 @@ function renderAiDraft(data,showsMap=true){
       const was=data.changedFrom?.[placeId],length=time?fmtMinutes(time.visitDurationMinutes*60):'';
       const visit=!time?'Duration not scheduled':was===undefined?esc(tl('{time} visit',{time:length})):'<strong>'+esc(tl('{time} visit, was {was}',{time:length,was:fmtMinutes(was*60)}))+'</strong>';
       const hoursLabel=hours?hours.status:'unknown';
-      return '<article class="ai-stop"><span class="ai-stop-number">'+(index+1)+'</span><div class="ai-stop-main"><strong>'+esc(place.name)+'</strong><p>'+esc(categories[place.category]||place.category||'Stop')+' · '+visit+(place.eateries?' · '+esc(tl('{n} places to eat',{n:place.eateries})):'')+visitedBeforeBadge(data.visitedBefore?.[placeId])+'</p><small>'+timeLabel+' · Opening hours: '+esc(hoursLabel)+'</small>'+(place.location?'<div class="ai-photos" data-place-photos="'+esc(placeId)+'">'+placePhotosHtml(place)+'</div>':'')+'<div class="ai-stop-links">'+(place.location?'<a class="mini-button" href="'+esc(googleMapsPlaceUrl(photoName(place),place.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(place)}))+'">'+esc(tl('Google Maps'))+'</a>':'')+(removable(placeId)?'<button type="button" class="mini-button danger" data-draft-remove="'+esc(placeId)+'" aria-label="'+esc(tl('Remove {place} from the draft',{place:place.name}))+'">'+esc(tl('Remove'))+'</button>':'')+(was!==undefined?'<button type="button" class="mini-button" data-draft-remove="'+esc(placeId)+'">'+esc(tl('Keep {time}',{time:fmtMinutes(was*60)}))+'</button>':'')+'</div></div></article>';
+      return driveRow(day,placeId)+'<article class="ai-stop" data-place="'+esc(placeId)+'"><span class="ai-stop-number">'+(index+1)+'</span><div class="ai-stop-main"><strong>'+esc(place.name)+'</strong><p>'+esc(categories[place.category]||place.category||'Stop')+' · '+visit+(place.eateries?' · '+esc(tl('{n} places to eat',{n:place.eateries})):'')+visitedBeforeBadge(data.visitedBefore?.[placeId])+'</p><small>'+timeLabel+' · Opening hours: '+esc(hoursLabel)+'</small>'+(place.location?'<div class="ai-photos" data-place-photos="'+esc(placeId)+'">'+placePhotosHtml(place)+'</div>':'')+'<div class="ai-stop-links">'+(place.location?'<a class="mini-button" href="'+esc(googleMapsPlaceUrl(photoName(place),place.location))+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tl('Open {place} in Google Maps',{place:photoName(place)}))+'">'+esc(tl('Google Maps'))+'</a>':'')+(removable(placeId)?'<button type="button" class="mini-button danger" data-draft-remove="'+esc(placeId)+'" aria-label="'+esc(tl('Remove {place} from the draft',{place:place.name}))+'">'+esc(tl('Remove'))+'</button>':'')+(was!==undefined?'<button type="button" class="mini-button" data-draft-remove="'+esc(placeId)+'">'+esc(tl('Keep {time}',{time:fmtMinutes(was*60)}))+'</button>':'')+moveButton(day,index,-1)+moveButton(day,index,1)+'</div></div></article>';
     }).join('');
-    return '<section class="ai-day"><div class="ai-day-heading"><strong>Day '+day.dayNumber+'</strong>'+(schedule?'<span>'+esc(fmtHm(hm(schedule.startTime))+' – '+fmtHm(hm(schedule.finishTime)))+'</span>':'<span>'+esc(tl('Schedule unavailable'))+'</span>')+'</div>'+stops+'</section>';
+    return '<section class="ai-day"><div class="ai-day-heading"><strong>Day '+day.dayNumber+'</strong>'+(schedule?'<span>'+esc(fmtHm(hm(schedule.startTime))+' – '+fmtHm(hm(schedule.finishTime)))+'</span>':'<span>'+esc(tl('Schedule unavailable'))+'</span>')+'</div>'+stops+driveRow(day,undefined)+'</section>';
   }).join('')||'<div class="empty-state">'+esc(tl('The AI provider did not return any itinerary days.'))+'</div>';
   const route=data.routeVerification||{};
   const routeSummary=route.status==='complete'
@@ -1897,30 +1931,62 @@ function renderAiDraft(data,showsMap=true){
     routeSummary+
     (unresolved.length?'<div class="ai-warning"><strong>Unresolved required stops</strong><ul>'+unresolved.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul></div>':'')+
     (warnings?'<div class="ai-warning"><strong>Review these notes</strong><ul>'+warnings+'</ul></div>':'')+
-    '<p id="ai-photo-note" class="hint" role="status"></p>'+daysHtml+
+    '<p class="hint">'+esc(tl('Select a road on the map to add a stop along it.'))+'</p><p id="ai-photo-note" class="hint" role="status"></p>'+daysHtml+
     '<p class="ai-apply-note">'+esc(applyNote)+'</p>'+
-    '<p id="ai-draft-error" class="form-error" role="alert"></p><div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">Regenerate</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
+    '<p id="ai-draft-error" class="form-error" role="alert"></p><div class="ai-actions"><button id="ai-regenerate" class="secondary-button" type="button">'+esc(request.between?tl('Suggest another'):tl('Regenerate'))+'</button><button id="ai-apply" class="primary-button" type="button" '+(canApply?'':'disabled')+'>Apply itinerary</button></div>');
   // On a phone the panel is lowered so that the map can be seen above it.
   if(showsMap&&phone.matches)drawerSheet.snap('half');
-  showDraftOnMap(data);
+  showDraftOnMap(data,showsMap,openDrive);
+  // A stop suggested for one drive of the trip is what this draft is for, so it is shown first.
+  if(showsMap&&request.between){const added=[...document.querySelectorAll('.ai-stop')].find(x=>!saved.has(x.dataset.place));added?.classList.add('added');added?.scrollIntoView({block:'center'});}
   loadDraftPhotos((data.suggestion?.days||[]).filter(day=>!data.redoDay||day.dayNumber===data.redoDay).flatMap(day=>day.placeIds||[]).map(id=>places.get(id)).filter(place=>place?.location));
   $('ai-regenerate').addEventListener('click',async()=>{
     const button=$('ai-regenerate'),apply=$('ai-apply'),{tripId,prompt,params}=request;
+    // Asking again along one drive is asking for something else.
+    const fresh=shown.flatMap(day=>day.placeIds).filter(id=>!saved.has(id)),between=request.between&&{...request.between,skip:[...new Set([...(request.between.skip||[]),...fresh])].slice(-50)};
     button.disabled=apply.disabled=true;button.textContent=tl('Thinking…');$('ai-draft-error').textContent='';
     // The person may have closed this draft or moved to another trip while waiting.
     const here=()=>button.isConnected&&!$('drawer').classList.contains('hidden')&&state.trip?.id===tripId;
-    try{const next=await aiDraft(tripId,prompt,params);if(here())renderAiDraft(next);}
+    try{const next=await aiDraft(tripId,prompt,params,between);if(here())renderAiDraft(next);}
     catch(error){if(!here())return;$('ai-draft-error').textContent=error.message;button.disabled=false;apply.disabled=!canApply;button.textContent=tl('Try again');}
   });
-  document.querySelectorAll('[data-draft-remove]').forEach(b=>b.addEventListener('click',async()=>{
-    const buttons=[...document.querySelectorAll('[data-draft-remove]'),$('ai-regenerate'),$('ai-apply')],was=buttons.map(x=>x.disabled),box=$('drawer-content'),top=box.scrollTop;
-    buttons.forEach(x=>{x.disabled=true;});const label=b.textContent;b.textContent=tl('Updating…');$('ai-draft-error').textContent='';
+  // Changes the draft on the server, which answers with the new one. Everything else waits meanwhile.
+  const change=async(what,body)=>{
+    const controls=[...$('drawer-content').querySelectorAll('button,input')],was=controls.map(x=>x.disabled),box=$('drawer-content'),top=box.scrollTop;
+    controls.forEach(x=>{x.disabled=true;});$('ai-draft-error').textContent='';
     try{
-      const next=await api('/api/trips/'+encodeURIComponent(request.tripId)+'/suggest-itinerary/remove-stop',json('POST',{draftId:data.draftId,placeId:b.dataset.draftRemove}));
-      if(state.aiDraft!==data||!b.isConnected)return;
-      renderAiDraft(next,false);box.scrollTop=top;
-    }catch(error){if(!b.isConnected)return;buttons.forEach((x,i)=>{x.disabled=was[i];});b.textContent=label;$('ai-draft-error').textContent=error.message;}
+      const next=await api('/api/trips/'+encodeURIComponent(request.tripId)+'/suggest-itinerary/'+what,json('POST',{draftId:data.draftId,...body}));
+      if(state.aiDraft!==data||!controls[0].isConnected||$('drawer').classList.contains('hidden'))return false;
+      renderAiDraft(next,false);box.scrollTop=top;return true;
+    }catch(error){controls.forEach((x,i)=>{x.disabled=was[i];});throw error;}
+  };
+  const changeFrom=async(b,what,body)=>{
+    const label=b.textContent;b.textContent=b.dataset.draftMove?'…':tl('Updating…');
+    try{return await change(what,body);}catch(error){if(b.isConnected){b.textContent=label;$('ai-draft-error').textContent=error.message;}return false;}
+  };
+  document.querySelectorAll('[data-draft-remove]').forEach(b=>b.addEventListener('click',()=>changeFrom(b,'remove-stop',{placeId:b.dataset.draftRemove})));
+  document.querySelectorAll('[data-draft-move]').forEach(b=>b.addEventListener('click',async()=>{
+    const {draftMove:placeId,by}=b.dataset;
+    if(!await changeFrom(b,'move-stop',{placeId,dayNumber:Number(b.dataset.day),position:Number(b.dataset.position)}))return;
+    // Focus follows the stop, so that it can be moved again.
+    const same=[...document.querySelectorAll('[data-draft-move]')].filter(x=>x.dataset.draftMove===placeId&&!x.disabled);
+    (same.find(x=>x.dataset.by===by)||same[0])?.focus();
   }));
+  // From the button on a drive, or from its road on the map.
+  function openDrive(key){
+    const button=[...document.querySelectorAll('[data-draft-drive]')].find(x=>x.dataset.draftDrive===key);if(!button||button.disabled)return;
+    $('stop-ask')?.remove();
+    const at=key.indexOf(':'),dayNumber=Number(key.slice(0,at)),before=key.slice(at+1)||undefined,leg=drives.get(dayNumber).find(item=>item.toPlaceId===before);
+    const name=(id,location)=>places.get(id)?.name||shortPlace(location);
+    button.parentElement.insertAdjacentHTML('afterend',stopAskHtml(name(leg.fromPlaceId,leg.from),name(leg.toPlaceId,leg.to)));
+    bindStopAsk(async prompt=>{
+      if(!await change('add-stop',{dayNumber,...(before?{beforePlaceId:before}:{}),...(prompt?{prompt}:{})}))return;
+      const added=[...document.querySelectorAll('.ai-stop')].find(x=>!places.has(x.dataset.place)||!shown.some(day=>day.placeIds.includes(x.dataset.place)));
+      added?.classList.add('added');added?.scrollIntoView({block:'center'});
+    });
+    $('stop-ask').scrollIntoView({block:'center'});$('stop-ask-prompt').focus({preventScroll:true});
+  }
+  document.querySelectorAll('[data-draft-drive]').forEach(b=>b.addEventListener('click',()=>openDrive(b.dataset.draftDrive)));
   $('ai-apply').addEventListener('click',()=>applyAiDraft().catch(error=>toast(error.message)));
 }
 async function applyAiDraft(){
