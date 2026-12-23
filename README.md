@@ -26,6 +26,7 @@
 - **Memories:** Photos placed on the route by when they were taken, a journal for each day, what you spent, and a page to keep or share once you're home.
 - **Sharing:** Invite people to plan with you, or share a read-only link that stops working on a date you choose.
 - **Your data:** Self-hosted, with backups; export to GPX, KML, iCal, JSON or Google My Maps, and keep a trip offline on your phone.
+- **Email:** Invites, password resets and update notices through your own mail server or a provider such as Gmail.
 - **Security:** Built-in Cloudflare tunnel, CrowdSec or Fail2Ban support, Turnstile, single sign-on (OpenID Connect), and roles for everyone.
 
 ## Quick start

@@ -55,6 +55,16 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `OAUTH_TRUST_EMAIL` | `false` | `true` accepts an email the provider doesn't say is verified. See [Single sign-on](Single-sign-on) first. |
 | `ACCESS_TEAM_DOMAIN` | empty | Your Cloudflare team's address, such as `team.cloudflareaccess.com`, for [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in). |
 | `ACCESS_AUD` | empty | The Application Audience (AUD) tag of an Access application you made yourself. Not used in API mode, where Trip makes the application and knows its tag. |
+| `APP_URL` | empty | The address people open Trip at, such as `https://trip.example.com`, for links in [emails](Email). Empty: `APP_HOSTNAME` is used. |
+| `SMTP_HOST` | empty | Your mail server, such as `smtp.gmail.com`. Email is on once this and `SMTP_FROM` are set. See [Email](Email). |
+| `SMTP_PORT` | `587` | The mail server's port. `465` when `SMTP_SECURITY` is `ssl`. |
+| `SMTP_SECURITY` | `starttls` | `starttls`, `ssl`, or `none` for a mail server on your own network. |
+| `SMTP_USER` | empty | The username, if the mail server needs one. |
+| `SMTP_PASSWORD` | empty | Its password, often an app password. Keep it in `.env`; never commit or log it. |
+| `SMTP_FROM` | empty | The email address Trip sends from. |
+| `SMTP_FROM_NAME` | `Trip` | The sender's name. |
+| `SMTP_DISABLE` | `false` | `true` turns all email off and keeps its settings. |
+| `UPDATE_EMAIL_DISABLE` | `false` | `true` stops the emails that tell admins a new version is out. |
 | `TURNSTILE_SITE_KEY` | empty | Cloudflare Turnstile public site key. Required with the secret to enable challenge fail-over. |
 | `TURNSTILE_SECRET_KEY` | empty | Cloudflare Turnstile secret key. Keep it in `.env`; never commit or expose it to the browser. |
 | `TURNSTILE_FAILURE_ACTION` | `pass` | When Cloudflare can't be reached: `pass` lets sign-in through, `block` refuses it. |
@@ -70,7 +80,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 
 ## Setting them in the app instead
 
-The map, weather, AI, Garage, tunnel, Turnstile and backup variables, `CROWDSEC_TRUSTED_PROXIES`, `CROWDSEC_FAILURE_ACTION` and `RATE_LIMIT_PER_MINUTE` can also be set in [Admin settings](Admin-settings). A variable set here wins, and shows as locked there.
+The map, weather, AI, Garage, email, tunnel, Turnstile and backup variables, `CROWDSEC_TRUSTED_PROXIES`, `CROWDSEC_FAILURE_ACTION` and `RATE_LIMIT_PER_MINUTE` can also be set in [Admin settings](Admin-settings). A variable set here wins, and shows as locked there.
 
 Each `*_DISABLE` variable above, apart from `AUTH_DISABLE`, is also a feature's switch in Admin settings. `true` here turns the feature off and locks its switch. `false` or empty leaves the switch to the admin.
 

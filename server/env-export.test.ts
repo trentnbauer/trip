@@ -51,7 +51,7 @@ test('every setting saved in the app goes in the file, so a lost data volume can
   const store = openTripStore(join(dir, 'trips.sqlite'));
   try {
     const settings = new SettingsService(store, {}, createSecretBox({ APP_SECRET_KEY: 'k'.repeat(32) }, dir));
-    const valid: Record<string, string> = { APP_HOSTNAME: 'trip.example.com', ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'a1'.repeat(32), OAUTH_TRUST_EMAIL: 'true', ACCESS_ALLOW: 'users', TUNNEL_ENABLED: 'true', TURNSTILE_FAILURE_ACTION: 'block',
+    const valid: Record<string, string> = { APP_HOSTNAME: 'trip.example.com', APP_URL: 'https://trip.example.com', SMTP_PORT: '465', SMTP_SECURITY: 'ssl', SMTP_FROM: 'trip@example.com', ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'a1'.repeat(32), OAUTH_TRUST_EMAIL: 'true', ACCESS_ALLOW: 'users', TUNNEL_ENABLED: 'true', TURNSTILE_FAILURE_ACTION: 'block',
       CROWDSEC_FAILURE_ACTION: 'ban', CROWDSEC_TRUSTED_PROXIES: '172.18.0.2', RATE_LIMIT_PER_MINUTE: '120', BACKUP_INTERVAL_HOURS: '12', BACKUP_RETENTION_DAYS: '7', BACKUP_RUN_ON_START: 'false' };
     const sample = (key: string, url: boolean) => url ? 'https://example.org' : key.endsWith('_DISABLE') ? 'true' : valid[key] ?? 'value-' + key.length;
     settings.save(Object.fromEntries(SETTINGS.map(s => [s.key, sample(s.key, s.url)])));

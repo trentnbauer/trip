@@ -92,7 +92,7 @@ Everything the template repository should contain, gathered from QueueUp, Frames
   - are left out of backups.
   - Source: Frames, QueueUp.
 - **Backups.** A `/backups` volume, scheduled runs plus run-now, restore, and secrets left out. Source: Frames, QueueUp, Garage.
-- **SMTP.** `SMTP_HOST`, `PORT`, `SECURE`, `USER`, `PASSWORD`, `FROM`, `FROM_NAME`, with a test button. Source: Frames, Garage, QueueUp, Reportarr.
+- **SMTP.** `SMTP_HOST`, `PORT`, `SECURITY` (`starttls`, `ssl` or `none`, as in Garage), `USER`, `PASSWORD`, `FROM`, `FROM_NAME`, with a test button. Source: Frames, Garage, QueueUp, Reportarr.
 - **"What's new" and version display.** Shows the version, the changelog from §1, and a one-time reload when the deployed version changes. Source: Frames, QueueUp.
 - **Admin activity log.** Security and admin events, with a size cap. Source: Garage, QueueUp.
 - **Input validation where data enters.** A request body must be a plain JSON object (one hook), and an automatic route fuzzer runs over every route. Code run from timers never throws. Source: Frames (`app.ts` `preValidation`, `garbage.test.ts`).

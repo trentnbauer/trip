@@ -160,7 +160,7 @@ interface ApiKeyRow { id: string; name: string; scope: ApiKeyScope; created_at: 
 const fromApiKeyRow = (row: ApiKeyRow): ApiKey => ({ id: row.id, name: row.name, scope: row.scope, createdAt: row.created_at, ...(row.last_used_at ? { lastUsedAt: row.last_used_at } : {}) });
 export interface AppUser { id: string; name: string; email?: string; displayName?: string; role: UserRole; hasPassword: boolean; setupPending: boolean; createdAt: string; /** When this session signed in; only on a session's user. */ signedInAt?: string }
 interface UserRow { id: string; name: string; email: string | null; display_name: string | null; role: UserRole; password_hash: string | null; setup_hash: string | null; setup_expires_at: string | null; created_at: string }
-const fromUserRow = (row: UserRow): AppUser => ({ id: row.id, name: row.name, ...(row.email ? { email: row.email } : {}), ...(row.display_name ? { displayName: row.display_name } : {}), role: row.role, hasPassword: !!row.password_hash, setupPending: !!row.setup_hash, createdAt: row.created_at });
+const fromUserRow = (row: UserRow): AppUser => ({ id: row.id, name: row.name, ...(row.email ? { email: row.email } : {}), ...(row.display_name ? { displayName: row.display_name } : {}), role: row.role, hasPassword: !!row.password_hash, setupPending: !!row.setup_hash && !row.password_hash, createdAt: row.created_at });
 
 function migrate(db: DatabaseSync): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };

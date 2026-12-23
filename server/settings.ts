@@ -40,6 +40,14 @@ export const SETTINGS = [
   { key: 'OAUTH_TRUST_EMAIL', section: 'signin', url: false, secret: false },
   { key: 'ACCESS_TEAM_DOMAIN', section: 'signin', url: false, secret: false },
   { key: 'ACCESS_AUD', section: 'signin', url: false, secret: false },
+  { key: 'APP_URL', section: 'email', url: false, secret: false },
+  { key: 'SMTP_HOST', section: 'email', url: false, secret: false },
+  { key: 'SMTP_PORT', section: 'email', url: false, secret: false },
+  { key: 'SMTP_SECURITY', section: 'email', url: false, secret: false },
+  { key: 'SMTP_USER', section: 'email', url: false, secret: false },
+  { key: 'SMTP_PASSWORD', section: 'email', url: false, secret: true },
+  { key: 'SMTP_FROM', section: 'email', url: false, secret: false },
+  { key: 'SMTP_FROM_NAME', section: 'email', url: false, secret: false },
   { key: 'TURNSTILE_SITE_KEY', section: 'security', url: false, secret: false },
   { key: 'TURNSTILE_SECRET_KEY', section: 'security', url: false, secret: true },
   { key: 'TURNSTILE_FAILURE_ACTION', section: 'security', url: false, secret: false },
@@ -60,6 +68,8 @@ export const SETTINGS = [
   { key: 'GARAGE_DISABLE', section: 'garage', url: false, secret: false },
   { key: 'OAUTH_DISABLE', section: 'signin', url: false, secret: false },
   { key: 'ACCESS_SIGNIN_DISABLE', section: 'signin', url: false, secret: false },
+  { key: 'SMTP_DISABLE', section: 'email', url: false, secret: false },
+  { key: 'UPDATE_EMAIL_DISABLE', section: 'email', url: false, secret: false },
   { key: 'TURNSTILE_DISABLE', section: 'security', url: false, secret: false },
   { key: 'CROWDSEC_DISABLE', section: 'security', url: false, secret: false },
   { key: 'FAIL2BAN_DISABLE', section: 'security', url: false, secret: false },
@@ -70,11 +80,12 @@ const SWITCHES: Record<string, string[]> = {
   NOMINATIM_DISABLE: ['NOMINATIM_BASE_URL'], OVERPASS_DISABLE: ['OVERPASS_ENDPOINT'], VALHALLA_DISABLE: ['VALHALLA_BASE_URL'], OSRM_DISABLE: ['OSRM_BASE_URL'],
   WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
+  SMTP_DISABLE: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM'], UPDATE_EMAIL_DISABLE: [],
   COMMONS_DISABLE: [], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [],
 };
 /** Settings that take one of a few words, and whole numbers with their limits. */
-const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
-const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 100000], BACKUP_INTERVAL_HOURS: [1, 8760], BACKUP_RETENTION_DAYS: [1, 3650] };
+const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], SMTP_SECURITY: ['starttls', 'ssl', 'none'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
+const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 100000], BACKUP_INTERVAL_HOURS: [1, 8760], BACKUP_RETENTION_DAYS: [1, 3650], SMTP_PORT: [1, 65535] };
 /** Settings that take several servers, tried in order. */
 const PROBES: Record<string, string> = {
   NOMINATIM_BASE_URL: 'status?format=json',
@@ -240,6 +251,13 @@ export class SettingsService {
         value = team;
       }
       if (value && key === 'ACCESS_AUD' && !audienceTag(value)) throw new RangeError(tx('{key} must be the 64 letters and numbers Cloudflare shows for the application.', { key }));
+      if (value && key === 'APP_URL') {
+        const url = URL.canParse(value) ? new URL(value) : undefined;
+        if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new RangeError(tx('{key} must be the address you open Trip at, such as https://trip.example.com.', { key }));
+        value = url.origin;
+      }
+      if (value && key === 'SMTP_HOST' && !/^[a-z0-9_.:-]+$/i.test(value)) throw new RangeError(tx('{key} must be a server name such as smtp.example.com, without https:// or a path.', { key }));
+      if (value && key === 'SMTP_FROM' && !/^[^\s@,<>"]+@[^\s@,<>"]+$/.test(value)) throw new RangeError(tx('{key} must be an email address.', { key }));
       if (value && key === 'APP_HOSTNAME') {
         const labels = value.toLowerCase().split('.');
         const validLabel = (label: string) => label.length > 0 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);
@@ -279,6 +297,8 @@ export class SettingsService {
       && (changes.GARAGE_BASE_URL ?? '') !== (garageUrl?.value ?? '')) changes.GARAGE_API_KEY = null;
     const issuer = views.get('OAUTH_ISSUER');
     if ('OAUTH_ISSUER' in changes && !('OAUTH_CLIENT_SECRET' in changes) && !views.get('OAUTH_CLIENT_SECRET')!.locked && issuer?.value && (changes.OAUTH_ISSUER ?? '') !== issuer.value) changes.OAUTH_CLIENT_SECRET = null;
+    const smtp = views.get('SMTP_HOST');
+    if ('SMTP_HOST' in changes && !('SMTP_PASSWORD' in changes) && !views.get('SMTP_PASSWORD')!.locked && smtp?.value && (changes.SMTP_HOST ?? '') !== smtp.value) changes.SMTP_PASSWORD = null;
     this.store.saveAppSettings(changes);
     this.reload();
     return Object.keys(changes);
