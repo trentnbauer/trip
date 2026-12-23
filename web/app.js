@@ -232,6 +232,19 @@ function tollNote(leg){
 // Route alternatives: other ways between a leg's two ends, drawn on the map; picking one saves it as the leg.
 const ALT_COLOURS=['#2f63e0','#d9480f','#f2c200'];
 const altButton=(leg,day)=>' <button class="text-button alt-button" data-alt-leg="'+esc(leg.id)+'" data-alt-day="'+esc(day.id)+'">'+esc(tl('Other routes'))+'</button>';
+// Splits routes where they join or part, so road they share is drawn once, striped in each one's colour. Routing servers give shared road the same points.
+function routeRuns(lines){
+  const key=(a,b)=>a+'|'+b,users=new Map(),runs=[];
+  lines.forEach((line,i)=>line.slice(1).forEach((p,j)=>{const k=key(line[j],p);users.set(k,(users.get(k)||new Set()).add(i));}));
+  lines.forEach((line,i)=>{
+    let run=null;
+    line.slice(1).forEach((p,j)=>{
+      const on=[...users.get(key(line[j],p))];
+      if(run&&String(run.routes)===String(on))run.points.push(p);else runs.push(run={points:[line[j],p],routes:on,by:i});
+    });
+  });
+  return runs.filter(run=>run.by===run.routes[0]);
+}
 async function openAlternatives(dayId,legId){
   const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
   const res=await api('/api/providers/route-alternatives',json('POST',{from:leg.fromLocation,to:leg.toLocation,options:{avoidTolls:false,roadSurface:'any'},maxAlternatives:3}));
@@ -239,7 +252,8 @@ async function openAlternatives(dayId,legId){
   if(!routes.length){toast(tl('No other routes were found.'));return;}
   showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p><div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
   if(state.map&&window.decodeTripPolyline){
-    state.alt=L.layerGroup(routes.map((r,i)=>L.polyline(decodeTripPolyline(r.geometry),{color:ALT_COLOURS[i%3],weight:6,opacity:.8,className:'alt-line'}))).addTo(state.map);
+    const dash=14,line=(points,i,extra)=>L.polyline(points,{color:ALT_COLOURS[i%3],weight:6,opacity:.8,className:'alt-line',...extra});
+    state.alt=L.layerGroup(routeRuns(routes.map(r=>decodeTripPolyline(r.geometry))).flatMap(({points,routes:on})=>on.map((i,k)=>line(points,i,on.length>1?{lineCap:'butt',dashArray:dash+' '+dash*(on.length-1),dashOffset:String(-k*dash)}:{})))).addTo(state.map);
     state.map.fitBounds(L.featureGroup(state.alt.getLayers()).getBounds().pad(.15),phone.matches?mapPadding():{});
   }
   document.querySelectorAll('[data-alt-use]').forEach(b=>b.addEventListener('click',async()=>{

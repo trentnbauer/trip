@@ -329,6 +329,21 @@ test('a leg offers other routes, drawn on the map, and picking one saves it as t
   assert.match(source, /ALT_COLOURS=\['#2f63e0','#d9480f','#f2c200'\]/, 'route 3 is yellow: green is the first day\'s own route');
 });
 
+test('road that routes share is drawn once, for all of them, and the rest on its own', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const start = source.indexOf('function routeRuns('), end = source.indexOf('async function openAlternatives(');
+  const ctx: Record<string, any> = {};
+  runInNewContext(source.slice(start, end) + ';this.routeRuns=routeRuns;', ctx);
+  const runs = (lines: number[][][]) => JSON.parse(JSON.stringify(ctx.routeRuns(lines))).map((r: any) => [r.routes, r.points]);
+  const a = [0, 0], b = [0, 1], c = [0, 2], d = [0, 3], x = [1, 1], y = [2, 1];
+  assert.deepEqual(runs([[a, b, c, d], [a, b, x, c, d], [a, y, c, d]]), [
+    [[0, 1], [a, b]], [[0], [b, c]], [[0, 1, 2], [c, d]],
+    [[1], [b, x, c]],
+    [[2], [a, y, c]],
+  ]);
+  assert.deepEqual(runs([[a, b], []]), [[[0], [a, b]]], 'a route with no shape is left out');
+});
+
 test('places import from CSV rows and Google Maps links, never asking for coordinates', async () => {
   const { runInNewContext } = await import('node:vm');
   const start = source.indexOf('function csvRows('), end = source.indexOf('function placesFromFile(');
