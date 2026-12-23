@@ -4,6 +4,15 @@ import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 // side of the world takes longer than that. This holds for every request the app makes, not only those sent here.
 setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
+/** Why a request failed, for the log, with the network's own code when there is one. */
+export function failureReason(error: unknown): string {
+  const cause = error instanceof Error && error.cause instanceof Error ? ` (${(error.cause as NodeJS.ErrnoException).code ?? error.cause.name})` : '';
+  return (error instanceof Error ? error.message.slice(0, 300) : 'failed') + cause;
+}
+
+/** Nothing is being sent to a server for now. The pause was logged when it began, so requests skipped because of it are not. */
+export class ProviderPausedError extends Error {}
+
 export interface ProviderRequestOptions {
   /** Maximum number of retries after the first attempt. Defaults to two. */
   maxRetries?: number;
