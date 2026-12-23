@@ -49,6 +49,9 @@ export interface PlacesSearch {
 export interface BoundingBox { south: number; west: number; north: number; east: number }
 /** A road that isn't sealed (gravel, dirt, a track), as a line of [latitude, longitude] points. */
 export interface UnsealedRoad { surface: string; name?: string; points: Array<[number, number]> }
+export type RoadsideKind = 'fuel' | 'charging' | 'toilets' | 'food' | 'rest';
+/** Somewhere to pull over: a fuel station with toilets has two kinds. */
+export interface RoadsidePlace { kinds: RoadsideKind[]; name?: string; latitude: number; longitude: number }
 export interface PlacesProvider {
   search(input: PlacesSearch): Promise<ProviderResponse<Place[]>>;
   /** Optional: unsealed roads in an area (driving mode). */
@@ -57,6 +60,8 @@ export interface PlacesProvider {
   unsealedAlong?(paths: Array<Array<[number, number]>>): Promise<ProviderResponse<Array<UnsealedRoad[] | null>>>;
   /** Optional: fuel stations (or, with kind 'charging', charging stations) within 3 km of a path of [latitude, longitude] points, as [latitude, longitude]. */
   fuelStations?(path: Array<[number, number]>, kind?: 'fuel' | 'charging'): Promise<ProviderResponse<Array<[number, number]>>>;
+  /** Optional: fuel, charging, toilets, food and rest areas within 2 km of a path (driving mode's What's ahead). */
+  roadside?(path: Array<[number, number]>): Promise<ProviderResponse<RoadsidePlace[]>>;
 }
 
 export interface RouteOptions {

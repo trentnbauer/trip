@@ -205,7 +205,7 @@ async function placesFromLink(body: unknown, geocoding?: GeocodingProvider) {
   return locatePlaces(link.places, geocoding);
 }
 
-/** Handles POST /api/providers/{google-maps-link,geocode,places,route,route-alternatives,route-matrix,unsealed-roads,fuel-stations,weather,photos}. Providers are injected by the server configuration. */
+/** Handles POST /api/providers/{google-maps-link,geocode,places,route,route-alternatives,route-matrix,unsealed-roads,fuel-stations,roadside,weather,photos}. Providers are injected by the server configuration. */
 export async function handleProviderApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -220,6 +220,7 @@ export async function handleProviderApi(
           : pathname === '/api/providers/route-matrix' ? 'route-matrix'
           : pathname === '/api/providers/unsealed-roads' ? 'unsealed-roads'
           : pathname === '/api/providers/fuel-stations' ? 'fuel-stations'
+          : pathname === '/api/providers/roadside' ? 'roadside'
             : pathname === '/api/providers/weather' ? 'weather'
               : pathname === '/api/providers/photos' ? 'photos' : undefined;
   if (!operation) return false;
@@ -228,10 +229,10 @@ export async function handleProviderApi(
     res.end(JSON.stringify({ error: tl('Method not allowed') }));
     return true;
   }
-  const provider = operation === 'geocode' || operation === 'google-maps-link' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? providers.places : operation === 'weather' ? providers.weather : operation === 'photos' ? providers.photos : providers.routing;
+  const provider = operation === 'geocode' || operation === 'google-maps-link' ? providers.geocoding : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' || operation === 'roadside' ? providers.places : operation === 'weather' ? providers.weather : operation === 'photos' ? providers.photos : providers.routing;
   if (!provider && operation !== 'route-matrix' && operation !== 'google-maps-link') {
     const message = operation === 'geocode' ? tl('Geocoding provider is not configured on this server.')
-      : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' ? tl('Places provider is not configured on this server.')
+      : operation === 'places' || operation === 'unsealed-roads' || operation === 'fuel-stations' || operation === 'roadside' ? tl('Places provider is not configured on this server.')
       : operation === 'weather' ? tl('Weather provider is not configured on this server.')
       : operation === 'photos' ? tl('Place photos are turned off on this server.')
       : tl('Routing provider is not configured on this server.');
@@ -268,6 +269,11 @@ export async function handleProviderApi(
       if (kind !== 'fuel' && kind !== 'charging') throw new RequestError(400, tl('Validation failed: {field}', { field: 'kind' }));
       if (!providers.places!.fuelStations) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list fuel stations.');
       result = await providers.places!.fuelStations(path, kind);
+    }
+    else if (operation === 'roadside') {
+      const path = parsePath(body);
+      if (!providers.places!.roadside) throw new UnsupportedProviderCapabilityError('The configured places provider cannot list places along a road.');
+      result = await providers.places!.roadside(path);
     }
     else if (operation === 'route') {
       const input = parseRouteInput(body);

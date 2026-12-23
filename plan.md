@@ -71,6 +71,7 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Photos in AI drafts**: up to three photos of each stop from Wikimedia Commons, with credit, and a link that opens the stop in Google Maps. Google's own photos were left out: they need a paid key, and can't be saved or shown beside a map that isn't Google's.
 - [x] **Fuel range check**: each vehicle in Settings can have its fuel tank or battery size, or take it from Garage; its range is worked out from that and its economy, and the planner flags legs longer than the trip's vehicle can go.
 - [x] **No fuel nearby** *(suggested)*: warn about long stretches with no fuel station near the route (Overpass), and take range from Garage in Phase 4.
+- [x] **What's ahead**: a button in driving mode for the next fuel, toilets, food and rest area on the road, with how far away each one is.
 
 ### Phase 3 — After the trip: journal, photos and looking back
 
