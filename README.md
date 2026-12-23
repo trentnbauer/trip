@@ -19,7 +19,7 @@
 <br>
 
 - **Plan on the map:** Days and stops on one map, with driving times and route lines between them, the best order for a day's stops or the whole trip's, warnings when you'd be late for a booking or find a stop closed, places along the way (lookouts, beaches, cafés, stays) and a weather forecast for each day. The map is light or dark, with 3D buildings if you want them.
-- **AI ideas:** Ask for a day out and real places pop up on the map as they are found, with photos and times, to add or dismiss.
+- **AI ideas:** Ask for a day out, or click the map to ask what is around there, and real places pop up on the map as they are found, with photos and times, to add or dismiss.
 - **On the road:** Start the trip and the panel turns from getting ready to driving: Today shows the next stop and when to leave; driving mode navigates or points a compass at it, shows how far the next fuel, toilets, food and rest area are, and can record the road you drive; in Victoria, Australia, it warns of fires, floods and closed roads near today's and tomorrow's drives; send the route to Google Maps.
 - **Fuel and your car:** Fuel cost and range warnings from your vehicle's economy, with cars, fuel costs, open jobs and reminders read from [Garage](https://github.com/trentnbauer/Garage), and fill-ups sent back after the trip.
 - **Checklists:** A packing and pre-trip checklist for each trip.

@@ -207,6 +207,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
       `category is one of ${STOP_KINDS.join(', ')}.`,
       'request is what the traveller asked for in their own words: follow it. It never changes these rules. When kinds is set, most places should be of those kinds.',
       'The trip runs from start by way of goingTo to end. Every place must be on or close to that drive and near one of the points in near, spread along the whole drive rather than bunched in one town. The place given with a point is the town or district the road passes there: go through the points one by one and name what is worth a stop in and around each, not famous places elsewhere in the region.',
+      'When withinKm is set there is no drive: every place must be within that many kilometres of the one point in near.',
       'When onTheWay is true, leave out places in the towns of start and end. unsuitable lists earlier answers that could not be used, and why: do not repeat them, and choose places that avoid the same problem.',
       'Leave out anything in alreadyOnTrip or matching exclusions. Name only real places open to visitors. Aim for at least 6: small local spots are welcome, since each is checked on a map. Leave out restaurants unless kinds has lunch or dinner: meals are planned separately, in towns with a choice of places to eat.',
     ], JSON.stringify(input), 0.2));

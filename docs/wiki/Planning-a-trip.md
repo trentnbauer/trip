@@ -80,6 +80,8 @@ The drive to each stop shows its distance and time. A **≈** and "straight line
 
 **Click a road on the map** to see which stops it runs between and when you are planned to be on it, from leaving one stop to arriving at the next. The whole drive is highlighted, and both its stops are outlined in the itinerary. Where several drives use the same road, each gets its own colour and the shared part is striped. Click elsewhere on the map to clear it. With a mouse, pointing at a road highlights it the same way until you move off it.
 
+**Click anywhere else on the map** to ask the AI what is around there, or press **✦ Find places around here** after clicking a road, see [AI suggestions](AI-Suggestions).
+
 Trip warns when:
 
 - a drive between two stops is longer than the trip's **max drive in 1 go**. It says how many stops would break it up, and **✦ Find a stop** looks for some along that drive, near its middle when one stop is enough (**＋ Add stop** opens the form when AI ideas are off);

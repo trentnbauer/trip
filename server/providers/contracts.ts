@@ -204,6 +204,8 @@ export interface AiPlaceIdeasRequest {
   near: Array<{ latitude: number; longitude: number; place?: string }>;
   /** For one drive: only places on the way, and not in the towns it starts and ends in. */
   onTheWay?: true;
+  /** There is no drive: only places this close to the point in near. */
+  withinKm?: number;
   /** Earlier answers that couldn't be used, and why. */
   unsuitable?: Array<{ name: string; why: string }>;
   kinds: StopCategory[];
