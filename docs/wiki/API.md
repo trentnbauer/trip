@@ -278,6 +278,13 @@ Both a places server and an AI service must be set up; until then it returns `50
 
 It returns `422` when there is nothing new to suggest.
 
+The body can also have `shown`, up to 200 places not to suggest again, as `{ "name", "latitude", "longitude" }`.
+
+With `Accept: text/event-stream` (here and with `between`, below) the answer comes in pieces, each a `data:` line of JSON:
+
+- `{ "idea": { "place", "durationMinutes", "visitedBefore" } }` for each place the AI knows itself, as soon as it is found on the map. It has no day or time yet, and may not be in the plan.
+- `{ "done": true, … }` last, with the same fields as the usual answer, or `{ "error" }` when it failed. Problems with the request itself are still answered with a normal status code.
+
 ### Remove a stop from an AI draft
 
 `POST /api/trips/{tripId}/suggest-itinerary/remove-stop`
@@ -306,7 +313,7 @@ Answers like the suggestion endpoint, with a new `draftId` and new times. It ret
 { "draftId": "the-draft-id", "dayNumber": 1, "beforePlaceId": "osm:node:1", "prompt": "a café" }
 ```
 
-Finds one stop along the drive to `beforePlaceId`, or along the day's last drive without it. `prompt` is optional. It returns `422` when nothing suits. For the saved trip, send `{ "between": { "dayNumber": 1, "beforeStopId": "stop-id" }, "prompt": "a café" }` to the suggestion endpoint. It answers `{ "stops": [{ "place", "durationMinutes", "visitedBefore" }] }` with up to 5 stops in driving order, and saves nothing.
+Finds one stop along the drive to `beforePlaceId`, or along the day's last drive without it. `prompt` is optional. It returns `422` when nothing suits. For the saved trip, send `{ "between": { "dayNumber": 1, "beforeStopId": "stop-id" }, "prompt": "a café" }` to the suggestion endpoint. Add `afterStopId` to look along several drives in a row, from that stop (`null` for the start of the day). It answers `{ "stops": [{ "place", "durationMinutes", "visitedBefore" }], "warnings": [] }` with up to 10 stops in driving order, and saves nothing.
 
 ### Apply an AI itinerary suggestion
 

@@ -1003,7 +1003,7 @@ function selectRoad(at){
     box.querySelectorAll('[data-road-find]').forEach(x=>x.remove());
     box.insertAdjacentHTML('beforeend',stopAskHtml(name(d.fromStopId,d.from),name(d.toStopId,d.to)));
     popup.setLngLat(popup.getLngLat()); // it grew, so it is placed again
-    bindStopAsk(prompt=>pickAiStops(d.day.id,d.leg,prompt,()=>state.roadPopup===popup));
+    bindStopAsk(prompt=>pickAiStops(d.day.id,d.leg,prompt));
     $('stop-ask-prompt').focus({preventScroll:true});
   }));
   $('stop-list').querySelector('.on-road')?.scrollIntoView({block:'center',behavior:'smooth'});
@@ -2142,16 +2142,12 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   if(!s&&featureOn('ai')){
     $('editor-submit').parentElement.insertAdjacentHTML('afterbegin','<button type="button" id="stop-with-ai" class="secondary-button">'+esc(tl('✦ Find with AI'))+'</button>');
     const button=$('stop-with-ai'),kind=meal?'':$('f-category').value;
-    button.addEventListener('click',async()=>{
-      const legs=state.legs.get($('f-dayId').value)||[],drive=legs.includes(leg)?leg:legs.at(-1),label=button.textContent;
+    button.addEventListener('click',()=>{
+      const legs=state.legs.get($('f-dayId').value)||[],drive=legs.includes(leg)?leg:legs.at(-1);
       if(!drive){$('editor-error').textContent=tl('This day has no drive to look along yet. Add its first stop yourself.');return;}
       // What is filled in already says what to look for.
       const wanted=[$('place-search-query').value.trim()||$('f-name').value.trim(),$('f-category').value===kind?'':categories[$('f-category').value]].filter(Boolean).join(', ').slice(0,500);
-      button.disabled=$('editor-submit').disabled=true;button.textContent=tl('Looking along this drive…');$('editor-error').textContent='';
-      // Closing the form while it looks calls it off.
-      try{await pickAiStops($('f-dayId').value,drive,wanted,()=>button.isConnected&&$('editor').open);}
-      catch(err){if(button.isConnected)$('editor-error').textContent=err.message;}
-      if(button.isConnected){button.disabled=$('editor-submit').disabled=false;button.textContent=label;}
+      pickAiStops($('f-dayId').value,drive,wanted);
     });
   }
   const results=$('place-search-results');
@@ -2535,54 +2531,68 @@ function openAi(given=null){
     +'<details><summary>'+esc(tl('Times and durations'))+'</summary>'+(state.days.length?'<small class="muted">'+esc(tl('Each day starts at the time set beside it in the trip.'))+'</small>':'<label>'+esc(tl('Day start time'))+'<input id="ai-start-time" type="time" value="'+esc(prefs.dayStart)+'" required></label>')+'<label>'+esc(tl('Default visit duration (hours)'))+'<input id="ai-visit-duration" '+HOURS_INPUT+' value="'+toHours(prefs.visitMinutes)+'" required></label><label>'+esc(tl('Photography stop duration (hours)'))+'<input id="ai-photo-duration" '+HOURS_INPUT+' value="'+toHours(prefs.photoMinutes)+'" required></label></details>'
     +'<button id="ai-generate" class="primary-button" type="submit">'+esc(tl('Find ideas'))+'</button><p id="ai-error" class="form-error" role="alert"></p></form>');
   bindAiExamples();
-  $('ai-suggest-form').addEventListener('submit',async event=>{
+  $('ai-suggest-form').addEventListener('submit',event=>{
     event.preventDefault();
     const wanted=$('ai-prompt').value.trim(),longest=wanted.startsWith(tl(AI_LONGEST))&&longestDrive();
     if(longest){
-      const button=$('ai-generate');button.disabled=true;button.textContent=tl('Looking along this drive…');$('ai-error').textContent='';
-      try{await pickAiStops(longest.day.id,longest.leg,wanted.slice(tl(AI_LONGEST).length).replace(/^[\s.,:;]+/,''),()=>button.isConnected&&!$('drawer').classList.contains('hidden'));}
-      catch(error){$('ai-error').textContent=error.message;}
-      button.disabled=false;button.textContent=tl('Find ideas');return;
+      state.aiRequest={tripId:state.trip.id,prompt:wanted};
+      pickAiStops(longest.day.id,longest.leg,wanted.slice(tl(AI_LONGEST).length).replace(/^[\s.,:;]+/,''));
+      return;
     }
     const startTime=$('ai-start-time')?$('ai-start-time').value:prefs.dayStart;
     const duration=toMinutes($('ai-visit-duration').value),photoDuration=toMinutes($('ai-photo-duration').value);
     if(!startTime||![duration,photoDuration].every(n=>Number.isInteger(n)&&n>=0&&n<=1440)){$('ai-error').textContent=tl('Enter a valid start time and visit duration.');return;}
-    const button=$('ai-generate');button.disabled=true;button.textContent=tl('Thinking…');$('ai-error').textContent='';
-    // Closing the form while it looks calls it off.
-    try{await findIdeas(state.trip.id,wanted,{startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration)},()=>button.isConnected&&!$('drawer').classList.contains('hidden'));}
-    catch(error){$('ai-error').textContent=error.message;button.disabled=false;button.textContent=tl('Try again');}
+    findIdeas(state.trip.id,wanted,{startTime,visitDurationMinutes:String(duration),photographyVisitDurationMinutes:String(photoDuration)});
   });
 }
 const aiPath=(tripId,params)=>'/api/trips/'+encodeURIComponent(tripId)+'/suggest-itinerary?'+new URLSearchParams({startTime:prefs.dayStart,visitDurationMinutes:String(prefs.visitMinutes),photographyVisitDurationMinutes:String(prefs.photoMinutes),...params});
-// Asks what to stop for on one drive selected on the map. find does the work and says what went wrong by throwing.
-const stopAskHtml=(from,to)=>'<form id="stop-ask" class="ai-controls"><p>'+esc(tl('Stops between {from} and {to}, on the way or a short detour.',{from,to}))+'</p><label>'+esc(tl('What kind of stop? (optional)'))+'<input id="stop-ask-prompt" maxlength="200" autocomplete="off" placeholder="'+esc(tl('A lookout, a café, or a place by name'))+'"></label><button class="primary-button" type="submit">'+esc(tl('Find stops'))+'</button><p class="form-error" role="alert"></p></form>';
-function bindStopAsk(find){
-  const form=$('stop-ask'),button=form.querySelector('button'),error=form.querySelector('.form-error');
-  form.addEventListener('submit',async event=>{
-    event.preventDefault();const label=button.textContent;button.disabled=true;button.textContent=tl('Looking along this drive…');error.textContent='';
-    try{await find($('stop-ask-prompt').value.trim());}catch(err){error.textContent=err.message;}
-    button.disabled=false;button.textContent=label;
-  });
-}
-// Up to 5 stops the AI found along one drive. Each waits as a pin on the map, to be added or dismissed there.
-async function pickAiStops(dayId,leg,prompt,here){
-  const tripId=state.trip.id,{dayNumber}=state.days.find(d=>d.id===dayId);
-  const {stops}=await api(aiPath(tripId,{}),json('POST',{...(prompt?{prompt}:{}),between:{dayNumber,...(leg.toStopId?{beforeStopId:leg.toStopId}:{})}}));
-  if(!here()||state.trip?.id!==tripId)return;
-  closeEditor();$('drawer').classList.add('hidden');
+// Asks what to stop for on one drive selected on the map.
+const stopAskHtml=(from,to)=>'<form id="stop-ask" class="ai-controls"><p>'+esc(tl('Stops between {from} and {to}, on the way or a short detour.',{from,to}))+'</p><label>'+esc(tl('What kind of stop? (optional)'))+'<input id="stop-ask-prompt" maxlength="200" autocomplete="off" placeholder="'+esc(tl('A lookout, a café, or a place by name'))+'"></label><button class="primary-button" type="submit">'+esc(tl('Find stops'))+'</button></form>';
+function bindStopAsk(find){$('stop-ask').addEventListener('submit',event=>{event.preventDefault();find($('stop-ask-prompt').value.trim());});}
+// Looks for stops along one drive. Each waits as a pin on the map, to be added or dismissed there.
+function pickAiStops(dayId,leg,prompt){
   const saved=state.stops.get(dayId)||[],name=(id,location)=>saved.find(x=>x.stop.id===id)?.stop.name||shortPlace(location);
-  // The ideas come in the order the drive reaches them, between the stops it joins.
-  const around=saved.map(x=>({stopId:x.stop.id})),at=around.findIndex(x=>x.stopId===leg.toStopId);
-  around.splice(at<0?around.length:at,0,...stops.map((_,idea)=>({idea})));
-  showIdeas({tripId,leg,stops:stops.map(s=>({...s,dayNumber})),days:[{dayNumber,stops:around}],from:name(leg.fromStopId,leg.fromLocation),to:name(leg.toStopId,leg.toLocation)});
+  closeEditor();
+  lookForIdeas(openIdeas({tripId:state.trip.id,prompt,params:{},leg,dayId,from:name(leg.fromStopId,leg.fromLocation),to:name(leg.toStopId,leg.toLocation)}));
 }
 // Ideas for the whole trip, on the map in the same way. Each has a day, a time and a place among that day's stops.
-async function findIdeas(tripId,prompt,params={},here=()=>true){
-  state.aiRequest={tripId,prompt,params}; // the form shows it again
-  const {ideas,days,warnings}=await api(aiPath(tripId,{...params,as:'ideas'}),json('POST',prompt?{prompt}:{}));
-  if(state.trip?.id!==tripId||!here())return;
-  $('drawer').classList.add('hidden');
-  showIdeas({tripId,stops:ideas,days,warnings});
+function findIdeas(tripId,prompt,params={}){
+  state.aiRequest={tripId,prompt}; // the form shows it again
+  lookForIdeas(openIdeas({tripId,prompt,params:{...params,as:'ideas'}}));
+}
+// The events of an answer that comes a piece at a time.
+async function* eventsOf(response){
+  const reader=response.body.getReader(),decoder=new TextDecoder();let rest='';
+  for(;;){
+    const {done,value}=await reader.read();if(done)return;
+    const parts=(rest+decoder.decode(value,{stream:true})).split('\n\n');rest=parts.pop();
+    for(const part of parts)if(part.startsWith('data: '))yield JSON.parse(part.slice(6));
+  }
+}
+// Asks the AI, and puts each idea on the map as it is found. The form is closed by then, so what goes wrong is said in the bar, and what was found stays.
+async function lookForIdeas(ideas){
+  const looking=ideas.looking=new AbortController(),had=ideas.stops.length,here=()=>state.ideas===ideas&&ideas.looking===looking;
+  ideas.problem='';countIdeas();
+  try{
+    await mapRun;if(!here())return; // a stop just added changes the drives to look along
+    const {tripId,prompt,params,leg,dayId}=ideas;
+    const answer=await api(aiPath(tripId,params),{...json('POST',{
+      ...(prompt?{prompt}:{}),...(had?{shown:ideas.stops.slice(-200).map(({place:p})=>({name:p.name,latitude:p.location.latitude,longitude:p.location.longitude}))}:{}),
+      ...(leg?{between:{dayNumber:state.days.findIndex(d=>d.id===dayId)+1,afterStopId:leg.fromStopId||null,...(leg.toStopId?{beforeStopId:leg.toStopId}:{})}}:{})}),
+      headers:{accept:'text/event-stream'},signal:looking.signal});
+    let finished=false;
+    for await(const event of eventsOf(answer)){
+      if(!here())return;
+      if(event.error)throw new Error(event.error);
+      if(event.idea)foundIdea(ideas,event.idea,had);
+      else if(event.done){finished=true;planIdeas(ideas,event,had);}
+      countIdeas();
+    }
+    if(!finished)throw new Error(tl('The connection was lost before the AI finished.'));
+    if(ideas.stops.length===had)toast(tl('No more ideas were found. Ask for something else.'));
+  }catch(err){if(here())ideas.problem=err.message;}
+  if(!here())return;
+  ideas.looking=null;countIdeas();loadPlacePhotos(ideas.stops.map(x=>x.place),ideas.note);
 }
 const ideaDay=stop=>stop.toDay||stop.dayNumber;
 const dayStops=day=>(day?.id&&state.stops.get(day.id))||[];
@@ -2598,18 +2608,26 @@ function ideaBefore(ideas,i){
   }
   return {after,freed};
 }
-// The saved stop an idea goes in front of; none puts it last. On its own day that is the next one planned after it, on another day where it adds the least distance.
+// Where in the plan of its own day an idea is; -1 for one that isn't planned, or was put on another day.
+const planAt=(ideas,i,day)=>day&&ideaDay(ideas.stops[i])===ideas.stops[i].dayNumber?day.stops.findIndex(x=>x.idea===i):-1;
+// Where on a day a place adds the least distance: the position among its stops, from first to last, and the distance.
+function leastWay(n,location,first=0,last=Infinity){
+  const list=dayStops(state.days[n]),end=state.days[n].endLocation||(n===state.days.length-1?state.trip.endLocation||state.trip.startLocation:null);
+  const points=[dayStart(n),...list.map(x=>x.stop.location),end],far=(a,b)=>a&&b?metresBetween(a,b):0;
+  const cost=k=>far(points[k],location)+far(location,points[k+1])-far(points[k],points[k+1]);
+  const at=points.slice(1).map((_,k)=>k).filter(k=>k>=first&&k<=last).reduce((best,k)=>cost(k)<cost(best)?k:best,Math.min(first,list.length));
+  return {at,metres:cost(at)};
+}
+// The saved stop an idea goes in front of; none puts it last. In the plan that is the next one after it, otherwise where it adds the least distance.
 function ideaPlace(ideas,i,day){
-  const s=ideas.stops[i],list=dayStops(day),at=ideaDay(s)===s.dayNumber?day.stops.findIndex(x=>x.idea===i):-1;
+  const list=dayStops(day),at=planAt(ideas,i,day),{leg}=ideas,index=id=>list.findIndex(x=>x.stop.id===id);
   if(at>=0)return day.stops.slice(at+1).map(x=>x.stopId||ideas.added.get(x.idea)).find(id=>list.some(x=>x.stop.id===id));
-  const n=state.days.findIndex(d=>d.id===day.id),end=state.days[n].endLocation||(n===state.days.length-1?state.trip.endLocation||state.trip.startLocation:null);
-  const points=[dayStart(n),...list.map(x=>x.stop.location),end],here=s.place.location,far=(a,b)=>a&&b?metresBetween(a,b):0;
-  const cost=k=>far(points[k],here)+far(here,points[k+1])-far(points[k],points[k+1]);
-  return list[points.slice(1).map((_,k)=>k).reduce((best,k)=>cost(k)<cost(best)?k:best,0)]?.stop.id;
+  const last=leg?.toStopId?index(leg.toStopId):-1;
+  return list[leastWay(state.days.findIndex(d=>d.id===day.id),ideas.stops[i].place.location,leg?index(leg.fromStopId)+1:0,last<0?list.length:last).at]?.stop.id;
 }
 function ideaWhen(i){
   const s=state.ideas.stops[i];
-  if(ideaDay(s)!==s.dayNumber)return '<p>'+esc(tl('Goes where it adds the least driving on that day.'))+'</p>';
+  if(planAt(state.ideas,i,state.ideas.days.find(d=>d.dayNumber===s.dayNumber))<0)return '<p>'+esc(state.ideas.looking&&!state.ideas.days.length?tl('The AI is still working out the times. Added now, it goes where it adds the least driving on that day.'):tl('Goes where it adds the least driving on that day.'))+'</p>';
   const {after,freed}=ideaBefore(state.ideas,i),arrive=s.arrivalTime?Math.round((hm(s.arrivalTime)-freed)/5)*5:null,more=s.extraDrivingMinutes;
   return (arrive===null?'':'<p><strong>'+esc(fmtHm(arrive)+' – '+fmtHm(arrive+s.durationMinutes))+'</strong></p>')
     +'<p>'+esc((after?tl('After {place}',{place:after}):tl('First stop of the day'))+(more===undefined?'':' · '+(more>1?tl('{time} more driving',{time:fmtMinutes(more*60)}):tl('on the way'))))+'</p>'
@@ -2622,22 +2640,74 @@ const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-ca
   +'<p class="form-error" role="alert"></p><div class="idea-actions"><button type="button" class="secondary-button" data-idea-dismiss>'+esc(tl('Dismiss'))+'</button><button type="button" class="primary-button" data-idea-add>'+esc(tl('Add to trip'))+'</button><button type="button" class="secondary-button" data-idea-later>'+esc(tl('Save for another trip'))+'</button></div></div>';
 // The day's number is on the pin when there are several, in that day's colour.
 const ideaPin=stop=>'<div class="map-pin idea-pin">✦'+(!state.ideas.leg&&ideaDays()>1?'<i style="background:'+colours[(ideaDay(stop)-1)%colours.length]+'">'+ideaDay(stop)+'</i>':'')+'</div>';
-// found: the stops, and each day's plan with the saved stops and the ideas in order. leg, from and to when they are for one drive.
-function showIdeas(found){
-  closeIdeas();closeAlternatives();closeRoad();
-  // Days are kept by id, since their numbers move when one is removed. A start time is only set when it is not the day's own already.
-  const days=found.days.map(d=>{const saved=state.days[d.dayNumber-1];return {...d,id:saved?.id,startTime:d.startTime&&d.startTime!==(saved?.startTime||prefs.dayStart)?d.startTime:''};});
-  const ideas=state.ideas={...found,days,left:new Set(found.stops.keys()),added:new Map(),pins:[]},note=document.createElement('p'),notes=found.warnings||[];
-  const bar=$('ideas-bar');bar.innerHTML='<div><p id="ideas-text" role="status"></p>'+(notes.length?'<details><summary>'+esc(notes.length===1?tl('1 note'):tl('{n} notes',{n:notes.length}))+'</summary><ul>'+notes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'')+'</div>'+(ideas.leg?'':'<button type="button" class="primary-button" id="ideas-all"></button>')+'<button type="button" class="secondary-button" id="ideas-done">'+esc(tl('Done'))+'</button>';
-  note.className='hint';note.setAttribute('role','status');bar.firstChild.append(note);
-  $('ideas-done').addEventListener('click',closeIdeas);$('ideas-all')?.addEventListener('click',addAllIdeas);
+// request: what is asked for, and for one drive also its leg, day and ends.
+function openIdeas(request){
+  closeIdeas();closeAlternatives();closeRoad();$('drawer').classList.add('hidden');
+  // days: the plan, once there is one. pins, stops and added share their numbers.
+  const ideas=state.ideas={...request,stops:[],days:[],left:new Set(),added:new Map(),pins:[],note:document.createElement('p'),photos:Promise.resolve()};
+  const bar=$('ideas-bar');bar.innerHTML='<span class="ideas-mark" aria-hidden="true">✦</span><div><p id="ideas-text" role="status"></p><p id="ideas-problem" class="form-error" role="alert"></p><details id="ideas-notes" class="hidden"></details></div><button type="button" class="primary-button" id="ideas-all"></button><button type="button" class="secondary-button" id="ideas-more"></button><button type="button" class="secondary-button" id="ideas-done"></button>';
+  ideas.note.className='hint';ideas.note.setAttribute('role','status');$('ideas-problem').after(ideas.note);
+  $('ideas-all').addEventListener('click',addAllIdeas);
+  $('ideas-more').addEventListener('click',()=>{if(!ideas.saving)lookForIdeas(ideas);});
+  $('ideas-done').addEventListener('click',()=>{if(ideas.looking&&ideas.left.size){ideas.looking.abort();ideas.looking=null;countIdeas();}else closeIdeas();});
   bar.classList.remove('hidden');document.body.classList.add('has-ideas');countIdeas();
   if(state.map){
-    ideas.layer=state.map.group();
-    ideas.pins=ideas.stops.map((stop,i)=>ideas.layer.pin([stop.place.location.latitude,stop.place.location.longitude],ideaPin(stop),{title:tl('AI idea: {place}',{place:stop.place.name}),size:[36,36],order:4,popup:()=>ideaCard(stop,i),padding:mapPadding}));
-    fitIdeas();
-  }else showDrawer('AI ideas',ideas.stops.map(ideaCard).join('')); // no WebGL, no pins
-  loadPlacePhotos(ideas.stops.map(x=>x.place),note);
+    ideas.layer=state.map.group();fitIdeas();
+    // Once someone moves the map or opens a pin, new pins leave it where it is.
+    for(const touch of ['pointerdown','wheel'])$('map').addEventListener(touch,()=>{ideas.touched=true;},{once:true,passive:true});
+  }else showDrawer('AI ideas',''); // no WebGL, no pins
+  return ideas;
+}
+// Shows a new idea, or brings up to date one that is shown already, and gives its number. known: how many there were before this search; those are left as they are.
+function foundIdea(ideas,s,known=0){
+  const {place:p}=s,same=x=>x.id===p.id||(x.name.toLowerCase()===p.name.toLowerCase()&&metresBetween(x.location,p.location)<2000);
+  let i=ideas.stops.findIndex(x=>same(x.place));
+  if(i>=0&&i<known)return i;
+  const moved=i>=0&&ideas.stops[i].place.id!==p.id;
+  if(i<0){
+    const days=state.days.map((_,n)=>leastWay(n,p.location).metres);
+    i=ideas.stops.push({dayNumber:days.length&&!ideas.leg?days.indexOf(Math.min(...days))+1:state.days.findIndex(d=>d.id===ideas.dayId)+1||1,...s})-1;ideas.left.add(i);
+    ideas.photos=ideas.photos.then(()=>state.ideas===ideas&&featureOn('photos')&&!state.placePhotos.has(photoKey(p))&&findPhotos(p));
+    if(!state.map)$('drawer-content').insertAdjacentHTML('beforeend',ideaCard(ideas.stops[i],i));
+  }else Object.assign(ideas.stops[i],s);
+  if(!state.map||!ideas.left.has(i))return i;
+  const stop=ideas.stops[i],{latitude,longitude}=stop.place.location;
+  if(moved){ideas.pins[i].remove();ideas.pins[i]=null;}
+  if(!ideas.pins[i]){
+    ideas.pins[i]=ideas.layer.pin([latitude,longitude],ideaPin(stop),{title:tl('AI idea: {place}',{place:stop.place.name}),size:[36,36],order:4,popup:()=>ideaCard(stop,i),padding:mapPadding});
+    if(!ideas.touched)keepIdeasInView(ideas);
+  }
+  return i;
+}
+// The AI's finished answer: for the whole trip each day's plan, with the saved stops and the ideas in order, or the stops along one drive in the order it reaches them.
+// Ideas shown before that aren't in it stay as extras. A later search only adds extras, since its times don't count the ideas still waiting.
+function planIdeas(ideas,{ideas:planned,stops,days,warnings=[]},known=0){
+  const at=(planned||stops).map(s=>foundIdea(ideas,known?{...s,arrivalTime:undefined,extraDrivingMinutes:undefined}:s,known));
+  if(!known&&ideas.leg){
+    const {leg}=ideas,around=(state.stops.get(ideas.dayId)||[]).filter(x=>![...ideas.added.values()].includes(x.stop.id)).map(x=>({stopId:x.stop.id})),before=around.findIndex(x=>x.stopId===leg.toStopId);
+    around.splice(before<0?around.length:before,0,...at.map(idea=>({idea})));
+    ideas.days=[{dayNumber:state.days.findIndex(d=>d.id===ideas.dayId)+1,id:ideas.dayId,stops:around}];
+  }else if(!known){
+    // Days are kept by id, since their numbers move when one is removed. A start time is only set when it is not the day's own already.
+    ideas.days=days.map(d=>{const saved=state.days[d.dayNumber-1];return {...d,id:saved?.id,startTime:d.startTime&&d.startTime!==(saved?.startTime||prefs.dayStart)?d.startTime:'',stops:d.stops.map(x=>x.idea===undefined?x:{idea:at[x.idea]})};});
+    // Pins and an open card now have their day and time.
+    for(const i of ideas.left){
+      const el=ideas.pins[i]?.marker.getElement(),plan=document.querySelector('[data-idea="'+i+'"] .idea-plan');
+      if(el)el.innerHTML=ideaPin(ideas.stops[i]);
+      if(plan)plan.outerHTML=ideaPlan(i);
+    }
+  }
+  $('ideas-notes').classList.toggle('hidden',!warnings.length);
+  $('ideas-notes').innerHTML='<summary>'+esc(warnings.length===1?tl('1 note'):tl('{n} notes',{n:warnings.length}))+'</summary><ul>'+warnings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+}
+// What Add all adds: the ideas that were planned together, or when none of those is left, every one.
+function ideasToAdd(ideas){
+  const planned=[...ideas.left].filter(i=>ideas.days.some(d=>d.stops.some(x=>x.idea===i)));
+  return planned.length?planned:[...ideas.left];
+}
+function keepIdeasInView(ideas){
+  const box=$('map').getBoundingClientRect();
+  if([...ideas.left].some(n=>{const r=ideas.pins[n].marker.getElement().getBoundingClientRect();return r.left<box.left||r.right>box.right||r.top<box.top||r.bottom>box.bottom;}))fitIdeas();
 }
 // Brings the drive, or the whole trip, and its remaining ideas into view.
 function fitIdeas(){
@@ -2648,28 +2718,34 @@ function fitIdeas(){
   state.map.fit([...layer.points,...(leg?[]:state.layers.points),...(leg?[leg.fromLocation,leg.toLocation]:[startLocation,endLocation].filter(Boolean)).map(l=>[l.latitude,l.longitude])],{padding,maxZoom:13});
 }
 function countIdeas(){
-  const {left,leg,from,to}=state.ideas,n=left.size,values={n,from,to,trip:state.trip.name};
-  $('ideas-text').textContent=leg?n===1?tl('1 AI idea between {from} and {to}. Select its ✦ pin to add or dismiss it.',values):tl('{n} AI ideas between {from} and {to}. Select a ✦ pin to add or dismiss it.',values)
+  const {left,leg,from,to,looking,problem,stops}=state.ideas,n=left.size,values={n,from,to,trip:state.trip.name},all=ideasToAdd(state.ideas).length;
+  $('ideas-text').textContent=looking?n===0?leg?tl('Looking for stops between {from} and {to}…',values):tl('Looking for ideas for {trip}…',values)
+      :n===1?tl('1 found so far, and still looking. Select its ✦ pin to see it.'):tl('{n} found so far, and still looking. Select a ✦ pin to see it.',values)
+    :n===0?problem?'':stops.length?tl('That was the last idea.'):tl('No ideas were found.')
+    :leg?n===1?tl('1 AI idea between {from} and {to}. Select its ✦ pin to add or dismiss it.',values):tl('{n} AI ideas between {from} and {to}. Select a ✦ pin to add or dismiss it.',values)
     :n===1?tl('1 AI idea for {trip}. Select its ✦ pin to add or dismiss it.',values):tl('{n} AI ideas for {trip}. Select a ✦ pin to add or dismiss it.',values);
-  if($('ideas-all')){$('ideas-all').textContent=tl('Add all {n}',values);$('ideas-all').classList.toggle('hidden',n<2);}
+  $('ideas-problem').textContent=problem||'';
+  $('ideas-bar').classList.toggle('looking',Boolean(looking));
+  $('ideas-all').textContent=all<n?tl('Add the {n} that fit together',{n:all}):tl('Add all {n}',values);$('ideas-all').classList.toggle('hidden',Boolean(leg||looking)||all<2);
+  $('ideas-more').textContent=problem?tl('Try again'):tl('More ideas');$('ideas-more').classList.toggle('hidden',Boolean(looking));
+  $('ideas-done').textContent=looking?tl('Stop looking'):tl('Done');
 }
 function closeIdeas(){
   if(!state.ideas)return;
   if(!state.map&&state.drawer==='AI ideas')$('drawer').classList.add('hidden');
-  state.ideas.layer?.remove();state.ideas=null;$('ideas-bar').classList.add('hidden');$('ideas-bar').innerHTML='';document.body.classList.remove('has-ideas');
+  state.ideas.looking?.abort();state.ideas.layer?.remove();state.ideas=null;$('ideas-bar').classList.add('hidden');$('ideas-bar').innerHTML='';document.body.classList.remove('has-ideas');
 }
 function removeIdea(ideas,i){ideas.left.delete(i);if(ideas.pins[i])ideas.pins[i].remove();else document.querySelector('[data-idea="'+i+'"]')?.remove();}
 // Takes an idea off the map once it is added or dismissed. The next one gets the keyboard's focus.
 function dropIdea(i){
   const ideas=state.ideas;removeIdea(ideas,i);
-  if(!ideas.left.size){closeIdeas();return;}
   countIdeas();
+  if(!ideas.left.size)return; // the bar stays, to ask for more
   const next=[...ideas.left].find(n=>n>i)??[...ideas.left][0];
   if(!state.map)return;
   ideas.pins[next].marker.getElement().focus({preventScroll:true});
   // Opening a card can push the other pins off a phone's map. Otherwise the map holds still.
-  const box=$('map').getBoundingClientRect();
-  if([...ideas.left].some(n=>{const r=ideas.pins[n].marker.getElement().getBoundingClientRect();return r.left<box.left||r.right>box.right||r.top<box.top||r.bottom>box.bottom;}))fitIdeas();
+  keepIdeasInView(ideas);
 }
 // Cut to the lengths a stop can have.
 const ideaStop=({place:p,durationMinutes})=>({name:p.name.slice(0,120),category:p.category,durationMinutes,location:{...p.location,label:p.location.label.slice(0,300)},...(p.description?{description:p.description}:{}),details:placeDetails(p)});
@@ -2707,7 +2783,7 @@ async function saveIdea(ideas,i){
 }
 async function addIdea(i,card){
   const ideas=state.ideas,{tripId}=ideas;if(ideas.saving)return;
-  const buttons=[...card.querySelectorAll('button,select'),...$('ideas-bar').querySelectorAll('#ideas-all')],wait=on=>{ideas.saving=on;buttons.forEach(b=>{b.disabled=on;});};wait(true);
+  const buttons=[...card.querySelectorAll('button,select'),...$('ideas-bar').querySelectorAll('#ideas-all,#ideas-more')],wait=on=>{ideas.saving=on;buttons.forEach(b=>{b.disabled=on;});};wait(true);
   let saved,problem;
   try{saved=await saveIdea(ideas,i);}
   catch(err){wait(false);card.querySelector('.form-error').textContent=err.message;return;}
@@ -2723,11 +2799,11 @@ async function addIdea(i,card){
 // Adds what is left, in the order of the plan. It stops at the first one that can't be saved; the rest stay on the map.
 async function addAllIdeas(){
   const ideas=state.ideas,{tripId}=ideas;if(ideas.saving)return;
-  const button=$('ideas-all'),days=new Set(),still=()=>state.ideas===ideas&&state.trip?.id===tripId;
+  const button=$('ideas-all'),adding=ideasToAdd(ideas),days=new Set(),still=()=>state.ideas===ideas&&state.trip?.id===tripId;
   ideas.saving=true;button.disabled=true;state.map?.closePopup();
   let n=0,problem;
-  for(const i of [...ideas.left].sort((a,b)=>ideaDay(ideas.stops[a])-ideaDay(ideas.stops[b])||a-b)){
-    button.textContent=tl('Adding {n} of {total}…',{n:n+1,total:n+ideas.left.size});
+  for(const i of adding.sort((a,b)=>ideaDay(ideas.stops[a])-ideaDay(ideas.stops[b])||a-b)){
+    button.textContent=tl('Adding {n} of {total}…',{n:n+1,total:adding.length});
     try{const saved=await saveIdea(ideas,i);days.add(saved.dayId);problem=saved.problem;n++;removeIdea(ideas,i);}catch(err){problem=err;}
     if(problem||!still())break;
   }
@@ -2784,11 +2860,11 @@ function bindAiTrip(given={}){
       }
       await loadTrips();await selectTrip(trip.id);
       step(tl('Planning the stops…'));
-      await findIdeas(trip.id,prompt);
+      findIdeas(trip.id,prompt);
     }catch(err){
       // With the trip made and open, its own form carries on from here.
       if(trip&&state.trip?.id===trip.id&&button.isConnected){
-        state.aiRequest={tripId:trip.id,prompt,params:{}};
+        state.aiRequest={tripId:trip.id,prompt};
         if($('drawer').classList.contains('hidden'))toast(err.message);else{openAi();$('ai-error').textContent=err.message;}
         return;
       }

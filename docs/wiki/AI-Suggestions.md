@@ -5,14 +5,14 @@
 **✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). The button is hidden until both are on. Open it again to change your last request, which it still has. It can:
 
 - **Add to the open trip.** Say what you want, such as "A day trip to Bendigo with places to photograph, and a different way back" or "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Towns and landmarks you name (up to 3) are looked up on the map and suggested too; one that can't be found is named in the notes. This needs location search. Stops you already have stay on their day and in their order; new ones can go between them. Ask for stops "on the way there" or "on the way back" and they go only on that part of the drive.
-- **Find stops for one drive.** Press **＋ Stop** on any drive in the trip, then **✦ Find with AI** in the form. It looks along the road you picked for that drive, or a short way off it, for what you typed or the category you chose, or for its own picks when the form is empty. Up to 5 stops appear as ✦ pins on the map. Select a pin to see its photos and a Google Maps link, then **Add to trip**, **Dismiss** it or **Save for another trip**. The ones you add go into that drive in the order you reach them. **Done** clears the pins that are left. From **＋ Add stop** it looks along the day's last drive. The example **Find a stop on the longest stretch of driving** in **Ask AI for ideas** does the same for the trip's longest drive; add what you want after it, such as ", a café".
+- **Find stops for one drive.** Press **＋ Stop** on any drive in the trip, then **✦ Find with AI** in the form. It looks along the road you picked for that drive, or a short way off it, for what you typed or the category you chose, or for its own picks when the form is empty. Up to 10 stops appear as ✦ pins on the map; **More ideas** looks for others. Select a pin to see its photos and a Google Maps link, then **Add to trip**, **Dismiss** it or **Save for another trip**. The ones you add go into that drive in the order you reach them. **Done** clears the pins that are left. From **＋ Add stop** it looks along the day's last drive. The example **Find a stop on the longest stretch of driving** in **Ask AI for ideas** does the same for the trip's longest drive; add what you want after it, such as ", a café".
 - **Plan a new trip** from a sentence: press **New trip**, then **✦ Plan it with AI instead**. It starts from your home unless you say where. With a destination and **Return to starting point** ticked you can leave the sentence empty. This also needs location search. It creates the trip first, so an empty trip can be left behind if finding ideas then fails.
 
 The first ideas for a round trip go out one way and come back another, with stops on both, when the place it goes to is 40 km away or more. Say "back the same way" if you don't want that. The two ways follow the stops: with none along the second way, the notes say that the drive back may use the same roads.
 
 Places you marked visited on another trip are suggested less often. They can still come up when you ask for them, when they are a required stop, or when little else fits, and are then marked **Visited before**.
 
-The AI suggests places it knows itself as well as places the map lists nearby. Each one it names is looked up on the map first, so this needs location search too. Ones that can't be found are named in the notes and not used.
+The AI suggests places it knows itself, from the start, the end and the road between them, as well as places the map lists nearby. Its own come first and don't need the places server to answer: when that is down, you still get them, and the notes say so. Each one it names is looked up on the map first, so this needs location search too. Ones that can't be found are named in the notes and not used.
 
 Trip then turns the choice into a day you could do: a sensible driving order, one lunch and one dinner at mealtimes, and an end by the end of your dinner time where it can. Stops that don't fit are left out and named in the notes. Meals are planned in a town with at least three places to eat, such as **Lunch in Daylesford**, so you can choose where to eat when you get there. A single restaurant is used only when the day passes no such town at mealtime.
 
@@ -24,7 +24,9 @@ New stops are spread along the drive, with no more than a couple in the town you
 
 ## Adding or dismissing ideas
 
-Ideas appear as **✦ pins on the map**, over your trip. Nothing is added until you say so. With several days, each pin has its day's number. Select a pin to see:
+The form closes as soon as you ask, and the **✦** in the bar at the foot of the map pulses while the AI looks. Ideas appear as **✦ pins on the map** as they are found, over your trip, and you can open, add or dismiss each one straight away. Nothing is added until you say so. **Stop looking** keeps what was found so far. If something goes wrong, the bar says what, the pins stay, and **Try again** carries on.
+
+For a whole trip the times come last, once the AI has planned the days. Ideas that don't fit in that plan stay on the map as extras, without a time. With several days, each pin has its day's number. Select a pin to see:
 
 - when you would be there, which stop it comes after, and how much driving it adds;
 - the day it goes to, which you can change;
@@ -33,7 +35,7 @@ Ideas appear as **✦ pins on the map**, over your trip. Nothing is added until 
 
 The times assume you add the ideas before it too, and move earlier when you dismiss one. They need a routing server; without one, ideas come without times. A trip set to *Sealed roads only* needs a Valhalla one.
 
-**Add all** adds every idea left, and **Done** clears them. Anything worth knowing, such as a place that couldn't be found, is under **notes** in the same bar. The pins are gone after a reload, so ask again to get new ones.
+**Add all** adds every idea left; when there are extras, it adds only the ones planned together. **More ideas** asks for others and leaves out every place already shown, dismissed ones too. **Done** clears the pins. Anything worth knowing, such as a place that couldn't be found, is under **notes** in the same bar. The pins are gone after a reload, so ask again to get new ones.
 
 An added stop is like any other. Move, edit or remove it in the trip list, where you also set when each day starts. If your request says when you leave, the day's start time is set when you add its first idea.
 
@@ -75,13 +77,15 @@ Every existing saved stop is included as a locked stop and must remain on the sa
 - `stayMinutes`, the visit length by place ID, keeps only values from 10 to 720 minutes; others are dropped.
 - Rationale and warning fields are bounded and unknown fields are rejected.
 
+Before that, `restoreKeptStops()` drops what can't be used, so one slip doesn't lose the rest: unknown or repeated places, days the trip doesn't have and unknown fields. An answer in which no place is real is still refused.
+
 This validation does not prove route feasibility, opening hours or provider freshness. Those checks remain the responsibility of the routing and places layers. AI output is a suggestion, not a source of factual place or route data.
 
 ## OpenAI-compatible adapter
 
 `OpenAICompatibleItineraryProvider` accepts a configured base URL, model name and optional API key. It can target hosted services or a local OpenAI-compatible endpoint; the application does not hard-code a provider URL or model.
 
-The adapter requests JSON output, parses the completion and runs `validateAiItinerarySuggestion()` before returning it. HTTP errors, malformed response envelopes, invalid JSON and constraint violations are surfaced as errors rather than accepted as itinerary data.
+The adapter requests JSON output, parses the completion and runs `validateAiItinerarySuggestion()` before returning it. HTTP errors, malformed response envelopes, invalid JSON and constraint violations are surfaced as errors rather than accepted as itinerary data. An answer inside other text or a code block is read, and one cut off halfway keeps what it finished.
 
 The adapter uses the shared provider request executor with a 60-second default timeout. AI chat-completion requests use POST and are not retried unless the configured provider explicitly supports idempotent retries.
 
@@ -121,7 +125,7 @@ The app asks for `suggest-itinerary?as=ideas`, described in [API](API). It gets 
 
 `POST /api/trips/:tripId/suggest-itinerary/remove-stop` with `{ "draftId", "placeId" }` takes a new stop out and answers with a new draft, routed and timed again. For a saved stop whose length the draft changes (listed in `changedFrom` with the length it has now), it leaves that length alone instead.
 
-`POST …/suggest-itinerary/move-stop` with `{ "draftId", "placeId", "dayNumber", "position" }` moves a stop, and `POST …/suggest-itinerary/add-stop` with `{ "draftId", "dayNumber", "beforePlaceId", "prompt" }` finds one more along the drive to `beforePlaceId`, or to the end of the day without it. For a saved trip, the first endpoint takes `"between": { "dayNumber", "beforeStopId" }` in its body and answers with up to 5 `stops` in driving order instead of a draft. Nothing is saved; the app adds the ones picked like any other stop.
+`POST …/suggest-itinerary/move-stop` with `{ "draftId", "placeId", "dayNumber", "position" }` moves a stop, and `POST …/suggest-itinerary/add-stop` with `{ "draftId", "dayNumber", "beforePlaceId", "prompt" }` finds one more along the drive to `beforePlaceId`, or to the end of the day without it. For a saved trip, the first endpoint takes `"between": { "dayNumber", "beforeStopId" }` in its body and answers with up to 10 `stops` in driving order instead of a draft. Nothing is saved; the app adds the ones picked like any other stop.
 
 A place counts as along a drive when it is within a quarter of the drive's length of the road, at least 2 km and at most 10 km, and not in the town at either end. Meals and places to stay are left out unless asked for. The model picks from them. A place named in the request is used as it is, and a kind of stop with a town is looked for within 5 km of that town.
 

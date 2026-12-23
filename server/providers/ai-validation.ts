@@ -186,12 +186,44 @@ export function validateAiItinerarySuggestion(
 }
 
 /**
+ * Leaves out the parts of an answer that can't be used, so that one slip doesn't lose the rest: places that aren't
+ * candidates or come twice, days the trip doesn't have, and fields nobody asked for. Days left out are empty ones.
+ * An answer with no real place among those it names is left as it is, for validation to refuse.
+ */
+function dropUnusable(request: AiItineraryRequest, input: Record<string, unknown> & { days: Array<Record<string, unknown> & { placeIds: unknown[] }> }): Record<string, unknown> & { days: Array<Record<string, unknown> & { placeIds: unknown[] }> } {
+  const known = new Set<unknown>(request.candidates.map(candidate => candidate.placeId)), named = input.days.flatMap(day => day.placeIds);
+  if (named.length && !named.some(id => known.has(id))) return input;
+  const dated = request.trip.startDate && request.trip.endDate ? tripDayLimit(request, []) : 0, used = new Set<unknown>();
+  const days = new Map<number, Record<string, unknown> & { placeIds: unknown[] }>();
+  // An answer about one day needs no number on it.
+  const single = input.days.length === 1 && (request.dayCount === 1 || dated === 1);
+  for (const { dayNumber: given, placeIds, stayMinutes, rationale } of input.days) {
+    const dayNumber = single ? 1 : Number(given);
+    if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > (dated || 366)) continue;
+    const day = days.get(dayNumber) ?? { dayNumber, placeIds: [] };
+    for (const id of placeIds) if (known.has(id) && !used.has(id)) { used.add(id); day.placeIds.push(id); }
+    if (isRecord(stayMinutes)) day.stayMinutes = { ...(day.stayMinutes as object | undefined), ...stayMinutes };
+    if (typeof rationale === 'string') day.rationale = rationale.slice(0, 1000);
+    days.set(dayNumber, day);
+  }
+  for (let n = 1; n <= dated; n++) if (!days.has(n)) days.set(n, { dayNumber: n, placeIds: [] });
+  return {
+    days: [...days.values()].sort((a, b) => (a.dayNumber as number) - (b.dayNumber as number)),
+    warnings: (Array.isArray(input.warnings) ? input.warnings : []).filter(warning => typeof warning === 'string').slice(0, 100).map(warning => warning.slice(0, 500)),
+  };
+}
+
+/**
  * Puts back what the app already knows and models often drop: saved stops on their own day in their own order, and
- * places that must be visited. Visit lengths that make no sense are dropped. Everything else is left for validation to judge.
+ * places that must be visited. What can't be used is dropped. Everything else is left for validation to judge.
  */
 export function restoreKeptStops(request: AiItineraryRequest, input: unknown): unknown {
-  if (!isRecord(input) || !Array.isArray(input.days) || !input.days.every(day => isRecord(day) && Array.isArray(day.placeIds))) return input;
-  const days = (input.days as Array<Record<string, unknown> & { placeIds: unknown[] }>).map(({ stayMinutes, ...day }) => ({
+  if (!isRecord(input) || !Array.isArray(input.days)) return input;
+  // A day the answer stopped in the middle of has no places yet.
+  const whole = input.days.filter(day => isRecord(day) && Array.isArray(day.placeIds));
+  if (input.days.length && !whole.length) return input;
+  const usable = dropUnusable(request, { ...input, days: whole });
+  const days = usable.days.map(({ stayMinutes, ...day }) => ({
     ...day,
     ...(isRecord(stayMinutes) ? { stayMinutes: Object.fromEntries(Object.entries(stayMinutes)
       .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] >= 10 && entry[1] <= 720)
@@ -212,5 +244,5 @@ export function restoreKeptStops(request: AiItineraryRequest, input: unknown): u
   const planned = new Set(days.flatMap(day => day.placeIds));
   const missing = request.requiredPlaceIds.filter(id => !planned.has(id));
   if (missing.length) { const day = dayFor(request.flexibleDay ?? 1); day.placeIds = [...day.placeIds, ...missing]; }
-  return { ...input, days };
+  return { ...usable, days };
 }
