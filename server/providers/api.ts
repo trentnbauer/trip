@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { failureReason, ProviderPausedError } from './request.ts';
 import { tl } from '../../lib/i18n.ts';
 import type { Coordinates, Location, RoadSurfacePreference, StopCategory, TripInterest } from '../trips/model.ts';
 import { isProviderResponse, routeAsNearAsPossible, UnsupportedProviderCapabilityError, type GeocodingProvider, type ItinerarySuggestionProvider, type PhotosProvider, type PlacesProvider, type ProviderResponse, type RouteOptions, type RoutingProvider, type WeatherProvider } from './contracts.ts';
@@ -25,8 +26,8 @@ class RequestError extends Error {
 }
 /** Says in the server's log why a service failed; the person only learns that it did. No request details: they hold places. */
 export function logProviderFailure(what: string, error: unknown): void {
-  const cause = error instanceof Error && error.cause instanceof Error ? ` (${(error.cause as NodeJS.ErrnoException).code ?? error.cause.name})` : '';
-  console.warn(`Trip provider (${what}): ${error instanceof Error ? error.message.slice(0, 300) : 'failed'}${cause}`);
+  if (error instanceof ProviderPausedError) return;
+  console.warn(`Trip provider (${what}): ${failureReason(error)}`);
 }
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });

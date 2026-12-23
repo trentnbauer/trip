@@ -1,7 +1,7 @@
 import type { Place, StopCategory } from '../trips/model.ts';
 import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, UnsealedRoad } from './contracts.ts';
 import { MemoryProviderCache } from './cache.ts';
-import { requestProvider, type ProviderRequestOptions } from './request.ts';
+import { failureReason, ProviderPausedError, requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
 
 export interface OverpassPlacesProviderOptions {
@@ -267,7 +267,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     for (;;) {
       const wait = this.pausedUntil - this.now();
       if (wait > 0) {
-        if (this.hasFallback || wait > FIRST_PAUSE_MS) throw new Error('Overpass ' + what + ' request not sent: the server is busy or refusing requests, so it is left alone for another ' + Math.ceil(wait / 1000) + ' seconds.');
+        if (this.hasFallback || wait > FIRST_PAUSE_MS) throw new ProviderPausedError('Overpass ' + what + ' request not sent: the server is left alone for another ' + Math.ceil(wait / 1000) + ' seconds.');
         await this.sleep(wait);
       }
       await this.waitForRateLimit();
@@ -289,7 +289,8 @@ export class OverpassPlacesProvider implements PlacesProvider {
       }
       this.pauseMs = Math.min(MAX_PAUSE_MS, this.pauseMs * 2 || FIRST_PAUSE_MS);
       this.pausedUntil = this.now() + this.pauseMs;
-      if (this.hasFallback || this.pauseMs > FIRST_PAUSE_MS) throw failure;
+      console.warn(`Trip provider (${what}): ${this.endpoint.host} is left alone for ${this.pauseMs / 1000} seconds, because: ${failureReason(failure)}`);
+      if (this.hasFallback || this.pauseMs > FIRST_PAUSE_MS) throw new ProviderPausedError(failureReason(failure));
     }
   }
 
