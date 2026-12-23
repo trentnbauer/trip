@@ -6,6 +6,7 @@ import { createProviderEndpointScope, ProviderResponseCache } from './response-c
 
 type Leg = Omit<RouteLeg, 'id' | 'fromStopId' | 'toStopId'>;
 export interface ValhallaRoutingProviderOptions {
+  alternativesResponseCache?: ProviderResponseCache<Leg[]>;
   /** Base URL of a Valhalla server, such as https://valhalla1.openstreetmap.de. */
   baseUrl: string;
   providerName?: string;
@@ -46,7 +47,7 @@ export class ValhallaRoutingProvider implements RoutingProvider {
     this.requestOptions = options.request ?? {};
     this.now = options.now ?? (() => new Date());
     this.cache = new ProviderResponseCache({ ttlMs: options.cacheTtlMs, now: options.cacheNow });
-    this.alternativesCache = new ProviderResponseCache({ ttlMs: options.cacheTtlMs, now: options.cacheNow });
+    this.alternativesCache = options.alternativesResponseCache ?? new ProviderResponseCache({ ttlMs: options.cacheTtlMs, now: options.cacheNow });
   }
 
   /** Sealed only must leave unpaved roads out; prefer sealed tries that first, then any road. */

@@ -54,3 +54,21 @@ test('several servers for one setting are tried in order until one answers', asy
   assert.equal(firstThatAnswers([two]), two);
   assert.deepEqual(splitServers(' https://a.example,https://b.example\nhttps://c.example '), ['https://a.example', 'https://b.example', 'https://c.example']);
 });
+
+test('Other routes keeps its answer for 30 days, also after a restart', async () => {
+  const kept = new Map<string, unknown>(), ttls: number[] = [];
+  const saved = { get: (key: string) => kept.get(key), set: (key: string, value: unknown, ttlMs: number) => { kept.set(key, value); ttls.push(ttlMs); } };
+  const from = { label: 'A', latitude: -37, longitude: 144 }, to = { label: 'B', latitude: -38, longitude: 144 };
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return Response.json({ code: 'Ok', routes: [{ distance: 1, duration: 2, geometry: 'x' }] }); };
+  try {
+    for (const env of [{ OSRM_BASE_URL: 'https://routes.example.invalid/' }, { VALHALLA_BASE_URL: 'https://routes.example.invalid/' }]) {
+      calls = 0;
+      const ask = () => createProvidersFromEnv(env, saved).routing!.routeAlternatives!(from, to, { avoidTolls: false, roadSurface: 'any' }, 3);
+      assert.deepEqual(await ask(), await ask());
+      assert.equal(calls, 1);
+    }
+  } finally { globalThis.fetch = realFetch; }
+  assert.deepEqual(ttls, [30 * 86400000, 30 * 86400000]);
+});
