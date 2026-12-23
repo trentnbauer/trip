@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../../lib/i18n.ts';
+import { takeClientId } from './client-id.ts';
 import type { JournalStore } from './journal-store.ts';
 import type { TripStore } from './store.ts';
 import { validateJournalEntryInput } from './journal.ts';
@@ -37,9 +38,11 @@ export async function handleTripJournalApi(req: IncomingMessage, res: ServerResp
       return true;
     }
     if (!entryId && req.method === 'POST') {
-      const input = validateJournalEntryInput(await readBody(req));
+      const body = await readBody(req), id = takeClientId(body), input = validateJournalEntryInput(body);
       if (input.dayId && !trips.getDay(tripId, input.dayId)) { send(res, 400, { error: tl('Journal day must belong to this trip.') }); return true; }
-      send(res, 201, store.create(tripId, input)); return true;
+      const again = id && store.update(tripId, id, input);
+      if (again) send(res, 200, again); else send(res, 201, store.create(tripId, input, id));
+      return true;
     }
     if (entryId && req.method === 'PATCH') {
       const current = store.get(tripId, entryId);

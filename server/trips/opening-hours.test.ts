@@ -47,6 +47,11 @@ test('checks basic weekly opening-hours rules against the whole planned visit', 
   assert.equal(result.warnings.length, 3);
 });
 
+test('a day off after the usual hours is closed', () => {
+  const result = assessSuggestionOpeningHours(trip, [], suggestion, [makePlace('open', ['Mo-Su 09:00-17:00; Fr off'])], schedule);
+  assert.equal(result.checks[0].status, 'closed');
+});
+
 test('recognises opening hours that continue past midnight from the previous day', () => {
   const saturdayTrip: Trip = { ...trip, startDate: '2027-03-12' };
   const result = assessSuggestionOpeningHours(

@@ -1,4 +1,5 @@
 import { tl } from '../../lib/i18n.ts';
+import '../../web/hours.js';
 import type { Place, Trip, TripDay } from './model.ts';
 import type { AiItinerarySuggestion } from '../providers/contracts.ts';
 import type { SuggestedDaySchedule } from './suggestion-schedule.ts';
@@ -21,75 +22,8 @@ export interface SuggestionOpeningHoursResult {
   checks: OpeningHoursCheck[];
   warnings: string[];
 }
-interface OpeningRule { days: Set<number>; intervals: Array<[number, number]> }
-const DAY_INDEX: Record<string, number> = { Mo: 1, Tu: 2, We: 3, Th: 4, Fr: 5, Sa: 6, Su: 0 };
-
-function parseDaySpec(value: string): Set<number> | undefined {
-  const days = new Set<number>();
-  for (const part of value.split(',')) {
-    const range = part.trim().split('-');
-    if (range.length > 2 || !range.every(day => Object.hasOwn(DAY_INDEX, day))) return undefined;
-    const start = DAY_INDEX[range[0]];
-    const end = DAY_INDEX[range[range.length - 1]];
-    if (range.length === 1) days.add(start);
-    else {
-      let current = start;
-      for (let count = 0; count < 7; count++) {
-        days.add(current);
-        if (current === end) break;
-        current = (current + 1) % 7;
-      }
-      if (!days.has(end)) return undefined;
-    }
-  }
-  return days.size ? days : undefined;
-}
-
-function parseClock(value: string, allowEndOfDay = false): number | undefined {
-  if (allowEndOfDay && value === '24:00') return 1440;
-  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return undefined;
-  const [hours, minutes] = value.split(':').map(Number);
-  return hours * 60 + minutes;
-}
-
-function parseIntervals(value: string): Array<[number, number]> | undefined {
-  if (value === 'off' || value === 'closed') return [];
-  if (value === 'open' || value === '24/7') return [[0, 1440]];
-  const intervals: Array<[number, number]> = [];
-  for (const item of value.split(',')) {
-    const range = item.trim().split('-');
-    if (range.length !== 2) return undefined;
-    const start = parseClock(range[0]);
-    const end = parseClock(range[1], true);
-    if (start === undefined || end === undefined || start === end) return undefined;
-    intervals.push([start, end < start ? end + 1440 : end]);
-  }
-  return intervals.length ? intervals : undefined;
-}
-
-function parseOpeningHours(value: string): OpeningRule[] | undefined {
-  const input = value.trim();
-  if (!input) return undefined;
-  if (input === '24/7') return [{ days: new Set([0, 1, 2, 3, 4, 5, 6]), intervals: [[0, 1440]] }];
-  const rules: OpeningRule[] = [];
-  for (const clause of input.split(';')) {
-    const clean = clause.trim();
-    if (!clean) return undefined;
-    const firstSpace = clean.indexOf(' ');
-    let days = new Set([0, 1, 2, 3, 4, 5, 6]);
-    let hours = clean;
-    if (firstSpace > 0) {
-      const parsedDays = parseDaySpec(clean.slice(0, firstSpace));
-      if (!parsedDays) return undefined;
-      days = parsedDays;
-      hours = clean.slice(firstSpace + 1).trim();
-    }
-    const intervals = parseIntervals(hours);
-    if (!intervals) return undefined;
-    rules.push({ days, intervals });
-  }
-  return rules.length ? rules : undefined;
-}
+// The page checks stops with the same code.
+const openTimes = (globalThis as unknown as { openTimes: (openingHours: string[] | undefined, date: string | undefined) => Array<[number, number]> | undefined }).openTimes;
 
 export function dateForDay(trip: Trip, days: TripDay[], dayNumber: number): string | undefined {
   const saved = days.find(day => day.dayNumber === dayNumber)?.date;
@@ -102,27 +36,18 @@ export function dateForDay(trip: Trip, days: TripDay[], dayNumber: number): stri
 }
 
 function minutes(value: string): number | undefined {
-  const parsed = parseClock(value, true);
-  return parsed;
+  if (!/^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/.test(value)) return undefined;
+  const [hours, mins] = value.split(':').map(Number);
+  return hours * 60 + mins;
 }
 
-function assess(hours: string, weekday: number, arrival: string, departure: string): 'open' | 'closed' | 'unknown' {
-  const rules = parseOpeningHours(hours);
-  const arrivalMinutes = minutes(arrival);
-  const departureMinutes = minutes(departure);
-  if (!rules || arrivalMinutes === undefined || departureMinutes === undefined || departureMinutes < arrivalMinutes) return 'unknown';
-  const previousWeekday = (weekday + 6) % 7;
-  const currentDayRules = rules.filter(rule => rule.days.has(weekday));
-  const previousDayOvernightRules = rules.filter(rule => rule.days.has(previousWeekday))
-    .map(rule => ({ ...rule, intervals: rule.intervals.filter(([, end]) => end > 1440) }));
-  const currentDayOpen = currentDayRules.some(rule => rule.intervals.some(([start, end]) =>
-    arrivalMinutes >= start && arrivalMinutes < end && departureMinutes <= end));
-  const previousDayOpen = previousDayOvernightRules.some(rule => rule.intervals.some(([start, end]) =>
-    arrivalMinutes + 1440 >= start && arrivalMinutes + 1440 < end && departureMinutes + 1440 <= end));
-  return currentDayOpen || previousDayOpen ? 'open' : 'closed';
+function assess(hours: string[], date: string, arrival: string, departure: string): OpeningHoursStatus {
+  const open = openTimes(hours, date), arrive = minutes(arrival), leave = minutes(departure);
+  if (!open || arrive === undefined || leave === undefined || leave < arrive) return 'unknown';
+  return open.some(([from, to]) => arrive >= from && arrive < to && leave <= to) ? 'open' : 'closed';
 }
 
-/** Checks scheduled visits against the supported subset of OSM opening_hours syntax. Unsupported syntax stays unknown. */
+/** Checks scheduled visits against the OSM opening_hours syntax web/hours.js reads. Anything else stays unknown. */
 export function assessSuggestionOpeningHours(
   trip: Trip,
   tripDays: TripDay[],
@@ -140,18 +65,17 @@ export function assessSuggestionOpeningHours(
     if (!schedule) continue;
     const date = dateForDay(trip, tripDays, day.dayNumber);
     const parsedDate = date ? new Date(date + 'T00:00:00.000Z') : undefined;
-    const weekday = parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date
-      ? parsedDate.getUTCDay() : undefined;
+    const valid = parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date;
     for (const scheduledStop of schedule.stops) {
       const place = placeById.get(scheduledStop.stopId);
       if (!place) continue;
       const openingHours = place.openingHours?.join('; ');
       let status: OpeningHoursStatus = 'unknown';
       let reason: OpeningHoursCheck['reason'] = 'missing_hours';
-      if (!date || weekday === undefined) reason = 'missing_date';
+      if (!date || !valid) reason = 'missing_date';
       else if (!openingHours) reason = 'missing_hours';
       else {
-        status = assess(openingHours, weekday, scheduledStop.arrivalTime, scheduledStop.departureTime);
+        status = assess(place.openingHours!, date, scheduledStop.arrivalTime, scheduledStop.departureTime);
         reason = status === 'open' ? 'within_hours' : status === 'closed' ? 'outside_hours' : 'unsupported_format';
       }
       checks.push({

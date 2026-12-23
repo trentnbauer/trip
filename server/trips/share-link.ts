@@ -23,7 +23,7 @@ export const metresApart = (a: Location, b: Location) => Math.hypot(radians(b.la
 export const nearHome = (trip: Trip, l: Location) => [trip.startLocation, ...(trip.endLocation ? [trip.endLocation] : [])].some(h => metresApart(h, l) <= 300);
 // The planner's own files, under /shared/ too, so they need no sign-in and Cloudflare Access lets them through. No token is as short as their names.
 const web = (file: string) => readFileSync(new URL('../../web/' + file, import.meta.url), 'utf8');
-const ASSETS = new Map([['styles.css', 'text/css'], ['phone.css', 'text/css'], ['polyline.js', 'text/javascript'], ['map.js', 'text/javascript'], ['shared.js', 'text/javascript'], ['app.js', 'text/javascript'], ['favicon.svg', 'image/svg+xml']]
+const ASSETS = new Map([['styles.css', 'text/css'], ['phone.css', 'text/css'], ['polyline.js', 'text/javascript'], ['hours.js', 'text/javascript'], ['map.js', 'text/javascript'], ['shared.js', 'text/javascript'], ['app.js', 'text/javascript'], ['favicon.svg', 'image/svg+xml']]
   .map(([file, type]) => { const content = web(file); return [SHARE_LINK_PREFIX + file, { type, content, address: `${SHARE_LINK_PREFIX}${file}?v=${createHash('sha256').update(content).digest('hex').slice(0, 12)}` }]; }));
 const asset = (file: string) => ASSETS.get(SHARE_LINK_PREFIX + file)!.address;
 /** web/index.html as a read-only link shows it: the same page without the admin's files. {title}, {data} and {lang} are filled in for each trip. */

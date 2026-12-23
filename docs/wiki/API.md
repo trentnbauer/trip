@@ -174,6 +174,8 @@ All requests use `Content-Type: application/json`.
 
 Optional `near` coordinates can be supplied by providers that support proximity bias. The bundled Nominatim adapter does not support that option and returns `422` when it is requested.
 
+A result has a `label`, `latitude` and `longitude`, and `openingHours` when OpenStreetMap has them for that place.
+
 ### Places
 
 `POST /api/providers/places`
