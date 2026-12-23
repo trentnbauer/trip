@@ -262,6 +262,16 @@ The response is a draft only. It is not saved to the trip and does not change da
 Both a places server and an AI service must be set up; until then it returns `503`. Radius is limited to 100–20,000 metres; candidate limit is 1–50.
 
 
+### New stops one by one
+
+`POST /api/trips/:tripId/suggest-itinerary?as=ideas` takes the same parameters and body, except `redoDay`, and is what the app uses. Nothing is stored, and saved stops keep their length. It answers with:
+
+- `ideas`: each new stop, with its `place`, `dayNumber` and `durationMinutes`. With complete routes it also has `arrivalTime`, and `extraDrivingMinutes` where that could be worked out. `closed: true` means the visit is outside its published hours, and `visitedBefore` names an earlier visit.
+- `days`: each day's `dayNumber`, `startTime` and `stops` in order, as `{ "stopId" }` for a saved stop or `{ "idea" }` for a position in `ideas`.
+- `warnings`.
+
+It returns `422` when there is nothing new to suggest.
+
 ### Remove a stop from an AI draft
 
 `POST /api/trips/{tripId}/suggest-itinerary/remove-stop`

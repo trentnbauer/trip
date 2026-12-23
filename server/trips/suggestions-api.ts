@@ -8,7 +8,7 @@ import { logProviderFailure, searchPlaces } from '../providers/api.ts';
 import { restoreKeptStops, validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
 import { decodePolyline } from '../exports/gpx.ts';
 import { asMeal, fitDays } from './day-fit.ts';
-import { verifySuggestionRoutes, type SuggestionRouteVerification } from './route-verification.ts';
+import { estimateSegment, verifySuggestionRoutes, type SuggestionRouteVerification } from './route-verification.ts';
 import { buildSuggestionSchedules, MEAL_MINUTES, type SuggestionSchedules } from './suggestion-schedule.ts';
 import { straightLineMetres } from './route-refresh.ts';
 import { goldenHourWarnings } from './golden-hour.ts';
@@ -178,7 +178,7 @@ async function readRequest(prompt: string, providers: ItinerarySuggestionProvide
   try { brief = await providers.itinerary.brief(prompt); }
   catch (error) {
     logProviderFailure('AI ideas, reading the request', error);
-    return { destinations: [], alreadyOnTrip: [], warnings: [tl('The AI service couldn’t pick out the places in your request, so check that the draft goes where you asked.')] };
+    return { destinations: [], alreadyOnTrip: [], warnings: [tl('The AI service couldn’t pick out the places in your request, so check that the stops are where you asked.')] };
   }
   const destinations: Place[] = [];
   const alreadyOnTrip: Stop[] = [];
@@ -190,7 +190,7 @@ async function readRequest(prompt: string, providers: ItinerarySuggestionProvide
     let location: Location | undefined;
     try { location = (await providers.geocoding?.search({ query, limit: 1 }))?.data[0]; }
     catch (error) { logProviderFailure('AI ideas, finding a place', error); }
-    if (!location) { warnings.push(tl('Couldn’t find {place} on the map, so the draft may not go there. Name a town or landmark near it.', { place: query })); continue; }
+    if (!location) { warnings.push(tl('Couldn’t find {place} on the map, so there may be no stops there. Name a town or landmark near it.', { place: query })); continue; }
     const near = (other: Location) => straightLineMetres(other, location) < 1000;
     const saved = savedStops.find(stop => near(stop.location));
     if (saved) { alreadyOnTrip.push(saved); continue; }
@@ -540,6 +540,9 @@ export async function handleItinerarySuggestionApi(
     const defaultVisitDurationMinutes = parseIntegerParameter(url, 'visitDurationMinutes', 45, 0, 1440);
     const photographyVisitDurationMinutes = parseIntegerParameter(url, 'photographyVisitDurationMinutes', 60, 0, 1440);
     const redoDay = url.searchParams.has('redoDay') ? parseIntegerParameter(url, 'redoDay', 1, 1, 366) : undefined;
+    // The app's own view: each new stop by itself, to be added or dismissed, and saved stops left as they are.
+    const asIdeas = url.searchParams.get('as') === 'ideas';
+    if (url.searchParams.has('as') && (!asIdeas || redoDay !== undefined)) throw new RequestError(tl('Validation failed'));
     const { prompt, near, between } = await readPrompt(req, false);
     // Taken now, so that a draft made while someone edits the trip can't be applied over the edit.
     const revisionNumber = store.listRevisions(tripId)[0]?.revisionNumber ?? 0;
@@ -834,7 +837,8 @@ export async function handleItinerarySuggestionApi(
     }
     if (redoDay !== undefined && !validation.value.days.some(day => day.dayNumber === redoDay)) throw new Error('AI provider left out the day being redone.');
     suggestionMetadata = response.metadata;
-    const aiStays = validation.value.days.filter(day => redoDay === undefined || day.dayNumber === redoDay).flatMap(day => Object.entries(day.stayMinutes ?? {}));
+    const aiStays = validation.value.days.filter(day => redoDay === undefined || day.dayNumber === redoDay).flatMap(day => Object.entries(day.stayMinutes ?? {}))
+      .filter(([id]) => !asIdeas || !savedStopDurations.has(id));
     const plannedDurations = durations(aiStays);
     // A day the AI gave nothing for still has its drive, and stops can be moved to it.
     const planned = [...validation.value.days, ...days.filter(day => !validation.value.days.some(item => item.dayNumber === day.dayNumber)).map(day => ({ dayNumber: day.dayNumber, placeIds: [] }))]
@@ -849,6 +853,56 @@ export async function handleItinerarySuggestionApi(
       visitMinutes: place => plannedDurations.get(place.id) ?? (MEAL_MINUTES[place.category] ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes)),
       routes: verify,
     });
+    if (asIdeas) {
+      const places = [...candidates.values()].map(candidate => candidate.place);
+      const schedules = buildSuggestionSchedules(startOf, defaultVisitDurationMinutes, trip, fit.suggestion, places, fit.routes, plannedDurations, photographyVisitDurationMinutes);
+      const hours = schedules.status === 'complete' ? assessSuggestionOpeningHours(trip, days, fit.suggestion, places, schedules.days).checks : [];
+      const ideas: Record<string, unknown>[] = [];
+      const plan: Array<{ dayNumber: number; startTime: string; stops: Array<{ stopId: string } | { idea: number }> }> = [];
+      for (const day of fit.suggestion.days) {
+        const times = new Map(schedules.days.find(item => item.dayNumber === day.dayNumber)?.schedule.stops.map(stop => [stop.stopId, stop]));
+        const drives = fit.routes.days.find(item => item.dayNumber === day.dayNumber)?.segments ?? [];
+        const stops: Array<{ stopId: string } | { idea: number }> = [];
+        for (const id of day.placeIds) {
+          const stopId = existingStopIdsByPlaceId.get(id);
+          if (stopId) { stops.push({ stopId }); continue; }
+          const place = candidates.get(id)!.place, time = times.get(id), visit = earlierVisit(place);
+          const extra = time && await extraDriving(id, drives);
+          stops.push({ idea: ideas.length });
+          ideas.push({
+            place, dayNumber: day.dayNumber,
+            durationMinutes: time?.visitDurationMinutes ?? plannedDurations.get(id) ?? MEAL_MINUTES[place.category] ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes),
+            ...(time ? { arrivalTime: time.arrivalTime } : {}),
+            ...(extra === undefined ? {} : { extraDrivingMinutes: extra }),
+            ...(hours.some(check => check.placeId === id && check.status === 'closed') ? { closed: true } : {}),
+            ...(visit ? { visitedBefore: visit } : {}),
+          });
+        }
+        plan.push({ dayNumber: day.dayNumber, startTime: startOf(day.dayNumber), stops });
+      }
+      if (!ideas.length) throw new RequestError([tl('Nothing new that suits was found. Name a town, or ask for another kind of stop.'), ...requestWarnings].join(' '), 422);
+      sendJson(res, 200, { ideas, days: plan, warnings: [
+        ...requestWarnings,
+        ...(notFound.length ? [tl('The AI also suggested these, but they couldn’t be found on the map near your trip: {places}.', { places: notFound.join(', ') })] : []),
+        ...(fit.leftOut.length ? [tl('Left out so the day isn’t too long: {places}.', { places: fit.leftOut.join(', ') })] : []),
+        ...(fit.noOtherWay ? [tl('No stops were found along a second way, so the drive back may use the same roads.')] : []),
+        ...unresolvedRequiredStops.map(stop => tl('Required stop could not be matched to a verified place candidate: {stop}', { stop })),
+        ...fit.suggestion.warnings,
+        ...fit.routes.warnings,
+        ...(schedules.status === 'complete' ? goldenHourWarnings(trip, days, fit.suggestion, places, schedules.days) : []),
+      ] });
+      return true;
+    }
+    /** How much longer the day's drive is with this stop than without it. An extra, so a router that fails leaves it out. */
+    async function extraDriving(id: string, drives: SuggestionRouteVerification['days'][number]['segments']): Promise<number | undefined> {
+      // Two stops at the same spot have no drive between them.
+      const into = drives.find(leg => leg.toPlaceId === id), out = drives.find(leg => leg.fromPlaceId === id);
+      if (!into || !out || !providers.routing) return undefined;
+      try {
+        const direct = await estimateSegment(trip!, providers.routing, into.from, out.to);
+        return Math.max(0, Math.round((into.durationSeconds + out.durationSeconds - (direct?.durationSeconds ?? 0)) / 60));
+      } catch (error) { logProviderFailure('AI ideas, extra driving', error); return undefined; }
+    }
     // Also run again when the traveller changes the draft.
     const answer = (suggestion: AiItinerarySuggestion, routeVerification: SuggestionRouteVerification, stays: Array<[string, number]>, reordered: boolean): Record<string, unknown> => {
       const plannedDurations = durations(stays);

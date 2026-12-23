@@ -2,34 +2,42 @@
 
 ## Using it
 
-**✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). The button is hidden until both are on. **Regenerate** on a draft runs the same request again; to change the request, open **Ask AI for ideas** again, which still has it. It can:
+**✦ Ask AI for ideas** needs an AI service and a places server, set by an admin in [Admin settings](Admin-settings). The button is hidden until both are on. Open it again to change your last request, which it still has. It can:
 
-- **Add to the open trip.** Say what you want, such as "A day trip to Bendigo with places to photograph, and a different way back" or "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Towns and landmarks you name (up to 3) are looked up on the map and the draft always goes there; one that can't be found is named in the draft's notes. This needs location search. Stops you already have stay on their day and in their order; new ones can go between them. Ask for stops "on the way there" or "on the way back" and they go only on that part of the drive.
+- **Add to the open trip.** Say what you want, such as "A day trip to Bendigo with places to photograph, and a different way back" or "Plan my lunch and dinner for each day", or leave it empty to fill the trip with good stops. Towns and landmarks you name (up to 3) are looked up on the map and suggested too; one that can't be found is named in the notes. This needs location search. Stops you already have stay on their day and in their order; new ones can go between them. Ask for stops "on the way there" or "on the way back" and they go only on that part of the drive.
 - **Find stops for one drive.** Press **＋ Stop** on any drive in the trip, then **✦ Find with AI** in the form. It looks along the road you picked for that drive, or a short way off it, for what you typed or the category you chose, or for its own picks when the form is empty. Up to 5 stops appear as ✦ pins on the map. Select a pin to see its photos and a Google Maps link, then **Add to trip** or **Dismiss** it. The ones you add go into that drive in the order you reach them. **Done** clears the pins that are left. From **＋ Add stop** it looks along the day's last drive. The example **Find a stop on the longest stretch of driving** in **Ask AI for ideas** does the same for the trip's longest drive; add what you want after it, such as ", a café".
-- **Redo one day**, once the trip has stops. This replaces the stops AI ideas added to that day. Stops you added or edited stay, and other days don't change.
-- **Plan a new trip** from a sentence: press **New trip**, then **✦ Plan it with AI instead**. It starts from your home unless you say where. This also needs location search. It creates the trip first, so an empty trip can be left behind if the draft then fails.
+- **Plan a new trip** from a sentence: press **New trip**, then **✦ Plan it with AI instead**. It starts from your home unless you say where. This also needs location search. It creates the trip first, so an empty trip can be left behind if finding ideas then fails.
 
-Places you marked visited on another trip are suggested less often. They can still come up when you ask for them, when they are a required stop, or when little else fits, and the draft then marks them **Visited before**.
+Places you marked visited on another trip are suggested less often. They can still come up when you ask for them, when they are a required stop, or when little else fits, and are then marked **Visited before**.
 
-The AI suggests places it knows itself as well as places the map lists nearby. Each one it names is looked up on the map first, so this needs location search too. Ones that can't be found are named in the draft's notes and not used.
+The AI suggests places it knows itself as well as places the map lists nearby. Each one it names is looked up on the map first, so this needs location search too. Ones that can't be found are named in the notes and not used.
 
 Trip then turns the choice into a day you could do: a sensible driving order, one lunch and one dinner at mealtimes, and an end by the end of your dinner time where it can. Stops that don't fit are left out and named in the notes. Meals are planned in a town with at least three places to eat, such as **Lunch in Daylesford**, so you can choose where to eat when you get there. A single restaurant is used only when the day passes no such town at mealtime.
 
-The AI also says how long to stay at each place, except that a new lunch is always 1 hour and a new dinner 1.5 hours. It can suggest a new length for a stop already on your trip too, for example when you ask "am I spending too long anywhere?". The draft shows the new length beside the one it has now, and **Keep** leaves that stop as it was. The visit lengths in [Settings](Settings) are used where the AI gives none.
+The AI also says how long to stay at each place, except that a new lunch is always 1 hour and a new dinner 1.5 hours. Stops already on your trip keep their length. The visit lengths in [Settings](Settings) are used where the AI gives none.
 
 Each day begins at the start time shown beside it in the trip, or at the time in your request, such as "leaving at 7".
 
 New stops are spread along the drive, with no more than a couple in the town you are going to. Ask for "things to do in Bendigo" to have them there instead.
 
-You always see a **draft** first, with times, driving and any warnings, and it is drawn on the map in place of the trip until you apply or close it. You can change it before you apply it, and the times and driving are worked out again each time:
+## Adding or dismissing ideas
 
-- **Remove** takes a new stop out.
-- **↑** and **↓** move a stop. Past the start or end of a day, a new stop goes to the day beside it. Stops already on your trip can change order but stay on their day.
-- **Suggest a stop** on a drive, or selecting its road on the map, finds one more stop along that drive or a short way off it. Say what you want, such as "a café" or a place by name, or leave it empty for the AI's pick. A stop you removed isn't suggested again for that draft.
+Ideas appear as **✦ pins on the map**, over your trip. Nothing is added until you say so. With several days, each pin has its day's number. Select a pin to see:
 
- Nothing is added until you press **Apply itinerary**, and a draft lasts 15 minutes. It can't be applied without complete routes, so it needs a routing server. A trip set to *Sealed roads only* needs a Valhalla one.
+- when you would be there, which stop it comes after, and how much driving it adds;
+- the day it goes to, which you can change;
+- its photos and a Google Maps link;
+- **Add to trip** and **Dismiss**.
 
-Each stop in a draft shows up to three photos of it where [Wikimedia Commons](https://commons.wikimedia.org) has some, with the photographer and licence. Select a photo to open its page. Commons covers lookouts, waterfalls and towns better than cafés and small spots, and a photo can show something near the stop. **Google Maps** on a stop opens the place there, where Google has its own photos. The ✦ pins for one drive have photos in the same way. The photos aren't saved with the trip. An admin can turn them off with the *Place photos* switch in [Admin settings](Admin-settings); while they are on, your server sends each stop's name and position to Wikimedia, and your browser loads the photos from it.
+The times assume you add the ideas before it too, and move earlier when you dismiss one. They need a routing server; without one, ideas come without times. A trip set to *Sealed roads only* needs a Valhalla one.
+
+**Add all** adds every idea left, and **Done** clears them. Anything worth knowing, such as a place that couldn't be found, is under **notes** in the same bar. The pins are gone after a reload, so ask again to get new ones.
+
+An added stop is like any other. Move, edit or remove it in the trip list, where you also set when each day starts. If your request says when you leave, the day's start time is set when you add its first idea.
+
+Select a road on the map, then **✦ Find stops on this drive**, for stops along that drive or a short way off it. Say what you want, such as "a café" or a place by name, or leave it empty for the AI's pick.
+
+Each idea shows up to three photos of it where [Wikimedia Commons](https://commons.wikimedia.org) has some, with the photographer and licence. Select a photo to open its page. Commons covers lookouts, waterfalls and towns better than cafés and small spots, and a photo can show something near the stop. **Google Maps** on a stop opens the place there, where Google has its own photos. The photos aren't saved with the trip. An admin can turn them off with the *Place photos* switch in [Admin settings](Admin-settings); while they are on, your server sends each stop's name and position to Wikimedia, and your browser loads the photos from it.
 
 Your request, the trip's places, dates and settings, the names and details of nearby places and which of those you have visited before (not when, or on which trip) are sent to the AI service your admin chose. Use a local one, such as Ollama, to keep them on your network.
 
@@ -101,6 +109,10 @@ Models choose good places but are poor at order, clock and distance, so `fitDays
 - If the model gives none of the kinds asked for, the nearest suitable candidates are added, the model's own ideas first.
 - When the place the trip goes to is over 40 km away, at least two stops go along the drive if there are suitable ones. New stops within 15 km of that place are kept to two a day, or none when the request says "on the way". `where: "at"` in the brief turns this off.
 - Stops are left out until driving is within the daily maximum and the day ends by the end of the dinner window. When the saved and named stops alone are already longer, new stops may add up to an hour of driving and two hours in all.
+
+## Ideas and drafts
+
+The app asks for `suggest-itinerary?as=ideas`, described in [API](API). It gets each new stop by itself and adds the ones picked like any other stop. Without `as=ideas` the endpoint answers with a whole draft, which the endpoints below change and apply. The app no longer uses drafts; they are for scripts.
 
 `POST /api/trips/:tripId/suggest-itinerary/remove-stop` with `{ "draftId", "placeId" }` takes a new stop out and answers with a new draft, routed and timed again. For a saved stop whose length the draft changes (listed in `changedFrom` with the length it has now), it leaves that length alone instead.
 

@@ -6,7 +6,7 @@ Plan a road trip on a map, drive it, then keep a record of it. **[Live demo](htt
 
 - [Signing in](Signing-in): the first account, adding people, and getting back in.
 - [Planning a trip](Planning-a-trip): days, stops, stop details, routes, warnings, checklists and trip settings.
-- [AI suggestions](AI-Suggestions): ask for ideas, and how drafts are checked before you apply them.
+- [AI suggestions](AI-Suggestions): ask for ideas, and add or dismiss them on the map.
 - [On the road](On-the-road): start a trip, Today, driving mode, and marking it done.
 - [Journal](Trip-Journal): notes, costs and looking back at finished trips.
 - [Photos](Photos): upload photos and put them on the map.
