@@ -823,7 +823,7 @@ test('photo pins fill their frame whatever the photo\'s shape', () => {
 });
 
 test('names from a trip reach map popups escaped, and map tips as text', () => {
-  assert.match(source, /popup:'<strong>'\+esc\(stop\.name\)/);
+  assert.match(source, /return '<strong>'\+esc\(stop\.name\)/);
   assert.match(readFileSync(new URL('./map.js', import.meta.url), 'utf8'), /tip\.setText\(line\.tip\)/);
 });
 
@@ -1002,6 +1002,23 @@ test('a day on the road over a meal with no food stop at the time says so', asyn
   assert.deepEqual(meals([stop('b', 'cafe', 30), stop('a', 'beach', 180)]), ['lunch'], 'a morning coffee is not lunch');
   assert.deepEqual(meals([stop('a', 'beach', 150), stop('b', 'lunch', 60), stop('c', 'beach', 300)]), ['dinner']);
   assert.match(source, /unsealedNote\(day\)\+mealNote\(day\)/);
+});
+
+test('a stop\'s popup on the map gives its day and the itinerary\'s planned times', async () => {
+  const { fmtMinutes } = await inApp('function fmtMinutes(', '\n', ['fmtMinutes']);
+  const times = await inApp('const hm=', '// The day to drive now', ['plannedStop', 'todayTimes', 'fmtHm'], { fmtMinutes });
+  const stop = (id: string, name: string, durationMinutes: number) => ({ stop: { id, name, durationMinutes, category: 'photo' }, association: {} });
+  const days = [{ id: 'one' }, { id: 'two' }];
+  const state = { days, stops: new Map([['two', [stop('a', 'Lake', 60), stop('b', '<Ruins>', 15), stop('c', 'Cabin', 0)]]]), legs: new Map([['two', [{ toStopId: 'a', durationSeconds: 1800 }, { toStopId: 'b', durationSeconds: 1800 }]]]) };
+  const { stopPopup } = await inApp('function stopPopup(', 'function renderMap(', ['stopPopup'], {
+    ...times, state, categories: { photo: 'Photography' }, dayStartMin: () => 540, googleMapsStopUrl: () => '#',
+    esc: (text: string) => String(text).replace(/</g, '&lt;'), tl: (text: string, values: any = {}) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]),
+  });
+  // 9:00 drive, Lake 9:30 to 10:30, drive, the ruins 11:00 to 11:15.
+  const html = stopPopup(days[1], 1);
+  assert.ok(html.includes('Day 2 · ' + times.fmtHm(660) + ' – ' + times.fmtHm(675)), html);
+  assert.ok(html.includes('&lt;Ruins>'), 'names are escaped');
+  assert.ok(stopPopup(days[1], 2).includes('Day 2 · ' + times.fmtHm(675) + '</span>'), 'only an arrival for a stop with no length');
 });
 
 test('a missing meal is added into the drive under way at mealtime', async () => {

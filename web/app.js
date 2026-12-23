@@ -770,6 +770,12 @@ function addEndPin(layer,location,mark,title){
 }
 // A drive by road, and a straight line standing in for one.
 const ROAD_LINE={width:4,edge:true},GUESS_LINE={width:3,dash:[2,2.7]};
+// A stop's popup on the map, with the same planned times as the itinerary, worked out when it opens.
+function stopPopup(day,index){
+  const entries=state.stops.get(day.id)||[],entry=entries[index],stop=entry.stop;
+  const {planned}=todayTimes(entries,state.legs.get(day.id)||[],dayStartMin(day))[index];
+  return '<strong>'+esc(stop.name)+'</strong><br><span>'+esc(tl('Day {n}',{n:state.days.indexOf(day)+1})+' · '+plannedStop(planned,stop.durationMinutes))+'</span><br><span>'+esc(categories[stop.category]||stop.category)+(entry.association.visitedAt?' · '+esc(tl('Visited')):entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span><br><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Open in Google Maps'))+'</a>';
+}
 function renderMap(){
   if(!state.map||!state.layers)return;
   state.roadPopup?.remove();state.drives=[];
@@ -806,7 +812,7 @@ function renderMap(){
         }else drawLine([coords[index-1],coords[index]],day,true,{fromStopId:entries[index-1].stop.id,toStopId:stop.id});
       }
       const active=state.selected===stop.id;
-      state.markers.set(stop.id,state.layers.pin(coords[index],'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',{title:stop.name,click:()=>{state.selected=stop.id;renderSidebar();},popup:'<strong>'+esc(stop.name)+'</strong><br><span>'+esc(categories[stop.category]||stop.category)+' · '+stop.durationMinutes+' min'+(entry.association.visitedAt?' · Visited':entry.visitedBefore?' · '+esc(tl('Visited before')):'')+'</span><br><a href="'+esc(googleMapsStopUrl(stop))+'" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>'}));
+      state.markers.set(stop.id,state.layers.pin(coords[index],'<div class="map-pin" style="background:'+colour(day)+';transform:scale('+(active?1.18:1)+')">'+(index+1)+'</div>',{title:stop.name,click:()=>{state.selected=stop.id;renderSidebar();},popup:()=>stopPopup(day,index),padding:mapPadding}));
     });
     // The trip's last stop still shows the way to the destination when no leg for it was saved.
     if(entries.length&&!state.days.slice(state.days.indexOf(day)+1).some(d=>state.stops.get(d.id)?.length)&&!(state.legs.get(state.days[state.days.length-1].id)||[]).some(leg=>!leg.toStopId)){
@@ -876,7 +882,8 @@ function markRoadStops(){
     el.classList.add('on-road');el.style.setProperty('--road',roadColour(i));
   }));
 }
-function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){const [lat,lng]=marker.at;state.map.gl.easeTo({center:[lng,lat],zoom:Math.max(prefs.buildings3d?15:10,state.map.gl.getZoom()),pitch:prefs.buildings3d?55:0,offset:[0,phone.matches?-(drawerSheet.height('half')-SHEET_TOP)/2:0],duration:500});marker.open(false);}}
+// On a phone the stop sits a little below the middle of what the sheet leaves, so its popup clears the top bar.
+function focusStop(id){state.selected=id;renderSidebar();const marker=state.markers.get(id);if(marker){const [lat,lng]=marker.at;state.map.gl.easeTo({center:[lng,lat],zoom:Math.max(prefs.buildings3d?15:10,state.map.gl.getZoom()),pitch:prefs.buildings3d?55:0,offset:[0,phone.matches?44-(drawerSheet.height('half')-SHEET_TOP)/2:0],duration:500});marker.open(false);}}
 function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDays())for(const x of state.stops.get(d.id)||[])points.push([x.stop.location.latitude,x.stop.location.longitude]);
   // The whole trip takes in its start and destination; one day with no stops shows its drive.
   const ends=state.filter==='all'?[state.trip?.startLocation,state.trip?.endLocation]:points.length?[]:activeDays().flatMap(d=>(state.legs.get(d.id)||[]).flatMap(l=>[l.fromLocation,l.toLocation]));
