@@ -178,3 +178,16 @@ test('finds the middle of each toll road, skipping unusable positions', () => {
     [[-37, 144.2], [-37, 144.5]]);
   assert.deepEqual(tollPlaces(undefined), []);
 });
+
+test('drive times between every two points come from one table request', async () => {
+  let requested: URL | undefined;
+  const table = (durations: unknown, status = 200) => new OsrmRoutingProvider({ baseUrl: 'https://routing.example', request: { maxRetries: 0, fetchImpl: async input => { requested = new URL(String(input)); return response({ code: 'Ok', durations }, status); } } });
+  const { data } = await table([[0, 60], [90, 0]]).durations([origin, destination], { ...options, avoidTolls: true });
+  assert.deepEqual(data, [[0, 60], [90, 0]]);
+  assert.equal(requested?.pathname, `/table/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`);
+  assert.equal(requested?.searchParams.get('exclude'), 'toll');
+  await assert.rejects(table([[0, null], [90, 0]]).durations([origin, destination], options), /every pair/);
+  await assert.rejects(table([[0, 60]]).durations([origin, destination], options), /every pair/);
+  await assert.rejects(table([], 400).durations([origin, destination], { ...options, avoidTolls: true }), UnsupportedProviderCapabilityError);
+  await assert.rejects(table([]).durations([origin, destination], { ...options, roadSurface: 'sealed_only' }), UnsupportedProviderCapabilityError);
+});

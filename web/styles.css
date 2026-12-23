@@ -187,7 +187,7 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 .share-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.share-row select{max-width:55%;background:var(--surface-solid);color:var(--text);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;font:var(--text-sm) var(--font)}
 #share-save{margin-top:12px}
 /* Shared with you to look at: the server refuses changes, so the planner hides the controls that make them. */
-.view-only [data-add-stop],.view-only #add-day,.view-only [data-remove-day],.view-only #trip-settings,.view-only #ai-button,.view-only #duplicate-trip,.view-only .stop-actions,.view-only .stop-order button,.view-only [data-stay],.view-only [data-alt-leg],.view-only #trip-lifecycle button:not(#lifecycle-drive){display:none}
+.view-only [data-add-stop],.view-only #add-day,.view-only [data-remove-day],.view-only #trip-settings,.view-only #ai-button,.view-only #duplicate-trip,.view-only .stop-actions,.view-only .stop-order button,.view-only [data-stay],.view-only [data-best-order],.view-only [data-alt-leg],.view-only #trip-lifecycle button:not(#lifecycle-drive){display:none}
 .share-heading{margin:20px 0 4px;font-size:var(--text-md)}.share-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.danger-text,.menu-item.danger-text{color:var(--danger)}
 .share-url{flex:1;min-width:0;background:var(--surface-solid);color:var(--text);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 8px;font:var(--text-xs) ui-monospace,monospace}
 .photo-upload{display:inline-flex;align-items:center;margin-bottom:4px}.photo-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:12px}.photo-grid figure{margin:0}.photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r-md);display:block;background:var(--accent-soft)}.photo-grid figcaption{font-size:var(--text-sm);color:var(--muted);margin-top:4px}.photo-grid figcaption span{display:flex;gap:4px;flex-wrap:wrap}
@@ -223,7 +223,7 @@ html.driving .drive-view,html.driving .drive-view *{transition:background-color 
 .lifecycle .drive-wide{width:100%;height:var(--control-lg)}.lifecycle .text-button{padding:0}
 .search-row{padding:10px 14px 8px}
 .stop-order{display:inline-flex;align-items:center;gap:2px;flex:none}.stop-order .mini-button{padding:0 4px}
-.list-adds{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin:10px 0 4px}
+.list-adds{display:grid;grid-auto-flow:column;grid-auto-columns:auto;gap:8px;margin:10px 0 4px}
 .dashed-button{border:1px dashed var(--line);border-radius:var(--r-md);background:transparent;color:var(--accent);font:600 var(--text-md) var(--font);font-family:inherit;padding:10px;cursor:pointer}.dashed-button:hover{background:var(--accent-soft)}
 .panel-footer{gap:12px}.ai-bar{flex:1;min-width:0;text-align:left;border:1px solid var(--line);border-radius:var(--r-full);background:var(--accent-soft);color:var(--text);font:600 var(--text-md) var(--font);font-family:inherit;padding:9px 14px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .journal-tools,.trip-tools{display:flex;gap:8px;flex-wrap:wrap}.journal-tools{margin-bottom:12px}
@@ -295,3 +295,6 @@ body:not(.view-only) .stop-card{cursor:grab;user-select:none;-webkit-user-select
 .stop-card.dragged{opacity:.4}
 .stop-ghost{position:fixed;z-index:900;top:0;left:0;max-width:260px;display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--accent);border-radius:var(--r-md);background:var(--surface-solid);color:var(--text);box-shadow:var(--shadow);font-size:var(--text-md);font-weight:600;overflow-wrap:anywhere;pointer-events:none}
 .drop-before{position:relative}.drop-before::before{content:'';position:absolute;inset:-4px 0 auto;height:3px;border-radius:var(--r-full);background:var(--accent)}
+/* The best order for a day: its stops, then a question for each meal that is out of the way. */
+.best-order>p{margin:0 0 4px}.best-meal{min-width:0;margin:12px 0 0;padding:12px;border:1px solid var(--line);border-radius:var(--r-md)}.best-meal legend{padding:0 4px;font-size:var(--text-md);font-weight:600}.best-meal p{margin:0 0 8px}.best-meal .form-error:empty{display:none}
+.best-meal label{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}.best-meal input{flex:none;width:18px;height:18px;margin:0;padding:0;accent-color:var(--accent)}.best-meal strong,.best-meal small{display:block;overflow-wrap:anywhere}.best-meal strong{color:var(--text)}.best-meal small{color:var(--muted);font-size:var(--text-sm)}

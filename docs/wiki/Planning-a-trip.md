@@ -19,11 +19,24 @@ Choose **＋ New trip** from the list of trips. It needs a name and a starting p
 - **＋ Add stop** opens the stop's form with the search ready: look for a place or an address, or choose **Pick the place on the map instead** and click the spot. **Day** says which day it goes on: the one you're looking at, or day 1 when all days are shown.
 - **Drag a stop** up or down to move it, within its day or onto another one. A line shows where it will land, and the list scrolls when you reach its top or bottom. On a phone or tablet, hold the stop for a moment first. Press Esc or let go beside the list to leave it where it was. To drag to another day, show **All days**; while you're searching for a stop, dragging is off.
 - The arrows on a stop also move it within its day, and **Edit** → **Day** puts it at the end of another one.
+- **⇅ Best order** puts a day's stops in the order with the least driving, see below.
 - Choosing a day shows only that day in the list and on the map. **Find a stop in this trip** searches stop names and notes.
 
 Changing stops recalculates the driving for that day and the next one with stops.
 
 The last day ends with the drive to the destination, or home on a loop, even when it has no stops yet. The map marks the start with ▶ and the destination with ⚑, or both on one pin for a loop.
+
+### Best order
+
+**⇅ Best order**, beside **＋ Add stop**, works out the order with the least driving for that day and shows it with the new times and what it saves. Nothing changes until you choose **Use this order**. It shows on days with at least two stops that can move, and works for up to 15 stops a day.
+
+- Lunch and dinner keep their places. The other stops go around them, so that each meal is still reached within the trip's meal times if that can be done without a lot more driving.
+- When lunch or dinner costs 10 minutes of driving or more, it asks whether you want to change it. **Find lunch closer to the route** offers up to three towns or places to eat near where you would be at that time, with what each saves. Lunch only moves if you pick one. Its notes and visit length stay as they were. This needs a places server.
+- Visited stops and places to stay keep their position in the day. Stops never move to another day.
+- The drive to where the day ends counts too, or to the next day's first stop.
+- It doesn't look at opening hours, sunset or how far your fuel lasts, so check the new times.
+
+Drive times come from the routing server. If none answers, it uses straight lines and says so. To go back to the old order, use **Journal › History**.
 
 ## Stop details
 

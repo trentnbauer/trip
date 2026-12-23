@@ -78,3 +78,19 @@ test('each Valhalla alternative says how much of it is tolled', async () => {
   const result = await provider.routeAlternatives(from, to, { avoidTolls: false, roadSurface: 'any' }, 2);
   assert.deepEqual(result.data.map(r => r.tollMetres), [500, 0]);
 });
+
+test('Valhalla gives drive times between every two points, on sealed roads first', async () => {
+  const asked: any[] = [];
+  const cells = (missing: boolean) => json({ sources_to_targets: [[{ time: 0 }, { time: missing ? null : 60 }], [{ time: 90 }, { time: 0 }]] });
+  const provider = new ValhallaRoutingProvider({ baseUrl: 'https://valhalla.example/v', request: { maxRetries: 0, fetchImpl: async input => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/v/sources_to_targets');
+    asked.push(JSON.parse(url.searchParams.get('json')!));
+    return cells(!!asked.at(-1).costing_options.auto.exclude_unpaved);
+  } } });
+  assert.deepEqual((await provider.durations([from, to], { avoidTolls: true, roadSurface: 'sealed_preferred' })).data, [[0, 60], [90, 0]]);
+  assert.deepEqual(asked.map(body => body.costing_options.auto), [{ exclude_unpaved: true, exclude_tolls: true, use_tolls: 0 }, { exclude_tolls: true, use_tolls: 0 }]);
+  assert.deepEqual(asked[0].sources, [{ lat: from.latitude, lon: from.longitude }, { lat: to.latitude, lon: to.longitude }]);
+  assert.deepEqual(asked[0].targets, asked[0].sources);
+  await assert.rejects(provider.durations([from, to], { avoidTolls: false, roadSurface: 'sealed_only' }), /every pair/);
+});

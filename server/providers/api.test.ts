@@ -312,3 +312,26 @@ test('POST /api/providers/route with relax drops only what the server cannot pro
     assert.deepEqual(asked, ['sealed_only true', 'sealed_only true', 'any true'], 'tolls are still avoided');
   } finally { await new Promise<void>(resolve => strict.close(() => resolve())); }
 });
+
+test('route-matrix gives drive times, from straight lines when no routing server can', async () => {
+  const points = [{ latitude: -37.8, longitude: 144.9 }, { latitude: -37.9, longitude: 145 }], options = { avoidTolls: true, roadSurface: 'sealed_only' };
+  const ask = async (routing: RoutingProvider | undefined, body: unknown) => {
+    const server = createServer(createHandler({ providers: { routing } }));
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const response = await fetch('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/api/providers/route-matrix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() as any };
+    } finally { await new Promise(resolve => server.close(resolve)); }
+  };
+  const table: RoutingProvider = { ...providers.routing!, durations: async (_, asked) => {
+    if (asked.roadSurface !== 'any') throw new UnsupportedProviderCapabilityError('no');
+    return { data: [[0, 5], [6, 0]], metadata: { provider: 'test-router', retrievedAt: '2026-12-20T00:00:00.000Z' } };
+  } };
+  assert.deepEqual((await ask(table, { points, options })).body.data, [[0, 5], [6, 0]], 'a rule the server cannot follow is dropped');
+  for (const routing of [undefined, providers.routing, { ...table, durations: async () => { throw new Error('down'); } }]) {
+    const { status, body } = await ask(routing, { points, options });
+    assert.deepEqual([status, body.metadata.provider, body.data[0][0]], [200, 'straight-line', 0]);
+    assert.ok(body.data[0][1] > 800 && body.data[0][1] < 900, String(body.data[0][1]));
+  }
+  for (const body of [{ points: points.slice(1), options }, { points: Array(51).fill(points[0]), options }, { points: [points[0], { latitude: 99, longitude: 0 }], options }, { points }, []]) assert.equal((await ask(table, body)).status, 400);
+});

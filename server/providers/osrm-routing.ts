@@ -1,4 +1,4 @@
-import type { Location, RouteLeg } from '../trips/model.ts';
+import type { Coordinates, Location, RouteLeg } from '../trips/model.ts';
 import { UnsupportedProviderCapabilityError, type ProviderResponse, type RouteOptions, type RoutingProvider } from './contracts.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 import { createProviderEndpointScope, ProviderResponseCache } from './response-cache.ts';
@@ -69,7 +69,7 @@ export function parseSteps(legs: unknown): RouteStep[] {
   }
   return steps;
 }
-export function validateLocation(location: Location, name: string): void {
+export function validateLocation(location: Coordinates, name: string): void {
   if (!location || typeof location !== 'object'
     || !Number.isFinite(location.latitude) || location.latitude < -90 || location.latitude > 90
     || !Number.isFinite(location.longitude) || location.longitude < -180 || location.longitude > 180) {
@@ -95,6 +95,15 @@ export function parseRoute(value: unknown): { distanceMetres: number; durationSe
     throw new Error('OSRM did not return a usable route.');
   }
   return { distanceMetres: route.distance, durationSeconds: route.duration, geometry: route.geometry };
+}
+
+/** Seconds between every two points. A pair with no road between them comes as null, which leaves nothing to compare. */
+export function parseDurations(rows: unknown, size: number): number[][] {
+  if (!Array.isArray(rows) || rows.length !== size || rows.some(row => !Array.isArray(row) || row.length !== size
+    || row.some(seconds => typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0))) {
+    throw new Error('The routing server did not return a drive time for every pair of places.');
+  }
+  return rows as number[][];
 }
 
 /** A server whose profile can't exclude tolls answers 400 to exclude=toll (the bundled car profile can). */
@@ -145,6 +154,23 @@ export class OsrmRoutingProvider implements RoutingProvider {
       metadata: { provider: this.providerName, retrievedAt: calculatedAt, attribution: '© OpenStreetMap contributors' },
     };
     });
+  }
+
+  async durations(points: Coordinates[], options: RouteOptions): Promise<ProviderResponse<number[][]>> {
+    points.forEach(point => validateLocation(point, 'Point'));
+    if (options.roadSurface !== 'any') throw new UnsupportedProviderCapabilityError('The configured OSRM profile cannot guarantee the requested road-surface preference.');
+    const url = new URL(`table/v1/driving/${points.map(point => `${point.longitude},${point.latitude}`).join(';')}`, this.baseUrl);
+    url.searchParams.set('annotations', 'duration');
+    if (options.avoidTolls) url.searchParams.set('exclude', 'toll');
+    const response = await requestProvider(url, {}, this.requestOptions);
+    tollsUnsupported(response, options);
+    if (!response.ok) throw new Error(`OSRM table request failed (HTTP ${response.status}).`);
+    let payload: { durations?: unknown } | null;
+    try { payload = await response.json() as { durations?: unknown } | null; } catch { throw new Error('OSRM returned invalid JSON.'); }
+    return {
+      data: parseDurations(payload?.durations, points.length),
+      metadata: { provider: this.providerName, retrievedAt: this.now().toISOString(), attribution: '© OpenStreetMap contributors' },
+    };
   }
 
   async routeAlternatives(

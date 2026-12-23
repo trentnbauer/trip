@@ -1382,3 +1382,82 @@ test('a dragged stop lands before the first row whose middle is below the pointe
   const rows = [0, 100, 200].map(top => ({ top, getBoundingClientRect: () => ({ top, height: 60 }) }));
   assert.deepEqual([-50, 29, 31, 170, 900].map(y => dropRow(rows, y).top), [0, 0, 100, 200, 200]);
 });
+
+const bestOrderCode = () => inApp('// The order of a day\'s stops with the least driving', 'const ORDER_STOPS=', ['routeOf', 'bestOrder', 'placeAt']);
+const grid = (points: number[][]) => points.map(a => points.map(b => Math.hypot(a[0] - b[0], a[1] - b[1])));
+
+test('the best order is the shortest there is, with meals at mealtime and pinned stops left alone', async () => {
+  const { bestOrder, routeOf } = await bestOrderCode();
+  let seed = 7;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const orders = (list: any[]): any[][] => list.length < 2 ? [list] : list.flatMap((x, i) => orders(list.toSpliced(i, 1)).map(rest => [x, ...rest]));
+  for (let run = 0; run < 25; run++) {
+    const drive = grid(Array.from({ length: 8 }, () => [random() * 90, random() * 90]));
+    const stops: any[] = Array.from({ length: 6 }, (_, i) => ({ id: i, at: i + 1, visit: 40 }));
+    stops[2].window = [660, 840]; stops[run % 2 ? 0 : 5].pinned = true;
+    const best = bestOrder(stops, drive, 540, 7), pin = stops.findIndex(s => s.pinned);
+    const least = Math.min(...orders(stops).filter(order => order[pin] === stops[pin]).map(order => routeOf(order, drive, 540, 7).cost));
+    assert.ok(best.cost <= least * 1.02 + .02, `run ${run}: ${best.cost} against ${least}`);
+    assert.equal(best.stops[pin], stops[pin]);
+  }
+  // Lunch is on the way out, but reached at 9:10 there; the day drives back to it instead.
+  const line = grid([[0, 0], [10, 0], [60, 0], [0, 0]]);
+  assert.deepEqual(plain(bestOrder([{ id: 'lunch', at: 1, visit: 60, window: [660, 840] }, { id: 'lake', at: 2, visit: 60 }], line, 540, 3).stops.map((s: any) => s.id)), ['lake', 'lunch']);
+});
+
+test('where the day is at mealtime is between the stops it is driving between, or at one', async () => {
+  const { placeAt } = await bestOrderCode();
+  const points = [0, 10, 20].map(longitude => ({ latitude: 0, longitude })), stops = [{ at: 1, visit: 60 }], drive = [[0, 100, 200], [100, 0, 100], [200, 100, 0]];
+  assert.deepEqual([550, 660, 750, 2000].map(when => placeAt(stops, points, drive, 500, 2, when).longitude), [5, 10, 19, 20]);
+});
+
+test('Best order changes nothing until accepted, and a meal only when another place is picked', async () => {
+  const at = (longitude: number, latitude = 0) => ({ label: 'x', latitude, longitude });
+  const stop = (id: string, category: string, location: object, visitedAt?: string) => ({ stop: { id, name: id, category, location, durationMinutes: 60 }, association: { visitedAt } });
+  const run = async (entries: any[], { pick, ...extra }: { pick?: boolean; trip?: object } = {}) => {
+    const saved: unknown[] = [], toasts: string[] = [], asked: any[] = [];
+    let save: undefined | (() => Promise<void>), boxes: any[] = [], html = '';
+    const element = () => ({ textContent: '', innerHTML: '', disabled: false });
+    const byId: Record<string, any> = {};
+    const state = { trip: { id: 't', startLocation: at(0), preferences: { roadSurface: 'any' }, ...extra.trip }, days: [{ id: 'd' }], stops: new Map([['d', entries]]), lifecycle: null };
+    const app = await inApp('// The order of a day\'s stops with the least driving', '// Where a dragged stop lands: before', ['openBestOrder', 'canReorder', 'dayRouteEnds'], {
+      state, stopMoves: Promise.resolve(), prefs: { avoidTolls: true }, dayStartMin: () => 540, mealWindows: () => [['lunch', 660, 840], ['dinner', 1020, 1200]],
+      tl: (text: string, v: any = {}) => text.replace(/\{(\w+)\}/g, (_, k) => v[k]), esc: String, fmtHm: String, fmtMinutes: (s: number) => Math.round(s / 60) + 'm', toast: (text: string) => toasts.push(text), json: (_: string, body: unknown) => body, placeDetails: () => ({}),
+      api: async (path: string, body: any) => {
+        if (path.endsWith('route-matrix')) { asked.push(body); return { data: grid(body.points.map((p: any) => [p.longitude, p.latitude])).map(row => row.map(m => m * 60)), metadata: { provider: 'test' } }; }
+        if (path.endsWith('places')) { asked.push(body); return { data: [{ id: 'p', name: 'Daylesford', category: 'lunch', eateries: 9, location: { label: 'Daylesford', latitude: 1, longitude: 60 } }], metadata: {} }; }
+        saved.push([path.split('/days/')[1], plain(body)]);
+      },
+      refreshLegs: async () => { saved.push('legs'); }, selectTrip: async () => {},
+      openEditor: (_: string, __: unknown, onSave: () => Promise<void>, body: string) => { save = onSave; html = body; },
+      $: (id: string) => byId[id] ??= element(),
+      document: { querySelectorAll: () => boxes = [...html.matchAll(/data-meal-detour/g)].map(() => {
+        const box: any = { innerHTML: '', isConnected: true, inputs: [], querySelector: (q: string) => q === 'button' && box.innerHTML.includes('<button') ? { addEventListener: (_: string, f: any) => { box.press = () => f({ currentTarget: element() }); } } : null,
+          querySelectorAll: () => box.inputs = [...box.innerHTML.matchAll(/value="(\d*)"/g)].map(m => ({ value: m[1], addEventListener(_: string, f: any) { this.change = f; } })) };
+        return box;
+      }) },
+    });
+    await app.openBestOrder('d');
+    const before = saved.length, summary = byId['best-summary']?.textContent;
+    if (pick) { await boxes[0].press(); boxes[0].inputs[1].change(); }
+    await save?.();
+    return plain({ before, saved, toasts, summary, meals: boxes.map(b => b.innerHTML), asked, opened: !!save });
+  };
+  const mixed = [stop('far', 'beach', at(100)), stop('near', 'beach', at(30)), stop('mid', 'beach', at(60))];
+  const shorter = await run(mixed, { trip: { endLocation: at(110) } });
+  assert.equal(shorter.before, 0);
+  assert.deepEqual(shorter.saved, [['d/stops', { orderedStopIds: ['near', 'mid', 'far'] }], 'legs']);
+  assert.match(shorter.summary, /^Saves about 140m of driving/);
+  assert.deepEqual(shorter.asked[0].points.at(-1), { latitude: 0, longitude: 110 }, 'the drive to the destination counts');
+  const already = await run([mixed[1], mixed[2]], { trip: { endLocation: at(110) } });
+  assert.deepEqual([already.opened, already.toasts], [false, ['These stops are already in the best order']]);
+  assert.equal((await run([stop('far', 'beach', at(100), 'yes'), mixed[1]])).opened, false, 'one stop left has nothing to swap with');
+  const lunch = [stop('near', 'beach', at(30)), stop('Pub', 'lunch', at(60, 40)), stop('far', 'beach', at(100))], trip = { trip: { endLocation: at(110) } };
+  const kept = await run(lunch, trip);
+  assert.match(kept.meals[0], /Pub adds about 37m of driving/);
+  assert.deepEqual(kept.saved.filter((x: any) => x[1]?.location), [], 'lunch stays where it was');
+  const changed = await run(lunch, { ...trip, pick: true });
+  assert.match(changed.meals[0], /Keep Pub[\s\S]*Lunch in Daylesford/);
+  assert.deepEqual(changed.saved[0], ['d/stops/Pub', { placeId: 'p', name: 'Lunch in Daylesford', location: { label: 'Daylesford', latitude: 1, longitude: 60 }, description: null, details: {} }]);
+  assert.equal(changed.saved.length, 2, 'the order was fine, so only lunch is saved');
+});
