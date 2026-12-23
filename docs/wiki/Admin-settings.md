@@ -10,6 +10,7 @@ Only admins can open them. Keep sign-in on when Trip can be reached from beyond 
 - **Sign-in:** [single sign-on](Single-sign-on) with your identity provider and [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in), each with its last sign-in and last problem.
 - **Maps & places:** the location search (Nominatim), places (Overpass), routing (Valhalla and OSRM) and weather (Open-Meteo) servers, place photos (Wikimedia Commons), and the User-Agent that Nominatim, Overpass and Wikimedia require.
 - **AI ideas:** the OpenAI-compatible server address, model, display name and API key.
+- **Email:** your mail server, a test email, and the switch for update emails. See [Email](Email).
 - **Security:** [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) status and blocklists, [Turnstile](Turnstile), and the request limit.
 - **Cloudflare Tunnel:** reach Trip from outside your network with no open ports. See [Cloudflare Tunnel](Cloudflare-Tunnel).
 - **Garage:** connect Trip to [Garage](Garage).
@@ -82,7 +83,7 @@ A setting also given as an environment variable (see [Environment variables](Env
 Every API key, token and secret works the same way:
 
 - It is **write-only**: encrypted with `APP_SECRET_KEY` (AES-256-GCM), never returned by the API, never logged, and **left out of backups**. After restoring a backup, enter it again.
-- **Changing the AI or Garage address removes its saved key** (setting it the first time doesn't), so the key is only ever sent to the address it was saved for.
+- **Changing the AI, Garage or mail server address removes its saved key or password** (setting it the first time doesn't), so the key is only ever sent to the address it was saved for.
 - If `APP_SECRET_KEY` changes, the saved key can't be read. Admin settings says so; enter it again. Rotating with `APP_SECRET_KEY_PREVIOUS` is not supported yet.
 
 ## API

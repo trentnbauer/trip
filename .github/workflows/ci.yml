@@ -154,6 +154,8 @@ jobs:
         run: bash docker/garage/test.sh
       - name: Test single sign-on against a real identity provider
         run: bash docker/sso/test.sh
+      - name: Test email against a real mail server
+        run: bash docker/smtp/test.sh
       - name: Test Turnstile against Cloudflare's real check
         run: node scripts/turnstile-live-check.ts
       - name: Install Playwright browser

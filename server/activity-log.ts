@@ -5,6 +5,7 @@ export type ActivityEventType =
   | 'sign_in'
   | 'account_created'
   | 'account_claimed'
+  | 'password_reset'
   | 'settings_changed'
   | 'ban_added'
   | 'ban_removed'
@@ -36,7 +37,7 @@ export interface ActivityLogStore {
   close(): void;
 }
 const EVENT_TYPES = new Set<ActivityEventType>([
-  'sign_in', 'account_created', 'account_claimed', 'settings_changed',
+  'sign_in', 'account_created', 'account_claimed', 'password_reset', 'settings_changed',
   'ban_added', 'ban_removed', 'backup_created', 'scheduled_backup_created', 'api_key_created', 'api_key_removed', 'api_key_used', 'garage_updated',
   'trip_sharing_changed', 'trip_deleted', 'trip_changed_by_admin',
 ]);

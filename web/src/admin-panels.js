@@ -164,7 +164,7 @@
       if (sequence !== renderSequence || activeSection !== 'activity') return;
       const events = Array.isArray(result.events) ? result.events : [];
       const labels = {
-        sign_in: tl('Sign-in'), account_created: tl('Account created'), account_claimed: tl('Account claimed'),
+        sign_in: tl('Sign-in'), account_created: tl('Account created'), account_claimed: tl('Account claimed'), password_reset: tl('Password reset'),
         settings_changed: tl('Settings changed'), garage_updated: tl('Sent to Garage'), ban_added: tl('IP ban added'), ban_removed: tl('IP ban removed'),
         backup_created: tl('Manual backup'), scheduled_backup_created: tl('Scheduled backup'),
         trip_sharing_changed: tl('Trip sharing changed'), trip_deleted: tl('Trip deleted'), trip_changed_by_admin: tl('Trip changed by an admin'),

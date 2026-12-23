@@ -22,6 +22,7 @@
 - [Environment variables](Environment-variables)
 - [Self-hosting maps](Self-hosting-maps)
 - [Cloudflare Tunnel](Cloudflare-Tunnel)
+- [Email](Email)
 - [Turnstile](Turnstile)
 - [Single sign-on](Single-sign-on)
 - [CrowdSec](CrowdSec)

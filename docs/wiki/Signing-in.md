@@ -13,8 +13,8 @@ Passwords need at least 10 characters. The display name is optional; other peopl
 There is no public sign-up. An admin adds each person:
 
 1. In **Admin settings › People & roles**, enter their email address and choose **Member** or **Admin**. Members plan trips. Admins also change server settings, manage people and can see every trip.
-2. Trip shows a **setup code** once. Give it to them yourself, because Trip doesn't send email.
-3. On the sign-in page they choose **I have a setup code**, enter their email address and the code, and pick a password.
+2. Trip shows a **setup code** once. If [email](Email) is set up, Trip also emails it with a link that fills it in. Otherwise, give it to them yourself.
+3. They open the link, or on the sign-in page they choose **I have a setup code**, enter their email address and the code, and pick a password.
 
 A setup code works once and lasts 7 days. If it runs out, use **New setup code**.
 
@@ -32,7 +32,9 @@ With [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in) on, people who c
 
 ## Forgotten passwords
 
-Ask an admin for a new setup code. It ends the old password, signs the person out everywhere and removes their API keys. Their trips stay.
+If [email](Email) is set up, press **Forgot your password?** on the sign-in screen. Trip emails you a code, and a link that fills it in, that works once within 1 hour. Your old password works until you use it.
+
+Otherwise, ask an admin for a new setup code. It ends the old password, signs the person out everywhere and removes their API keys. Their trips stay.
 
 **If the only admin is locked out:**
 
@@ -45,7 +47,7 @@ Ask an admin for a new setup code. It ends the old password, signs the person ou
 | Message | What it means |
 |---|---|
 | That email address and password don't match. | Trip gives the same answer for a wrong password and an unknown address. |
-| Too many tries. Wait 15 minutes and try again. | Five failures in 15 minutes from one network address, or for one account. |
+| Too many tries. Wait 15 minutes and try again. | Five failures in 15 minutes from one network address, or for one account. Passwords, setup codes and requests for a reset email are counted separately. |
 | This address is temporarily blocked. | [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) has banned the network address. |
 | That didn't check out. Try again. | The [Turnstile](Turnstile) challenge wasn't completed. |
 

@@ -2,6 +2,8 @@ import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tlog, tx } from '../lib/i18n.ts';
 import type { ApiKey, ApiKeyScope, AppUser, TripStore, UserRole } from './trips/store.ts';
+import { codeEmail, testEmail } from './emails.ts';
+import { codeLink, MailError, type Mailer } from './mailer.ts';
 import { rateLimiter } from './rate-limit.ts';
 import type { Access } from './access.ts';
 import { landing, OidcError, type Oidc } from './oidc.ts';
@@ -17,6 +19,7 @@ const API_PATHS = /^\/api\/trips(?:\/|$)/;
 const COOKIE = 'trip_session', SSO_COOKIE = 'trip_sso';
 const SESSION_DAYS = 30;
 const SETUP_DAYS = 7;
+const RESET_MINUTES = 60;
 const MAX_FAILURES = 5;
 const FAILURE_WINDOW_MS = 15 * 60 * 1000;
 const ROLES = new Set<UserRole>(['admin', 'member']);
@@ -40,8 +43,9 @@ export function newSetupCode(): string {
   return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
 const normaliseCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const newCode = () => { const code = newSetupCode(); return { code, setupHash: hashSecret(normaliseCode(code)) }; };
 
-export interface AuthOptions { store: UserStore; /** Sign-in through an identity provider. */ oidc?: Oidc; /** Sign-in through Cloudflare Access. */ access?: Access; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed') => void; /** An admin gave someone an email (add), changed it or removed them (drop). Never throws. */ onEmailChange?: (add: string, drop: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
+export interface AuthOptions { store: UserStore; /** Sign-in through an identity provider. */ oidc?: Oidc; /** Sign-in through Cloudflare Access. */ access?: Access; /** Emails setup codes and password resets. */ mailer?: Mailer; disabled?: boolean; trustProxy?: boolean; clientAddress?: (req: IncomingMessage) => string; onFailure?: (ip: string) => void; onAuthenticated?: (user: AppUser, ip: string, event: 'sign_in' | 'account_created' | 'account_claimed' | 'password_reset') => void; /** An admin gave someone an email (add), changed it or removed them (drop). Never throws. */ onEmailChange?: (add: string, drop: string) => void; turnstile?: { siteKey: string; secret: string; required: () => Promise<boolean>; verify?: typeof verifyTurnstile; /** Block sign-in when Cloudflare can't be reached (TURNSTILE_FAILURE_ACTION=block). */ blockWhenUnavailable?: boolean } }
 
 /** Sign-in for the whole app. Everything under /api needs a session except /api/auth/*. */
 export class Auth {
@@ -53,6 +57,7 @@ export class Auth {
   private turnstile?: AuthOptions['turnstile'];
   private oidc?: Oidc;
   private access?: Access;
+  private mailer?: Mailer;
   /** Printed to the log at start while no account exists; whoever creates the first admin must give it. */
   /** No account exists yet: the first person to open trip creates the admin account. */
   needsFirstAdmin = false;
@@ -64,7 +69,7 @@ export class Auth {
   onApiKeyWrite?: (req: IncomingMessage, key: ApiKey) => void;
   constructor(options: AuthOptions) {
     this.store = options.store; this.disabled = !!options.disabled; this.trustProxy = !!options.trustProxy;
-    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.onEmailChange = options.onEmailChange; this.turnstile = options.turnstile; this.oidc = options.oidc; this.access = options.access;
+    this.resolveAddress = options.clientAddress; this.onFailure = options.onFailure; this.onAuthenticated = options.onAuthenticated; this.onEmailChange = options.onEmailChange; this.turnstile = options.turnstile; this.oidc = options.oidc; this.access = options.access; this.mailer = options.mailer;
     if (this.disabled) console.warn('AUTH_DISABLE=true: sign-in is off and everyone who can reach trip is an admin.');
     else if (this.store.listUsers().length === 0) {
       this.needsFirstAdmin = true;
@@ -154,6 +159,16 @@ export class Auth {
       if (!user) { send(res, 401, { error: tl('Sign in first.'), signIn: true }); return true; }
       if (path.startsWith('/api/admin/') && user.role !== 'admin') { send(res, 403, { error: tl('Only admins can do this.') }); return true; }
       if (path === '/api/admin/sso' && req.method === 'GET') { send(res, 200, { enabled: !!this.oidc?.name(), lastOkAt: this.oidc?.lastOkAt ?? null, lastError: this.oidc?.lastError ?? null, access: await this.accessStatus(req) }); return true; }
+      if (path === '/api/admin/email' && req.method === 'GET') {
+        const last = this.mailer?.lastError;
+        send(res, 200, { enabled: !!this.mailer?.enabled(), address: this.mailer?.address() ?? null, lastOkAt: this.mailer?.lastOkAt ?? null, lastError: last ? { ...last, message: tlog(last.message) } : null });
+        return true;
+      }
+      if (path === '/api/admin/email/test' && req.method === 'POST') {
+        if (!user.email) throw new HttpError(400, tx('Your account has no email address to send a test to.'));
+        send(res, 200, await this.mail(user.email, testEmail()));
+        return true;
+      }
       if (path === '/api/admin/users' || path.startsWith('/api/admin/users/')) { await this.usersRoute(req, res, path, user); return true; }
       if (path === '/api/me/api-keys' || path.startsWith('/api/me/api-keys/')) { await this.apiKeysRoute(req, res, path, user); return true; }
       if (path === '/api/me/profile' && req.method === 'PATCH') {
@@ -202,7 +217,7 @@ export class Auth {
 
   private async authRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (path === '/api/auth/me' && req.method === 'GET') {
-      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: this.needsFirstAdmin, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '', sso: this.ssoName(), access: await this.accessEmail(req) });
+      send(res, 200, { user: this.userFor(req) ?? null, needsSetup: this.needsFirstAdmin, authDisabled: this.disabled, turnstileSiteKey: this.turnstile?.siteKey || '', sso: this.ssoName(), access: await this.accessEmail(req), mail: !this.disabled && !!this.mailer?.enabled() });
       return;
     }
     if (path === '/api/auth/sso/callback' && req.method === 'GET') { await this.ssoCallback(req, res); return; }
@@ -220,7 +235,9 @@ export class Auth {
     if (path === '/api/auth/access') { await this.accessSignIn(req, res); return; }
     // The challenge guards signing in. Someone signed in needs none, and the change-password form can't show another.
     const me = path === '/api/auth/password' ? this.userFor(req) : undefined;
-    const name = me?.name ?? field(body, 'name', 254), address = this.clientAddress(req), keys = [`a:${address}`, `n:${name.toLowerCase()}`];
+    const name = me?.name ?? field(body, 'name', 254), address = this.clientAddress(req);
+    // Counted apart, so someone who forgot their password can still ask for a code, and use it, after wrong guesses.
+    const kind = path === '/api/auth/claim' ? 'claim:' : path === '/api/auth/forgot' ? 'forgot:' : '', keys = [`${kind}a:${address}`, `${kind}n:${name.toLowerCase()}`];
     if (!me && this.turnstile?.siteKey && this.turnstile.secret && await this.turnstile.required()) {
       const error = await (this.turnstile.verify || verifyTurnstile)(fetch, this.turnstile.secret, address, body.turnstileToken);
       if (error === TURNSTILE_UNAVAILABLE && !this.turnstile.blockWhenUnavailable) console.warn('Trip: Cloudflare Turnstile could not be reached; letting sign-in through (TURNSTILE_FAILURE_ACTION=pass).');
@@ -251,6 +268,20 @@ export class Auth {
       send(res, 200, { user: this.store.getUser(found.id) });
       return;
     }
+    if (path === '/api/auth/forgot') {
+      if (!this.mailer?.enabled()) throw new HttpError(409, tx('Trip can’t send email here. Ask an admin for a new setup code.'));
+      this.fail(keys); // every request counts, whether or not the account exists
+      // The answer and its timing are the same either way, so this never says who has an account.
+      const { code, setupHash } = newCode(), found = this.store.getUserSecrets(name);
+      // Someone who never had a password still has the code an admin gave them; replacing it would let a stranger cancel it.
+      if (found?.email && found.passwordHash) {
+        this.store.updateUser(found.id, { setupHash, setupExpiresAt: new Date(Date.now() + RESET_MINUTES * 60_000).toISOString() });
+        const base = this.mailer.address();
+        void this.mail(found.email, codeEmail('reset', { code, link: base && codeLink(base, found.email, code, true) }));
+      }
+      send(res, 200, { ok: true });
+      return;
+    }
     if (path === '/api/auth/claim') {
       const found = this.store.getUserSecrets(name);
       const fresh = found?.setupExpiresAt && found.setupExpiresAt > new Date().toISOString();
@@ -258,7 +289,7 @@ export class Auth {
       const user = this.store.updateUser(found.id, { passwordHash: hashSecret(password(body)), setupHash: null, setupExpiresAt: null })!;
       this.store.deleteUserSessions(user.id);
       this.startSession(req, res, user);
-      this.onAuthenticated?.(user, address, 'account_claimed');
+      this.onAuthenticated?.(user, address, found.passwordHash ? 'password_reset' : 'account_claimed');
       send(res, 200, { user });
       return;
     }
@@ -273,6 +304,20 @@ export class Auth {
       return;
     }
     throw new HttpError(404, tx('Not found'));
+  }
+
+  /** Sends, and says how it went. Never throws for a mail server's refusal, which Admin shows too. */
+  private async mail(to: string, email: Parameters<Mailer['send']>[1]): Promise<{ ok: boolean; to: string; error?: string }> {
+    try { await this.mailer!.send(to, email); return { ok: true, to }; }
+    catch (error) { if (!(error instanceof MailError)) console.warn('Trip email:', error); return { ok: false, to, error: error instanceof MailError ? tlog(error.message) : tl('Internal server error') }; }
+  }
+
+  /** Emails a setup code an admin just made. undefined when email is off, so the admin passes the code on. */
+  private async mailCode(req: IncomingMessage, kind: 'invite' | 'code', user: AppUser, me: AppUser, code: string) {
+    if (!this.mailer?.enabled() || !user.email) return undefined;
+    // With no address set, the one this admin is using. Only signed-in admins get here, so a visitor can't choose it.
+    const origin = String(req.headers.origin ?? ''), base = this.mailer.address() ?? (/^https?:\/\/[^/\s]+$/.test(origin) ? origin : undefined);
+    return this.mail(user.email, codeEmail(kind, { code, inviter: me.displayName || me.name, link: base && codeLink(base, user.email, code) }));
   }
 
   /** Who Cloudflare Access says is visiting. Off until the first admin exists, as for the provider below. */
@@ -348,7 +393,7 @@ export class Auth {
   private saveProfile(user: AppUser, patch: { email?: string | null; displayName?: string | null }): AppUser { return saveProfileFor(this.store, this.onEmailChange, user, patch); }
 
   private async usersRoute(req: IncomingMessage, res: ServerResponse, path: string, me: AppUser): Promise<void> {
-    const setup = () => { const code = newSetupCode(); return { code, setupHash: hashSecret(normaliseCode(code)), setupExpiresAt: new Date(Date.now() + SETUP_DAYS * 864e5).toISOString() }; };
+    const setup = () => { return { ...newCode(), setupExpiresAt: new Date(Date.now() + SETUP_DAYS * 864e5).toISOString() }; };
     if (path === '/api/admin/users') {
       if (req.method === 'GET') { send(res, 200, { users: this.store.listUsers(), me: me.id }); return; }
       if (req.method !== 'POST') throw new HttpError(405, tx('Method not allowed'));
@@ -361,7 +406,7 @@ export class Auth {
       try { user = this.store.createUser({ name: account.email, ...account, role: role as UserRole, ...hashes }); }
       catch (error) { if (error instanceof RangeError) throw new HttpError(409, /email/.test(error.message) ? tx('Someone else already has this email.') : tx('A person with this name already exists.')); throw error; }
       if (user.email) this.onEmailChange?.(user.email, '');
-      send(res, 201, { user, setupCode: code });
+      send(res, 201, { user, setupCode: code, email: await this.mailCode(req, 'invite', user, me, code) });
       return;
     }
     const id = decodeURIComponent(path.slice('/api/admin/users/'.length));
@@ -396,7 +441,7 @@ export class Auth {
     } else if (body.newSetupCode !== undefined) throw new HttpError(400, tx('Validation failed'));
     this.saveProfile(user, details);
     const updated = this.store.updateUser(user.id, body.role ? { role: body.role as UserRole } : {});
-    send(res, 200, { user: updated, ...(code ? { setupCode: code } : {}) });
+    send(res, 200, { user: updated, ...(code ? { setupCode: code, email: await this.mailCode(req, user.hasPassword ? 'code' : 'invite', updated!, me, code) } : {}) });
   }
 }
 

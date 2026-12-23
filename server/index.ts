@@ -19,6 +19,8 @@ import { TunnelManager, accessList } from './tunnel.ts';
 import { GarageClient, type GarageFuelInput } from './garage.ts';
 import { Access, accessSetup } from './access.ts';
 import { Oidc, oidcConfig } from './oidc.ts';
+import { Mailer } from './mailer.ts';
+import { emailUpdate } from './update-email.ts';
 import { garageCarFuel } from './garage-fuel.ts';
 import { securityHealth } from './security-health.ts';
 import { SecuritySignals } from './security-signals.ts';
@@ -142,11 +144,12 @@ const accessFollowsPeople = () => {
   if (!tunnel.enabled() || settings.effective().ACCESS_ALLOW !== 'users') return;
   void tunnel.sync(); // a Cloudflare failure shows on the tunnel page, as for any change there
 };
-const auth = new Auth({ oidc: new Oidc(() => oidcConfig(settings.effective())), access: new Access(() => accessSetup(settings.effective(), tunnel.accessAud)), onEmailChange: accessFollowsPeople, store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
+const mailer = new Mailer(() => settings.effective());
+const auth = new Auth({ mailer, oidc: new Oidc(() => oidcConfig(settings.effective())), access: new Access(() => accessSetup(settings.effective(), tunnel.accessAud)), onEmailChange: accessFollowsPeople, store: tripStore, disabled: envBool(process.env.AUTH_DISABLE), trustProxy: envBool(process.env.TRUST_PROXY),
   clientAddress: security.ipOf, onFailure: security.failure,
   onAuthenticated: (user, ip, event) => {
     try { activityLog.record({ type: event, actorId: user.id, actorName: user.name, ip,
-      summary: event === 'sign_in' ? user.name + ' signed in' : event === 'account_created' ? user.name + ' created the admin account' : user.name + ' claimed their account' }); }
+      summary: event === 'sign_in' ? user.name + ' signed in' : event === 'account_created' ? user.name + ' created the admin account' : event === 'password_reset' ? user.name + ' reset their password' : user.name + ' claimed their account' }); }
     catch (error) { console.warn('Could not write sign-in activity event:', error); }
   },
   // Read on every sign-in, so keys saved in Admin apply at once.
@@ -161,7 +164,11 @@ const logKey = (req: import('node:http').IncomingMessage, type: 'api_key_created
 auth.onApiKeyChange = logKey;
 auth.onApiKeyWrite = (req, key) => logKey(req, 'api_key_used', key);
 void tunnel.sync().then(() => { const s = tunnel.status(); if (s.setupError) console.error('Trip Cloudflare tunnel:', s.setupError); });
-const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, get securitySignals() { return crowdsecEnabled() ? securitySignals : undefined; }, securityAdmin, rateLimit: rateLimiter(() => Number.parseInt(settings.effective().RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, releases: createReleases(version), activityLog, tunnelAdmin: {
+const releases = createReleases(version);
+const checkForUpdate = () => void emailUpdate({ version, releases, mailer, store: tripStore, on: () => !envBool(settings.effective().UPDATE_EMAIL_DISABLE) });
+setTimeout(checkForUpdate, 60_000).unref();
+setInterval(checkForUpdate, 3_600_000).unref();
+const server = createServer(createHandler({ tripStore, journalStore, costStore, completionStore, photoStore, trackStore, garageVehicleStore, providers: settings.providers, settings, auth, security, get securitySignals() { return crowdsecEnabled() ? securitySignals : undefined; }, securityAdmin, rateLimit: rateLimiter(() => Number.parseInt(settings.effective().RATE_LIMIT_PER_MINUTE || '600', 10) || 0), garageAdmin, backupAdmin, releases, activityLog, tunnelAdmin: {
   status: () => tunnel.status(),
   update: async values => { settings.save(values); await tunnel.sync(); return tunnel.status(); },
   test: () => tunnel.test(),
