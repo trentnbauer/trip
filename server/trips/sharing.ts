@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tx } from '../../lib/i18n.ts';
 import type { ActivityEventInput } from '../activity-log.ts';
 import type { AppUser, TripShare, TripSharing, TripStore } from './store.ts';
+import type { SecretBox } from '../settings.ts';
 import { newShareToken, SHARE_LINK_PREFIX } from './share-link.ts';
 
 /** What a signed-in person may do with a trip. Undefined: they can't see it. */
@@ -58,7 +59,7 @@ function parseShares(body: unknown, users: Map<string, AppUser>, ownerId: string
  * Returns true when it answered the request. Trips someone can't see answer 404, the same as trips that don't exist.
  * Sharing changes, deletions and an admin's edits to someone else's trip go to the activity log.
  */
-export async function guardTripRequest(req: IncomingMessage, res: ServerResponse, store: TripStore | undefined, user: AppUser | undefined, log: LogActivity = () => {}): Promise<boolean> {
+export async function guardTripRequest(req: IncomingMessage, res: ServerResponse, store: TripStore | undefined, user: AppUser | undefined, log: LogActivity = () => {}, box?: SecretBox): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '');
   const match = /^\/api\/trips\/([^/]+)(\/.*)?$/.exec(pathname);
   if (!match || !store || (!user && match[2] !== '/share-link' && match[2] !== '/sharing')) return false;
@@ -81,10 +82,10 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
         || (days !== undefined && (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 365))) {
         send(res, 400, { error: tl('A link can last from 1 to 365 days, or until you turn it off.') }); return true;
       }
-      // A new link replaces the old one, which stops working. The token is shown this once.
+      // A new link replaces the old one, which stops working. It is looked up by hash; the sealed copy is only for showing it again to whoever manages sharing.
       const { token, hash } = newShareToken();
       const expiresAt = days === undefined ? undefined : new Date(Date.now() + (days as number) * 864e5).toISOString();
-      store.setShareLinkHash(tripId, hash, expiresAt, showHome === true);
+      store.setShareLinkHash(tripId, hash, expiresAt, showHome === true, box?.seal(token));
       log({ type: 'trip_sharing_changed', summary: tx('Made a read-only link for {trip}', { trip: name }), metadata: { tripId } });
       send(res, 201, { path: SHARE_LINK_PREFIX + token, ...(expiresAt ? { expiresAt } : {}) });
       return true;
@@ -99,7 +100,7 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
   }
   if (!user) {
     if (req.method !== 'GET') { send(res, 409, { error: tl('Sign-in is off on this server, so everyone who can reach it sees every trip.') }); return true; }
-    send(res, 200, { signInOff: true, ownerId: null, access: 'edit', canManage: false, link: sharing.link, ...(sharing.linkExpiresAt ? { linkExpiresAt: sharing.linkExpiresAt } : {}), shares: [] });
+    send(res, 200, { signInOff: true, ownerId: null, access: 'edit', canManage: false, ...linkInfo(sharing, box), shares: [] });
     return true;
   }
   if (match[2] === '/sharing') {
@@ -114,10 +115,10 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
       if (sharing.ownerId === null) store.setTripOwner(tripId, user.id);
       store.setTripShares(tripId, shares);
       log({ type: 'trip_sharing_changed', summary: tx('Changed who can see {trip}', { trip: name }), metadata: { tripId, people: shares.length } });
-      return sendSharing(res, store, tripId, user);
+      return sendSharing(res, store, tripId, user, box);
     }
     if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET, PUT' }).end(); return true; }
-    return sendSharing(res, store, tripId, user);
+    return sendSharing(res, store, tripId, user, box);
   }
   // Deleting the whole trip is for its owner or an admin: someone it is shared with can change it, not remove it for everyone.
   if (!match[2] && req.method === 'DELETE' && !canManage(sharing, user)) {
@@ -149,14 +150,20 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
   return false;
 }
 
-function sendSharing(res: ServerResponse, store: TripStore, tripId: string, user: AppUser): true {
+/** The read-only link, with its address when a box is given to open it: only for someone who may make or turn off the link. */
+function linkInfo(sharing: TripSharing, box?: SecretBox) {
+  const token = sharing.linkSealed ? box?.open(sharing.linkSealed) : undefined;
+  return { link: sharing.link, ...(sharing.linkExpiresAt ? { linkExpiresAt: sharing.linkExpiresAt } : {}), ...(sharing.linkShowsHome ? { linkShowsHome: true } : {}), ...(token ? { linkPath: SHARE_LINK_PREFIX + token } : {}) };
+}
+
+function sendSharing(res: ServerResponse, store: TripStore, tripId: string, user: AppUser, box?: SecretBox): true {
   const sharing = store.listTripSharing().get(tripId)!;
   const users = store.listUsers();
   const names = shareNames(users), name = (id: string) => names.get(id) ?? tl('Removed person');
   const manage = canManage(sharing, user);
   send(res, 200, {
     ownerId: sharing.ownerId, ...(sharing.ownerId ? { ownerName: name(sharing.ownerId) } : {}),
-    access: accessTo(sharing, user), canManage: manage, link: sharing.link, ...(sharing.linkExpiresAt ? { linkExpiresAt: sharing.linkExpiresAt } : {}),
+    access: accessTo(sharing, user), canManage: manage, ...linkInfo(sharing, manage ? box : undefined),
     shares: sharing.shares.map(s => ({ ...s, name: name(s.userId) })),
     // Only someone who can share the trip gets the list of people to pick from.
     ...(manage ? { people: users.filter(u => u.id !== (sharing.ownerId ?? user.id)).map(u => ({ id: u.id, name: name(u.id) })) } : {}),

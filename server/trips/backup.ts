@@ -67,6 +67,8 @@ export function backupTripDatabase(sourcePath: string, destinationPath: string):
       }
       // Sign-in sessions are not restored either: everyone signs in again after a restore.
       if (copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get()) copy.exec('DELETE FROM sessions');
+      // A read-only link still opens after a restore, but its address can't be shown again until a new one is made.
+      if (copy.prepare("SELECT 1 FROM pragma_table_info('trips') WHERE name = 'share_link_sealed'").get()) copy.exec('UPDATE trips SET share_link_sealed = NULL');
       copy.exec('VACUUM');
     } finally {
       copy.close();

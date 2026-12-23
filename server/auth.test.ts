@@ -308,13 +308,13 @@ test('a read-only link opens the plan without an account, until it is replaced o
     assert.equal(made.status, 201);
     assert.match(made.body.path, /^\/shared\/[A-Za-z0-9_-]{43}$/);
     assert.equal((await call(`/api/trips/${id}/sharing`, { cookie: ada })).body.link, true);
-    assert.equal(JSON.stringify(store.listTripSharing()).includes(made.body.path.slice(8)), false, 'only a hash is kept');
+    assert.equal(JSON.stringify([...store.listTripSharing().values()]).includes(made.body.path.slice(8)), false, 'never kept as it is');
 
     const open = await call(made.body.path);
     assert.equal(open.status, 200, 'no sign-in needed');
     assert.match(open.body, /Coast &lt;trip&gt;/);
     assert.match(open.body, /Lorne/);
-    assert.match(open.body, /google\.com\/maps\/dir/);
+    assert.match(open.body, /id="itinerary"/, 'in the planner itself');
     assert.doesNotMatch(open.body, /secret/, 'notes stay private');
     assert.equal((await call('/shared/' + 'x'.repeat(43))).status, 404);
     assert.equal((await call('/shared/short')).status, 404);
