@@ -293,7 +293,7 @@ input[type=checkbox]:not(.switch){width:18px;height:18px;accent-color:var(--acce
 @media(max-width:1000px){.ideas-bar{left:374px;right:12px;bottom:72px;max-width:none}}
 @media(pointer:coarse){.idea-plan select{height:44px;font-size:var(--text-lg)}.road-drive button{min-height:44px}.idea-card :is(button,a:not(.ai-photo)),.ideas-bar button{min-height:44px}.idea-card>a{display:inline-flex;align-items:center}}
 .road-drive{display:flex;align-items:baseline}.road-drive+.road-drive{margin-top:8px}.road-drive .alt-swatch{flex:none}.road-drive small{display:block;font-size:var(--text-sm)}
-.on-road:is(.stop-card,.day-end){outline:3px solid var(--road);outline-offset:-1px;border-radius:var(--r-md)}
+.on-road:is(.stop-card,.day-end,.alt-route){outline:3px solid var(--road);outline-offset:-1px;border-radius:var(--r-md)}
 /* Dragging a stop to another place in the list: a small copy follows the pointer, and a line shows where it lands. */
 body:not(.view-only) .stop-card{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .stop-list.sorting,.stop-list.sorting *{cursor:grabbing!important}

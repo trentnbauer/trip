@@ -336,21 +336,34 @@ function routeTag(leg){
   const {time}=compareDrive(leg);
   return time?' <span class="route-tag'+(time==='fastest'?'':' is-faster')+'">'+esc(time==='fastest'?tl('Fastest route'):time==='toll'?tl('Faster route available, with tolls'):tl('Faster route available'))+'</span>':'';
 }
-function closeAlternatives(){if(!state.alt)return;state.alt.remove();state.alt=null;state.layers.show(true);}
+function closeAlternatives(){if(!state.alt)return;state.alt.remove();state.altRoads.remove();state.alt=state.altHover=null;state.layers.show(true);}
 async function openAlternatives(dayId,legId){
   const legs=state.legs.get(dayId)||[],leg=legs.find(l=>l.id===legId);if(!leg)return;
   const res=await api('/api/providers/route-alternatives',json('POST',{from:leg.fromLocation,to:leg.toLocation,options:{avoidTolls:false,roadSurface:'any'},maxAlternatives:3}));
   const routes=(res?.data||[]).filter(r=>r.geometry);
   if(!routes.length){toast(tl('No other routes were found.'));return;}
-  showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p>'+(r.tollMetres>0?'<p><span class="leg-warn">'+WARN_MARK+esc(tl('Uses {distance} of toll road.',{distance:fmtDist(r.tollMetres)}))+'</span></p>':'')+(state.unsealedOff||!window.decodeTripPolyline?'':'<p data-alt-unsealed="'+i+'" role="status">'+altUnsealed()+'</p>')+'<div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
+  showDrawer(tl('Other routes'),'<p class="muted">'+esc(tl('{from} to {to}. Now: {now}.',{from:leg.fromLocation.label,to:leg.toLocation.label,now:legSummary(leg)}))+'</p>'+routes.map((r,i)=>'<div class="history-item alt-route" data-alt-route="'+i+'" style="--road:'+ALT_COLOURS[i%3]+'"><strong><span class="alt-swatch" style="background:'+ALT_COLOURS[i%3]+'"></span>'+esc(tl('Route {n}',{n:i+1}))+'</strong><p>'+esc(fmtDist(r.distanceMetres)+' · '+fmtMinutes(r.durationSeconds))+(r.geometry===leg.geometry?' · '+esc(tl('the one you have')):'')+'</p>'+(r.tollMetres>0?'<p><span class="leg-warn">'+WARN_MARK+esc(tl('Uses {distance} of toll road.',{distance:fmtDist(r.tollMetres)}))+'</span></p>':'')+(state.unsealedOff||!window.decodeTripPolyline?'':'<p data-alt-unsealed="'+i+'" role="status">'+altUnsealed()+'</p>')+'<div class="stop-actions"><button class="mini-button" data-alt-use="'+i+'"'+(r.geometry===leg.geometry?' disabled':'')+'>'+esc(tl('Use this route'))+'</button></div></div>').join(''));
   if(state.map&&window.decodeTripPolyline){
-    state.roadPopup?.remove();
+    closeRoad();
     // Only this drive: its choices and its two ends, in place of the trip.
-    closeAlternatives();closeIdeas();state.layers.show(false);state.alt=state.map.group();
-    addStripedRoutes(state.alt,routes.map(r=>decodeTripPolyline(r.geometry)),i=>ALT_COLOURS[i%3]);
+    closeAlternatives();closeIdeas();state.layers.show(false);state.alt=state.map.group();const roads=state.altRoads=state.map.group();
+    const paths=routes.map((r,i)=>{const points=decodeTripPolyline(r.geometry);return {i,points,flat:flatLine(points)};}),cards=[...document.querySelectorAll('[data-alt-route]')];
+    // on: the choices the mouse is over, on the map or in the list, drawn over the others. Every choice at once stands out from nothing.
+    let shown='';
+    const show=on=>{
+      if(on.length===paths.length)on=[];
+      if(shown===String(on))return;
+      shown=String(on);roads.clear();
+      if(on.length)paths.forEach((p,i)=>{if(!on.includes(i))roads.line(p.points,{colour:ALT_COLOURS[i%3],width:6,opacity:.3,grow:1.5});});
+      addStripedRoutes(roads,(on.length?on:paths.map(p=>p.i)).map(i=>paths[i].points),i=>ALT_COLOURS[(on.length?on[i]:i)%3],on.length?{width:7,opacity:1}:{});
+      cards.forEach((card,i)=>card.classList.toggle('on-road',on.includes(i)));
+    };
+    addStripedRoutes(roads,paths.map(p=>p.points),i=>ALT_COLOURS[i%3]);
+    state.altHover=at=>show(at?roadsAt(at,paths).map(p=>p.i):[]);
+    cards.forEach((card,i)=>{for(const [event,on] of [['mouseenter',[i]],['focusin',[i]],['mouseleave',[]],['focusout',[]]])card.addEventListener(event,()=>{if(state.altRoads===roads)show(on);});});
     addEndPin(state.alt,leg.fromLocation,'▶',tl('Start: {place}',{place:shortPlace(leg.fromLocation)}));addEndPin(state.alt,leg.toLocation,'⚑',tl('Destination: {place}',{place:shortPlace(leg.toLocation)}));
     routes.forEach((r,i)=>(r.tollAt||[]).forEach(at=>addWarnPin(state.alt,at,tl('Route {n}: toll road',{n:i+1}))));
-    state.map.fit(state.alt.points,{padding:mapPadding()});
+    state.map.fit([...roads.points,...state.alt.points],{padding:mapPadding()});
   }
   const drawn=state.alt,unsealed=[];
   // One request for every choice still unknown: a public server turns away several at once.
@@ -882,13 +895,13 @@ function stopPopup(day,index,photos){
 }
 function renderMap(){
   if(!state.map||!state.layers)return;
-  state.roadPopup?.remove();state.drives=[];
+  closeRoad();state.drives=[];
   state.layers.clear();state.markers.clear();
   renderPhotoPins();
   for(const t of state.tracks)if(t.points.length>1)state.layers.line(t.points,{colour:'--track',opacity:.9,tip:tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)})});
   const drawLine=(points,day,dashed,drive)=>{
     if(!points||points.length<2)return;
-    state.drives.push({day,points,...drive});
+    state.drives.push({day,points,flat:flatLine(points),...drive});
     state.layers.line(points,dashed?{...GUESS_LINE,colour:colour(day),opacity:.6}:{...ROAD_LINE,colour:colour(day)});
   };
   const locationPoint=location=>{
@@ -930,23 +943,41 @@ function renderMap(){
   if(shows(state.days[0])||(loop&&shows(state.days[state.days.length-1])))endPin(from,loop?'▶⚑':'▶',loop?tl('Start and end: {place}',{place:shortPlace(from)}):tl('Start: {place}',{place:shortPlace(from)}));
   if(!loop&&shows(state.days[state.days.length-1]))endPin(to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
 }
-// The drives whose road passes the point selected on the map: the nearest, and any others on the same road.
-function drivesAt(point,drives,project,reach){
+// The drives whose road passes a point on the map: the nearest, and any others on the same road. Their lines are placed once,
+// at zoom 0 (flat), since this runs each time the mouse moves; scale turns distances there into pixels on screen.
+const flatLine=points=>points.map(p=>state.map.flat(p,0));
+function drivesAt(point,drives,reach,scale=1){
   // How far p is from the straight line between a and b.
   const apart=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);};
   const near=drives.map(drive=>{
-    const line=drive.points.map(project);
-    return {drive,away:Math.min(...line.slice(1).map((b,i)=>apart(point,line[i],b)))};
+    let away=Infinity;
+    for(let i=1;i<drive.flat.length;i++)away=Math.min(away,apart(point,drive.flat[i-1],drive.flat[i])*scale);
+    return {drive,away};
   });
   const nearest=Math.min(...near.map(n=>n.away));
   return nearest>reach?[]:near.filter(n=>n.away<=nearest+3).map(n=>n.drive);
 }
 const ROAD_COLOURS=[...ALT_COLOURS,'#8061bb','#238d9b'],roadColour=i=>ROAD_COLOURS[i%ROAD_COLOURS.length];
+const roadsAt=(at,drives)=>drivesAt(state.map.flat(at,0),drives,window.matchMedia('(pointer:coarse)').matches?16:8,2**state.map.gl.getZoom());
+// Draws these drives over the rest of the trip and marks their stops in the itinerary.
+function showRoad(found){
+  state.roadOff?.();
+  const lines=state.map.group();addStripedRoutes(lines,found.map(d=>d.points),roadColour,{width:7,opacity:1});
+  state.road=found;state.layers.fade(true);markRoadStops();
+  state.roadOff=()=>{lines.remove();state.road=state.roadOff=null;state.layers.fade(false);markRoadStops();};
+}
+function closeRoad(){state.roadPopup?.remove();state.roadOff?.();}
+// The road under the mouse stands out until the mouse leaves it; one that was selected stays. True over a road that can be selected.
+function hoverRoad(at){
+  if(state.altHover){state.altHover(at);return false;}
+  const found=at?roadsAt(at,state.drives||[]):[];
+  if(!state.roadPopup&&!(found.length===(state.road?.length||0)&&found.every((d,i)=>d===state.road[i]))){if(found.length)showRoad(found);else state.roadOff?.();}
+  return found.length>0;
+}
 // Selecting a road on the map picks out every drive that uses it, here and in the itinerary, until its popup closes.
 function selectRoad(at){
   if(state.alt)return;
-  const touch=window.matchMedia('(pointer:coarse)').matches;
-  const found=drivesAt(state.map.flat(at),state.drives||[],p=>state.map.flat(p),touch?16:8);
+  const found=roadsAt(at,state.drives||[]);
   if(!found.length)return;
   const name=(id,location)=>{
     for(const day of state.days){const list=state.stops.get(day.id)||[],i=list.findIndex(x=>x.stop.id===id);if(i>=0)return (i+1)+'. '+list[i].stop.name;}
@@ -960,10 +991,9 @@ function selectRoad(at){
   const canAsk=featureOn('ai')&&!viewOnly();
   const rows=found.map((d,i)=>'<div class="road-drive"><span class="alt-swatch" style="background:'+roadColour(i)+'"></span><div><strong>'+esc(tl('{from} → {to}',{from:name(d.fromStopId,d.from),to:name(d.toStopId,d.to)}))+'</strong><small>'+esc(tl('Day {n}',{n:state.days.indexOf(d.day)+1})+when(d))+'</small>'+(d.leg?'<small>'+esc(legSummary(d.leg))+'</small>':'')+(d.leg&&canAsk?'<button type="button" class="text-button" data-road-find="'+i+'">'+esc(tl('✦ Find stops on this drive'))+'</button>':'')+'</div></div>');
   state.map.closePopup(); // a road picked before clears itself first
-  const lines=state.map.group();addStripedRoutes(lines,found.map(d=>d.points),roadColour,{width:7,opacity:1});
-  state.road=found;state.layers.fade(true);
+  showRoad(found);
   state.roadPopup=state.map.popup(at,rows.join(''),{padding:phone.matches?mapPadding():{top:90,left:400,bottom:20,right:20},
-    onClose:()=>{lines.remove();state.road=null;state.roadPopup=null;state.layers.fade(false);markRoadStops();}});
+    onClose:()=>{state.roadPopup=null;state.roadOff?.();}});
   const popup=state.roadPopup;
   popup.getElement().querySelectorAll('[data-road-find]').forEach(b=>b.addEventListener('click',()=>{
     const d=found[b.dataset.roadFind],box=popup.getElement().querySelector('.maplibregl-popup-content');
@@ -973,7 +1003,6 @@ function selectRoad(at){
     bindStopAsk(prompt=>pickAiStops(d.day.id,d.leg,prompt,()=>state.roadPopup===popup));
     $('stop-ask-prompt').focus({preventScroll:true});
   }));
-  markRoadStops();
   $('stop-list').querySelector('.on-road')?.scrollIntoView({block:'center',behavior:'smooth'});
 }
 // Outlines both ends of each picked drive in the itinerary, in that drive's colour. An end that isn't a stop, or is on a day not shown, is the day's own start or end row.
@@ -2560,7 +2589,7 @@ const ideaCard=({place:p,durationMinutes,visitedBefore},i)=>'<div class="idea-ca
 const ideaPin=stop=>'<div class="map-pin idea-pin">✦'+(!state.ideas.leg&&ideaDays()>1?'<i style="background:'+colours[(ideaDay(stop)-1)%colours.length]+'">'+ideaDay(stop)+'</i>':'')+'</div>';
 // found: the stops, and each day's plan with the saved stops and the ideas in order. leg, from and to when they are for one drive.
 function showIdeas(found){
-  closeIdeas();closeAlternatives();state.roadPopup?.remove();
+  closeIdeas();closeAlternatives();closeRoad();
   // Days are kept by id, since their numbers move when one is removed. A start time is only set when it is not the day's own already.
   const days=found.days.map(d=>{const saved=state.days[d.dayNumber-1];return {...d,id:saved?.id,startTime:d.startTime&&d.startTime!==(saved?.startTime||prefs.dayStart)?d.startTime:''};});
   const ideas=state.ideas={...found,days,left:new Set(found.stops.keys()),added:new Map(),pins:[]},note=document.createElement('p'),notes=found.warnings||[];
@@ -3146,6 +3175,16 @@ function initMap(){
   if(!state.map){failed(tl('This browser can\'t draw the map, because it has no WebGL. The rest of Trip works without it.'));return;}
   state.layers=state.map.group();state.photoLayer=state.map.group();showBuildings();
   state.map.gl.on('zoomend',renderPhotoPins);
+  // A finger can't hover, though its taps also count as the mouse moving.
+  if(window.matchMedia('(hover:hover)').matches){
+    const canvas=state.map.gl.getCanvas();
+    state.map.gl.on('mousemove',e=>{
+      if(e.originalEvent.buttons)return; // the map is being dragged
+      const free=e.originalEvent.target===canvas&&!state.addPin&&!state.photoPin; // not on a pin, and not picking a place
+      if(hoverRoad(free?[e.lngLat.lat,e.lngLat.lng]:null))canvas.style.cursor='pointer';
+    });
+    state.map.gl.on('mouseout',()=>hoverRoad(null));
+  }
   state.map.gl.on('click',e=>{
     if(!state.addPin){if(state.photoPin)pinPhoto(e.lngLat);else selectRoad([e.lngLat.lat,e.lngLat.lng]);return;}
     pickForPhoto(null);const {dayId,leg,meal}=state.addPin;state.addPin=false;openStopEditor(null,dayId,e.lngLat,leg,meal);
