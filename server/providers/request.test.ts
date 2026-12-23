@@ -1,3 +1,4 @@
+import { getDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { requestProvider } from './request.ts';
@@ -137,4 +138,8 @@ test('parses HTTP-date Retry-After values using the injected clock', async () =>
   });
   assert.equal(response.status, 200);
   assert.deepEqual(delays, [1000]);
+});
+
+test('a server far away has more than 250 ms to accept a connection', () => {
+  assert.equal(getDefaultAutoSelectFamilyAttemptTimeout(), 2000);
 });

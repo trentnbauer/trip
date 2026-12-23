@@ -369,9 +369,19 @@ export class SettingsService {
       await response.body?.cancel();
       return { ok: true, status: response.status, ms: Date.now() - started };
     } catch (error) {
-      return { ok: false, ms: Date.now() - started, error: error instanceof Error && error.name === 'TimeoutError' ? tl('No answer within 8 seconds.') : tl('Could not connect.') };
+      return { ok: false, ms: Date.now() - started, error: connectionProblem(error) };
     }
   }
+}
+
+/** Why a test got no answer, in words that say what to do about it. */
+function connectionProblem(error: unknown): string {
+  if (error instanceof Error && error.name === 'TimeoutError') return tl('No answer within 8 seconds.');
+  const code = error instanceof Error ? (error.cause as NodeJS.ErrnoException | undefined)?.code : undefined;
+  if (code === 'ECONNREFUSED') return tl('The server refused the connection. It may be down, or, if it is a public server, blocking this address for a while after too many requests.');
+  if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') return tl('The server took too long to accept a connection.');
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return tl('No server was found at that name. Check the address, and that this server can look up names (DNS).');
+  return code ? tl('Could not connect ({code}).', { code }) : tl('Could not connect.');
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {
