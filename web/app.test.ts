@@ -130,6 +130,11 @@ test('settings feed distances, new trips, AI ideas and Maps links', () => {
   assert.match(source, /if\(prefs\.avoidTolls\)url\.searchParams\.set\('avoid','tolls'\)/);
 });
 
+test('day routes open in Google Maps from the one button at the top, not from each day too', () => {
+  assert.match(source, /button\('maps-export','↗ Google Maps'\)/);
+  assert.equal(source.match(/googleMapsRouteUrls\(/g)?.length, 2, 'its definition, and the Google Maps drawer');
+});
+
 test('theme offers System and is applied before first paint', () => {
   assert.match(source, /\['system','System'\]/);
   assert.match(html, /prefers-color-scheme: dark/);
