@@ -156,11 +156,14 @@ function renderFilters(){const html=['<button class="day-filter '+(state.filter=
 const SURFACE_RANK={any:0,unsealed_preferred:0,sealed_preferred:1,sealed_only:2};
 const strictestSurface=(surface,vehicle)=>(SURFACE_RANK[vehicle?.roads]||0)>(SURFACE_RANK[surface]||0)?vehicle.roads:surface;
 const FOOD_STOPS=new Set(['lunch','dinner','cafe']);
+// A café is a meal when the visit is this long and its middle is at mealtime; a shorter one is a coffee. The same as in server/trips/schedule.ts.
+const CAFE_MEAL_MINUTES=45;
+const isMealAt=({category,durationMinutes:length},start,from,to)=>category==='cafe'?length>=CAFE_MEAL_MINUTES&&start+length/2>=from&&start+length/2<=to:FOOD_STOPS.has(category)&&start<=to&&start+length>=from;
 // The meals a day is on the road for with no food stop at the time. Times are minutes after midnight; windows is [[meal,start,end],…].
 function missingMeals(entries,legs,startMin,windows){
   const times=todayTimes(entries,legs,startMin),last=entries.length-1;
   const finish=last<0?startMin:times[last].planned+entries[last].stop.durationMinutes+legs.filter(l=>!l.toStopId).reduce((n,l)=>n+l.durationSeconds/60,0);
-  return windows.filter(([,from,to])=>startMin<to&&finish>from&&!entries.some(({stop},i)=>FOOD_STOPS.has(stop.category)&&times[i].planned<=to&&times[i].planned+stop.durationMinutes>=from));
+  return windows.filter(([,from,to])=>startMin<to&&finish>from&&!entries.some(({stop},i)=>isMealAt(stop,times[i].planned,from,to)));
 }
 // Each drive of a day, the one after the last stop included, with when it is planned to leave and arrive. Minutes after midnight.
 function driveTimes(entries,legs,startMin){
@@ -226,7 +229,7 @@ function mealNote(day){
   const entries=state.stops.get(day.id)||[];
   if(state.lifecycle?.outcome||entries.every(e=>e.association.visitedAt))return '';
   const missing=missingMeals(entries,state.legs.get(day.id)||[],dayStartMin(day),mealWindows(state.trip.preferences));
-  return missing.map(([meal,from,to])=>'<div class="leg-warn day-weather-warn" role="note">'+esc(meal==='lunch'?tl('No food stop at lunchtime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}):tl('No food stop at dinnertime ({from} to {to}).',{from:fmtHm(from),to:fmtHm(to)}))+' <button class="text-button" data-add-stop="'+esc(day.id)+'" data-meal="'+meal+'" aria-label="'+esc(meal==='lunch'?tl('Add a lunch stop'):tl('Add a dinner stop'))+'">'+esc(tl('＋ Add stop'))+'</button></div>').join('');
+  return missing.map(([meal,from,to])=>'<div class="leg-warn day-weather-warn" role="note">'+esc(meal==='lunch'?tl('No lunch stop between {from} and {to}.',{from:fmtHm(from),to:fmtHm(to)}):tl('No dinner stop between {from} and {to}.',{from:fmtHm(from),to:fmtHm(to)}))+' <button class="text-button" data-add-stop="'+esc(day.id)+'" data-meal="'+meal+'" aria-label="'+esc(meal==='lunch'?tl('Add a lunch stop'):tl('Add a dinner stop'))+'">'+esc(tl('＋ Add stop'))+'</button></div>').join('');
 }
 // What's wrong with getting to a stop at this time on this day (minutes after its midnight), going by its opening hours; '' when it's open or they aren't known.
 function closedText(stop,day,arrive){
@@ -1679,7 +1682,7 @@ function renderSettings(){
     +'<section class="set-card" id="templates-card"><h3>'+esc(tl('Checklist templates'))+'</h3><p class="hint">'+esc(tl('Lists you can add to any trip\'s checklist. Changing one here leaves checklists you already made as they are.'))+'</p>'
       +(templates().length?'<div class="vehicle-list">'+templates().map((t,i)=>'<div class="vehicle-row"><div class="vehicle-text"><strong>'+esc(t.name)+'</strong><span class="muted">'+esc(t.items.length===1?tl('1 item'):tl('{n} items',{n:t.items.length}))+'</span></div><button type="button" class="pill-button" data-tedit="'+i+'" aria-label="'+esc(tl('Edit {name}',{name:t.name}))+'">'+esc(tl('Edit'))+'</button><button type="button" class="mini-button danger" data-tremove="'+i+'" aria-label="'+esc(tl('Remove {name}',{name:t.name}))+'">✕</button></div>').join('')+'</div>':'<p class="muted">'+esc(tl('No templates yet.'))+'</p>')
       +'<div class="person-actions"><button type="button" class="pill-button" id="template-add">'+esc(tl('＋ Add template'))+'</button></div></section>'
-    +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no food stop inside these times.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
+    +'<section class="set-card"><h3>'+esc(tl('Meal windows'))+'</h3><p class="hint">'+esc(tl('New trips warn when a day has no lunch or dinner stop inside these times. A café counts when you stay 45 minutes or more.'))+'</p>'+meal('Lunch','lunchStart','lunchEnd')+meal('Dinner','dinnerStart','dinnerEnd')+'</section>'
     +(me.user&&!me.authDisabled?'<section class="set-card" id="api-keys-card"><h3>'+esc(tl('API keys'))+'</h3><p class="hint">'+esc(tl('For scripts and other apps, such as Home Assistant or a phone shortcut. A key acts as you on your trips through /api/v1; one that can only read can\'t change anything. Each key is shown once.'))+'</p><div id="api-keys-list"></div><div class="person-actions"><button type="button" class="pill-button" id="api-key-add">'+esc(tl('＋ Make a key'))+'</button></div></section>':'')
     +'<section class="set-card"><h3>'+esc(tl('Accent colour'))+'</h3><p class="hint">'+esc(tl('Buttons, highlights and the selected day'))+'</p><div class="dots" role="radiogroup" aria-label="'+esc(tl('Accent colour'))+'">'+ACCENTS.map(([hex,name])=>'<button type="button" class="dot'+(hex?'':' dot-default')+'" role="radio" aria-checked="'+(prefs.accent===hex)+'" aria-label="'+esc(tl(name))+'" title="'+esc(tl(name))+'" data-accent="'+hex+'"'+(hex?' style="background:'+hex+'"':'')+'></button>').join('')+'</div></section>'
     +'<section class="set-card"><div class="card-top"><h3>'+esc(tl('Trip {version}',{version:appInfo?.current||'…'}))+'</h3>'+(appInfo?.releases.length?'<span class="status-pill on">'+esc(tl('Update available'))+'</span>':'')+'</div><p class="hint">'+esc(tl('The version this server runs, and what changed in each release.'))+'</p><div class="person-actions"><button type="button" class="pill-button" id="whats-new">'+esc(tl('What\'s new'))+'</button></div></section>'

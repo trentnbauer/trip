@@ -150,9 +150,12 @@ export function buildDaySchedule(
     currentMinutes += finalDrivingMinutes;
   }
 
-  // A café visited during the window is a food stop too, as in the planner's own warning (web/app.js, missingMeals).
-  const cafes = new Set(orderedStops.filter(item => item.stop.category === 'cafe').map(item => item.stop.id));
-  const cafeDuring = (window: { start: number; end: number }) => scheduled.some(stop => cafes.has(stop.stopId) && parseTime(stop.arrivalTime) <= window.end && parseTime(stop.departureTime) >= window.start);
+  // A café is a meal when the visit is 45 minutes or more and its middle is at mealtime; a shorter one is a coffee. The same as in the planner's own warning (web/app.js, isMealAt).
+  const cafes = new Set(orderedStops.filter(item => item.stop.category === 'cafe' && item.stop.durationMinutes >= 45).map(item => item.stop.id));
+  const cafeDuring = (window: { start: number; end: number }) => scheduled.some(stop => {
+    const middle = (parseTime(stop.arrivalTime) + parseTime(stop.departureTime)) / 2;
+    return cafes.has(stop.stopId) && middle >= window.start && middle <= window.end;
+  });
   if (dayStartMinutes < lunch.end && currentMinutes > lunch.start && !orderedStops.some(item => item.stop.category === 'lunch') && !cafeDuring(lunch)) {
     warnings.push({ code: 'meal_stop_missing', meal: 'lunch', windowStart: preferences.lunchWindow.start, windowEnd: preferences.lunchWindow.end });
   }

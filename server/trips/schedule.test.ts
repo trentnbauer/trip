@@ -151,12 +151,13 @@ test('warns when a day overlaps the dinner window but contains no dinner stop', 
   }]);
 });
 
-test('a café visited during a meal window counts as its food stop', () => {
+test('a café counts as a meal when the visit is long enough and at mealtime', () => {
   const preferences = { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, lunchWindow: { start: '11:00', end: '14:00' }, dinnerWindow: { start: '17:00', end: '20:00' } };
-  const missing = (startTime: string) => buildDaySchedule(startTime, [
-    { association: { order: 1 }, stop: { id: 'cafe', name: 'Café', category: 'cafe', durationMinutes: 30 } },
+  const missing = (startTime: string, minutes = 45) => buildDaySchedule(startTime, [
+    { association: { order: 1 }, stop: { id: 'cafe', name: 'Café', category: 'cafe', durationMinutes: minutes } },
     { association: { order: 2 }, stop: { id: 'walk', name: 'Walk', category: 'attraction', durationMinutes: 180 } },
   ], [{ toStopId: 'cafe', durationSeconds: 0 }, { toStopId: 'walk', durationSeconds: 0 }], preferences).warnings.filter(w => w.code === 'meal_stop_missing').length;
   assert.equal(missing('12:00'), 0);
   assert.equal(missing('09:00'), 1, 'a morning coffee is not lunch');
+  assert.equal(missing('11:02', 30), 1, 'nor is a quick coffee at the start of lunchtime');
 });
