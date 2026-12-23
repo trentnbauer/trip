@@ -68,6 +68,16 @@ test('a place given in words is looked up by name and address, then by address, 
   assert.equal((await locatePlaces(places)).skipped, 2, 'no address search set up');
 });
 
+test('a common name is matched to the place near Google\'s own position, not to a namesake elsewhere', async () => {
+  const data = [{ label: 'far', ...at(-33.8, 151.2) }, { label: 'near', ...at(-37.07, 144.22) }], metadata = { provider: 't', retrievedAt: '' };
+  const place = (roughly: { latitude: number; longitude: number }) => [{ name: 'Railway Hotel', address: 'Railway Hotel', roughly }];
+  const search = (answer: () => Promise<any>) => ({ search: answer }) as GeocodingProvider;
+  assert.deepEqual((await locatePlaces(place(at(-37.06, 144.21)), search(async () => ({ data, metadata })))).places, [{ name: 'Railway Hotel', ...at(-37.07, 144.22) }]);
+  const rough = [{ name: 'Railway Hotel', ...at(-30, 140), approximate: true }];
+  assert.deepEqual((await locatePlaces(place(at(-30, 140)), search(async () => ({ data, metadata })))).places, rough);
+  assert.deepEqual((await locatePlaces(place(at(-30, 140)), search(async () => { throw new Error('down'); }))).places, rough);
+});
+
 test('Google\'s id for a place says roughly where it is', () => {
   // Real ids of the Sydney Opera House, the Empire State Building, the Colosseum and the Taj Mahal: four sides of the globe.
   for (const [id, latitude, longitude] of [['0x6b12ae665e892fdd', -33.8568, 151.2153], ['0x89c259a9b3117469', 40.7484, -73.9857], ['0x132f61b6532013ad', 41.8902, 12.4922], ['0x39747121d702ff6d', 27.1751, 78.0421]] as const) {

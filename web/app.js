@@ -2031,7 +2031,7 @@ function openStopEditor(existing,dayId,coords,leg,meal){
   const moved=()=>{selectedPlace=null;clearPlaceReference=true;providerPlaceId=undefined;details=null;$('stop-where').textContent='📍 '+tl('Coordinates entered by hand');};
   for(const id of ['f-latitude','f-longitude'])$(id).addEventListener('input',moved);
   const choose=(location,label)=>{$('f-latitude').value=location.latitude;$('f-longitude').value=location.longitude;$('f-label').value=label;providerPlaceId=location.providerPlaceId;$('stop-where').textContent='📍 '+label;results.innerHTML='';$('editor-error').textContent='';};
-  // Places saved from AI ideas, nearest to the map's centre first.
+  // Places saved for another trip, nearest to the map's centre first.
   const mapCentre=()=>{const c=state.map?.gl.getCenter();return c?{latitude:c.lat,longitude:c.lng}:{latitude:state.trip.startLocation.latitude,longitude:state.trip.startLocation.longitude};};
   const showSaved=(open=false)=>{
     const list=nearestFirst(savedPlaces(),mapCentre(),MAX_SAVED_PLACES),box=$('saved-places');
@@ -2882,13 +2882,15 @@ function csvRows(text){
   row.push(cell);rows.push(row);return rows.filter(r=>r.some(x=>x.trim()));
 }
 function placesFromCsv(text){
-  const [head,...rows]=csvRows(text.replace(/^\uFEFF/,''));if(!head)return [];
+  // Google's export of a saved list can start with the list's description, on a line of its own.
+  const all=csvRows(text.replace(/^\uFEFF/,'')),first=Math.max(0,all.slice(0,5).findIndex(r=>r.length>1&&r.some(x=>/^(name|title|label|url|link|lat|latitude)$/i.test(x.trim()))));
+  const [head,...rows]=all.slice(first);if(!head)return [];
   const h=head.map(x=>x.trim().toLowerCase()),col=(...names)=>h.findIndex(x=>names.includes(x));
   const n=col('name','title','label'),la=col('lat','latitude'),lo=col('lon','lng','long','longitude'),note=col('note','notes','description','comment'),url=col('url','link');
   return rows.map(r=>{
-    let lat=la>=0&&r[la]?.trim()?Number(r[la]):NaN,lon=lo>=0&&r[lo]?.trim()?Number(r[lo]):NaN;
-    if(!Number.isFinite(lat)||!Number.isFinite(lon)){let link=url<0?'':url===h.length-1?r.slice(url).join(','):r[url]||'';link=link.slice(0,2000);try{link=decodeURIComponent(link);}catch{}const m=/(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/.exec(link);lat=m?+m[1]:NaN;lon=m?+m[2]:NaN;}
-    return {name:n>=0?r[n]||'':'',latitude:lat,longitude:lon,notes:note>=0?r[note]||'':''};
+    let lat=la>=0&&r[la]?.trim()?Number(r[la]):NaN,lon=lo>=0&&r[lo]?.trim()?Number(r[lo]):NaN,mapsLink;
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)){let link=url<0?'':url===h.length-1?r.slice(url).join(','):r[url]||'';link=link.trim().slice(0,2000);if(/^https?:\/\/([\w.]+\.)?(google\.[\w.]+|goo\.gl)\//i.test(link))mapsLink=link;try{link=decodeURIComponent(link);}catch{}const m=/(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/.exec(link);lat=m?+m[1]:NaN;lon=m?+m[2]:NaN;if(m)mapsLink=undefined;}
+    return {name:n>=0?r[n]||'':'',latitude:lat,longitude:lon,notes:note>=0?r[note]||'':'',...(mapsLink?{link:mapsLink}:{})};
   });
 }
 const MAX_IMPORT_BYTES=10*1024*1024;
@@ -2901,40 +2903,67 @@ function placesFromFile(text,fileName){
     if(/\.kml$/i.test(fileName))list=[...doc.getElementsByTagName('Placemark')].filter(p=>p.getElementsByTagName('Point')[0]).map(p=>{const [lon,lat]=t(p.getElementsByTagName('Point')[0],'coordinates').trim().split(/\s+/)[0].split(',').map(Number);return {name:t(p,'name'),latitude:lat,longitude:lon,notes:t(p,'description').slice(0,20000).replace(/<[^<>]*>/g,' ')};});
     else{const pts=[...doc.getElementsByTagName('wpt')];list=(pts.length?pts:[...doc.getElementsByTagName('rtept')]).map(p=>({name:t(p,'name'),latitude:+p.getAttribute('lat'),longitude:+p.getAttribute('lon'),notes:t(p,'desc')}));}}
   const places=[],ok=p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180;
-  for(const p of list.slice(0,200))if(ok(p))places.push({name:p.name.replace(/\s+/g,' ').trim().slice(0,120)||tl('Place {n}',{n:places.length+1}),latitude:p.latitude,longitude:p.longitude,notes:p.notes.replace(/\s+/g,' ').trim().slice(0,2000)});
+  for(const p of list.slice(0,200))if(ok(p)||p.link)places.push({...(ok(p)?{}:{link:p.link}),name:p.name.replace(/\s+/g,' ').trim().slice(0,120)||tl('Place {n}',{n:places.length+1}),latitude:p.latitude,longitude:p.longitude,notes:p.notes.replace(/\s+/g,' ').trim().slice(0,2000)});
   return {places,skipped:list.length-places.length};
 }
+/** Finds the places a file gives only as a Google Maps link, as Google's export of a saved list does. One at a time: the address search takes one a second. */
+async function locateLinked(places,progress){
+  const located=[],linked=places.filter(p=>p.link).length;let done=0,problem;
+  for(const p of places){
+    if(!p.link){located.push(p);continue;}
+    if(problem)continue;
+    if(progress(++done,linked)===false)return null;
+    try{const {places:[at]}=await api('/api/providers/google-maps-link',json('POST',{link:p.link}));if(at)located.push({name:p.name,notes:p.notes,latitude:at.latitude,longitude:at.longitude,...(at.approximate?{approximate:true}:{})});}
+    // A link Trip can't read (400, 422) is left out. Anything else would fail for the rest too.
+    catch(err){if(err.status!==400&&err.status!==422)problem=err;}
+  }
+  return {places:located,problem};
+}
 function openImport(){
-  if(!state.days.length){showDrawer('Import places','<div class="empty-state">'+esc(tl('Add a day to the trip first, then import places into it.'))+'</div>');return;}
   showDrawer('Import places','<form id="import-link-form"><label for="import-link">'+esc(tl('Google Maps link'))+'</label><div class="place-search-row"><input id="import-link" type="text" inputmode="url" autocomplete="off" placeholder="https://maps.app.goo.gl/…" aria-describedby="import-link-hint"><button class="secondary-button">'+esc(tl('Find places'))+'</button></div><p class="muted" id="import-link-hint">'+esc(tl('In Google Maps, choose Share, then Copy link. Works for a place or directions.'))+'</p></form>'
-    +'<label for="import-file">'+esc(tl('File'))+'</label><input id="import-file" class="import-file" type="file" accept=".gpx,.kml,.csv" aria-describedby="import-file-hint"><p class="muted" id="import-file-hint">'+esc(tl('Add stops from a GPX, KML or CSV file, such as a Google Maps saved list. Each place keeps the location in the file.'))+'</p><div id="import-preview" role="status"></div>');
+    +'<label for="import-file">'+esc(tl('File'))+'</label><input id="import-file" class="import-file" type="file" accept=".gpx,.kml,.csv" aria-describedby="import-file-hint"><p class="muted" id="import-file-hint">'+esc(tl('Add places from a GPX, KML or CSV file.'))+' '+esc(tl('For a Google Maps saved list, tick only Saved in Google Takeout, download it, and choose the list\'s CSV file here.'))+' <a href="https://takeout.google.com/" target="_blank" rel="noopener">'+esc(tl('Open Google Takeout'))+'</a></p><div id="import-preview" role="status"></div>');
   const say=text=>{$('import-preview').innerHTML='<div class="empty-state">'+esc(text)+'</div>';};
   // Only the newest answer is shown, when another link or a file was chosen meanwhile.
-  let asked=0;
+  let asked=0;const preview=$('import-preview');
   $('import-link-form').addEventListener('submit',async e=>{e.preventDefault();const link=$('import-link').value.trim();if(!link)return;
     const mine=++asked,button=e.submitter||e.target.querySelector('button');button.disabled=true;say(tl('Searching…'));
     try{const {places,skipped}=await api('/api/providers/google-maps-link',json('POST',{link}));
-      if(mine===asked&&$('import-preview')){if(places.length)showImport(places.map((p,i)=>({...p,name:p.name.slice(0,120)||tl('Place {n}',{n:i+1}),notes:''})),skipped);else say(tl('Trip couldn\'t find where this place is. Try adding it by name instead.'));}
-    }catch(err){if(mine===asked&&$('import-preview'))say(err.message);}
+      if(mine===asked&&preview.isConnected){if(places.length)showImport(places.map((p,i)=>({...p,name:p.name.slice(0,120)||tl('Place {n}',{n:i+1}),notes:''})),skipped);else say(tl('Trip couldn\'t find where this place is. Try adding it by name instead.'));}
+    }catch(err){if(mine===asked&&preview.isConnected)say(err.message);}
     finally{button.disabled=false;}
   });
-  $('import-file').addEventListener('change',async()=>{const file=$('import-file').files[0];if(!file)return;asked++;
+  $('import-file').addEventListener('change',async()=>{const file=$('import-file').files[0];if(!file)return;const mine=++asked;
     if(file.size>MAX_IMPORT_BYTES){say(tl('This file is over 10 MB, the most Trip can import.'));return;}
     let found;try{found=placesFromFile(await file.text(),file.name);}catch{found={places:[],skipped:0};}
     if(!found.places.length){say(tl('No places with a location were found in this file.'));return;}
-    showImport(found.places,found.skipped);
+    const located=await locateLinked(found.places,(n,total)=>{if(mine!==asked||!preview.isConnected)return false;say(tl('Finding place {n} of {total}…',{n,total}));});
+    if(!located||mine!==asked||!preview.isConnected)return;
+    if(located.problem)toast(located.problem.message);
+    if(!located.places.length){say(located.problem?.message||tl('No places with a location were found in this file.'));return;}
+    showImport(located.places,found.skipped+found.places.length-located.places.length);
   });
 }
 /** The places found, to tick, and the day and category to add them with. */
 function showImport(places,skipped){
+  const shown=p=>p.approximate?tl('{name} (approximate position)',{name:p.name}):p.name;
   $('import-preview').innerHTML='<form id="import-form"><p class="muted">'+esc(tl('Places found: {n}.',{n:places.length}))+(skipped?' '+esc(tl('Left out, with no location: {n}.',{n:skipped})):'')+'</p>'
-    +places.map((p,i)=>'<label class="checklist-item"><span><input type="checkbox" data-import="'+i+'" checked> '+esc(p.approximate?tl('{name} (approximate position)',{name:p.name}):p.name)+'</span></label>').join('')
-    +'<div class="import-options"><select id="import-day" aria-label="'+esc(tl('Day'))+'">'+state.days.map((d,i)=>'<option value="'+esc(d.id)+'">'+esc(tl('Day {n}',{n:i+1}))+'</option>').join('')+'</select><select id="import-category" aria-label="'+esc(tl('Category'))+'">'+Object.entries(categories).map(([v,l])=>'<option value="'+v+'">'+esc(tl(l))+'</option>').join('')+'</select></div>'
+    +places.map((p,i)=>'<label class="checklist-item"><span><input type="checkbox" data-import="'+i+'" checked> '+esc(shown(p))+'</span></label>').join('')
+    +'<div class="import-options"><select id="import-day" aria-label="'+esc(tl('Where to add them'))+'">'+state.days.map((d,i)=>'<option value="'+esc(d.id)+'">'+esc(tl('Day {n}',{n:i+1}))+'</option>').join('')+'<option value="">'+esc(tl('Saved for another trip'))+'</option></select><select id="import-category" aria-label="'+esc(tl('Category'))+'">'+Object.entries(categories).map(([v,l])=>'<option value="'+v+'">'+esc(tl(l))+'</option>').join('')+'</select></div>'
     +'<button class="primary-button">'+esc(tl('Add the ticked places'))+'</button></form>';
   $('import-form').addEventListener('submit',async e=>{e.preventDefault();const dayId=$('import-day').value,category=$('import-category').value,base='/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops';
     const chosen=[...document.querySelectorAll('[data-import]:checked')].map(b=>places[Number(b.dataset.import)]);let added=0;
-    try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:defaultVisit(category),location:{label:p.name,latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
+    if(!dayId){await saveImported(chosen.map(p=>({...p,label:shown(p)})),category);return;}
+    try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:defaultVisit(category),location:{label:shown(p),latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
     if(added){await refreshLegs(dayId);await selectTrip(state.trip.id);}toast(tl('Stops added: {n}.',{n:added}));});
+}
+/** Keeps imported places for another trip. The id is the place's own, so importing a list again replaces its places. */
+async function saveImported(chosen,category){
+  const added=new Map(chosen.map(p=>['import:'+p.latitude+','+p.longitude+':'+p.name,p])),others=list=>list.filter(x=>!added.has(x.id));
+  const room=MAX_SAVED_PLACES-others(savedPlaces()).length;
+  if(added.size>room){toast(tl('Trip keeps up to {max} saved places and there is room for {n} more. Untick some first.',{max:MAX_SAVED_PLACES,n:room}));return;}
+  if(!added.size)return;
+  await changeSavedPlaces(list=>[...others(list),...[...added].map(([id,p])=>({id,name:p.name,category,durationMinutes:defaultVisit(category),location:{label:p.label,latitude:p.latitude,longitude:p.longitude},...(p.notes?{description:p.notes.slice(0,500)}:{})}))]);
+  toast(tl('Places saved for another trip: {n}.',{n:added.size}));
 }
 // Each segment is its own line, so a gap in a recording (the phone asleep) shows as a break, not a straight line across.
 function gpxPoints(text){

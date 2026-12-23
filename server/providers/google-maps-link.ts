@@ -1,5 +1,6 @@
 import type { Coordinates } from '../trips/model.ts';
 import type { GeocodingProvider } from './contracts.ts';
+import { straightLineMetres } from '../trips/route-refresh.ts';
 import { requestProvider, type ProviderRequestOptions } from './request.ts';
 
 /** A place as the link gives it: with its position, or only as words to look up, sometimes with roughly where it is. */
@@ -130,15 +131,23 @@ export async function readMapsLink(text: string, request?: ProviderRequestOption
   return full ? parseMapsUrl(full) : { kind: 'unknown' };
 }
 
+/** A name found further than this from where Google's id puts the place is another place of that name. */
+const SAME_PLACE_METRES = 15_000;
 /**
  * Gives each place its position. One the link names only in words is looked up by name and address. Failing that, it goes roughly where
  * Google's id for it says, or where its address alone is (often just the town), and is marked approximate. Not found: left out.
  */
 export async function locatePlaces(places: LinkPlace[], geocoding?: GeocodingProvider): Promise<{ places: LocatedPlace[]; skipped: number }> {
-  const find = async (query: string) => query && geocoding ? (await geocoding.search({ query, limit: 1 })).data[0] : undefined;
+  const find = async (query: string, near?: Coordinates) => {
+    if (!query || !geocoding) return undefined;
+    if (!near) return (await geocoding.search({ query, limit: 1 })).data[0];
+    // With a rough position to fall back on, an address search that isn't answering loses nothing.
+    const found = await geocoding.search({ query, limit: 10 }).then(r => r.data, () => []);
+    return found.map(place => ({ ...place, metres: straightLineMetres({ ...near, label: '' }, place) })).filter(place => place.metres <= SAME_PLACE_METRES).sort((a, b) => a.metres - b.metres)[0];
+  };
   const located: LocatedPlace[] = [];
   for (const { name, at, address = '', roughly } of places) {
-    const exact = at ?? await find(address), comma = address.indexOf(',');
+    const exact = at ?? await find(address, roughly), comma = address.indexOf(',');
     const position = exact ?? roughly ?? await find(comma < 0 ? '' : address.slice(comma + 1).trim());
     if (position) located.push({ name, latitude: position.latitude, longitude: position.longitude, ...(exact ? {} : { approximate: true as const }) });
   }
