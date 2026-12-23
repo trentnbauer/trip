@@ -12,7 +12,8 @@ export interface JournalEntry extends JournalEntryInput {
 }
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
-const validTimestamp = (value: string): boolean =>
+/** An ISO 8601 time with a time zone. */
+export const validTimestamp = (value: string): boolean =>
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
   && Number.isFinite(Date.parse(value));
 

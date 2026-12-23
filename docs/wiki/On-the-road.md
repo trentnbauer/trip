@@ -9,8 +9,18 @@ A trip is **planned**, then **under way**, then **done**. You move it along your
 - One trip at a time, on that device only, and only when Trip is opened over HTTPS.
 - The map is saved along every drive, with more around each stop. OpenFreeMap allows 3,000 map tiles and 50 MB in one save, so a very long trip has less detail towards its end.
 - A trip saved before the map changed to OpenFreeMap keeps its old map. Save it again to get the new one.
-- Changes made with no signal are not saved.
 - Signing out removes it.
+
+## With no signal
+
+Marking a stop visited, and adding, changing or removing a journal note or a cost, works with no signal. The change shows at once, is kept on your phone, and is saved by itself when Trip can be reached again. A visit keeps the time you marked it.
+
+- **Changes waiting for signal** in the trip panel says how many are waiting. Press it to see them, or to try now. A waiting note or cost says so in the journal.
+- Trip has to be open to send them, so open it again once you have signal. They survive closing or reloading the page, but opening Trip with no signal needs the trip [kept offline](#before-you-leave-keep-it-offline).
+- If Trip can't accept one later, for example because the stop was removed meanwhile, it stays in that list with the reason until you discard it. A note or cost from a day that was removed stays with the trip.
+- They belong to you and that device. Signing out sends them first, and warns you if some can't be sent, because signing out removes them.
+- If someone else changed the same visit, note or cost meanwhile, the last one to reach Trip wins.
+- Other changes, such as adding or moving stops, photos and trip settings, still need a signal.
 
 ## Start the trip
 

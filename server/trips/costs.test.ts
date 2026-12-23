@@ -55,6 +55,12 @@ test('adds, lists and removes a trip cost over HTTP, only on days of that trip',
   assert.equal((await fetch(url.replace(trip.id, other.id) + '/' + cost.id, { method: 'DELETE' })).status, 404, 'not removable through another trip');
   assert.equal((await fetch(url + '/' + cost.id, { method: 'DELETE' })).status, 200);
   assert.equal((await fetch(url + '/' + cost.id, { method: 'DELETE' })).status, 404);
+  const id = '3f0c7a52-6d1e-4b7a-9c55-0a1b2c3d4e5f', named = { id, category: 'food', amount: 20, dayId: day.id };
+  assert.deepEqual([(await post(named)).status, (await post({ ...named, amount: 25 })).status], [201, 200], 'sent again, it is not added twice');
+  assert.deepEqual(costs.list(trip.id).map(c => [c.id, c.amount]), [[id, 25]]);
+  assert.equal((await fetch(url.replace(trip.id, other.id), { method: 'POST', body: JSON.stringify({ id, category: 'food', amount: 1 }) })).status, 409, 'an id another trip has');
+  assert.equal(costs.list(trip.id)[0].amount, 25);
+  assert.equal((await post({ ...named, id: 'x' })).status, 400);
   trips.delete(trip.id);
   assert.deepEqual(costs.list(trip.id), [], 'removed with the trip');
 });

@@ -97,7 +97,8 @@ export interface TripStore {
   addStopToDay(tripDayId: string, stopId: string, order: number): TripDayStop;
   /** Puts a stop at the end of another day of the same trip, still marked visited if it was. */
   moveStopToDay(tripDayId: string, stopId: string, toDayId: string): TripDayStop | undefined;
-  setStopVisited(tripDayId: string, stopId: string, visited: boolean): TripDayStop | undefined;
+  /** visitedAt: when it was marked, if that was earlier, as with no signal. A clock that runs ahead can't put it in the future. */
+  setStopVisited(tripDayId: string, stopId: string, visited: boolean, visitedAt?: string): TripDayStop | undefined;
   listDayStops(tripDayId: string): Array<{ association: TripDayStop; stop: Stop }>;
   /** Every stop marked visited, on any trip, latest visit first. */
   listVisitedStops(): Array<{ tripId: string; tripName: string; visitedAt: string; stop: Stop }>;
@@ -892,7 +893,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         WHERE a.visited_at IS NOT NULL ORDER BY a.visited_at DESC`).all() as unknown as Array<StopRow & { trip_id: string; trip_name: string; visited_at: string }>;
       return rows.map(row => ({ tripId: row.trip_id, tripName: row.trip_name, visitedAt: row.visited_at, stop: fromStopRow(row) }));
     },
-    setStopVisited(tripDayId, stopId, visited) {
+    setStopVisited(tripDayId, stopId, visited, visitedAt) {
       if (typeof visited !== 'boolean') throw new TypeError('Visited state must be a boolean.');
       const currentRow = (selectAssociations.all(tripDayId) as TripDayStopRow[]).find(row => row.stop_id === stopId);
       if (!currentRow) return undefined;
@@ -901,7 +902,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       const day = selectTripIdForDay.get(tripDayId) as { trip_id: string } | undefined;
       if (!day) return undefined;
       createRevisionSnapshot(day.trip_id, visited ? 'Before stop marked visited' : 'Before stop marked unvisited');
-      updateAssociationVisited.run(visited ? new Date().toISOString() : null, tripDayId, stopId);
+      updateAssociationVisited.run(visited ? new Date(Math.min(Date.now(), visitedAt ? Date.parse(visitedAt) : Infinity)).toISOString() : null, tripDayId, stopId);
       const updatedRow = (selectAssociations.all(tripDayId) as TripDayStopRow[]).find(row => row.stop_id === stopId);
       return updatedRow ? fromAssociationRow(updatedRow) : undefined;
     },

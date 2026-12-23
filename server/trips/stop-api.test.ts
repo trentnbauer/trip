@@ -162,6 +162,12 @@ test('marks a stop visited and allows clearing its visit state', async t => {
   const cleared = await unvisited.json() as { association: { visitedAt?: string } };
   assert.equal(cleared.association.visitedAt, undefined);
 
+  const visitedAt = async (at: string) => (await (await fetch(endpoint, json({ visited: true, visitedAt: at }, 'PATCH'))).json() as { association: { visitedAt: string } }).association.visitedAt;
+  assert.equal(await visitedAt('2026-12-01T09:30:00.000Z'), '2026-12-01T09:30:00.000Z', 'marked earlier, with no signal');
+  await fetch(endpoint, json({ visited: false }, 'PATCH'));
+  assert.ok(Date.parse(await visitedAt('2999-01-01T00:00:00Z')) <= Date.now(), 'never in the future');
+  assert.equal((await fetch(endpoint, json({ visited: true, visitedAt: 'yesterday' }, 'PATCH'))).status, 400);
+
   const invalid = await fetch(endpoint, json({ visited: 'yes' }, 'PATCH'));
   assert.equal(invalid.status, 400);
   const wrongMethod = await fetch(endpoint, { method: 'GET' });
