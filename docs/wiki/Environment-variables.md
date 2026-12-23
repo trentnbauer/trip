@@ -62,6 +62,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `NOMINATIM_DISABLE`, `OVERPASS_DISABLE`, `VALHALLA_DISABLE`, `OSRM_DISABLE`, `WEATHER_DISABLE` | `false` | `true` turns off location search, places, Valhalla routing, OSRM routing or the weather, and keeps its servers saved. |
 | `COMMONS_DISABLE` | `false` | `true` turns off the Wikimedia Commons photos in [AI drafts](AI-Suggestions). |
 | `AI_DISABLE` | `false` | `true` turns AI ideas off and keeps its settings. |
+| `AI_LOG` | `false` | `true` writes every AI request and answer to `ai-log.jsonl` in the data folder, to see why it suggested what it did. The file holds your trips' places. Above 10 MB it is moved to `ai-log.jsonl.1`, replacing the last one. Not in backups. |
 | `GARAGE_DISABLE` | `false` | `true` disconnects [Garage](Garage) and keeps its address and key. |
 | `OAUTH_DISABLE` | `false` | `true` turns [single sign-on](Single-sign-on) off and keeps its settings. Passwords keep working. |
 | `ACCESS_SIGNIN_DISABLE` | `false` | `true` turns [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in) off and keeps its settings. Passwords keep working. |

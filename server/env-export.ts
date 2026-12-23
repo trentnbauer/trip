@@ -9,7 +9,7 @@ import { envValue, SETTINGS, type SettingsService } from './settings.ts';
 /** Server settings read only from the environment, in .env.example order. Secrets are marked. */
 export const ENV_ONLY: ReadonlyArray<{ key: string; secret?: boolean }> = [
   { key: 'TZ' }, { key: 'AUTH_DISABLE' }, { key: 'TRUST_PROXY' },
-  { key: 'OSRM_REGION' },
+  { key: 'OSRM_REGION' }, { key: 'AI_LOG' },
   { key: 'CROWDSEC_LAPI_URL' }, { key: 'BOUNCER_KEY_trip', secret: true },
   { key: 'CROWDSEC_LOG_FILE' },
   { key: 'CROWDSEC_MACHINE_FILE' }, { key: 'CROWDSEC_MACHINE_ID' }, { key: 'CROWDSEC_MACHINE_PASSWORD', secret: true },
