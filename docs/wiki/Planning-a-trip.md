@@ -12,7 +12,7 @@ Dates are optional: with a start and an end date the trip gets a day for each, u
 
 **✦ Plan it with AI instead** builds the whole trip from a sentence, such as "2 day road trip from home to Geelong and back". The name, dates, start and destination you have already filled in are kept, and win over what the sentence says. See [AI suggestions](AI-Suggestions).
 
-**Duplicate** copies the open trip with its days, stops and routes, as a new trip of your own. On a phone it is at the end of the list of trips.
+**Duplicate** copies the open trip with its days, stops and routes, as a new trip of your own. Booking references are left out, because they belong to the trip they were made for. On a phone it is at the end of the list of trips.
 
 ## Days and stops
 
@@ -22,6 +22,7 @@ Dates are optional: with a start and an end date the trip gets a day for each, u
 - **Remove day**, beside the day's name, removes it with its stops, and later days move up by one. Photos, journal notes and costs from that day stay with the trip.
 - **＋ Add stop** opens the stop's form with the search ready: look for a place or an address, or choose **Pick the place on the map instead** and click the spot. **Day** says which day it goes on: the one you're looking at, or day 1 when all days are shown. Places you [saved for another trip](AI-Suggestions#adding-or-dismissing-ideas) are listed under the search.
 - **Drag a stop** up or down to move it, within its day or onto another one. A line shows where it will land, and the list scrolls when you reach its top or bottom. On a phone or tablet, hold the stop for a moment first. Press Esc or let go beside the list to leave it where it was. To drag to another day, show **All days**; while you're searching for a stop, dragging is off.
+- **Must be there by**, under **Edit**, is for a booking or anything else with a fixed time, such as a ferry or a tour. **Booking reference** keeps its number or code beside it. Both show on the stop, and Trip [warns you](#routes-and-warnings) when the day runs too late to make it.
 - The arrows on a stop also move it within its day, and **Edit** → **Day** puts it at the end of another one.
 - **⇅ Best order** puts a day's stops in the order with the least driving, see below.
 - Choosing a day shows only that day in the list and on the map. **Find a stop in this trip** searches stop names and notes.
@@ -57,6 +58,7 @@ Open a stop from the list to see:
 | When | Its day, and the arrival time if the day was scheduled by AI ideas. The list shows a time on every stop |
 | Light | Sunrise, sunset and golden hour, for **Photography** stops on a dated day. Times are in your device's time zone. |
 | Address, opening hours, website | The place you picked from search. Hours come from OpenStreetMap and can be missing or out of date, so check before you go. |
+| Must be there by, booking reference | What you typed, when the stop has them |
 | Notes | What you typed |
 | Visited | When you marked it visited, on this trip or another one |
 | Where this came from | Added by hand, suggested by AI ideas or imported, with the source of the place's details and when they were checked |
@@ -65,7 +67,7 @@ From here you can edit it, open it in Google Maps, mark it visited or remove it.
 
 A stop you marked visited on another trip shows **Visited before** in the list, and its details say when and on which trip. Trip knows it is the same place when both stops came from the same search result, or have the same name within 300 m of each other. Only trips you can open count: yours, ones shared with you, and ones open to everyone.
 
-**Edit** changes the name, day, category, visit length (in hours), address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
+**Edit** changes the name, day, category, visit length (in hours), the time you must be there by, booking reference, address and notes. The category matters: *Lunch* and *Dinner* count as meal stops, *Accommodation* is where the next day starts, and lookouts, beaches and photography stops get rain warnings. Moving a stop by typing coordinates drops the opening hours and website of the place it was.
 
 ## Routes and warnings
 
@@ -80,10 +82,11 @@ Trip warns when:
 - a drive between two stops is longer than the trip's **max drive in 1 go**. It says how many stops would break it up, and **✦ Find a stop** looks for some along that drive, near its middle when one stop is enough (**＋ Add stop** opens the form when AI ideas are off);
 - a leg is longer than your vehicle's range (worked out from its tank size and economy), or a long stretch has no fuel station near the road (or charging station, for an electric vehicle);
 - part of the day is on unsealed roads and the trip prefers sealed ones. Each drive that uses them is marked 〰 with its distance, so you know where to try **Other routes**. A trip that doesn't prefer sealed roads shows the same distances without the warning. What is found for a drive is saved for 30 days;
+- you would reach a stop after the time you **must be there by**. It says how late, from the day's start time, the drives and the visit lengths before it;
 - a leg uses a toll road;
 - rain is likely at an outdoor stop on a dated day.
 
-These need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). While a check runs, or when its service didn't answer, the day says so; **Try again** asks once more. The reason it failed is in the container's log, on a line starting `Trip provider`. A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
+Apart from the time you must be there by, these need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). While a check runs, or when its service didn't answer, the day says so; **Try again** asks once more. The reason it failed is in the container's log, on a line starting `Trip provider`. A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
 
 **Where to stay tonight** lists places to stay within 20 km of where a day ends. The one you pick becomes the day's last stop, and the next day starts there.
 
