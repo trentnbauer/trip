@@ -120,3 +120,23 @@ test('stops go along the drive when the AI bunches them all in the town the trip
   const long = await fit(inTown, { alongTheWayTo: { place: 'Bendigo', only: false } }, 14, [tower]);
   assert.ok(along(long.order) >= 1, 'the stops in town go first when the day is too long: ' + long.order.join());
 });
+
+test('a drive longer than the most in one go gets a stop near its middle, unless the day is full', async () => {
+  const limited = { ...trip, preferences: { ...trip.preferences, maxLegMinutes: 60 } };
+  const plain = { trip: limited, kinds: [], differentWayBackFrom: undefined, addMeals: false };
+  const middle = at('Halfway Lookout', 'scenic_lookout', -37.16, 144.07), aside = at('Far Lookout', 'scenic_lookout', -37.16, 145.2);
+  const longest = (routes: Awaited<ReturnType<typeof fit>>['routes']) => Math.max(...routes.days[0].segments.map(leg => leg.durationSeconds / 60));
+  const without = await fit(['Bendigo'], { ...plain, trip });
+  assert.deepEqual(without.order, ['Bendigo']);
+  assert.ok(longest(without.routes) > 60);
+  const both = await fit(['Bendigo'], plain, 20, [middle, aside]);
+  assert.equal(both.order.length, 3, both.order.join());
+  assert.equal(both.order[1], 'Bendigo', 'one stop each way');
+  assert.ok(!both.order.includes('Far Lookout') && !both.order.includes('Observatory'), both.order.join());
+  assert.ok(longest(both.routes) < longest(without.routes));
+  const back = await fit(['Bendigo'], { ...plain, newStops: { place: 'Bendigo', side: 'back' } }, 20, [middle]);
+  assert.equal(back.order[0], 'Bendigo', 'only on the way back when that was asked for');
+  assert.ok(back.order.length > 1);
+  assert.deepEqual((await fit(['Bendigo'], { ...plain, kinds: ['accommodation'] }, 20, [middle])).order, ['Bendigo'], 'nothing that was not asked for');
+  assert.deepEqual((await fit(['Bendigo'], { ...plain, visitMinutes: place => place.id === 'Bendigo' ? 150 : 600 }, 20, [middle])).order, ['Bendigo'], 'the day would be too long');
+});

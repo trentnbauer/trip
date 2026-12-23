@@ -11,6 +11,8 @@ export interface Location extends Coordinates {
 export interface TripPreferences {
   dailyDrivingTargetMinutes: number;
   dailyDrivingMaxMinutes: number;
+  /** The longest drive without a stop; absent for no limit. */
+  maxLegMinutes?: number;
   roadSurface: RoadSurfacePreference;
   interests: TripInterest[];
   exclusions: string[];

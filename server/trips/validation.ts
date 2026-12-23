@@ -59,6 +59,9 @@ function parsePreferences(value: unknown, issues: ValidationIssue[]): TripPrefer
     issues.push({ path: 'preferences.dailyDrivingMaxMinutes', message: 'Must be a whole number between 0 and 1440.' });
   if (Number.isInteger(target) && Number.isInteger(max) && (target as number) > (max as number))
     issues.push({ path: 'preferences.dailyDrivingTargetMinutes', message: 'Must not exceed the daily driving maximum.' });
+  const maxLeg = value.maxLegMinutes ?? undefined;
+  if (maxLeg !== undefined && (!Number.isInteger(maxLeg) || (maxLeg as number) < 1 || (maxLeg as number) > 1440))
+    issues.push({ path: 'preferences.maxLegMinutes', message: 'Must be a whole number between 1 and 1440.' });
   const roadSurface = value.roadSurface ?? DEFAULT_TRIP_PREFERENCES.roadSurface;
   if (typeof roadSurface !== 'string' || !ROAD_SURFACES.has(roadSurface as RoadSurfacePreference))
     issues.push({ path: 'preferences.roadSurface', message: 'Choose a supported road surface preference.' });
@@ -87,6 +90,7 @@ function parsePreferences(value: unknown, issues: ValidationIssue[]): TripPrefer
     ...(timeZone && knownZone(timeZone) ? { timeZone: new Intl.DateTimeFormat('en', { timeZone: timeZone as string }).resolvedOptions().timeZone } : {}),
     dailyDrivingTargetMinutes: Number.isInteger(target) ? target as number : DEFAULT_TRIP_PREFERENCES.dailyDrivingTargetMinutes,
     dailyDrivingMaxMinutes: Number.isInteger(max) ? max as number : DEFAULT_TRIP_PREFERENCES.dailyDrivingMaxMinutes,
+    ...(Number.isInteger(maxLeg) ? { maxLegMinutes: maxLeg as number } : {}),
     roadSurface: ROAD_SURFACES.has(roadSurface as RoadSurfacePreference) ? roadSurface as RoadSurfacePreference : DEFAULT_TRIP_PREFERENCES.roadSurface,
     interests,
     exclusions: value.exclusions === undefined ? [] : parseStringList(value.exclusions, 'preferences.exclusions', issues),
