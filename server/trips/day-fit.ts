@@ -20,6 +20,8 @@ export interface DayFitOptions {
   kinds: StopCategory[];
   /** The place to go to, when the traveller asked to come back from it a different way. */
   differentWayBackFrom?: string;
+  /** The same for a round trip of several days: the night after this day is spent there, and the way back starts the day after. */
+  turnAfterDay?: number;
   /** New stops go only on the way to this place, or only on the way back from it. */
   newStops?: { place: string; side: 'there' | 'back' };
   /** The far place the trip goes to, when new stops belong along the drive rather than there; `only` when the request says so. */
@@ -86,17 +88,31 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
     let room = options.alongTheWayTo!.only ? 0 : 2 * picks.size;
     for (const [day, places] of picks) picks.set(day, places.filter(place => !atPlace(place) || room-- > 0));
   }
+  const { turnAfterDay } = options;
+  /** On a round trip of several days, whether a new stop found along one way would be on a day that takes the other. */
+  const wrongWay = (day: number, place: Place) => {
+    const area = candidates.get(place.id)!.area;
+    return turnAfterDay !== undefined && optional(place) && (day > turnAfterDay ? area === 'way 1' : area === 'way 2');
+  };
+  if (turnAfterDay !== undefined) for (const [day, places] of [...picks]) {
+    const moved = places.filter(place => wrongWay(day, place));
+    const to = picks.get(day > turnAfterDay ? turnAfterDay : turnAfterDay + 1);
+    if (!to || !moved.length) continue;
+    picks.set(day, places.filter(place => !moved.includes(place)));
+    to.push(...moved);
+  }
   const used = new Set([...picks.values()].flat().map(place => place.id));
   const leftOut: string[] = [];
   let noOtherWay = false;
 
   // One stop each way is what makes the roads out and back differ.
-  if (options.differentWayBackFrom && !options.newStops && lastDay === 1 && picks.has(1)) {
+  if ((options.differentWayBackFrom && lastDay === 1 || turnAfterDay !== undefined) && !options.newStops) {
     for (const area of ['way 1', 'way 2'] as const) {
-      if (picks.get(1)!.some(place => candidates.get(place.id)!.area === area && !isMeal(place))) continue;
+      const to = picks.get(turnAfterDay === undefined ? 1 : area === 'way 1' ? turnAfterDay : turnAfterDay + 1);
+      if (!to || [...picks.values()].flat().some(place => candidates.get(place.id)!.area === area && !isMeal(place))) continue;
       const along = [...candidates.values()].filter(candidate => candidate.area === area && SIGHTS.includes(candidate.place.category));
       const extra = along.find(({ place }) => options.kinds.includes(place.category)) ?? along[0];
-      if (extra) { picks.get(1)!.push(extra.place); used.add(extra.placeId); } else noOtherWay = true;
+      if (extra) { to.push(extra.place); used.add(extra.placeId); } else noOtherWay = true;
     }
   }
 
@@ -148,6 +164,7 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
     function allowed(places: Place[]): boolean {
       const there = places.findIndex(place => place.id === options.differentWayBackFrom);
       const kept = places.filter(place => locked.includes(place));
+      if (places.some(place => wrongWay(dayNumber, place))) return false;
       if (options.newStops) {
         const turn = places.findIndex(place => place.id === options.newStops!.place);
         if (turn >= 0 && places.some((place, i) => optional(place) && (options.newStops!.side === 'back' ? i < turn : i > turn))) return false;
@@ -297,6 +314,7 @@ export async function fitDays(suggestion: AiItinerarySuggestion, options: DayFit
             if (longest > whole * 0.75 || before + after - whole > 25) continue;
             const cost = Math.max(longest, maxLegMinutes) + before + after - whole - (yourIdea ? 20 : 0);
             if (best && cost >= best.cost) continue;
+            if (wrongWay(day.dayNumber, place)) continue;
             const goingBack = (turn: string) => daysBefore + at > ids.indexOf(turn);
             if (options.newStops && goingBack(options.newStops.place) !== (options.newStops.side === 'back')) continue;
             if (options.differentWayBackFrom && area?.startsWith('way') && goingBack(options.differentWayBackFrom) !== (area === 'way 2')) continue;

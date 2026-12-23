@@ -557,9 +557,23 @@ export async function handleItinerarySuggestionApi(
     ].filter(location => location !== undefined), savedStops);
     // "On the way back" is back from the place named, else from the stop furthest from the start.
     const farthest = [...savedStops].sort((a, b) => straightLineMetres(trip.startLocation, b.location) - straightLineMetres(trip.startLocation, a.location))[0];
-    const turningStop = destinations.length ? undefined : alreadyOnTrip[0] ?? (brief?.where || brief?.differentWayBack ? farthest : undefined);
-    const turningPlace = destinations[0]?.id ?? (turningStop && savedStopCandidate(turningStop).placeId);
-    const turningPoint = destinations[0]?.location ?? turningStop?.location;
+    const loop = !trip.endLocation || straightLineMetres(trip.startLocation, trip.endLocation) < 1000;
+    // A round trip of several days spends one night at the place it goes to (see addTripDays in web/app.js).
+    const nights = loop && redoDay === undefined && !between ? days.slice(0, -1).filter(day => day.endLocation) : [];
+    const night = nights.length === 1 && brief?.where !== 'there' && brief?.where !== 'back' ? nights[0] : undefined;
+    // The first plan of a round trip comes back another way, unless the request says otherwise or is about something else.
+    const byDefault = loop && redoDay === undefined && !between && savedStops.length <= (night ? 0 : 1) && !brief?.sameWayBack
+      && (!brief?.where || brief.where === 'both') && (!brief?.kinds.length || brief.kinds.some(kind => SIGHTS.includes(kind)));
+    const turnDay = byDefault || brief?.differentWayBack ? night : undefined;
+    const onlyStop = byDefault && !turnDay ? savedStops[0] : undefined;
+    const farAs = (location?: Location) => location ? straightLineMetres(trip.startLocation, location) : 0;
+    // A place named for a stop on the way isn't where a round trip turns back.
+    const turningStop = onlyStop && farAs(onlyStop.location) > farAs(destinations[0]?.location) ? onlyStop
+      : destinations.length || turnDay ? undefined : alreadyOnTrip[0] ?? (brief?.where || brief?.differentWayBack ? farthest : undefined);
+    const turningPlace = turnDay ? undefined : turningStop ? savedStopCandidate(turningStop).placeId : destinations[0]?.id;
+    const turningPoint = turnDay?.endLocation ?? turningStop?.location ?? destinations[0]?.location;
+    const ways = turningPoint ? waysBetween(trip.startLocation, turningPoint) : [];
+    const differentWayBack = !!turningPoint && (!!brief?.differentWayBack || (byDefault && ways.length > 0));
     const side = turningPlace && (brief?.where === 'there' || brief?.where === 'back') ? brief.where : undefined;
 
     // Where to look for stops, most important first: the places asked for and two ways to the first of them, or along the trip's own roads.
@@ -568,9 +582,12 @@ export async function handleItinerarySuggestionApi(
       const key = location && location.latitude + ',' + location.longitude;
       if (key && !centers.has(key)) centers.set(key, { latitude: location.latitude, longitude: location.longitude, ...(area ? { area } : {}) });
     };
-    if (destinations.length && !side) addCenter(trip.startLocation, 'start');
+    if ((destinations.length || (byDefault && differentWayBack)) && !side) addCenter(trip.startLocation, 'start');
     for (const place of destinations) addCenter(place.location, 'destination');
-    if (turningPoint && (destinations.length || brief?.differentWayBack)) waysBetween(trip.startLocation, turningPoint).forEach((point, i) => addCenter(point, i ? 'way 2' : 'way 1'));
+    if (turningPoint && (destinations.length || differentWayBack)) {
+      ways.forEach((point, i) => addCenter(point, i ? 'way 2' : 'way 1'));
+      if (byDefault) addCenter(turningPoint, 'destination');
+    }
     else if (alreadyOnTrip.length && brief?.where === 'at') for (const stop of alreadyOnTrip) addCenter(stop.location);
     else {
       if (!side) addCenter(trip.startLocation);
@@ -605,7 +622,7 @@ export async function handleItinerarySuggestionApi(
     const ownPlaces = between ? { places: [], notFound: [] } : aiPlaces(providers, {
       ...(prompt ? { request: prompt } : {}),
       start: trip.startLocation, end: trip.endLocation ?? trip.startLocation,
-      goingTo: [...destinations.map(place => place.name), ...alreadyOnTrip.map(stop => stop.name)], alreadyOnTrip: savedStops.map(stop => stop.name),
+      goingTo: [...new Set([...(differentWayBack ? [turningStop?.name ?? turningPoint!.label] : []), ...destinations.map(place => place.name), ...alreadyOnTrip.map(stop => stop.name)])], alreadyOnTrip: savedStops.map(stop => stop.name),
       near: searchCenters.map(({ latitude, longitude }) => ({ latitude, longitude })),
       kinds, interests: trip.preferences.interests, exclusions,
       days: Math.max(1, dayCount, days.length),
@@ -829,6 +846,7 @@ export async function handleItinerarySuggestionApi(
       ...(redoDay !== undefined ? { flexibleDay: redoDay } : {}),
       ...(dayCount ? { dayCount } : {}),
       ...(destinations.length ? { destinations: destinations.map(place => place.id) } : {}),
+      ...(differentWayBack ? { turnsBackAt: { label: turningStop?.name ?? turningPoint!.label, ...(turnDay ? { afterDay: turnDay.dayNumber } : {}) } } : {}),
       ...(prompt ? { request: prompt } : {}),
     };
     asking = 'AI';
@@ -855,10 +873,11 @@ export async function handleItinerarySuggestionApi(
       .sort((a, b) => a.dayNumber - b.dayNumber);
     const fit = await fitDays({ ...validation.value, days: planned }, {
       trip, tripDays: days, candidates, requiredPlaceIds, lockedStops, redoDay, startTime: startOf, kinds,
-      ...(brief?.differentWayBack && turningPlace ? { differentWayBackFrom: turningPlace } : {}),
+      ...(differentWayBack && turningPlace ? { differentWayBackFrom: turningPlace } : {}),
+      ...(turnDay ? { turnAfterDay: turnDay.dayNumber } : {}),
       ...(side ? { newStops: { place: turningPlace!, side } } : {}),
       // Nearer than this, the way there is hardly a drive.
-      ...(turningPoint && brief?.where !== 'at' && straightLineMetres(trip.startLocation, turningPoint) > 40_000 ? { alongTheWayTo: { place: turningPlace!, only: !!brief?.where } } : {}),
+      ...(turningPoint && turningPlace && brief?.where !== 'at' && straightLineMetres(trip.startLocation, turningPoint) > 40_000 ? { alongTheWayTo: { place: turningPlace, only: !!brief?.where } } : {}),
       addMeals,
       visitMinutes: place => plannedDurations.get(place.id) ?? (MEAL_MINUTES[place.category] ?? (place.category === 'photography' ? photographyVisitDurationMinutes : defaultVisitDurationMinutes)),
       routes: verify,

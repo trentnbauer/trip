@@ -25,7 +25,7 @@ test('opening a trip adds the last drive when it is missing, and only then', asy
   const run = async (trip: object, stops: object[], legs: object[]) => {
     const refreshed: string[] = [], state = { trip: { id: 't', startLocation: home, ...trip }, days: [{ id: 'd' }], stops: new Map([['d', stops.map(location => ({ stop: { location } }))]]), legs: new Map([['d', legs]]) };
     const { addEndLeg } = await inApp('// The last day ends with the drive', 'function googleMapsStopUrl(', ['addEndLeg'], {
-      state, viewOnly: () => false, samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, refreshLegs: (id: string) => { refreshed.push(id); }, renderSidebar() {}, renderMap() {},
+      state, viewOnly: () => false, samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, dayStart: () => home, refreshLegs: (id: string) => { refreshed.push(id); }, renderSidebar() {}, renderMap() {},
     });
     await addEndLeg(); return refreshed.length;
   };
@@ -48,6 +48,16 @@ test('AI ideas shows one text field, for the open trip or for a new one', async 
   };
   await run({ id: 't', name: 'Bendigo Day Trip' }); await run(null); await run({ id: 't', name: 'Open' }, { name: 'New' });
   assert.deepEqual(shown.map(body => [...body.matchAll(/<textarea id="([^"]+)"/g)].map(m => m[1])), [['ai-prompt'], ['ai-trip-prompt'], ['ai-trip-prompt']]);
+});
+
+test('a day of a round trip with a night away gets its drive there when the trip opens', async () => {
+  const home = { latitude: -37.5 }, away = { latitude: -36.7 }, refreshed: string[] = [];
+  const state = { trip: { id: 't', startLocation: home }, days: [{ id: 'a', endLocation: away }, { id: 'b', startLocation: away }], stops: new Map(), legs: new Map() };
+  const { addEndLeg } = await inApp('// The last day ends with the drive', 'function googleMapsStopUrl(', ['addEndLeg'], {
+    state, viewOnly: () => false, samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, dayStart: (i: number) => i ? away : home, refreshLegs: (id: string) => { refreshed.push(id); },
+  });
+  await addEndLeg();
+  assert.deepEqual(refreshed, ['a', 'b']);
 });
 
 test('the planner calls the endpoints it needs', () => {
@@ -228,7 +238,6 @@ test('new trips pick places by search, start from home, and make a day for each 
   assert.match(source, /bindPlacePicker\('start',prefs\.home\|\|null\)/, 'the starting place is filled in from home');
   const newTrip = source.slice(source.indexOf('function openNewTrip'), source.indexOf('function dayForNewStop'));
   assert.match(newTrip, /label:'Start date \(optional\)'/);
-  assert.match(newTrip, /for\(let n=1;n<=days;n\+\+\)/);
   assert.doesNotMatch(source, /label:'Start latitude',required:true,type:'number',step:'any',placeholder/);
 });
 
@@ -1285,22 +1294,26 @@ test('AI ideas show each stop\'s photos with their credit, and can ask again aft
 
 test('planning a new trip with AI keeps what the New trip dialog had filled in', async () => {
   const at = (label: string, latitude: number) => ({ label, latitude, longitude: 146 });
-  const run = async (given: unknown, brief: object, home: unknown = null) => {
+  let asked: string | undefined;
+  const run = async (given: unknown, brief: object, home: unknown = null, prompt = 'three days of beaches') => {
     const elements: Record<string, any> = {}, sent: any[] = [];
-    const $ = (id: string) => elements[id] ??= { value: 'three days of beaches', addEventListener(_: string, f: unknown) { this.submit = f; } };
+    asked = undefined;
+    const $ = (id: string) => elements[id] ??= { value: prompt, addEventListener(_: string, f: unknown) { this.submit = f; } };
     const api = async (path: string, o: any) => {
       if (path === '/api/ai/trip-brief') return { brief: { name: 'AI name', destination: '', days: 2, returnToStart: true, start: '', roads: 'any', ...brief } };
       if (path === '/api/providers/geocode') return { data: o.body.query === 'Nowhere' ? [] : [at(o.body.query, 1)] };
-      sent.push(o.body); return { trip: { id: 't' } };
+      sent.push(o.body); return { trip: { id: 't' }, day: { id: 'd' } };
     };
+    const json = (method: string, body: unknown) => ({ method, body }), samePlace = (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude;
+    const { addTripDays } = await inApp('/** Adds a new trip\'s days.', 'function openNewTrip', ['addTripDays'], { api, json, encodeURIComponent, shortPlace: (l: any) => l.label.split(',')[0], tl: (text: string) => text });
     const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of stops, from', ['bindAiTrip'], {
-      $, api, json: (method: string, body: unknown) => ({ method, body }), document: { querySelectorAll: () => [] }, prefs: { home, vehicles: [] }, tl: (text: string) => text,
-      state: {}, newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, bindAiExamples() {}, findIdeas() {}, encodeURIComponent,
-      samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, daySpan: (a: string, b: string) => a && b ? (Date.parse(b) - Date.parse(a)) / 864e5 + 1 : 0,
+      $, api, addTripDays, defaultVisit: () => 45, shortPlace: (l: any) => l.label.split(',')[0], findIdeas: (_: string, prompt: string) => { asked = prompt; }, json, document: { querySelectorAll: () => [] }, prefs: { home, vehicles: [] }, tl: (text: string, v: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => v[key]),
+      state: {}, newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, bindAiExamples() {}, encodeURIComponent,
+      samePlace, daySpan: (a: string, b: string) => a && b ? (Date.parse(b) - Date.parse(a)) / 864e5 + 1 : 0,
     });
     bindAiTrip(given);
     await elements['ai-trip-form'].submit({ preventDefault() {} });
-    return { trip: plain(sent[0] ?? null), days: sent.length - 1, error: elements['ai-trip-error'].textContent };
+    return { trip: plain(sent[0] ?? null), days: sent.length - 1, added: plain(sent.slice(1)), error: elements['ai-trip-error'].textContent };
   };
   const start = at('Mansfield', 5), end = at('Dargo', 6), given = { name: 'Bush run', startDate: '2027-01-01', endDate: '2027-01-04', start, end };
   const kept = await run(given, { start: 'Elsewhere', destination: 'Nowhere' });
@@ -1313,6 +1326,21 @@ test('planning a new trip with AI keeps what the New trip dialog had filled in',
   assert.equal(none.days, 2);
   assert.match((await run(undefined, {})).error, /Say where the trip starts/);
   assert.match((await run(undefined, { start: 'Nowhere' })).error, /Couldn’t find/);
+
+  // A round trip ends where it starts and has its destination on the way: a stop on one day, the middle night over several.
+  const back = { name: '', startDate: '', endDate: '', start, end, back: true };
+  const day = await run(back, {}, null, '');
+  assert.equal(day.error, '');
+  assert.equal(asked, '', 'nothing has to be typed');
+  assert.deepEqual(day.trip, { name: 'Dargo and back', startLocation: start, preferences: {} });
+  assert.deepEqual(day.added, [{ dayNumber: 1, notes: '' }, { name: 'Dargo', category: 'attraction', durationMinutes: 45, location: end }]);
+  const typed = await run(back, { days: 1, destination: 'Nowhere', returnToStart: false, stayMinutes: 150 });
+  assert.equal(typed.error, '', 'the destination filled in wins over the request');
+  assert.equal(typed.trip.endLocation, undefined);
+  assert.equal((typed.added as any)[1].durationMinutes, 150);
+  const dated = await run({ ...back, startDate: '2027-01-01', endDate: '2027-01-03' }, {}, null, '');
+  assert.deepEqual(dated.added, [{ dayNumber: 1, notes: '' }, { dayNumber: 2, notes: '', endLocation: end }, { dayNumber: 3, notes: '', startLocation: end }]);
+  assert.equal((await run({ ...back, start: null }, {}, null, '')).trip, null, 'without a start there is nothing to plan yet');
 });
 
 test('the trip\'s default Garage car is linked by itself, once, and never on someone else\'s trip or against a choice', async () => {
@@ -1537,7 +1565,7 @@ test('trying an AI trip again after finding ideas fails never makes the trip twi
     let failures = 1;
     const fail = (at: string) => { if (at === failAt && failures-- > 0) throw new Error('Too busy'); };
     const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of stops, from', ['bindAiTrip'], {
-      $, state, json: (_: string, body: unknown) => body, prefs: { home: { latitude: 1 }, vehicles: [] }, tl: String, encodeURIComponent, bindAiExamples() {}, newTripPreferences: () => ({}), samePlace: () => false, daySpan: () => 1,
+      $, state, json: (_: string, body: unknown) => body, prefs: { home: { latitude: 1 }, vehicles: [] }, tl: String, encodeURIComponent, bindAiExamples() {}, addTripDays() {}, newTripPreferences: () => ({}), samePlace: () => false, daySpan: () => 1,
       api: async (path: string) => { if (path === '/api/trips') made.push(path); return path === '/api/ai/trip-brief' ? { brief: { name: 'Beaches', days: 1, returnToStart: true } } : { trip: { id: 't' } }; },
       loadTrips: async () => fail('load'), selectTrip: async (id: string) => { state.trip = { id }; }, findIdeas: async () => fail('ideas'), openAi: () => { opened.push(plain(state.aiRequest)); },
     });
