@@ -42,6 +42,20 @@
     // Days no rule names are closed, unless the rules only say when it is closed.
     return open ?? (rules.some(rule => rule.open.length) ? [] : undefined);
   }
+  /** Hours a person typed, such as "Mon-Fri 7am-3pm, Sat 8:30am-2pm; Sun closed", the way OpenStreetMap writes them. Undefined when they can't be read. */
+  globalThis.typedHours = text => {
+    const clock = (all, h, m = '00', half) => +h < 1 || +h > 12 ? all : `${String(h % 12 + (half === 'p' ? 12 : 0)).padStart(2, '0')}:${m}`;
+    const out = text.toLowerCase()
+      .replace(/[‐-―]|\bto\b/g, '-').replace(/&|\band\b/g, ',')
+      .replace(/\b(?:every ?day|daily)\b/g, 'mo-su').replace(/\bweekdays\b/g, 'mo-fr').replace(/\bweekends\b/g, 'sa-su')
+      .replace(/\b(mo|tu|we|th|fr|sa|su)(?:n|es?|d|dnes|u|urs?|i|t|tur)?(?:day)?s?\b:?/g, (_, day) => day[0].toUpperCase() + day[1])
+      .replace(/\bph\b/g, 'PH').replace(/\b(?:open )?24 hours\b/g, '24/7')
+      // One time with am or pm and one without could mean either.
+      .replace(/([\d:.]+\s*(?:[ap]\.?m\b\.?)?)\s*-\s*([\d:.]+\s*(?:[ap]\.?m\b\.?)?)/g, (all, from, to) => /m/.test(from) === /m/.test(to) ? all : '?')
+      .replace(/\b(\d{1,2})(?:[:.](\d\d))?\s*([ap])\.?m\b\.?/g, clock)
+      .replace(/\s*-\s*/g, '-').replace(/\s*([,;])\s*/g, '$1 ').replace(/\s+/g, ' ').replace(/[;, ]+$/, '').trim();
+    return parse(out)?.length ? out : undefined;
+  };
   /**
    * When a place is open on a date (YYYY-MM-DD), as [from, to] pairs in minutes after that day's midnight, in order. to is past 1440 when it stays open after midnight.
    * An empty list is closed all day; undefined is not known: no hours, no date, or hours written in a way this doesn't read (seasons, sunrise, "by appointment").
