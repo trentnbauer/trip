@@ -64,6 +64,7 @@ Make a saved trip useful in the car, on a phone.
 - [x] **Today view on phones** *(suggested)*: the current day only, the next stop, "leave by" time, one tap to navigate, Mark visited. If you are running late, later stops show their new times.
 - [x] **Offline trip** *(suggested)*: the current trip's itinerary and the map tiles along its route kept on the phone, for places with no signal. Only for the signed-in person, and cleared on sign-out.
 - [x] **Changes without signal**: visits, journal notes and costs entered with no reception are kept on the phone and saved once back in range. Tested in a browser with its connection cut, not yet on a real phone.
+- [x] **Fires, floods and closed roads**: today's and tomorrow's days, Start trip and Today's plan warn of what the State of Victoria lists on or near the route, and say when something wasn't checked. Victoria only; closed roads need a free key. Tested against stand-ins, not the live services. New South Wales has free feeds too.
 - [x] **Weather per day** *(suggested)*: forecast at each day's stops from a free provider (Open-Meteo, no key), with a warning for rain at outdoor or photography stops. Off when no provider is set.
 - [x] **Sunrise, sunset and golden hour**: worked out locally from a stop's position and its day's date, shown as *Light* in a photography stop's details. No provider needed.
 - [x] **AI ideas use the light** *(suggested)*: time photography stops for golden hour when AI ideas plans a day.

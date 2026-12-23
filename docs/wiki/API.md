@@ -114,6 +114,34 @@ Example request:
 
 The server sums the saved route-leg distances for all trip days and calculates estimated litres and cost from the supplied vehicle consumption and fuel price. With a [Garage](Garage) car linked to the trip, either figure can be left out and is taken from its fill-ups. Without one, send both. It returns `422` when the trip has no saved route estimates, `400` for invalid inputs, and `200` with `fuelEstimate` including distance, estimated litres, estimated cost and the number of route legs.
 
+### Fires, floods and closed roads
+
+`GET /api/trips/{id}/road-alerts`
+
+What the State of Victoria lists now on or near the days about to be driven: today's and tomorrow's, and once the trip is under way, earlier or undated days with stops left.
+
+```json
+{
+  "days": [{
+    "dayId": "…",
+    "inVictoria": "all",
+    "unmapped": false,
+    "alerts": [{ "id": "…", "kind": "fire", "title": "Bushfire · Not Yet Under Control", "place": "Enfield", "metres": 500, "updated": "2026-12-23T09:04:57.000Z", "url": "https://emergency.vic.gov.au/…" }]
+  }],
+  "emergency": { "ok": true, "checkedAt": "2026-12-23T11:38:00.000Z" },
+  "roads": { "ok": false, "checkedAt": "2026-12-23T11:38:00.000Z" }
+}
+```
+
+**An empty `alerts` doesn't mean the way is clear.** Read it with the rest:
+
+- `inVictoria` is `all`, `part` or `none`. Nothing outside Victoria is checked.
+- `ok: false` means that list couldn't be fully read. `roads` is missing when no key is set, and both are when no day needed checking.
+- `unmapped` is `true` when a drive has no road route, so only its ends were checked.
+- `metres` is missing for a warning that covers the whole state.
+
+It answers `503` with `notConfigured: true` when the feature is off.
+
 ## Trip days
 
 Trip days belong to a trip and have a unique `dayNumber` within that trip.

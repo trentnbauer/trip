@@ -32,7 +32,7 @@ const call = async (path: string, method = 'GET', body?: unknown) => {
 const ROUTES: Record<string, 'answered' | 'switched off'> = {
   '/api/trips/': 'answered', '/api/trips': 'answered', '/days/': 'answered', '/days': 'answered', '/stops/': 'answered', '/stops': 'answered',
   '/route-legs': 'answered', '/route-legs/refresh': 'answered', '/visited': 'answered', '/lifecycle': 'answered', '/checklist': 'answered',
-  '/revisions': 'answered', '/sharing': 'answered', '/share-link': 'switched off', '/fuel-estimate': 'answered', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered', '/api/providers/weather': 'answered', '/api/providers/photos': 'switched off',
+  '/revisions': 'answered', '/sharing': 'answered', '/share-link': 'switched off', '/fuel-estimate': 'answered', '/road-alerts': 'switched off', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered', '/api/providers/weather': 'answered', '/api/providers/photos': 'switched off',
   '/api/garage/units': 'switched off', '/api/google-maps': 'switched off',
   '/api/admin/settings': 'answered', '/api/admin/users': 'answered', '/api/admin/security/status': 'answered', '/api/admin/tunnel': 'answered', '/api/admin/env': 'answered', '/api/admin/sso': 'answered', '/api/admin/email': 'answered', '/api/admin/email/test': 'switched off', '/api/auth/sso': 'switched off', '/api/auth/access': 'switched off', '/api/auth/sso/callback': 'switched off', '/api/admin/garage/status': 'answered', '/api/admin/ai-log': 'answered', '/api/admin/garage/test': 'switched off',
   '/photos': 'answered', '/photos/': 'answered', '/original': 'answered', '/track': 'switched off', '/journal': 'answered', '/journal/': 'switched off', '/costs': 'answered', '/costs/': 'switched off',
@@ -46,7 +46,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
 
 test('every API path the app calls is known to the demo', () => {
   const app = readFileSync(join(root, 'web/app.js'), 'utf8');
-  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|sharing|share-link|fuel-estimate|exports|duplicate|apply-suggestion|test|photos|original|track|journal|costs)[a-zA-Z/-]*)'/g)].map(m => m[1]));
+  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|sharing|share-link|fuel-estimate|road-alerts|exports|duplicate|apply-suggestion|test|photos|original|track|journal|costs)[a-zA-Z/-]*)'/g)].map(m => m[1]));
   const unknown = [...used].filter(path => !(path in ROUTES));
   assert.deepEqual(unknown, [], 'Add these to ROUTES in web/demo/api.test.ts and answer them in web/demo/api.js if the demo should.');
 });

@@ -136,7 +136,7 @@ function startTrip(){
       catch(err){said=tl('Trip started, but Garage wasn\'t updated: {reason}',{reason:err.message});}
     }
     await loadTrips();toast(said);
-  },'<p class="field full muted">'+esc(tl('Add the odometer reading if you want the distance you actually drove. You\'ll be asked for the end reading when you finish.'))+'</p>');
+  },'<p class="field full muted">'+esc(tl('Add the odometer reading if you want the distance you actually drove. You\'ll be asked for the end reading when you finish.'))+'</p>'+state.days.filter(drivenSoon).slice(0,1).map(day=>'<div class="field full">'+roadNote(day)+'</div>').join(''));
   if(car)$('editor-fields').insertAdjacentHTML('beforeend','<label class="field full fill-row"><input type="checkbox" name="toGarage" checked> <span>'+esc(tl('Also update {car} in Garage with this reading',{car:car.carLabel}))+'</span></label>');
 }
 function openCompleteTrip(){
@@ -627,7 +627,7 @@ function renderSidebar(){
     const entries=state.stops.get(day.id)||[];
     const legs=state.legs.get(day.id)||[];
     const removeDayButton=state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'';
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(day.untimed?'':viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+removeDayButton+'</div>'+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+(day.untimed?'':viewOnly()?'<span class="day-start">'+esc(tl('Starts {time}',{time:fmtHm(dayStartMin(day))}))+'</span>':'<label class="day-start">'+esc(tl('Starts'))+'<input type="time" required data-day-start="'+esc(day.id)+'" value="'+esc(day.startTime||prefs.dayStart)+'" aria-label="'+esc(tl('Day {n} start time',{n:idx+1}))+'"></label>')+removeDayButton+'</div>'+roadNote(day)+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
     const times=todayTimes(entries,legs,dayStartMin(day)),ends=dayEnds(idx);
     if(!query)html.push(dayEndRow('▶',day,ends.from,day.untimed?tl('Start'):tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
     entries.forEach((entry,i)=>{
@@ -890,6 +890,65 @@ function unsealedLegNote(leg,day){
   return '<span class="'+(wantsSealed()?'leg-warn':'leg-note')+'" role="note">〰 '+esc(unsealed==='least'?tl('About {distance} on unsealed roads, the least of the routes found.',{distance})
     :unsealed==='less'?tl('About {distance} on unsealed roads. Another route has less.',{distance}):tl('About {distance} on unsealed roads.',{distance}))+'</span>';
 }
+// Fires, floods and closed roads now on the days about to be driven, in Victoria only (server/trips/road-alerts-api.ts).
+// Safety information: it never says a way is clear, and anything that couldn't be checked says so. Each note is a [data-road-alerts] box
+// that is filled again by itself, wherever it stands (the itinerary, Today's plan, Start trip).
+const roadCheck={key:'',at:0,tried:0,data:null,busy:false,off:false};
+const ALERT_ICONS={fire:'🔥',flood:'🌊',closed:'⛔'};
+const VIC_LINKS=()=>'<a href="https://emergency.vic.gov.au/respond/" target="_blank" rel="noopener noreferrer">VicEmergency ↗</a> · <a href="https://traffic.transport.vic.gov.au/" target="_blank" rel="noopener noreferrer">VicTraffic ↗</a>';
+const inAustralia=l=>l.latitude>-44&&l.latitude<-10&&l.longitude>112&&l.longitude<154;
+// Whether a day is about to be driven: today's or tomorrow's, or once under way an earlier or undated one with stops left. The server has the last word.
+function drivenSoon(day){
+  const t=localToday(),next=new Date(Date.parse(t+'T00:00:00Z')+864e5).toISOString().slice(0,10),entries=state.stops.get(day.id)||[];
+  return day.date===t||day.date===next||(state.lifecycle?.phase==='underway'&&(!day.date||day.date<t)&&entries.some(e=>!e.association.visitedAt));
+}
+const wantsRoadCheck=()=>Boolean(state.trip)&&!window.tripShared&&!roadCheck.off&&!state.lifecycle?.outcome&&state.days.some(d=>drivenSoon(d)&&[state.trip.startLocation,...(state.stops.get(d.id)||[]).map(e=>e.stop.location)].some(inAustralia));
+const roadCheckKey=()=>[state.trip.id,state.lifecycle?.phase,...state.days.filter(drivenSoon).flatMap(d=>[d.id,...(state.stops.get(d.id)||[]).map(e=>e.stop.location.latitude+' '+e.stop.location.longitude),...(state.legs.get(d.id)||[]).map(l=>l.calculatedAt+' '+l.distanceMetres)])].join('|');
+async function checkRoads(){
+  if(!wantsRoadCheck()||roadCheck.busy||state.mapping.size)return;
+  const key=roadCheckKey(),same=roadCheck.key===key,now=Date.now();
+  // Every 10 minutes, or a minute after a failure of either feed.
+  if(same&&now-roadCheck.tried<(roadCheck.data&&roadCheck.at===roadCheck.tried&&[roadCheck.data.emergency,roadCheck.data.roads].every(x=>x?.ok!==false)?600000:60000))return;
+  if(!same)Object.assign(roadCheck,{key,data:null,at:0});
+  roadCheck.tried=now;roadCheck.busy=true;
+  try{const data=await api('/api/trips/'+encodeURIComponent(state.trip.id)+'/road-alerts');if(roadCheck.key===key)Object.assign(roadCheck,{data,at:now});}
+  catch(err){if(featureOff(err))roadCheck.off=true;}
+  roadCheck.busy=false;showRoadNotes();
+  if(wantsRoadCheck()&&roadCheckKey()!==key)checkRoads(); // the plan changed meanwhile
+}
+function showRoadNotes(){document.querySelectorAll('[data-road-alerts]').forEach(box=>{const day=state.days.find(d=>d.id===box.dataset.roadAlerts);box.innerHTML=day?roadNoteHtml(day):'';});}
+function roadNote(day){if(!wantsRoadCheck()||!drivenSoon(day))return '';checkRoads();return '<div class="road-alerts" role="note" data-road-alerts="'+esc(day.id)+'">'+roadNoteHtml(day)+'</div>';}
+function roadNoteHtml(day){
+  if(!wantsRoadCheck()||!drivenSoon(day))return '';
+  const line=parts=>'<p class="day-weather">'+parts.join(' ')+'</p>',retry=' <button class="text-button" data-road-retry>'+esc(tl('Try again'))+'</button>';
+  const before=esc(tl('Check before you leave:'))+' '+VIC_LINKS();
+  // An answer over half an hour old, or for a plan that has changed, says nothing about now.
+  const {data}=roadCheck,fresh=data&&roadCheck.key===roadCheckKey()&&Date.now()-roadCheck.at<1800000;
+  if(!fresh)return roadCheck.busy||state.mapping.size||roadCheck.key!==roadCheckKey()?line([esc(tl('Checking for fires, floods and closed roads…'))])
+    :line([esc(tl('Couldn’t check for fires, floods and closed roads.'))+retry,before]);
+  const found=data.days.find(d=>d.dayId===day.id);
+  if(!found)return '';
+  if(found.inVictoria==='none')return line([esc(tl('Trip only checks for fires, floods and closed roads in Victoria, so this day isn’t checked.'))]);
+  const where=a=>a.metres===undefined?tl('Covers all of Victoria.'):a.kind==='closed'?tl('On your route or right beside it.'):a.metres===0?tl('Your route goes through this area.')
+    :a.kind==='fire'?tl('About {distance} from your route, measured to the fire’s point on the official map, not its edge.',{distance:fmtDist(a.metres)}):tl('About {distance} from your route.',{distance:fmtDist(a.metres)});
+  const alerts=found.alerts.map(a=>'<div class="'+(['advice','info'].includes(a.kind)?'leg-note':'leg-warn')+' road-alert"><strong>'+(ALERT_ICONS[a.kind]||'❗')+' '+esc([a.title,a.place].filter(Boolean).join(': '))+'</strong> '+esc(where(a))+(a.detail?' '+esc(a.detail):'')
+    +(a.updated?' '+esc(tl('Updated {time}.',{time:new Date(a.updated).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})})):'')+' <a href="'+esc(a.url)+'" target="_blank" rel="noopener noreferrer">'+esc(tl('Details'))+' ↗</a></div>').join('');
+  const {emergency,roads}=data,has=source=>found.alerts.some(a=>(a.kind==='closed')===(source==='roads')),said=[];
+  if(!emergency?.ok)said.push(esc(tl('Couldn’t fully check VicEmergency for fires and floods.')));
+  else if(!has('emergency'))said.push(esc(tl('No fires or floods listed near this route.')));
+  if(!roads)said.push(esc(tl('Closed roads aren’t checked on this server.')));
+  else if(!roads.ok)said.push(esc(tl('Couldn’t fully check for closed roads.')));
+  else if(!has('roads'))said.push(esc(tl('No closed roads listed on this route.')));
+  if(found.inVictoria==='part')said.push(esc(tl('Anything outside Victoria isn’t checked.')));
+  if(found.unmapped)said.push(esc(tl('Drives shown as a straight line are only checked at each end.')));
+  const oldest=[emergency,roads].flatMap(x=>x?.ok?x.checkedAt:[]).sort()[0];
+  if(oldest)said.push(esc(tl('Checked {time}. The official lists can be late or miss something, so this doesn’t mean the way is open.',{time:new Date(oldest).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})})));
+  if(!emergency?.ok||roads?.ok===false)said.push(retry);
+  return alerts+line(said)+line([before+' · <a href="https://www.emv.vic.gov.au/responsibilities/victorias-warning-system/emergency-data" target="_blank" rel="noopener noreferrer">'+esc(tl('Data: State of Victoria, Australia'))+'</a>']);
+}
+document.addEventListener('click',e=>{if(!e.target.closest('[data-road-retry]')||roadCheck.busy)return;roadCheck.tried=0;checkRoads();showRoadNotes();});
+setInterval(()=>{if(!document.hidden&&wantsRoadCheck()){checkRoads();if(roadCheck.data&&Date.now()-roadCheck.at>1800000)showRoadNotes();}},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&wantsRoadCheck()){checkRoads();showRoadNotes();}});
 // Weather per day, at the day's first stop. Off (and not asked again) when the server has no weather provider.
 const OUTDOOR=new Set(['photography','scenic_lookout','beach']);
 function weatherText(code){
@@ -1799,6 +1858,10 @@ function renderAdmin(){
       +'<p class="hint">'+esc(tl('Google gives 10,000 requests a month free. Trip counts its own and stops at that, then shows Wikimedia\'s photos until the 1st. A stop takes 2 requests the first time it is opened, and 1 after that: Google lets Trip save which place it is, but not its photos or reviews. The name and position of each stop someone opens go to Google.'))+'</p>'
       +(adminState.google?'<div class="set-row"><div><strong>'+esc(tl('Used this month'))+'</strong><div class="hint">'+esc(tl('{used} of {limit} free requests',{used:adminState.google.used.toLocaleString(),limit:adminState.google.limit.toLocaleString()}))+'</div></div></div>':'')
       +(google.set&&s.GOOGLE_MAPS_DISABLE.value?.toLowerCase()!=='true'?'<div><button type="button" class="pill-button" id="google-test">'+esc(tl('Try it'))+'</button></div><div id="google-test-card"></div>':''));
+    const roadsKey=s.VICTORIA_ROADS_API_KEY;
+    html+=card('Fires, floods and closed roads','Warns on today\'s and tomorrow\'s drives, in Victoria only, from the State of Victoria\'s own feeds. They aren\'t told where your trips go. Fires and floods need no key. Closed roads need the free key below.','ROAD_ALERTS_DISABLE',true, // i18n: labels
+      '<p class="hint">'+link('https://opendata.transport.vic.gov.au/','Make an account on Transport Victoria\'s open data site')+' '+esc(tl('and copy the API key from your profile there.'))+'</p>' // i18n: labels
+      +keyField(roadsKey,'Encrypted when saved, never shown again and left out of backups.')+testButton(roadsKey)+testLine('VICTORIA_ROADS_API_KEY')); // i18n: labels
     html+='<section class="set-card"><h3>'+esc(tl('Identify this app'))+'</h3><p class="hint">'+esc(tl('Nominatim, Overpass and Wikimedia ask every app to name itself and give a contact. Required for location search, places and place photos. Saving it fills in the public servers for any card that is empty.'))+'</p>'+input(s.PROVIDER_USER_AGENT,'User-Agent','trip (you@example.com)')+'</section>';
   }else if(adminState.section==='security'){
      const sec=adminState.security||{provider:'off'},crowd=sec.provider==='crowdsec',fail=sec.provider==='fail2ban',setUp=crowd||fail?sec.provider:sec.available;
@@ -1960,7 +2023,7 @@ function renderAdmin(){
   $('security-test')?.addEventListener('click',async()=>{const b=$('security-test');b.disabled=true;b.textContent=tl('Testing…');try{adminState.securityTest=await api('/api/admin/security/test',{method:'POST'});adminState.security=await api('/api/admin/security/status');renderAdmin();}catch(err){toast(err.message);}finally{const current=$('security-test');if(current){current.disabled=false;current.textContent=tl('Test connection');}}});
   $('security-ban-form')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target;if(!form.checkValidity()){form.reportValidity();return;}const values=Object.fromEntries(new FormData(form));try{await api('/api/admin/security/decisions',json('POST',values));adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP blocked');}catch(err){$('security-error').textContent=err.message;}});
   $('admin-body').querySelectorAll('[data-security-unban]').forEach(b=>b.addEventListener('click',async()=>{if(!await askConfirm('Unblock this IP?',tl('The CrowdSec decision will be removed from this engine.'),tl('Unblock')))return;try{await api('/api/admin/security/decisions/'+encodeURIComponent(b.dataset.securityUnban),{method:'DELETE'});adminState.security=await api('/api/admin/security/status');renderAdmin();toast('IP unblocked');}catch(err){toast(err.message);}}));
-  const KEY_REMOVED={TURNSTILE_SECRET_KEY:'Sign-in stops asking for the challenge until you add the secret key again. This can\'t be undone.',AI_API_KEY:'AI ideas stop working with services that need a key until you add one again. This can\'t be undone.',OAUTH_CLIENT_SECRET:'The provider\'s button goes away until you add the secret again. Passwords keep working. This can\'t be undone.',SMTP_PASSWORD:'Trip stops sending email if the mail server needs a password, until you add it again. This can\'t be undone.',GOOGLE_MAPS_API_KEY:'Stops show Wikimedia\'s photos instead of Google\'s until you add a key again. This can\'t be undone.',GARAGE_API_KEY:'Trip stops reading from Garage until you add a key again. This can\'t be undone.'}; // i18n: labels
+  const KEY_REMOVED={TURNSTILE_SECRET_KEY:'Sign-in stops asking for the challenge until you add the secret key again. This can\'t be undone.',AI_API_KEY:'AI ideas stop working with services that need a key until you add one again. This can\'t be undone.',OAUTH_CLIENT_SECRET:'The provider\'s button goes away until you add the secret again. Passwords keep working. This can\'t be undone.',SMTP_PASSWORD:'Trip stops sending email if the mail server needs a password, until you add it again. This can\'t be undone.',GOOGLE_MAPS_API_KEY:'Stops show Wikimedia\'s photos instead of Google\'s until you add a key again. This can\'t be undone.',VICTORIA_ROADS_API_KEY:'Trip stops checking for closed roads until you add a key again. This can\'t be undone.',GARAGE_API_KEY:'Trip stops reading from Garage until you add a key again. This can\'t be undone.'}; // i18n: labels
   $('admin-body').querySelectorAll('[data-key-save]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.keySave,v=$('admin-body').querySelector('[data-key-input="'+key+'"]').value.trim();if(v)saveAdmin({[key]:v},$('admin-body').querySelector('[data-error="'+key+'"]'));}));
   $('admin-body').querySelectorAll('[data-key-remove]').forEach(b=>b.addEventListener('click',async()=>{const key=b.dataset.keyRemove;if(await askConfirm('Remove API key?',tl(KEY_REMOVED[key])))saveAdmin({[key]:null});}));
   $('email-test')?.addEventListener('click',async()=>{adminState.tests.email={pending:true};renderAdmin();try{adminState.tests.email=await api('/api/admin/email/test',{method:'POST'});}catch(err){adminState.tests.email={error:err.message};}await loadEmail();});
@@ -3579,7 +3642,7 @@ function todayPlan(){
     return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+closedNote(e,day,x.arrive)+'</span>'+nextHtml+'</li>';
   }).join('');
   const note=isToday?'':'<p class="muted">'+esc(tl('No day of this trip is today, so this is the next day with stops left.'))+'</p>';
-  return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':'')};
+  return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+roadNote(day)+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':'')};
 }
 function bindTodayVisited(box,after){box.querySelector('[data-today-visited]')?.addEventListener('click',e=>toggleStopVisited(e.currentTarget.dataset.dayId,e.currentTarget.dataset.todayVisited).then(after).catch(err=>toast(err.message)));}
 function openToday(){

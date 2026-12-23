@@ -24,11 +24,13 @@ Marking a stop visited, and adding, changing or removing a journal note or a cos
 
 ## Start the trip
 
-Press **▶ Start trip**. You can enter the odometer reading, which gives you the real distance at the end. If the trip has a [Garage](Garage) car, a ticked box sends the reading there too. **Get ready** makes way for **▲ Drive**. You can still add, move and remove stops.
+Press **▶ Start trip**. In Victoria it shows any [fires, floods and closed roads](Planning-a-trip#fires-floods-and-closed-roads) listed near the first day's route. You can enter the odometer reading, which gives you the real distance at the end. If the trip has a [Garage](Garage) car, a ticked box sends the reading there too. **Get ready** makes way for **▲ Drive**. You can still add, move and remove stops.
 
 ## Today's plan
 
 **Today's plan** lists one day's stops with the time you should reach each one. The next stop shows when to leave, a button to navigate there in Google Maps, and **Mark visited**. If you're running late, the later stops show their new times next to the planned ones. A stop with a time you [must be there by](Planning-a-trip#days-and-stops) says when to leave to make it, and warns when you would get there too late.
+
+[Fires, floods and closed roads](Planning-a-trip#fires-floods-and-closed-roads) near the day's route show at the top. Driving mode doesn't show them.
 
 On a phone this is the **Drive** view of the trip, shown first once it's under way. **Plan** beside it shows every day.
 
