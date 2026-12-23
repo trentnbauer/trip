@@ -10,7 +10,7 @@ import { openTripStore } from './store.ts';
 import { parseTripCreate } from './validation.ts';
 import type { AiLogEntry } from '../providers/ai-log.ts';
 import type { Place } from './model.ts';
-import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type PlacesSearch, type RoutingProvider } from '../providers/contracts.ts';
+import { UnsupportedProviderCapabilityError, type AiItineraryRequest, type AiPlaceIdeasRequest, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type PlacesSearch, type RoutingProvider } from '../providers/contracts.ts';
 
 const place = (id: string, name: string): Place => ({
   id, name, category: 'scenic_lookout',
@@ -1139,4 +1139,26 @@ test('the AI log says what became of every place the AI named', async t => {
     ['Mill', 'Shown'], ['Far', 'Not shown: N km from the road, too far'], ['Depot', 'Not shown: too close to the start or end of the drive'],
     ['Nowhere', 'Not shown: neither the place nor its town was found on the map near the drive'],
   ]);
+});
+
+test('when none of the AI’s places suit the drive it is told why and asked again, and places at the ends are the last resort', async t => {
+  const run = async (answers: string[][]) => {
+    const requests: AiPlaceIdeasRequest[] = [];
+    const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+      requiredStops: [], places: down,
+      geocoding: { ...geocoder({ 'Mill, Town': found('Mill', -37.9), 'Far, Town': found('Far', -37.9, 145.7), 'Museum, Town': found('Museum', -37.41) }), reverse: async () => ({ data: [{ label: 'Hexham, Shire of Moyne, Victoria, Australia', latitude: 0, longitude: 0 }], metadata: providerMetadata }) },
+      itinerary: { ...knowing([], async () => { throw new Error('not needed'); }), ideas: async input => { requests.push(input); return answers[requests.length - 1].map(name => ({ name, town: 'Town', category: 'attraction' })); } },
+    });
+    const [{ stop }] = store.listDayStops(dayId!);
+    store.replaceRouteLegs(dayId!, [{ order: 1, toStopId: stop.id, fromLocation: { label: 'A', latitude: -38.4, longitude: 144.9 }, toLocation: { label: 'B', latitude: -37.4, longitude: 144.9 }, distanceMetres: 110_000, durationSeconds: 4000, provider: 'test', calculatedAt: '2026-12-20T00:00:00.000Z' }]);
+    return { requests, events: await askStream(origin + '/api/trips/' + tripId + '/suggest-itinerary', { between: { dayNumber: 1, beforeStopId: stop.id } }) };
+  };
+  const better = await run([['Far', 'Museum'], ['Mill']]);
+  assert.equal(better.events[0].idea.place.name, 'Mill');
+  assert.equal(better.requests[0].near[0].place, 'Hexham, Shire of Moyne, Victoria');
+  assert.deepEqual(better.requests[1].unsuitable?.map(({ name, why }) => [name, /km from the road|start or end/.test(why)]), [['Far', true], ['Museum', true]]);
+  const ends = (await run([['Far', 'Museum'], ['Far']])).events.at(-1);
+  assert.deepEqual(ends.stops.map((item: { place: { name: string } }) => item.place.name), ['Museum']);
+  assert.match(ends.warnings.join(), /near the start or end/);
+  assert.match((await run([['Far'], ['Far']])).events[0].error, /none of the AI’s own suggestions suit this drive: Far/);
 });

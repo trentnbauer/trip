@@ -133,7 +133,7 @@ The app asks for `suggest-itinerary?as=ideas`, described in [API](API). It gets 
 
 `POST …/suggest-itinerary/move-stop` with `{ "draftId", "placeId", "dayNumber", "position" }` moves a stop, and `POST …/suggest-itinerary/add-stop` with `{ "draftId", "dayNumber", "beforePlaceId", "prompt" }` finds one more along the drive to `beforePlaceId`, or to the end of the day without it. For a saved trip, the first endpoint takes `"between": { "dayNumber", "beforeStopId" }` in its body and answers with up to 10 `stops` in driving order instead of a draft. Nothing is saved; the app adds the ones picked like any other stop.
 
-A place counts as along a drive when it is within a quarter of the drive's length of the road, at least 2 km and at most 10 km, and not in the town at either end. Meals and places to stay are left out unless asked for. The model picks from them. A place named in the request is used as it is, and a kind of stop with a town is looked for within 5 km of that town.
+A place counts as along a drive when it is within a quarter of the drive's length of the road, at least 2 km and at most 10 km, and not in the town at either end. Meals and places to stay are left out unless asked for. The model picks from them. The model's own places may be further off, up to 25 km on a long drive. It is given the name of the town at each point of the road, from the geocoder's reverse lookup. When none of its places suit, it is told why and asked once more; after that, places in the towns at either end are used, with a note. A place named in the request is used as it is, and a kind of stop with a town is looked for within 5 km of that town.
 
 ## Applying a suggestion
 

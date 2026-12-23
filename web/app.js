@@ -1588,7 +1588,7 @@ async function importGarageVehicles(){
 }
 // Admin settings (system-wide, saved on the server; the environment wins). Garage layout: section list on the left.
 const aiPresets=()=>({
-  openai:{label:tl('OpenAI-compatible'),name:'OpenAI',base:'https://api.openai.com/v1',model:'gpt-4o-mini',hint:tl('OpenAI, OpenRouter, Groq, LM Studio… Change the address for services other than OpenAI.')},
+  openai:{label:tl('OpenAI-compatible'),name:'OpenAI',base:'https://api.openai.com/v1',model:'gpt-6.2-sol',hint:tl('OpenAI, OpenRouter, Groq, LM Studio… Change the address for services other than OpenAI.')},
   ollama:{label:tl('Ollama (local)'),name:'Ollama',base:'http://localhost:11434/v1',model:'llama3.1',hint:tl('A model running on your own network. Nothing leaves the house. In Docker, use the address of the machine running Ollama instead of localhost.')},
 });
 // Mail providers' own published SMTP settings, checked December 2026. Picking one fills in its server, port and encryption.
