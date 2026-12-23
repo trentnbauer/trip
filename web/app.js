@@ -2844,21 +2844,35 @@ function placesFromFile(text,fileName){
 }
 function openImport(){
   if(!state.days.length){showDrawer('Import places','<div class="empty-state">'+esc(tl('Add a day to the trip first, then import places into it.'))+'</div>');return;}
-  showDrawer('Import places','<p class="muted">'+esc(tl('Add stops from a GPX, KML or CSV file, such as a Google Maps saved list. Each place keeps the location in the file.'))+'</p><input id="import-file" class="import-file" type="file" accept=".gpx,.kml,.csv" aria-label="'+esc(tl('File to import'))+'"><div id="import-preview"></div>');
-  $('import-file').addEventListener('change',async()=>{const file=$('import-file').files[0];if(!file)return;
-    if(file.size>MAX_IMPORT_BYTES){$('import-preview').innerHTML='<div class="empty-state">'+esc(tl('This file is over 10 MB, the most Trip can import.'))+'</div>';return;}
-    let found;try{found=placesFromFile(await file.text(),file.name);}catch{found={places:[],skipped:0};}
-    const {places,skipped}=found;
-    if(!places.length){$('import-preview').innerHTML='<div class="empty-state">'+esc(tl('No places with a location were found in this file.'))+'</div>';return;}
-    $('import-preview').innerHTML='<form id="import-form"><p class="muted">'+esc(tl('Places found: {n}.',{n:places.length}))+(skipped?' '+esc(tl('Left out, with no location: {n}.',{n:skipped})):'')+'</p>'
-      +places.map((p,i)=>'<label class="checklist-item"><span><input type="checkbox" data-import="'+i+'" checked> '+esc(p.name)+'</span></label>').join('')
-      +'<div class="import-options"><select id="import-day" aria-label="'+esc(tl('Day'))+'">'+state.days.map((d,i)=>'<option value="'+esc(d.id)+'">'+esc(tl('Day {n}',{n:i+1}))+'</option>').join('')+'</select><select id="import-category" aria-label="'+esc(tl('Category'))+'">'+Object.entries(categories).map(([v,l])=>'<option value="'+v+'">'+esc(tl(l))+'</option>').join('')+'</select></div>'
-      +'<button class="primary-button">'+esc(tl('Add the ticked places'))+'</button></form>';
-    $('import-form').addEventListener('submit',async e=>{e.preventDefault();const dayId=$('import-day').value,category=$('import-category').value,base='/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops';
-      const chosen=[...document.querySelectorAll('[data-import]:checked')].map(b=>places[Number(b.dataset.import)]);let added=0;
-      try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:defaultVisit(category),location:{label:p.name,latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
-      if(added){await refreshLegs(dayId);await selectTrip(state.trip.id);}toast(tl('Stops added: {n}.',{n:added}));});
+  showDrawer('Import places','<form id="import-link-form"><label for="import-link">'+esc(tl('Google Maps link'))+'</label><div class="place-search-row"><input id="import-link" type="text" inputmode="url" autocomplete="off" placeholder="https://maps.app.goo.gl/…" aria-describedby="import-link-hint"><button class="secondary-button">'+esc(tl('Find places'))+'</button></div><p class="muted" id="import-link-hint">'+esc(tl('In Google Maps, choose Share, then Copy link. Works for a place or directions.'))+'</p></form>'
+    +'<label for="import-file">'+esc(tl('File'))+'</label><input id="import-file" class="import-file" type="file" accept=".gpx,.kml,.csv" aria-describedby="import-file-hint"><p class="muted" id="import-file-hint">'+esc(tl('Add stops from a GPX, KML or CSV file, such as a Google Maps saved list. Each place keeps the location in the file.'))+'</p><div id="import-preview" role="status"></div>');
+  const say=text=>{$('import-preview').innerHTML='<div class="empty-state">'+esc(text)+'</div>';};
+  // Only the newest answer is shown, when another link or a file was chosen meanwhile.
+  let asked=0;
+  $('import-link-form').addEventListener('submit',async e=>{e.preventDefault();const link=$('import-link').value.trim();if(!link)return;
+    const mine=++asked,button=e.submitter||e.target.querySelector('button');button.disabled=true;say(tl('Searching…'));
+    try{const {places,skipped}=await api('/api/providers/google-maps-link',json('POST',{link}));
+      if(mine===asked&&$('import-preview')){if(places.length)showImport(places.map((p,i)=>({...p,name:p.name.slice(0,120)||tl('Place {n}',{n:i+1}),notes:''})),skipped);else say(tl('Trip couldn\'t find where this place is. Try adding it by name instead.'));}
+    }catch(err){if(mine===asked&&$('import-preview'))say(err.message);}
+    finally{button.disabled=false;}
   });
+  $('import-file').addEventListener('change',async()=>{const file=$('import-file').files[0];if(!file)return;asked++;
+    if(file.size>MAX_IMPORT_BYTES){say(tl('This file is over 10 MB, the most Trip can import.'));return;}
+    let found;try{found=placesFromFile(await file.text(),file.name);}catch{found={places:[],skipped:0};}
+    if(!found.places.length){say(tl('No places with a location were found in this file.'));return;}
+    showImport(found.places,found.skipped);
+  });
+}
+/** The places found, to tick, and the day and category to add them with. */
+function showImport(places,skipped){
+  $('import-preview').innerHTML='<form id="import-form"><p class="muted">'+esc(tl('Places found: {n}.',{n:places.length}))+(skipped?' '+esc(tl('Left out, with no location: {n}.',{n:skipped})):'')+'</p>'
+    +places.map((p,i)=>'<label class="checklist-item"><span><input type="checkbox" data-import="'+i+'" checked> '+esc(p.approximate?tl('{name} (approximate position)',{name:p.name}):p.name)+'</span></label>').join('')
+    +'<div class="import-options"><select id="import-day" aria-label="'+esc(tl('Day'))+'">'+state.days.map((d,i)=>'<option value="'+esc(d.id)+'">'+esc(tl('Day {n}',{n:i+1}))+'</option>').join('')+'</select><select id="import-category" aria-label="'+esc(tl('Category'))+'">'+Object.entries(categories).map(([v,l])=>'<option value="'+v+'">'+esc(tl(l))+'</option>').join('')+'</select></div>'
+    +'<button class="primary-button">'+esc(tl('Add the ticked places'))+'</button></form>';
+  $('import-form').addEventListener('submit',async e=>{e.preventDefault();const dayId=$('import-day').value,category=$('import-category').value,base='/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops';
+    const chosen=[...document.querySelectorAll('[data-import]:checked')].map(b=>places[Number(b.dataset.import)]);let added=0;
+    try{for(const p of chosen){await api(base,json('POST',{name:p.name,category,durationMinutes:defaultVisit(category),location:{label:p.name,latitude:p.latitude,longitude:p.longitude},notes:p.notes}));added++;}}catch(err){toast(err.message);}
+    if(added){await refreshLegs(dayId);await selectTrip(state.trip.id);}toast(tl('Stops added: {n}.',{n:added}));});
 }
 // Each segment is its own line, so a gap in a recording (the phone asleep) shows as a break, not a straight line across.
 function gpxPoints(text){

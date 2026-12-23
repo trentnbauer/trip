@@ -107,7 +107,13 @@ An unfinished checklist doesn't stop you starting.
 - **Driving:** a daily target and maximum in hours (`3.5` or `2.75` work), the most to drive in 1 go (empty for no limit; trips made before this setting have none), and which roads to use. *Sealed roads only* and *Prefer sealed roads* need a Valhalla routing server. A vehicle that needs sealed roads raises this setting to match.
 - **Time zone:** used to place photos that have no GPS, and for the dates and times in a downloaded journal. *Automatic* is the zone of the starting place, or the server's `TZ` if the starting place is out at sea. See [Photos](Photos).
 - **Interests, exclusions, required stops and meal times:** used by [AI ideas](AI-Suggestions). Interests are tick boxes. Meal times also set when a day warns that it has no food stop. **＋ Add stop** beside that warning opens the form set to *Lunch* or *Dinner*, and puts the stop into the drive nearest that mealtime.
-- **Import places:** adds stops from a GPX, KML or CSV file, such as a list exported from Google Maps. Up to 10 MB and 200 places at a time. Places with no location in the file are left out.
+- **Import places, from a Google Maps link:** in Google Maps choose **Share**, then **Copy link**, and paste it here. A link to a place gives that place; a link to directions gives every place on the route, in order, up to 30. Untick any you don't want, then choose the day.
+  - Your server opens short links (`maps.app.goo.gl`) to see where they lead. It asks Google for nothing else and needs no key.
+  - Some links hold only a name and address. Trip then uses its own address search. If that doesn't know the place, it goes near its real spot, or in the middle of its town, and the list says **approximate position**: check it on the map after adding it. A place Trip can't find at all is left out and counted.
+  - *Your location* in shared directions is left out, because the link doesn't say where that was.
+  - A link to a saved list doesn't work: Google doesn't put the places in it. Share the places one at a time, or import the list as a file.
+  - Tested with full Google Maps addresses, and with a stand-in for Google's short links.
+- **Import places, from a file:** adds stops from a GPX, KML or CSV file, such as a list exported from Google Maps. Up to 10 MB and 200 places at a time. Places with no location in the file are left out.
 - **Keep offline:** see [On the road](On-the-road).
 - **Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.
 

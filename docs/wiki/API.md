@@ -159,6 +159,7 @@ These endpoints proxy requests to configured provider adapters and return their 
 POST /api/providers/geocode
 POST /api/providers/places
 POST /api/providers/route
+POST /api/providers/google-maps-link
 ```
 
 All requests use `Content-Type: application/json`.
@@ -207,6 +208,10 @@ OSRM can only honour `roadSurface: "any"`, and `avoidTolls: true` only where the
 `POST /api/providers/route-matrix` with `{ "points": [{ "latitude", "longitude" }, …], "options": { "avoidTolls", "roadSurface" } }` gives the driving seconds between every two of 2 to 50 points: `data[i][j]` is from point `i` to point `j`. A preference the server can't honour is dropped, and without a routing server the answer comes from straight lines, with `metadata.provider` set to `straight-line`.
 
 `POST /api/providers/places` also takes `"foodTowns": true`, which adds towns with several places to eat, each with `eateries` set to how many.
+
+### Google Maps link
+
+`POST /api/providers/google-maps-link` with `{ "link": "https://maps.app.goo.gl/…" }` gives the places a share link points to: `{ "places": [{ "name", "latitude", "longitude" }, …], "skipped": 0 }`. `name` is empty for a bare pin, `approximate: true` marks a position that is only near the place, and `skipped` counts the places whose position wasn't in the link and couldn't be found by the address search. Anything that isn't a Google Maps link returns `400`; a saved list, or a link with no place in it, returns `422`.
 
 ### Provider configuration
 
