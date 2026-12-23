@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   renameSync,
+  rmSync,
   unlinkSync,
 } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
@@ -46,14 +47,12 @@ export function backupTripDatabase(sourcePath: string, destinationPath: string):
   if (destination.includes('\0')) throw new TypeError('Backup destination path is invalid.');
 
   mkdirSync(dirname(destination), { recursive: true });
-  let created = false;
   try {
     const db = new DatabaseSync(source);
     try {
       db.exec('PRAGMA busy_timeout = 5000');
       const escapedDestination = destination.replace(/'/g, "''");
       db.exec(`VACUUM INTO '${escapedDestination}'`);
-      created = true;
       // Trip backups contain private travel and account data; do not rely on the host umask.
       chmodSync(destination, 0o600);
     } finally {
@@ -75,7 +74,8 @@ export function backupTripDatabase(sourcePath: string, destinationPath: string):
     verifyDatabase(destination);
     return destination;
   } catch (error) {
-    if (created && existsSync(destination)) unlinkSync(destination);
+    // Also when VACUUM INTO itself failed: it leaves the file it started, and nothing else ever removes it.
+    rmSync(destination, { force: true });
     throw error;
   }
 }

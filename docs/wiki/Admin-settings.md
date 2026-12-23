@@ -16,7 +16,7 @@ Only admins can open them. Keep sign-in on when Trip can be reached from beyond 
 - **Garage:** connect Trip to [Garage](Garage).
 - **Backups:** inspect recent local backups, next scheduled run and retention, create a backup immediately, and set the schedule.
 - **Activity log:** review the latest 100 sign-ins, account changes, settings changes, IP bans, backup events, changes to who can see a trip, deleted trips and admins' changes to other people's trips. Secret values are not recorded.
-- **Env file:** enable and download a generated `trip.env` containing the current configuration. The switch requires a recent sign-in, is unavailable while `AUTH_DISABLE` is on, and can be locked off with `ALLOW_ENV_EXPORT=false`. Treat the downloaded file as a secret.
+- **Env file:** enable and download a generated `trip.env` containing the current configuration. The switch requires a recent sign-in, is unavailable while `AUTH_DISABLE` is on, and can be locked off with `ALLOW_ENV_EXPORT=false`. Each download turns the switch off again. Treat the downloaded file as a secret.
 
 ## Turning features on and off
 

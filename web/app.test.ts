@@ -1150,7 +1150,7 @@ test('planning a new trip with AI keeps what the New trip dialog had filled in',
     };
     const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', 'function renderAiDraft(', ['bindAiTrip'], {
       $, api, json: (method: string, body: unknown) => ({ method, body }), document: { querySelectorAll: () => [] }, prefs: { home, vehicles: [] }, tl: (text: string) => text,
-      newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, bindAiExamples() {}, aiDraft() {}, renderAiDraft() {}, encodeURIComponent,
+      state: {}, newTripPreferences: () => ({}), loadTrips() {}, selectTrip() {}, bindAiExamples() {}, aiDraft() {}, renderAiDraft() {}, encodeURIComponent,
       samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, daySpan: (a: string, b: string) => a && b ? (Date.parse(b) - Date.parse(a)) / 864e5 + 1 : 0,
     });
     bindAiTrip(given);
@@ -1238,4 +1238,79 @@ test('the longest drive is found over all days', async () => {
   });
   const { day, leg } = longestDrive();
   assert.deepEqual([day.id, leg.durationSeconds], ['d2', 7200]);
+});
+
+test('the map library is only run if it is the exact file expected, here and on shared pages', () => {
+  const shared = readFileSync(new URL('../server/trips/share-link.ts', import.meta.url), 'utf8');
+  const tags = [...html.matchAll(/<(?:link|script)[^>]*unpkg\.com[^>]*>/g)].map(m => m[0]);
+  assert.equal(tags.length, 2);
+  for (const tag of tags) { const hash = /integrity="(sha256-[^"]+)" crossorigin/.exec(tag)?.[1]; assert.ok(hash && shared.includes(hash), tag); }
+});
+
+test('the offline worker leaves fonts and photos from elsewhere to the page', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const listeners: Record<string, (event: object) => void> = {}, taken: string[] = [];
+  const self = { location: { origin: 'https://trip.example' }, addEventListener: (name: string, f: (event: object) => void) => { listeners[name] = f; } };
+  runInNewContext(readFileSync(new URL('./sw.js', import.meta.url), 'utf8'), { self, URL, fetch: async () => ({}) });
+  for (const url of ['https://trip.example/app.js', 'https://tiles.openfreemap.org/styles/dark', 'https://unpkg.com/x.js', 'https://upload.wikimedia.org/a.jpg', 'https://fonts.googleapis.com/css2'])
+    listeners.fetch({ request: { method: 'GET', url }, respondWith: () => { taken.push(new URL(url).host); } });
+  assert.deepEqual(taken, ['trip.example', 'tiles.openfreemap.org', 'unpkg.com']);
+});
+
+test('opening another trip while one is loading never mixes the two', async () => {
+  let release = () => {};
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  const state: any = { trips: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], stops: new Map(), legs: new Map() };
+  const { selectTrip } = await inApp('async function selectTrip(', 'function render()', ['selectTrip'], {
+    state, $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, loadTracks: async () => {}, loadPhotos: async () => {},
+    api: async (path: string) => { if (path.startsWith('/api/trips/a')) await slow; return path.endsWith('/days') ? { days: [{ id: 'day-' + path[11] }] } : {}; },
+  });
+  const first = selectTrip('a'); await selectTrip('b'); release(); await first;
+  assert.deepEqual([state.trip.id, state.days.map((d: { id: string }) => d.id), [...state.stops.keys()]], ['b', ['day-b'], ['day-b']]);
+});
+
+test('with no trips left, nothing of the last one stays on the map', async () => {
+  const state: any = { trip: { id: 'a' }, days: [{}], stops: new Map([['d', []]]), legs: new Map([['d', []]]), tracks: [{}], photos: [{}], car: {}, lifecycle: {}, everywhere: { remove() {} } };
+  const { loadTrips } = await inApp('async function loadTrips(', 'async function selectTrip(', ['loadTrips'], { state, api: async () => ({ trips: [] }), $: () => ({}), tl: String, render() {} });
+  await loadTrips();
+  assert.deepEqual([state.trip, state.days, state.stops.size, state.legs.size, state.tracks, state.photos, state.car, state.lifecycle, state.everywhere].map(plain), [null, [], 0, 0, [], [], null, null, null]);
+});
+
+test('a day sets off from its own start, else from where the days before it finished', async () => {
+  const state: any = { trip: { startLocation: 'home' }, days: [{ id: '1' }, { id: '2' }, { id: '3', endLocation: 'motel' }, { id: '4' }, { id: '5', startLocation: 'airport' }], stops: new Map([['1', [{ stop: { location: 'falls' } }]]]) };
+  const { dayStart } = await inApp('function dayStart(', 'function googleMapsRouteUrls(', ['dayStart'], { state });
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => dayStart(i)), ['home', 'falls', 'falls', 'motel', 'airport']);
+});
+
+test('names in a list to choose from are never read as HTML', async () => {
+  const { fields } = await inApp('function fields(', '// One save at a time', ['fields'], { tl: String, HOURS_INPUT: '', esc: (v: unknown) => String(v).replace(/</g, '&lt;') });
+  assert.doesNotMatch(fields([{ name: 'vehicle', label: 'Vehicle', type: 'select', options: [{ value: 'v', label: '<img src=x>' }] }]), /<img/);
+});
+
+test('choosing a second photo to pin forgets the first', async () => {
+  const sent: string[] = [], state: any = {};
+  const { pickForPhoto, pinPhoto } = await inApp('function pickForPhoto(', '// failed: what went wrong', ['pickForPhoto', 'pinPhoto'], { state, $: () => ({ classList: { toggle() {} } }), api: async (url: string) => { sent.push(url); }, json: () => ({}), tl: String, toast() {}, loadPhotos: async () => {} });
+  pickForPhoto('/one'); pickForPhoto('/two'); await pinPhoto({ lat: 1, lng: 2 });
+  assert.deepEqual([sent, state.photoPin], [['/two'], null]);
+});
+
+test('trying an AI trip again after the draft fails never makes the trip twice', async () => {
+  const run = async (failAt: 'load' | 'draft') => {
+    const elements: Record<string, any> = {}, state: any = { trip: null }, made: string[] = [], opened: unknown[] = [];
+    const $ = (id: string) => elements[id] ??= { value: 'beaches', isConnected: true, classList: { contains: () => false }, addEventListener(_: string, f: unknown) { this.submit = f; } };
+    let failures = 1;
+    const fail = (at: string) => { if (at === failAt && failures-- > 0) throw new Error('Too busy'); };
+    const { bindAiTrip } = await inApp('// given: details from the New trip dialog.', '// Photos of a draft', ['bindAiTrip'], {
+      $, state, json: (_: string, body: unknown) => body, prefs: { home: { latitude: 1 }, vehicles: [] }, tl: String, encodeURIComponent, bindAiExamples() {}, newTripPreferences: () => ({}), samePlace: () => false, daySpan: () => 1,
+      api: async (path: string) => { if (path === '/api/trips') made.push(path); return path === '/api/ai/trip-brief' ? { brief: { name: 'Beaches', days: 1, returnToStart: true } } : { trip: { id: 't' } }; },
+      loadTrips: async () => fail('load'), selectTrip: async (id: string) => { state.trip = { id }; }, aiDraft: async () => fail('draft'), renderAiDraft() {}, openAi: () => { opened.push(plain(state.aiRequest)); },
+    });
+    bindAiTrip();
+    const submit = () => elements['ai-trip-form'].submit({ preventDefault() {} });
+    await submit();
+    if (failAt === 'load') { assert.equal(elements['ai-trip-error'].textContent, 'Too busy'); await submit(); }
+    return { made: made.length, opened, error: elements['ai-error']?.textContent };
+  };
+  assert.deepEqual(await run('load'), { made: 1, opened: [], error: undefined });
+  assert.deepEqual(await run('draft'), { made: 1, opened: [{ tripId: 't', prompt: 'beaches', params: {} }], error: 'Too busy' }, 'the open trip\'s own form carries on, with the request in it');
 });

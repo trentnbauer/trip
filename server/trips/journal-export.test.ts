@@ -33,6 +33,11 @@ test('downloads the journal as one page, leaving out home and every photo positi
     .withExif({ IFD0: { Make: 'TestCam' }, IFD2: { DateTimeOriginal: '2027:01:10 12:00:00' } }).toBuffer();
   photos.create({ tripId: trip.id, upload: validatePhotoUpload(jpeg, 'image/jpeg'), metadata: { takenAt: '2027-01-10T12:00:00', latitude: -38.54, longitude: 143.97 },
     data: jpeg, thumbnail: await createPhotoThumbnail(jpeg), placementMethod: 'gps' });
+  // Taken at home on the day, and a saved drive from home: its distance would help work out where home is.
+  photos.create({ tripId: trip.id, upload: validatePhotoUpload(jpeg, 'image/jpeg'), metadata: { takenAt: '2027-01-10T07:00:00', latitude: -37.8, longitude: 144.9 },
+    data: jpeg, thumbnail: await createPhotoThumbnail(jpeg), placementMethod: 'gps' });
+  const lorne = trips.listDayStops(day.id)[1].stop, home = trip.startLocation;
+  trips.replaceRouteLegs(day.id, [{ order: 1, toStopId: lorne.id, fromLocation: home, toLocation: lorne.location, distanceMetres: 123_000, durationSeconds: 7200, provider: 'test', calculatedAt: '2027-01-01T00:00:00Z' }]);
 
   const server = createServer(createHandler({ tripStore: trips, journalStore: journals, photoStore: photos })).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
@@ -45,7 +50,7 @@ test('downloads the journal as one page, leaving out home and every photo positi
   assert.match(full.headers.get('content-disposition') ?? '', /attachment; filename="Coast-hills-journal\.html"/);
   assert.match(full.headers.get('content-security-policy') ?? '', /default-src 'none'; img-src data:/);
   const html = await full.text();
-  for (const text of ['12 Example Street', 'Leaving home', 'Lorne', 'visited', 'Packing list', '&lt;script&gt;']) assert.ok(html.includes(text), text);
+  for (const text of ['123 km', '07:00', '12 Example Street', 'Leaving home', 'Lorne', 'visited', 'Packing list', '&lt;script&gt;']) assert.ok(html.includes(text), text);
   assert.ok(!html.includes('<script>'), 'notes are escaped');
   assert.ok(!html.includes('143.97') && !html.includes('-38.54'), 'no photo or stop coordinates');
   const embedded = /data:image\/webp;base64,([A-Za-z0-9+/=]+)/.exec(html);
@@ -54,7 +59,8 @@ test('downloads the journal as one page, leaving out home and every photo positi
 
   const hidden = await (await fetch(url + '?home=hide')).text();
   assert.ok(!hidden.includes('12 Example Street') && !hidden.includes('Leaving home'), 'home and the stop next to it are left out');
-  assert.ok(hidden.includes('Lorne'));
+  assert.ok(!hidden.includes('123 km') && !hidden.includes('07:00'), 'nor the drive from home, nor the photo taken there');
+  assert.ok(hidden.includes('Lorne') && hidden.includes('12:00'));
 
   assert.equal((await fetch(url.replace(trip.id, 'missing'))).status, 404);
   assert.equal((await fetch(url, { method: 'POST' })).status, 405);
@@ -89,6 +95,7 @@ test('the page shows photos that fit no day, and a finished trip\'s real dates a
   // Driven later than planned: 20:00 UTC on 1 March is already 2 March in Melbourne.
   completions.complete(trip.id, { tripId: trip.id, completedAt: '2027-03-03T03:00:00Z', actualStartedAt: '2027-03-01T20:00:00Z', actualEndedAt: '2027-03-03T03:00:00Z', distanceMetres: 200_000, distanceSource: 'odometer', stops: [] });
   const done = await get();
+  assert.doesNotMatch(await get('?home=hide'), /200 km/, 'the total counts the drives to and from home');
   assert.match(done, /2027-03-02 – 2027-03-03 · 200 km driven, from odometer readings/);
   assert.match(done, /Day 1<\/h2><p class="muted">2027-03-02</);
   const day1 = done.slice(done.indexOf('Day 1<'), done.indexOf('Day 2<'));

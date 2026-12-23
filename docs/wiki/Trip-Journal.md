@@ -17,7 +17,7 @@ People who can only view a trip can read its journal but not add to it.
 
 ## Keep or send a copy
 
-**Download a copy** saves the journal as one web page with small versions of the photos. Print it to make a PDF. It leaves out where the trip starts and ends, and any stop within 300 m of them, as those are often home; **Download with them** includes them. Photo locations and costs are never in the file, but your notes are included as you wrote them.
+**Download a copy** saves the journal as one web page with small versions of the photos. Print it to make a PDF. It leaves out where the trip starts and ends, any stop or photo within 300 m of them, and the distances driven to and from them, as those are often home; **Download with them** includes them. Photo locations and costs are never in the file, but your notes are included as you wrote them.
 
 A [read-only link](Sharing-trips) never shows the journal.
 

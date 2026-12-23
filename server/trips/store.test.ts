@@ -809,3 +809,27 @@ test('restoring a version keeps notes, photos and costs on their days, renumbere
   const after = Object.fromEntries(costs.list(trip.id).map(item => [item.id, item.dayId]));
   assert.deepEqual(after, { [cost.id]: first.id, [later.id]: undefined });
 });
+
+test('a new day keeps the start time it was given', (t) => {
+  const store = openTripStore(':memory:');
+  t.after(() => store.close());
+  const trip = store.create(validInput());
+  assert.equal(store.createDay(trip.id, { dayNumber: 1, notes: '', startTime: '07:30' }).startTime, '07:30');
+});
+
+test('deleting a trip deletes its places and notes, and leaves other trips able to go back', (t) => {
+  const store = openTripStore(':memory:');
+  t.after(() => store.close());
+  const add = () => {
+    const trip = store.create(validInput()), day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+    const stop = store.createStop({ name: 'Lookout', category: 'scenic_lookout', location: { label: 'Lookout', latitude: -37, longitude: 145 }, durationMinutes: 30, notes: 'Private note', origin: 'manual' });
+    store.addStopToDay(day.id, stop.id, 1);
+    return { trip, day, stop };
+  };
+  const gone = add(), kept = add();
+  store.removeStopFromDay(kept.day.id, kept.stop.id);
+  store.delete(gone.trip.id);
+  assert.equal(store.getStop(gone.stop.id), undefined);
+  store.restoreRevision(kept.trip.id, store.listRevisions(kept.trip.id)[0].id);
+  assert.equal(store.listDayStops(kept.day.id)[0].stop.notes, 'Private note');
+});

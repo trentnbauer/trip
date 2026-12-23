@@ -6,6 +6,8 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
+  // Fonts and photos from elsewhere are never kept, and this worker may not fetch them (the CSP's connect-src): the page loads them itself.
+  if (![self.location.origin, 'https://unpkg.com', 'https://tiles.openfreemap.org'].includes(new URL(request.url).origin)) return;
   event.respondWith(fetch(request).catch(async (error) => {
     const cache = await caches.open(CACHE), url = new URL(request.url); // the page asks for /app.js?v=…, kept as /app.js
     // A map tile's address holds that day's map version; saveOffline keeps tiles under "latest".

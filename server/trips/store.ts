@@ -542,6 +542,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       end_location = ?, preferences = ?, updated_at = ? WHERE id = ?
   `);
   const deleteTrip = db.prepare('DELETE FROM trips WHERE id = ?');
+  const deleteLooseStops = db.prepare('DELETE FROM stops WHERE id NOT IN (SELECT stop_id FROM trip_day_stops)');
 
   const insertDay = db.prepare('INSERT INTO trip_days (id, trip_id, day_number, date, start_location, end_location, notes, start_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   // A day without a date of its own takes it from the trip's start date, so it follows when the trip moves.
@@ -765,7 +766,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return Number(result.changes) > 0;
     },
     delete(id) {
-      return Number(deleteTrip.run(id).changes) > 0;
+      const deleted = Number(deleteTrip.run(id).changes) > 0;
+      // Its places and notes go too. A stop only an earlier version of another trip has is safe: the version holds its own copy.
+      if (deleted) deleteLooseStops.run();
+      return deleted;
     },
     createDay(tripId, input) {
       if (selectTrip.get(tripId)) createRevisionSnapshot(tripId, 'Before trip day creation');
@@ -775,6 +779,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         ...(input.startLocation ? { startLocation: structuredClone(input.startLocation) } : {}),
         ...(input.endLocation ? { endLocation: structuredClone(input.endLocation) } : {}),
         notes: input.notes,
+        ...(input.startTime ? { startTime: input.startTime } : {}),
       };
       insertDay.run(day.id, day.tripId, day.dayNumber, day.date ?? null,
         day.startLocation ? JSON.stringify(day.startLocation) : null,

@@ -28,7 +28,7 @@ const PRINT = '<style>img{width:100%;aspect-ratio:1;object-fit:cover;border-radi
 /**
  * GET /api/trips/:id/journal/export.html: the trip's journal as one self-contained page to keep or send, with photo
  * thumbnails embedded. It never holds photo coordinates (thumbnails carry no EXIF), and with ?home=hide it leaves out
- * where the trip starts and ends and any stop within 300 m of those places. A finished trip shows its real dates and
+ * where the trip starts and ends, any stop or photo within 300 m of those places, and every distance that counts a drive to them. A finished trip shows its real dates and
  * distance, in the trip's time zone.
  */
 export function handleJournalExport(req: IncomingMessage, res: ServerResponse, journals?: JournalStore, photos?: TripPhotoStore, trips?: TripStore, completions?: TripCompletionStore): boolean {
@@ -44,6 +44,7 @@ export function handleJournalExport(req: IncomingMessage, res: ServerResponse, j
   if (!trip) { fail(404, tl('Trip not found.')); return true; }
   const hideHome = url.searchParams.get('home') === 'hide';
   const private_ = (l: Location) => hideHome && nearHome(trip, l);
+  const atHome = (p: { latitude?: number; longitude?: number }) => p.latitude !== undefined && p.longitude !== undefined && private_({ label: '', latitude: p.latitude, longitude: p.longitude });
   const zone = tripTimeZone(trip);
   const outcome = completions?.get(tripId).outcome;
   const localDay = dayFormat(zone);
@@ -67,18 +68,18 @@ export function handleJournalExport(req: IncomingMessage, res: ServerResponse, j
   const photoDay = (p: typeof pictures[number]) => p.dayId ?? (p.takenAt ? days[dates.indexOf(p.takenAt.slice(0, 10))]?.id : undefined);
   const sections = days.map((day, index) => {
     const stops = trips.listDayStops(day.id).sort((a, b) => a.association.order - b.association.order).filter(x => !private_(x.stop.location));
-    const metres = trips.listRouteLegs(day.id).reduce((n, l) => n + l.distanceMetres, 0);
-    const shown = pictures.filter(p => photoDay(p) === day.id).map(img).filter(Boolean);
+    const metres = trips.listRouteLegs(day.id).filter(l => !private_(l.fromLocation) && !private_(l.toLocation)).reduce((n, l) => n + l.distanceMetres, 0);
+    const shown = pictures.filter(p => photoDay(p) === day.id && !atHome(p)).map(img).filter(Boolean);
     return `<section><h2>${esc(tl('Day {n}', { n: day.dayNumber }))}</h2><p class="muted">${esc([dates[index], metres ? tl('Planned route: {distance}', { distance: km(metres) }) : ''].filter(Boolean).join(' · '))}</p>`
       + (stops.length ? `<ol>${stops.map(({ stop, association }) => `<li>${esc(stop.name)}${association.visitedAt ? ` <span class="muted">${esc(tl('visited {time}', { time: clock.format(new Date(association.visitedAt)) }))}</span>` : ''}</li>`).join('')}</ol>` : '')
       + (shown.length ? `<div class="photos">${shown.join('')}</div>` : '')
       + entries.filter(n => n.dayId === day.id).map(note).join('') + '</section>';
   });
-  // No date, or none of the trip's days: shown apart. A copy without home also leaves out the ones taken there.
-  const other = pictures.filter(p => !days.some(d => d.id === photoDay(p)) && !(hideHome && p.latitude !== undefined && p.longitude !== undefined && nearHome(trip, { label: '', latitude: p.latitude, longitude: p.longitude }))).map(img).filter(Boolean);
+  // No date, or none of the trip's days: shown apart.
+  const other = pictures.filter(p => !days.some(d => d.id === photoDay(p)) && !atHome(p)).map(img).filter(Boolean);
   const loose = entries.filter(n => !n.dayId || !days.some(d => d.id === n.dayId));
   const where = hideHome ? '' : trip.endLocation ? tl('{from} to {to}', { from: trip.startLocation.label, to: trip.endLocation.label }) : tl('From {place}', { place: trip.startLocation.label });
-  const html = page(trip.name, PRINT + `<h1>${esc(trip.name)}</h1><p class="muted">${esc([where, actual ? [...new Set([actual.start, actual.end])].join(' – ') : [trip.startDate, trip.endDate].filter(Boolean).join(' – '), distanceText(outcome)].filter(Boolean).join(' · '))}</p>`
+  const html = page(trip.name, PRINT + `<h1>${esc(trip.name)}</h1><p class="muted">${esc([where, actual ? [...new Set([actual.start, actual.end])].join(' – ') : [trip.startDate, trip.endDate].filter(Boolean).join(' – '), hideHome ? '' : distanceText(outcome)].filter(Boolean).join(' · '))}</p>`
     + sections.join('') + (other.length ? `<section><h2>${esc(tl('Other photos'))}</h2><div class="photos">${other.join('')}</div></section>` : '') + (loose.length ? `<section><h2>${esc(tl('Other notes'))}</h2>${loose.map(note).join('')}</section>` : '')
     + `<p class="muted">${esc(tl('A copy of this trip journal, saved from Trip.'))}</p>`);
   const slug = trip.name.normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'trip';
