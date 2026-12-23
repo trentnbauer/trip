@@ -641,6 +641,17 @@ test('driving mode asks once per trip before it records, and the button changes 
   assert.match(source, /if\(!recChoice\(\)&&!window\.tripDemo\)await askRecord\(\)/);
 });
 
+test('driving mode shows the mode switch and an Exit button in both Navigation and Compass', () => {
+  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const view = html.slice(html.indexOf('id="drive-view"'), html.indexOf('id="drawer"'));
+  // Navigation hides the rest of the header, but not the switch; its Exit is in the sheet, Compass's is with the other buttons.
+  assert.match(css, /\[data-mode=nav\] \.drive-head>:not\(\.drive-record,\.drive-modes\)\{display:none\}/);
+  assert.match(view, /class="drive-sheet">.*<button id="drive-exit-nav" class="drive-exit">Exit<\/button>/);
+  assert.match(view, /class="drive-actions"><button id="drive-exit" class="drive-exit">Exit<\/button>/);
+  for (const id of ['drive-exit', 'drive-exit-nav']) assert.ok(source.includes(`$('${id}').addEventListener('click',closeDrive)`), id);
+  assert.doesNotMatch(view, /Navigate</);
+});
+
 test('driving mode takes the screen lock back when the app is shown again', async () => {
   const { runInNewContext } = await import('node:vm');
   const from = source.indexOf("document.addEventListener('visibilitychange',async()=>"), line = source.slice(from, source.indexOf('}});', from) + 4);

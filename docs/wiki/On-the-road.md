@@ -30,7 +30,7 @@ It opens the day dated today. If no day has that date, it opens the next day wit
 - **Compass** points along the road to the stop, not straight at it, and shows a rough map. Unsealed roads nearby are marked.
 - The route from where you are follows the trip's road setting and **Avoid tolls** in [Settings](Settings), as the plan does. If the routing server can't leave out unsealed or toll roads, you get the nearest route it can give.
 - **✓ Visited** marks the stop and moves to the next. **Skip** passes over it until you reload the page, without changing the plan.
-- **↗ Navigate** opens Google Maps instead.
+- Switch between **Navigation** and **Compass** at the top of the screen. **Exit** leaves driving mode from either one.
 - The screen stays on while driving mode is open. It turns dark from sunset to sunrise; choose Auto, Light or Dark in [Settings](Settings).
 
 **It can record the road you drive.** Trip asks the first time you press **Drive** on a trip and keeps the answer for that trip on that device. **Stop recording** and **Record this drive** on the screen change it. Recording stops when the phone sleeps or you leave the page. See [Recorded tracks](GPX).
