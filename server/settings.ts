@@ -216,7 +216,7 @@ export class SettingsService {
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }
     // Wikimedia Commons is one public service with no address to fill in, but it asks every app to say who it is.
-    if (effective.PROVIDER_USER_AGENT && !envBool(effective.COMMONS_DISABLE)) next.photos = new CommonsPhotosProvider({ userAgent: effective.PROVIDER_USER_AGENT });
+    if (effective.PROVIDER_USER_AGENT && !envBool(effective.COMMONS_DISABLE)) next.photos = new CommonsPhotosProvider({ userAgent: effective.PROVIDER_USER_AGENT, saved: this.savedChecks });
     if (problems.join() !== this.problems.join()) for (const problem of problems) console.warn(`A provider is off: ${problem}`);
     this.problems = problems;
     for (const key of Object.keys(this.providers) as Array<keyof ProviderApiOptions>) delete this.providers[key];
