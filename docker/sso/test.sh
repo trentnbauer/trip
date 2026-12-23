@@ -12,7 +12,7 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; docker logs "$name" 2>&1 | tail -30 >&2 || true; tail -30 "$dir/trip.log" >&2 2>/dev/null || true; exit 1; }
 made() { node -p 'crypto.randomBytes(18).toString("hex")'; }
 json='content-type: application/json'
-port=$((20000 + RANDOM % 20000)); dex_port=$((port + 1))
+port=$((20000 + RANDOM % 12000)); dex_port=$((port + 1))
 trip="http://127.0.0.1:$port" issuer="http://127.0.0.1:$dex_port/dex"
 client="$(made)" person="$(made)" admin="$(made)"
 

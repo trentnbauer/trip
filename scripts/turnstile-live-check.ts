@@ -14,7 +14,8 @@ const dummyToken = ['XXXX', 'DUMMY', 'TOKEN', 'XXXX'].join('.');
 
 async function withApp(env: Record<string, string>, run: (signIn: (token?: string) => Promise<{ status: number; body: any }>) => Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), 'trip-turnstile-'));
-  const port = String(39000 + Math.floor(Math.random() * 1000));
+  // Below 32768: from there up, the system hands ports to outgoing connections, so one may be taken.
+  const port = String(29000 + Math.floor(Math.random() * 1000));
   const app = spawn(process.execPath, ['server/index.ts'], {
     env: { ...process.env, PORT: port, DATA_DIR: dir, TURNSTILE_SITE_KEY: siteKey, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],

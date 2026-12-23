@@ -13,7 +13,7 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; docker logs "$name-starttls" 2>&1 | tail -20 >&2 || true; tail -30 "$dir/trip.log" >&2 2>/dev/null || true; exit 1; }
 made() { node -p 'crypto.randomBytes(18).toString("hex")'; }
 json='content-type: application/json'
-port=$((20000 + RANDOM % 20000)); smtp=$((port + 1)) smtps=$((port + 2)) web=$((port + 3)) webs=$((port + 4))
+port=$((20000 + RANDOM % 12000)); smtp=$((port + 1)) smtps=$((port + 2)) web=$((port + 3)) webs=$((port + 4))
 trip="http://127.0.0.1:$port"
 admin="$(made)" mail="$(made)"
 
