@@ -2,7 +2,7 @@ import type { Stop } from './model.ts';
 import { parseStopCreate, type ValidationIssue, type ValidationResult } from './stop-validation.ts';
 
 export type StopUpdateInput = Omit<Stop, 'id' | 'origin'>;
-const ALLOWED_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes', 'details']);
+const ALLOWED_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes', 'details', 'mustArriveBy', 'bookingReference']);
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -28,6 +28,8 @@ export function parseStopUpdate(input: unknown, existing: Stop): ValidationResul
     durationMinutes: has('durationMinutes') ? input.durationMinutes : existing.durationMinutes,
     notes: has('notes') ? (input.notes === null ? undefined : input.notes) : existing.notes,
     details: has('details') ? (input.details === null ? undefined : input.details) : existing.details,
+    mustArriveBy: has('mustArriveBy') ? (input.mustArriveBy === null ? undefined : input.mustArriveBy) : existing.mustArriveBy,
+    bookingReference: has('bookingReference') ? (input.bookingReference === null ? undefined : input.bookingReference) : existing.bookingReference,
   });
   if (!parsed.ok) issues.push(...parsed.issues);
   if (issues.length || !parsed.ok) return { ok: false, issues };
@@ -36,5 +38,7 @@ export function parseStopUpdate(input: unknown, existing: Stop): ValidationResul
   if (has('description') && input.description === null) value.description = undefined;
   if (has('notes') && input.notes === null) value.notes = undefined;
   if (has('details') && input.details === null) value.details = undefined;
+  if (has('mustArriveBy') && input.mustArriveBy === null) value.mustArriveBy = undefined;
+  if (has('bookingReference') && input.bookingReference === null) value.bookingReference = undefined;
   return { ok: true, value };
 }

@@ -202,6 +202,31 @@ test('stops keep their place details, which are validated and can be cleared', a
   assert.equal(cleared.stop.details, undefined);
 });
 
+test('a stop has a time to be there by and a booking reference, which are validated and can be cleared', async t => {
+  const { collection, store } = await startApi(t);
+  type Saved = { stop: { id: string; name: string; mustArriveBy?: string; bookingReference?: string } };
+  const booking = ({ stop }: Saved) => [stop.mustArriveBy, stop.bookingReference];
+  const response = await fetch(collection, json({ ...stopInput('Dinner'), mustArriveBy: '19:00', bookingReference: ' Table 4 ' }));
+  const created = await response.json() as Saved;
+  assert.equal(response.status, 201, JSON.stringify(created));
+  assert.deepEqual(booking(created), ['19:00', 'Table 4']);
+  const item = `${collection}/${created.stop.id}`;
+  const patch = async (body: unknown) => { const r = await fetch(item, json(body, 'PATCH')); return { status: r.status, body: await r.json() as Saved }; };
+  assert.deepEqual(booking((await patch({ name: 'Late dinner' })).body), ['19:00', 'Table 4'], 'other edits keep them');
+  for (const bad of [{ mustArriveBy: '24:00' }, { mustArriveBy: '7pm' }, { mustArriveBy: 1140 }, { bookingReference: ' ' }, { bookingReference: 'x'.repeat(101) }, { bookingReference: 4 }])
+    assert.equal((await patch(bad)).status, 400, JSON.stringify(bad));
+
+  const tripId = store.list()[0].id, copy = store.duplicateTrip(tripId)!;
+  const copied = store.listDayStops(store.listDays(copy.id)[0].id)[0];
+  assert.deepEqual(booking(copied), ['19:00', undefined], 'a copy of the trip keeps the time, not the booking');
+
+  assert.deepEqual(booking((await patch({ mustArriveBy: null, bookingReference: null })).body), [undefined, undefined]);
+  assert.deepEqual(booking((await (await fetch(item)).json()) as Saved), [undefined, undefined]);
+  const before = store.listRevisions(tripId).map(r => store.getRevision(tripId, r.id)!).find(r => r.snapshot.days[0]?.stops[0]?.stop.name === 'Late dinner')!;
+  store.restoreRevision(tripId, before.id);
+  assert.deepEqual(booking((await (await fetch(item)).json()) as Saved), ['19:00', 'Table 4'], 'an old version brings them back');
+});
+
 test('a stop moves to the end of another day of the same trip, keeping its visit', async t => {
   const { base, collection, store, dayId } = await startApi(t);
   const tripId = store.list()[0].id, second = store.createDay(tripId, { dayNumber: 2, notes: '' });

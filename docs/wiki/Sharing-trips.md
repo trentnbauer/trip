@@ -17,7 +17,7 @@ Everyone else is told the trip doesn't exist.
 
 ## Read-only link
 
-**Make a link** gives an address that shows the plan to anyone who has it, without an account. It opens in Trip itself, to look at only: the map, each day's stops, times and drives, and Google Maps directions, in a light or dark theme, on a computer or a phone. It never shows notes, the journal, costs, photos, websites or which stops you have visited, and it leaves out checks that need the server, such as weather and unsealed roads.
+**Make a link** gives an address that shows the plan to anyone who has it, without an account. It opens in Trip itself, to look at only: the map, each day's stops, times and drives, and Google Maps directions, in a light or dark theme, on a computer or a phone. It never shows notes, booking references, the times you must be somewhere by, the journal, costs, photos, websites or which stops you have visited, and it leaves out checks that need the server, such as weather and unsealed roads.
 
 While a link is on, **Share** shows it with a **Copy** button, to the trip's owner and admins.
 

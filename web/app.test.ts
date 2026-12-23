@@ -514,6 +514,27 @@ test('today view keeps planned times, and a late start moves later stops but nev
   assert.deepEqual(times(760).slice(1).map((t: any) => [t.arrive, t.late]), [[820, true], [910, true]]);
 });
 
+test('a stop reached after the time you must be there says how late, and leaving is timed for it', async () => {
+  const tl = (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+  const { fmtMinutes } = await inApp('function fmtMinutes(', '\n', ['fmtMinutes']);
+  const state: any = {};
+  const { todayTimes, lateNote, bookingText, fmtHm } = await inApp('const hm=', '// The day to drive now', ['todayTimes', 'lateNote', 'bookingText', 'fmtHm'], { fmtMinutes, tl, esc: String, state });
+  const entry = (mustArriveBy?: string, visitedAt?: string) => ({ stop: { id: 'b', durationMinutes: 60, mustArriveBy }, association: { visitedAt } });
+  const late = lateNote(entry('10:30'), 660);
+  assert.ok(late.includes(tl('You get there at {arrive}, {late} too late.', { arrive: fmtHm(660), late: '30m' })), late);
+  assert.equal(lateNote(entry('11:00'), 660), '', 'on time to the minute');
+  assert.equal(lateNote(entry(), 660), '', 'no fixed time');
+  assert.equal(lateNote(entry('10:30', '2027-01-01T11:00:00Z'), 660), '', 'already visited');
+  assert.equal(lateNote(entry('10:30'), NaN), '', 'a day without times');
+  state.lifecycle = { outcome: {} };
+  assert.equal(lateNote(entry('10:30'), 660), '', 'the trip is over');
+  // An hour's drive from 10:00 gets there at 11:00; to be there by 10:30 it has to start at 9:30.
+  const leaveBy = (by?: string) => todayTimes([entry(by)], [{ toStopId: 'b', durationSeconds: 3600 }], 600, null)[0].leaveBy;
+  assert.deepEqual([leaveBy(), leaveBy('12:00'), leaveBy('10:30')], [600, 600, 570]);
+  assert.equal(bookingText({ mustArriveBy: '10:30', bookingReference: 'QX7' }), `Be there by ${fmtHm(630)} · Booking QX7`);
+  assert.equal(bookingText({}), '');
+});
+
 test('a stop says when it is planned and how long for', async () => {
   const { fmtMinutes } = await inApp('function fmtMinutes(', '\n', ['fmtMinutes']);
   const { plannedStop, fmtHm } = await inApp('const hm=', 'function todayTimes(', ['plannedStop', 'fmtHm'], { fmtMinutes });
@@ -1694,7 +1715,7 @@ test('a dragged stop lands before the first row whose middle is below the pointe
 
 const bestOrderCode = () => inApp('// How a plan for one or more days works out.', 'const ORDER_POINTS=', ['routeOf', 'bestPlan', 'placeAt'], { performance });
 const grid = (points: number[][]) => points.map(a => points.map(b => Math.hypot(a[0] - b[0], a[1] - b[1])));
-const planDay = (day: object = {}) => ({ start: null, end: null, startMin: 540, head: [], tail: [], closed: false, keep: true, maxDrive: Infinity, finish: Infinity, maxLong: Infinity, ...day });
+const planDay = (day: object = {}) => ({ start: null, end: null, startMin: 540, head: [], tail: [], closed: false, keep: true, maxDrive: Infinity, maxLeg: Infinity, finish: Infinity, maxLong: Infinity, ...day });
 
 test('the best order is the shortest there is, with meals at mealtime', async () => {
   const { bestPlan, routeOf } = await bestOrderCode();
@@ -1715,6 +1736,16 @@ test('the best order is the shortest there is, with meals at mealtime', async ()
   const line = grid([[0, 0], [10, 0], [60, 0]]);
   const { lists } = bestPlan([planDay({ start: 0, end: 0 })], line, [[{ id: 'lunch', at: 1, visit: 60, window: [660, 840] }, { id: 'lake', at: 2, visit: 60 }]]);
   assert.deepEqual(plain(lists[0].map((s: any) => s.id)), ['lake', 'lunch']);
+});
+
+test('a drive over the most in 1 go is broken up, when the order can do that', async () => {
+  const { bestPlan } = await bestOrderCode();
+  const stops = [1, 2, 3].map(at => ({ id: at, at, visit: 30 }));
+  // Here the shortest order drives the 95 minutes home in one go.
+  const line = [[0, 40, 45, 95], [40, 0, 10, 65], [45, 10, 0, 62], [95, 65, 62, 0]];
+  const ids = (maxLeg: number) => plain(bestPlan([planDay({ start: 0, end: 0, maxLeg })], line, [stops]).lists[0].map((s: any) => s.id));
+  assert.notEqual(ids(Infinity)[1], 3);
+  assert.equal(ids(70)[1], 3);
 });
 
 test('across days, fixed stops, meals and days behind you stay, and no day is emptied or overfilled', async () => {
@@ -1778,6 +1809,10 @@ test('Best order changes nothing until accepted, and a meal only when another pl
   assert.deepEqual(shorter.saved, [['stops', { days: [{ dayId: 'd', orderedStopIds: ['near', 'mid', 'far'] }] }], 'legs d']);
   assert.match(shorter.summary, /^Saves about 140m of driving/);
   assert.deepEqual(shorter.asked[0].points.at(-1), { latitude: 0, longitude: 110 }, 'the drive to the destination counts');
+  const limited = await run([mixed[1], stop('far', 'beach', at(100))], { trip: { startLocation: at(0), endLocation: at(110), preferences: { roadSurface: 'any', dailyDrivingMaxMinutes: 300, maxLegMinutes: 60 } } });
+  assert.equal(limited.opened, false, 'a long drive no order can avoid is not a reason to change it');
+  const long = await run([mixed[0], mixed[1]], { trip: { endLocation: at(110), preferences: { roadSurface: 'any', dailyDrivingMaxMinutes: 300, maxLegMinutes: 60 } } });
+  assert.match(long.list, /far<span class="leg-warn" role="note">⚠ 70m of driving in 1 go/);
   const already = await run([mixed[1], mixed[2]], { trip: { endLocation: at(110) } });
   assert.deepEqual([already.opened, already.toasts], [false, ['These stops are already in the best order']]);
   assert.equal((await run([stop('far', 'beach', at(100), 'yes'), mixed[1]])).opened, false, 'one stop left has nothing to swap with');

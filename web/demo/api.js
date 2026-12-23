@@ -134,7 +134,7 @@
     if (rest[2] === 'route-legs' && rest[3] === 'refresh' && method === 'POST') return reply(200, { routeLegs: refreshLegs(t, d) });
     if (rest[2] !== 'stops') return refuse();
     if (!rest[3] && method === 'POST') {
-      const stop = { id: id(), name: body.name, category: body.category, location: body.location, durationMinutes: body.durationMinutes, ...(body.notes ? { notes: body.notes } : {}), ...(body.details ? { details: body.details } : {}), origin: 'manual' };
+      const stop = { id: id(), name: body.name, category: body.category, location: body.location, durationMinutes: body.durationMinutes, ...(body.notes ? { notes: body.notes } : {}), ...(body.mustArriveBy ? { mustArriveBy: body.mustArriveBy } : {}), ...(body.bookingReference ? { bookingReference: body.bookingReference } : {}), ...(body.details ? { details: body.details } : {}), origin: 'manual' };
       const association = { id: id(), tripDayId: d, stopId: stop.id, order: stops.length + 1, locked: false };
       stops.push({ association, stop });
       return reply(201, { association, stop });

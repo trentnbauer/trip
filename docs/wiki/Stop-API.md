@@ -22,9 +22,13 @@ Example request:
   },
   "description": "A viewpoint.",
   "durationMinutes": 30,
-  "notes": "Bring a camera."
+  "notes": "Bring a camera.",
+  "mustArriveBy": "14:30",
+  "bookingReference": "QX7 2PL"
 }
 ```
+
+`mustArriveBy` (`HH:mm`, the latest time to arrive on the stop's day) and `bookingReference` (up to 100 characters) are optional.
 
 The server assigns the stop ID, sets its origin to `manual` and assigns the next visit-order position. A successful create returns `201 Created`, a `Location` header, and the stop with its day association.
 
@@ -63,7 +67,7 @@ Stops can move between the days listed; every stop on those days must appear exa
 - `PATCH /api/trips/{tripId}/days/{dayId}/stops/{stopId}` partially updates stop details. Add `dayId` to move the stop to the end of another day of the same trip: it keeps whether it was visited and loses its planned times. A day of another trip returns `400`, and a day that already has the stop `409`. Refresh the [route legs](Route-Legs-API) of both days afterwards.
 - `DELETE /api/trips/{tripId}/days/{dayId}/stops/{stopId}` removes the stop from this day and returns `204 No Content`.
 
-Stop IDs and origins are server-controlled. Optional `placeId`, `description` and `notes` can be cleared with `null`. Removing an association does not delete the stop record; a stop may be associated with another day.
+Stop IDs and origins are server-controlled. Optional `placeId`, `description`, `notes`, `mustArriveBy` and `bookingReference` can be cleared with `null`. Removing an association does not delete the stop record; a stop may be associated with another day.
 
 
 ## Mark a stop visited

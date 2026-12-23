@@ -277,3 +277,16 @@ test('one slip in a plan does not lose the rest of it', async () => {
   });
   assert.deepEqual((await provider.suggest(request)).data, suggestion);
 });
+
+test('a model that refuses a temperature is asked without one, and from then on straight away', async () => {
+  const sent: boolean[] = [];
+  const provider = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'm', requestOptions: { maxRetries: 0 }, fetchImpl: async (_, init) => {
+    const refused = 'temperature' in JSON.parse(String(init?.body)); sent.push(refused);
+    return refused ? new Response('{}', { status: 400 }) : new Response(JSON.stringify({ choices: [{ message: { content: '{"places":[{"name":"Mill","town":"Town","category":"attraction"}]}' } }] }));
+  } });
+  const here = { label: 'Here', latitude: -37, longitude: 144 };
+  const ask = () => provider.ideas({ start: here, end: here, goingTo: [], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 });
+  assert.equal((await ask())[0].name, 'Mill');
+  await ask();
+  assert.deepEqual(sent, [true, false, false]);
+});

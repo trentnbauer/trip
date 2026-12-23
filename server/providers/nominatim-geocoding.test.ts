@@ -28,6 +28,17 @@ test('searches Nominatim and maps results with OSM identifiers and attribution',
   });
 });
 
+test('names the locality at a position, and nothing where there is none', async () => {
+  let requested: URL | undefined;
+  const provider = new NominatimGeocodingProvider({ baseUrl: 'https://geo.example/', userAgent: 'TripPlanner/1.0', sleep: async () => {}, request: { maxRetries: 0, fetchImpl: async input => {
+    requested = new URL(String(input));
+    return new Response(JSON.stringify(requested.searchParams.get('lat') === '0' ? { error: 'Unable to geocode' } : result));
+  } } });
+  assert.equal((await provider.reverse({ latitude: -37.8, longitude: 144.9 })).data[0].label, result.display_name);
+  assert.deepEqual([requested?.pathname, requested?.searchParams.get('zoom')], ['/reverse', '13']);
+  assert.deepEqual((await provider.reverse({ latitude: 0, longitude: 0 })).data, []);
+});
+
 test('filters malformed result rows and supports place_id fallback', async () => {
   const provider = new NominatimGeocodingProvider({
     baseUrl: 'https://geo.example', userAgent: 'TripPlanner/1.0',

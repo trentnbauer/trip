@@ -7,7 +7,7 @@ import { parseStopUpdate } from './stop-update-validation.ts';
 import { visitedElsewhere } from './visited.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
-const STOP_CREATE_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes', 'details']);
+const STOP_CREATE_KEYS = new Set(['placeId', 'name', 'category', 'location', 'description', 'durationMinutes', 'notes', 'details', 'mustArriveBy', 'bookingReference']);
 
 class RequestError extends Error {
   readonly status: number;
