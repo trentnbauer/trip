@@ -6,7 +6,7 @@ import { reorderTripDayStops } from './order.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 20;
+const SCHEMA_VERSION = 21;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -75,6 +75,9 @@ export interface TripShare { userId: string; access: 'view' | 'edit' }
 export interface TripSharing { ownerId: string | null; shares: TripShare[]; /** A read-only link is on. */ link: boolean; /** When the link stops working, if it does. */ linkExpiresAt?: string; /** The link's token, sealed; absent when it isn't known. Never sent as it is. */ linkSealed?: string; /** The link shows where the trip starts and ends. */ linkShowsHome?: boolean }
 export interface TripSummary { days: number; stops: number; visited: number; distanceMetres: number; durationSeconds: number }
 
+/** An AI idea nobody has added or dismissed yet: a stop's fields under its place's id. dayNumber is only the day it is suggested for. */
+export type SavedIdea = Pick<Stop, 'name' | 'category' | 'location' | 'description' | 'durationMinutes'> & Required<Pick<Stop, 'details'>> & Pick<Place, 'id' | 'approximate' | 'eateries'> & { dayNumber: number };
+
 export interface TripStore {
   create(input: TripCreateInput): Trip;
   duplicateTrip(id: string): Trip | undefined;
@@ -116,6 +119,10 @@ export interface TripStore {
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
   restoreRevision(tripId: string, revisionId: string): Trip;
+  /** AI ideas waiting on the trip's map, oldest first. */
+  listIdeas(tripId: string): SavedIdea[];
+  /** Saves (or replaces) and removes ideas, by their place's id. The newest 200 are kept. */
+  changeIdeas(tripId: string, save: readonly SavedIdea[], remove: readonly string[]): void;
   listChecklistItems(tripId: string): TripChecklistItem[];
   createChecklistItem(tripId: string, text: string): TripChecklistItem;
   updateChecklistItem(tripId: string, itemId: string, input: { text?: string; completed?: boolean }): TripChecklistItem | undefined;
@@ -457,6 +464,20 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 21) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE trip_ideas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        place_id TEXT NOT NULL,
+        idea_json TEXT NOT NULL,
+        UNIQUE (trip_id, place_id)
+      );
+      PRAGMA user_version = 21;
+      COMMIT;
+    `);
+  }
 }
 /** How far a leg runs on toll roads, when the router said; anything else is stored as unknown. */
 const tollMetresOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -614,6 +635,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const selectRevisions = db.prepare('SELECT id, trip_id, revision_number, created_at, reason FROM trip_revisions WHERE trip_id = ? ORDER BY revision_number DESC');
   const selectMaxRevision = db.prepare('SELECT MAX(revision_number) AS max_revision FROM trip_revisions WHERE trip_id = ?');
   const insertChecklistItem = db.prepare('INSERT INTO trip_checklist_items (id, trip_id, text, item_order, completed_at, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)');
+  const selectIdeas = db.prepare('SELECT idea_json FROM trip_ideas WHERE trip_id = ? ORDER BY id');
+  const saveIdea = db.prepare('INSERT INTO trip_ideas (trip_id, place_id, idea_json) VALUES (?, ?, ?) ON CONFLICT (trip_id, place_id) DO UPDATE SET idea_json = excluded.idea_json');
+  const deleteIdea = db.prepare('DELETE FROM trip_ideas WHERE trip_id = ? AND place_id = ?');
+  const trimIdeas = db.prepare('DELETE FROM trip_ideas WHERE trip_id = ?1 AND id NOT IN (SELECT id FROM trip_ideas WHERE trip_id = ?1 ORDER BY id DESC LIMIT 200)');
   const selectChecklistItems = db.prepare('SELECT * FROM trip_checklist_items WHERE trip_id = ? ORDER BY item_order ASC, created_at ASC, id ASC');
   const selectChecklistItem = db.prepare('SELECT * FROM trip_checklist_items WHERE trip_id = ? AND id = ?');
   const selectMaxChecklistOrder = db.prepare('SELECT MAX(item_order) AS max_order FROM trip_checklist_items WHERE trip_id = ?');
@@ -1028,6 +1053,18 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return (selectRouteLegs.all(tripDayId) as RouteLegRow[]).map(fromRouteLegRow);
     },
 
+    listIdeas(tripId) {
+      return (selectIdeas.all(tripId) as Array<{ idea_json: string }>).map(row => JSON.parse(row.idea_json) as SavedIdea);
+    },
+    changeIdeas(tripId, save, remove) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const id of remove) deleteIdea.run(tripId, id);
+        for (const idea of save) saveIdea.run(tripId, idea.id, JSON.stringify(idea));
+        trimIdeas.run(tripId);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
     listChecklistItems(tripId) {
       return (selectChecklistItems.all(tripId) as ChecklistItemRow[]).map(fromChecklistItemRow);
     },

@@ -1590,9 +1590,10 @@ async function ideasApp(found: any, more: any = {}) {
   const stops = new Map<string, any[]>([['d1', [{ stop: { id: 'a', name: 'A', location: spot(1) } }, { stop: { id: 'b', name: 'B', location: spot(3) } }]]]);
   const prefs: Record<string, unknown> = { dayStart: '09:00' };
   const state: any = { trip: { id: 't', name: 'Trip', startLocation: spot(0) }, days: [{ id: 'd1' }], stops, legs: new Map(), ...more };
-  const net = { offline: false, starts: [] as string[] }, elements: Record<string, any> = {}, toasts: string[] = [];
-  const element = () => ({ dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, addEventListener() {}, querySelectorAll: () => [], setAttribute() {}, after() {}, insertAdjacentHTML() {} });
-  const app = await inApp('// The events of an answer that comes', "document.addEventListener('click',e=>{\n  const card", ['openIdeas', 'planIdeas', 'foundIdea', 'lookForIdeas', 'closeIdeas', 'addIdea', 'addAllIdeas', 'dropIdea', 'ideaWhen', 'saveIdeaForLater', 'forgetPlace', 'savedPlaces'], {
+  const net = { offline: false, starts: [] as string[], saved: new Map<string, any>() }, elements: Record<string, any> = {}, toasts: string[] = [];
+  const element = () => ({ dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, addEventListener() {}, querySelectorAll: () => [], setAttribute() {}, after() {}, insertAdjacentHTML() {}, getBoundingClientRect: () => ({}) });
+  const app = await inApp('// The events of an answer that comes', "document.addEventListener('click',e=>{\n  const card", ['openIdeas', 'planIdeas', 'foundIdea', 'lookForIdeas', 'closeIdeas', 'addIdea', 'addAllIdeas', 'dropIdea', 'ideaWhen', 'saveIdeaForLater', 'forgetPlace', 'savedPlaces', 'syncIdeas'], {
+    window: {}, viewOnly: () => false, mapPadding: () => ({}), cardPadding: {}, phone: { matches: false },
     syncPrefs: async () => false, savePref(key: string, value: unknown) { prefs[key] = value; },
     state, $: (id: string) => elements[id] ??= element(), document: { createElement: element, body: element(), querySelector: () => null }, prefs, CSS: { escape: String }, encodeURIComponent,
     esc: String, tl: (text: string, v: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(v[key])), hm: (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)), fmtHm: (m: number) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'), fmtMinutes: (x: number) => x / 60 + 'm',
@@ -1600,7 +1601,14 @@ async function ideasApp(found: any, more: any = {}) {
     ideaCard: () => '', placePhotosHtml: () => '', photoName: () => '', googleMapsPlaceUrl: () => '', visitedBeforeBadge: () => '',
     dayStart: () => state.trip.startLocation, metresBetween: (a: any, b: any) => Math.abs(a.latitude - b.latitude), json: (method: string, body: any) => ({ method, body }),
     growDays: async (n: number) => { while (state.days.length < n) { state.days.push({ id: 'd' + (state.days.length + 1) }); stops.set(state.days.at(-1).id, []); } },
-    api: async (path: string, o: any) => { if (path === 'ask') return more.answer(o); if (o) { net.starts.push(path.split('/').at(-1) + ' ' + o.body.startTime); return {}; } return { stops: stops.get(path.split('/').at(-2)!) }; },
+    api: async (path: string, o: any) => { if (path === 'ask') return more.answer(o);
+      if (path.endsWith('/ideas')) {
+        if (net.offline) throw new Error('No signal');
+        for (const idea of o?.body.save ?? []) net.saved.set(idea.id, plain(idea));
+        for (const id of o?.body.remove ?? []) net.saved.delete(id);
+        return { ideas: [...net.saved.values()] };
+      }
+      if (o) { net.starts.push(path.split('/').at(-1) + ' ' + o.body.startTime); return {}; } return { stops: stops.get(path.split('/').at(-2)!) }; },
     insertStops: async (day: string, leg: any, [body]: any[], onAdded: () => void) => {
       if (net.offline) throw new Error('No signal');
       onAdded();
@@ -1689,6 +1697,32 @@ test('a new search keeps the ideas nobody has acted on, once each, and still get
   assert.deepEqual(plain([[...next.left], first === app.state.ideas]), [[0, 2], false]);
   assert.match(app.elements['ideas-text'].textContent, /^1 AI idea between A and B.* 1 from an earlier search/);
   assert.equal(app.openIdeas({ tripId: 'other', params: {} }).stops.length, 0, 'another trip starts empty');
+});
+
+test('waiting ideas are the same on every device, whoever adds, dismisses or clears them', async () => {
+  const tick = () => new Promise(resolve => setTimeout(resolve, 5)), device = () => ({ ideas: null, layers: { points: [] }, map: { group: layer, fit() {}, closePopup() {} } });
+  const layer = () => ({ pin: () => ({ remove() {}, marker: { getElement: () => ({ focus() {}, getBoundingClientRect: () => ({}) }) } }), line() {}, remove() {}, points: [] });
+  const computer = await ideasApp({ tripId: 't', stops: [], days: [] }, device()), phone = await ideasApp({ tripId: 't', stops: [], days: [] }, device());
+  phone.net.saved = computer.net.saved; phone.closeIdeas();
+  const left = (app: any) => app.state.ideas && [...app.state.ideas.left].map(i => app.state.ideas.stops[i].place.name).join(' ');
+
+  computer.show({ tripId: 't', stops: ['w', 'x', 'y', 'z'].map((name, i) => anIdea(name, 10 + i * 5)), days: [{ dayNumber: 1, stops: [] }] });
+  await tick(); await phone.syncIdeas();
+  assert.equal(left(phone), 'w x y z');
+  assert.match(phone.elements['ideas-text'].textContent, /^4 AI ideas are waiting/);
+
+  phone.dropIdea(0); await phone.add(1); await tick();
+  await computer.syncIdeas();
+  assert.equal(left(computer), 'y z');
+
+  computer.net.offline = true; computer.dropIdea(2); await tick();
+  await computer.syncIdeas();
+  assert.equal(left(computer), 'z', 'dismissed without signal, it does not come back');
+  computer.net.offline = false; await computer.syncIdeas(); await phone.syncIdeas();
+  assert.equal(left(phone), 'z');
+
+  computer.net.saved.clear(); await phone.syncIdeas();
+  assert.equal(left(phone), null, 'cleared elsewhere, the bar goes too');
 });
 
 test('ideas show as they arrive, can be added before the plan is ready, and stay when it fails', async () => {
@@ -1781,7 +1815,7 @@ test('opening another trip while one is loading never mixes the two', async () =
   const slow = new Promise<void>(resolve => { release = resolve; });
   const state: any = { trips: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], stops: new Map(), legs: new Map(), mapping: new Map() };
   const { selectTrip } = await inApp('async function selectTrip(', 'function render()', ['selectTrip'], {
-    unsent: () => [], showUnsentVisits() {}, window: {}, state, mapped: new Map(), $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, closeIdeas() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, loadTracks: async () => {}, loadPhotos: async () => {},
+    unsent: () => [], showUnsentVisits() {}, window: {}, state, mapped: new Map(), $: () => ({}), localStorage: { setItem() {} }, encodeURIComponent, render() {}, closeIdeas() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, syncIdeas() {}, loadTracks: async () => {}, loadPhotos: async () => {},
     api: async (path: string) => { if (path.startsWith('/api/trips/a')) await slow; return path.endsWith('/days') ? { days: [{ id: 'day-' + path[11] }] } : {}; },
   });
   const first = selectTrip('a'); await selectTrip('b'); release(); await first;
