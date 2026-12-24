@@ -366,7 +366,7 @@ test('a link to a finished drive shows the drive, and nothing that leads home', 
   const { base, call, stores, bob, id, url, day, shop, lorne, track, photo, finish, open, at } = await finishedTrip(t);
   // Recording really began at another address than the trip's start.
   track([[-37.9, 144.8, '07:41:00'], [-37.801, 144.9, '08:10:00'], [-38.54, 143.97, '10:31:00'], [-38.61, 143.95, '11:00:00'], [-38.75, 143.67, '12:05:00'], [-37.9, 144.8, '19:47:00']]);
-  const seaside = await photo(10, { latitude: -38.54, longitude: 143.97 }), atHome = await photo(20, { latitude: -37.8001, longitude: 144.9001 }), atGarage = await photo(30, { latitude: -37.9001, longitude: 144.8001 }), nowhere = await photo(40);
+  const seaside = await photo(10, { latitude: -38.5434, longitude: 143.9721 }), nearHome = await photo(50, { latitude: -37.8211, longitude: 144.9001 }), atHome = await photo(20, { latitude: -37.8001, longitude: 144.9001 }), atGarage = await photo(30, { latitude: -37.9001, longitude: 144.8001 }), nowhere = await photo(40);
   stores.journalStore.create(id, { dayId: day.id, body: 'Windy at the top', occurredAt: at('10:40:00') });
   stores.costStore.create(id, { category: 'food', amount: 46.4, dayId: day.id, stopId: lorne.id, note: 'Fish' });
   stores.costStore.create(id, { category: 'food', amount: 8, dayId: day.id, stopId: shop.id, note: 'SHOPCOST' });
@@ -396,8 +396,10 @@ test('a link to a finished drive shows the drive, and nothing that leads home', 
   const get = async (at: string) => (await fetch(base + at)).status, token = path.slice(8);
   const nameOf = (photoId: string) => createHash('sha256').update([token, 'photo', photoId].join(' ')).digest('base64url').slice(0, 22);
   const photos = answers['/api/trips/shared/photos'];
-  assert.deepEqual(photos.map((p: any) => p.id), [nameOf(seaside.id)], 'not the ones taken at home or where recording began, or without a place');
-  assert.deepEqual(Object.keys(photos[0]).sort(), ['dayId', 'id', 'thumbnailByteLength']);
+  assert.deepEqual(photos.map((p: any) => p.id).sort(), [nameOf(seaside.id), nameOf(nearHome.id)].sort(), 'not the ones taken at home or where recording began, or without a place');
+  const shownAs = (list: any[], photoId: string) => list.find(p => p.id === nameOf(photoId));
+  assert.deepEqual(shownAs(photos, seaside.id), { id: nameOf(seaside.id), thumbnailByteLength: 1, latitude: -38.54, longitude: 143.97, dayId: 'd1' }, 'to about a kilometre');
+  assert.deepEqual(Object.keys(shownAs(photos, nearHome.id)).sort(), ['dayId', 'id', 'thumbnailByteLength'], 'no position within 5 km of home');
   for (const { id: name } of photos) for (const size of ['original', 'thumbnail']) {
     const res = await fetch(`${base}${path}/photos/${name}/${size}`), file = Buffer.from(await res.arrayBuffer()), about = await sharp(file).metadata();
     assert.equal(res.status, 200);
@@ -414,6 +416,8 @@ test('a link to a finished drive shows the drive, and nothing that leads home', 
   assert.equal(await get(`${path}/photos/${nameOf(nowhere.id)}/original`), 404);
   await call('PATCH', `${url}/photos/${nowhere.id}`, bob.cookie, { latitude: guess.latitude, longitude: guess.longitude, dayId: day.id, stopId: lorne.id });
   assert.equal(await get(`${path}/photos/${nameOf(nowhere.id)}/original`), 200);
+  const atStop = shownAs((await open(path)).answers['/api/trips/shared/photos'], nowhere.id), lorneShown = answers['/api/trips/shared/days/d1/stops'].stops[0].stop;
+  assert.deepEqual([atStop.stopId, atStop.latitude, atStop.longitude], [lorneShown.id, lorneShown.location.latitude, lorneShown.location.longitude], 'a photo at a stop is where the stop is');
 
   // Changing what it shows keeps the address.
   assert.deepEqual((await call('GET', url + '/sharing', bob.cookie)).body.linkDrive, ['photos', 'notes']);

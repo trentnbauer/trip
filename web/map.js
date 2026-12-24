@@ -74,7 +74,8 @@
       tip ??= new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'map-tip', offset: 12, focusAfterOpen: false }).setLngLat(at).addTo(gl);
       tip.setText(line.tip).setLngLat(at);
     };
-    gl.on('mousemove', e => { const line = lineAt(e.point, 13); gl.getCanvas().style.cursor = line?.click ? 'pointer' : ''; showTip(line, e.lngLat); });
+    gl.on('mousemove', e => { const line = e.originalEvent.target === gl.getCanvas() ? lineAt(e.point, 13) : undefined; // not under a pin or popup
+      gl.getCanvas().style.cursor = line?.click ? 'pointer' : ''; showTip(line, e.lngLat); });
     gl.on('mouseout', () => showTip());
     gl.on('click', e => { const line = lineAt(e.point, 13); if (line?.click) line.click(); else showTip(line, e.lngLat); });
 

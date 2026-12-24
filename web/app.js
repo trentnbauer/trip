@@ -57,7 +57,7 @@ async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;i
   for(const [day,found] of mapped)if(legs.has(day))legs.set(day,found); // worked out since the load began
   showUnsentVisits(id,stops,[...before,...unsent()]);
   // A finished trip opens on its page, and so does one that has just been finished.
-  const finished=lifecycle?.phase==='completed';if(!finished)state.story=false;else if(state.loaded!==id||state.lifecycle?.phase!=='completed')Object.assign(state,{story:true,storyAll:null});
+  const finished=lifecycle?.phase==='completed';if(!finished)state.story=false;else if(state.loaded!==id||state.lifecycle?.phase!=='completed')Object.assign(state,{story:true,storyAll:null,storyTab:null});
   Object.assign(state,{days,stops,legs,lifecycle,loaded:id});for(const day of days)if(state.mapping.has(day.id))guessLegs(day.id);state.tracks=[];state.car=null;state.photos=[];render();if(!state.ideas)fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{});syncIdeas();if(finished&&(!window.tripShared||tripShared.finished))loadEntries().then(renderStory).catch(()=>{}); }
 // A trip that couldn't be loaded is left for the one whose days are still shown, or changes made to those would be saved in the wrong trip.
 function leaveTrip(id){
@@ -1208,23 +1208,28 @@ function fuelGap(day,checks){
     :tl('Up to {distance} of this day\'s drive has no fuel station near the road. Fill up before it.',{distance:fmtDist(known,0)}))+'</div>';
 }
 // Photos close together on screen share one framed pin: the newest, with a count. Regrouped on every zoom.
-function renderPhotoPins(){
-  if(!state.photoLayer)return;
-  state.photoLayer.clear();
-  const small=state.map.gl.getZoom()<8,cell=small?48:64,groups=new Map(),dates=dayDates();
-  for(const p of state.photos){
-    if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude)||(state.filter!=='all'&&photoDay(p,dates)!==state.filter))continue;
-    const pt=state.map.flat([p.latitude,p.longitude]),key=Math.round(pt.x/cell)+':'+Math.round(pt.y/cell);
+// at: where a photo goes. part: the road or stop of a finished trip it belongs to, whose colour frames it.
+function photoPins(map,layer,photos,{padding,at=p=>[p.latitude,p.longitude],part=()=>undefined}){
+  const small=map.gl.getZoom()<8,cell=small?48:64,groups=new Map();
+  for(const p of photos){
+    const {x,y}=map.flat(at(p)),key=Math.round(x/cell)+':'+Math.round(y/cell);
     (groups.get(key)||groups.set(key,[]).get(key)).push(p);
   }
   for(const list of groups.values()){
     list.sort((a,b)=>String(b.takenAt||b.createdAt||'').localeCompare(String(a.takenAt||a.createdAt||'')));
-    const p=list[0],w=small?44:58,h=small?58:76;
-    state.photoLayer.pin([p.latitude,p.longitude],'<span class="photo-frame"><img src="'+esc(photoUrl(p))+'" alt=""></span>'+(list.length>1?'<span class="photo-count">'+list.length+'</span>':''),{
+    const p=list[0],w=small?44:58,h=small?58:76,mark=part(p),apart=list.some(x=>metresBetween(pt(at(x)),pt(at(p)))>30);
+    const look=x=>'<a href="'+esc(photoUrl(x,true))+'" target="_blank" rel="noopener"><img class="photo-pop" src="'+esc(photoUrl(x))+'" alt="'+esc(photoAlt(x))+'"></a>';
+    layer.pin(at(p),'<span class="photo-frame"'+(mark?' style="--part:'+mark.colour+'"':'')+'><img src="'+esc(photoUrl(p))+'" alt=""></span>'+(list.length>1?'<span class="photo-count">'+list.length+'</span>':''),{
       className:'photo-pin'+(small?' small':''),size:[w,h+11],anchor:'bottom',order:3,title:list.length>1?tl('{n} photos here',{n:list.length}):photoAlt(p),
-      ...(list.length>1?{click:()=>state.map.fit(list.map(x=>[x.latitude,x.longitude]),{padding:mapPadding(),maxZoom:Math.max(state.map.gl.getZoom()+2,14)})}
-        :{popup:'<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img class="photo-pop" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>'})});
+      ...(apart?{click:()=>map.fit(list.map(at),{padding:padding(),maxZoom:Math.max(map.gl.getZoom()+2,14)})}
+        :{popup:(mark?'<strong>'+esc(mark.name)+'</strong>':'')+'<div class="photo-pops">'+list.map(look).join('')+'</div>'})});
   }
+}
+function renderPhotoPins(){
+  if(!state.photoLayer)return;
+  state.photoLayer.clear();
+  const dates=dayDates();
+  photoPins(state.map,state.photoLayer,state.photos.filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&(state.filter==='all'||photoDay(p,dates)===state.filter)),{padding:mapPadding});
 }
 function addEndPin(layer,location,mark,title){
   if(!Number.isFinite(location?.latitude)||!Number.isFinite(location?.longitude))return;
@@ -1250,7 +1255,7 @@ function renderMap(){
   closeRoad();state.drives=[];
   state.layers.clear();state.markers.clear();
   renderPhotoPins();
-  for(const t of state.tracks)if(t.points.length>1)state.layers.line(t.points,{colour:'--track',opacity:.9,tip:tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)})});
+  for(const t of state.tracks)for(const line of t.points)state.layers.line(line,{colour:'--track',opacity:.9,tip:tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)})});
   const drawLine=(points,day,dashed,drive)=>{
     if(!points||points.length<2)return;
     state.drives.push({day,points,flat:flatLine(points),...drive});
@@ -1612,7 +1617,8 @@ function dayless(dates){
 // Plain links: the server sends the page as a download, and the demo stops /api/ links itself.
 const copyUrl=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/journal/export.html';
 const copyLinks=()=>'<a class="export-link" href="'+esc(copyUrl())+'?home=hide">'+esc(tl('Download a copy'))+'</a> '+esc(tl('(leaves out where the trip starts and ends)'))+' · <a class="export-link" href="'+esc(copyUrl())+'">'+esc(tl('Download with them'))+'</a>';
-const photoTile=(p,cls='')=>'<a'+(cls?' class="'+cls+'"':'')+' href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>';
+const partFrame=part=>part?' style="--part:'+part.colour+'" title="'+esc(part.name)+'"':'';
+const photoTile=(p,cls='',part)=>'<a'+(cls?' class="'+cls+'"':'')+partFrame(part)+' href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt="'+esc([part?.name,photoAlt(p)].filter(Boolean).join('. '))+'"></a>';
 // Trip costs: money spent, by day, totalled for the trip. Amounts are in the person's currency, shown with their symbol.
 const COST_LABELS={fuel:'Fuel',food:'Food',accommodation:'Accommodation',entry:'Entry fees',other:'Other'}; // i18n: labels
 const money=n=>prefs.currency+Number(n).toFixed(2);
@@ -1802,26 +1808,97 @@ function dayDrive(date){
 }
 // A stop ticked when the trip was finished has the time of the stop beside it plus a moment (tickedAt), so its own time isn't known.
 const visitTimeKnown=(entry,entries)=>!entries.some(o=>{const after=Date.parse(entry.association.visitedAt)-Date.parse(o.association.visitedAt||'');return o!==entry&&after>0&&after<1000;});
+// The roads and stops of a finished trip, each in its own colour, in the order they were driven. After twelve they start again;
+// neighbours are always far apart. White numbers can be read on all of them, and they stand out on the light and the dark map.
+const PART_COLOURS=['#ce0a23','#11846e','#b403bf','#727b04','#2053fc','#b55e06','#05727b','#e00c86','#04781f','#8e4afe','#836202','#0d7dad'];
+// Where a line passes closest to a place. within: only the first time it comes that near, looking from segment `from` on.
+function closestOn(line,place,{from=0,within}={}){
+  const [lat,lon]=place,k=Math.cos(toRad(lat));let best;
+  for(let i=from;i<line.length-1;i++){
+    const [aLat,aLon]=line[i],dy=line[i+1][0]-aLat,dx=(line[i+1][1]-aLon)*k,t=Math.max(0,Math.min(1,((lat-aLat)*dy+(lon-aLon)*k*dx)/(dy*dy+dx*dx||1)));
+    const point=[aLat+dy*t,aLon+(line[i+1][1]-aLon)*t],metres=metresBetween(pt(point),pt(place));
+    if(within&&metres>within){if(best)break;continue;}
+    if(!best||metres<best.metres)best={metres,point,i};
+  }
+  return best;
+}
+// What a finished trip's page colours: days (a day's id to its roads and stops) and photos (a photo's id to its road or stop).
+// A road leads to a stop that was visited, or home from the last one. lines: what was recorded, else the plan (guess).
+function tripParts(dates){
+  const days=new Map(),all=state.days.flatMap(d=>state.stops.get(d.id)||[]),any=all.some(e=>e.association.visitedAt),tracks=state.tracks.filter(t=>t.points.length);
+  let n=0,before='';
+  const next=()=>PART_COLOURS[n++%PART_COLOURS.length],at=l=>[l.latitude,l.longitude];
+  for(const [d,day] of state.days.entries()){
+    const entries=state.stops.get(day.id)||[],reached=entries.filter(e=>!any||e.association.visitedAt),plans=[],driven=[];
+    let stop=0;
+    for(const leg of state.legs.get(day.id)||[]){
+      const road=leg.geometry&&window.decodeTripPolyline?window.decodeTripPolyline(leg.geometry):[],line=road.length>1?road:leg.fromLocation&&leg.toLocation?[at(leg.fromLocation),at(leg.toLocation)]:[];
+      const k=leg.toLocation?entries.findIndex((e,i)=>i>=stop&&metresBetween(e.stop.location,leg.toLocation)<1):-1;
+      stop=k<0?entries.length:k;
+      const to=entries.slice(stop).map(e=>reached.indexOf(e)).find(i=>i>=0)??reached.length;
+      if(line.length>1)(plans[to]??=[]).push(line);
+    }
+    // A recorded track is cut where it first passes each stop, in the order they were visited.
+    let k=0;
+    for(const t of tracks.filter(t=>t.startedAt&&localDay(t.startedAt)===dates[d]).sort((a,b)=>a.startedAt.localeCompare(b.startedAt)).flatMap(t=>t.points)){
+      let start=t[0],from=0;
+      for(let i=k;i<reached.length;i++){
+        const hit=closestOn(t,at(reached[i].stop.location),{from,within:500});
+        if(!hit)continue;
+        (driven[i]??=[]).push([start,...t.slice(from+1,hit.i+1),hit.point]);start=hit.point;from=hit.i;k=i+1;
+      }
+      // Recording often stops a little after the last stop, which isn't a drive of its own.
+      const rest=[start,...t.slice(from+1)];
+      if(k<reached.length||rest.some(p=>metresBetween(pt(p),pt(start))>1000))(driven[k]??=[]).push(rest);
+    }
+    const roads=[],stops=new Map();
+    for(let i=0;i<=reached.length;i++){
+      const to=reached[i],name=to?.stop.name;
+      if(to||plans[i]||driven[i])roads.push({colour:next(),to,lines:driven[i]||plans[i]||[],guess:!driven[i]&&tracks.length>0,name:to?tl('On the way to {place}',{place:name}):before?tl('On the way from {place}',{place:before}):tl('On the road')});
+      if(to){stops.set(to.stop.id,{colour:next(),name});before=name;}
+    }
+    days.set(day.id,{roads,stops,reached});
+  }
+  const photos=new Map();
+  for(const p of state.photos){const part=photoPart(p,days,dates);if(part)photos.set(p.id,part);}
+  return {days,photos};
+}
+// The stop a photo was put at, else the road it was taken on: the closest one, and by its time where two run side by side or it has no location.
+function photoPart(p,days,dates){
+  const day=days.get(photoDay(p,dates)),within=day?[day]:[...days.values()];
+  if(p.stopId)return within.map(d=>d.stops.get(p.stopId)).find(Boolean);
+  const taken=Date.parse(p.takenAt||''),known=r=>r.to?.association.visitedAt&&visitTimeKnown(r.to,day.reached);
+  const byTime=roads=>day&&taken&&roads.some(known)?roads.find(r=>known(r)&&Date.parse(r.to.association.visitedAt)>=taken)??roads.find(r=>!r.to):undefined;
+  if(!Number.isFinite(p.latitude))return byTime(day?.roads||[]);
+  const near=within.flatMap(d=>d.roads).flatMap(road=>{const hits=road.lines.map(l=>closestOn(l,[p.latitude,p.longitude])).filter(Boolean).sort((a,b)=>a.metres-b.metres);return hits.length?[{road,...hits[0]}]:[];}).sort((a,b)=>a.metres-b.metres);
+  if(!near.length)return byTime(day?.roads||[]);
+  const beside=near.filter(x=>x.metres<=near[0].metres+200),road=byTime(beside.map(x=>x.road))||near[0].road;
+  return {...road,point:near.find(x=>x.road===road).point};
+}
+let storyParts={days:new Map(),photos:new Map()};
 // A day shows five photos, or four on a phone, with the number left on the last one, until all are asked for.
 function storyPhotos(list,dayId){
   if(!list.length)return '';
-  const all=state.storyAll===dayId,rest=(p,shown,cls)=>'<button type="button" class="'+cls+'" data-story-photos="'+esc(dayId)+'" aria-label="'+esc(tl('Show all {n} photos',{n:list.length}))+'"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt=""><span>+'+(list.length-shown+1)+'</span></button>';
-  return '<div class="story-photos" data-n="'+(all?'all':Math.min(5,list.length))+'">'+(all?list.map(p=>photoTile(p)):list.slice(0,5).map((p,i)=>i===3&&list.length>4?photoTile(p,'t3 wide-only')+rest(p,4,'t3 phone-tile'):i===4?(list.length>5?rest(p,5,'t4 wide-only'):photoTile(p,'t4 wide-only')):photoTile(p,'t'+i))).join('')+'</div>';
+  const all=state.storyAll===dayId,part=p=>storyParts.photos.get(p.id),tile=(p,cls)=>photoTile(p,cls,part(p));
+  const rest=(p,shown,cls)=>'<button type="button" class="'+cls+'"'+partFrame(part(p))+' data-story-photos="'+esc(dayId)+'" aria-label="'+esc(tl('Show all {n} photos',{n:list.length}))+'"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt=""><span>+'+(list.length-shown+1)+'</span></button>';
+  return '<div class="story-photos" data-n="'+(all?'all':Math.min(5,list.length))+'">'+(all?list.map(p=>tile(p)):list.slice(0,5).map((p,i)=>i===3&&list.length>4?tile(p,'t3 wide-only')+rest(p,4,'t3 phone-tile'):i===4?(list.length>5?rest(p,5,'t4 wide-only'):tile(p,'t4 wide-only')):tile(p,'t'+i))).join('')+'</div>';
 }
 function storyDay(day,i,date,dates){
   const entries=state.stops.get(day.id)||[],legs=state.legs.get(day.id)||[],drive=date&&dayDrive(date),n=state.journalOf===state.trip.id;
   const metres=legs.reduce((m,l)=>m+l.distanceMetres,0),seconds=legs.reduce((m,l)=>m+l.durationSeconds,0),costs=n?state.costs:[],here=entries.map(e=>e.stop.id);
   // A link to a finished drive has rounded distances, no times of leaving and arriving, and only the stops that were visited.
   const pub=window.tripShared,first=pub&&!i&&shortPlace(state.trip.startLocation),last=pub&&i===state.days.length-1&&shortPlace(state.trip.endLocation);
+  const parts=storyParts.days.get(day.id),road=to=>parts?.roads.find(r=>r.to===to)?.colour;
   const townRow=text=>'<li><span class="story-town">'+icon('pin')+'</span><div>'+esc(text)+'</div></li>';
   const cost=c=>viewOnly()?'<span>'+esc(costName(c))+'</span>':'<button type="button" class="stop-cost" data-cost-edit="'+esc(c.id)+'">'+esc(costName(c))+'</button>';
-  return '<section class="story-day"><header><h2><span class="day-dot" style="--day:'+colour(day)+'"></span>'+esc(tl('Day {n}',{n:i+1}))+'</h2>'+(date?'<span class="muted">'+esc(new Date(date+'T00:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}))+'</span>':'')+'</header>'
+  return '<section class="story-day"><header><h2>'+esc(tl('Day {n}',{n:i+1}))+'</h2>'+(date?'<span class="muted">'+esc(new Date(date+'T00:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}))+'</span>':'')+'</header>'
     +(pub?day.about?'<p class="muted">'+esc(tl('About {distance}',{distance:fmtDist(day.about,0)}))+'</p>':'':drive?'<p class="muted">'+esc(tl('{distance} driven, {from} to {to}',{distance:fmtDist(drive.metres,0),from:clockTime(drive.start),to:clockTime(drive.end)}))+'</p>':metres?'<p class="muted">'+esc(tl('Planned route: {distance}, {time}',{distance:fmtDist(metres,0),time:fmtMinutes(seconds)}))+'</p>':'')
     +storyPhotos(state.photos.filter(p=>photoDay(p,dates)===day.id).sort((a,b)=>(a.takenAt||'~').localeCompare(b.takenAt||'~')),day.id)
     +(n?state.journal.filter(x=>x.dayId===day.id).map(x=>noteBlock(x,date)).join(''):'')
     +(entries.length||first||last?'<ol class="story-stops">'+(first?townRow(tl('From {place}',{place:first})):'')+entries.map((entry,k)=>{
       const {stop,association}=entry,spent=costs.filter(c=>c.stopId===stop.id);
-      return '<li class="'+(association.visitedAt||pub?'':'missed')+'"><span class="story-pin" style="--day:'+colour(day)+'">'+(k+1)+'</span><div><strong>'+esc(stop.name)+'</strong>'+(spent.length?'<div class="stop-costs">'+spent.map(cost).join(' · ')+'</div>':'')+'</div><span class="muted">'+esc(!association.visitedAt?pub?'':tl('Not visited'):visitTimeKnown(entry,entries)?clockTime(association.visitedAt):tl('Visited'))+'</span></li>';
+      const part=parts?.stops.get(stop.id),to=parts?.reached.find(e=>entries.indexOf(e)>=k),home=k===entries.length-1&&road(undefined);
+      return '<li class="'+(part?'':'missed')+'"'+' style="'+(part?'--part:'+part.colour+';':'')+(road(to)?'--road:'+road(to)+';':'')+(part&&home?'--home:'+home:'')+'"><span class="story-pin">'+(k+1)+'</span><div><strong>'+esc(stop.name)+'</strong>'+(spent.length?'<div class="stop-costs">'+spent.map(cost).join(' · ')+'</div>':'')+'</div><span class="muted">'+esc(!association.visitedAt?pub?'':tl('Not visited'):visitTimeKnown(entry,entries)?clockTime(association.visitedAt):tl('Visited'))+'</span></li>';
     }).join('')+(last?townRow(last===shortPlace(state.trip.startLocation)?tl('Back to {place}',{place:last}):tl('To {place}',{place:last})):'')+'</ol>':'')
     +costLines(costs.filter(c=>c.dayId===day.id&&!here.includes(c.stopId)))
     +(viewOnly()?'':'<div class="story-adds">'+storyAdds(day.id)+'</div>')+'</section>';
@@ -1841,7 +1918,12 @@ function storyHtml(){
     +'<div class="story-wrap"><div class="story-top"><dl class="story-facts">'+facts.map(([n,label])=>'<div><dd>'+esc(n)+'</dd><dt>'+esc(label)+'</dt></div>').join('')+'</dl>'+(pub?'':'<div class="story-actions">'
     +(ro?'':photoPicker('primary-button')+'<button type="button" class="secondary-button" data-note-add="">'+icon('note')+' '+esc(tl('Note'))+'</button><button type="button" class="secondary-button" data-cost-add="">'+icon('cost')+' '+esc(tl('Cost'))+'</button>')
     +'<button type="button" class="secondary-button story-more" data-story-more aria-label="'+esc(tl('More'))+'">⋯</button></div>')+'</div>'
-    +'<div class="story-grid"><aside class="story-side-map"><div id="story-map" class="story-map" role="img" aria-label="'+esc(tl('Map of the drive'))+'"></div>'+(pub?from?'<p class="muted">'+esc(!to?tl('Starts in {place}.',{place:from}):to===from?tl('Starts and ends in {place}.',{place:from}):tl('Starts in {from} and ends in {to}.',{from,to}))+'</p>':'':STORY_DISTANCE[o?.distanceSource]?'<p class="muted">'+esc(tl(STORY_DISTANCE[o.distanceSource])+(o.distanceSource!=='planned_route'&&plan?' '+tl('The plan was {distance}.',{distance:fmtDist(plan,0)}):''))+'</p>':'')+'</aside>'
+    +'<div class="seg story-tabs" role="radiogroup" aria-label="'+esc(tl('View'))+'">'+[['',tl('Timeline')],['map',tl('Map')]].map(([id,name])=>'<button type="button" role="radio" aria-checked="'+((state.storyTab||'')===id)+'" data-story-tab="'+id+'">'+esc(name)+'</button>').join('')+'</div>'
+    +(state.storyTab==='map'?'<div id="story-map" class="story-map" role="region" aria-label="'+esc(tl('Map of the drive'))+'"></div><div class="story-map-note">'+(pub?from?'<p class="muted">'+esc(!to?tl('Starts in {place}.',{place:from}):to===from?tl('Starts and ends in {place}.',{place:from}):tl('Starts in {from} and ends in {to}.',{from,to}))+'</p>':'':STORY_DISTANCE[o?.distanceSource]?'<p class="muted">'+esc(tl(STORY_DISTANCE[o.distanceSource])+(o.distanceSource!=='planned_route'&&plan?' '+tl('The plan was {distance}.',{distance:fmtDist(plan,0)}):''))+'</p>':'')+'</div></div>':storyTimeline(dates,loose,by,spent));
+}
+function storyTimeline(dates,loose,by,spent){
+  const pub=window.tripShared;
+  return '<div class="story-grid">'
     +'<div class="story-days">'+state.days.map((day,i)=>storyDay(day,i,dates[i],dates)).join('')
     +(loose.photos.length||loose.notes.length||loose.costs.length?'<section class="story-day"><header><h2>'+esc(tl('Not on a day'))+'</h2></header>'+storyPhotos(loose.photos,'none')+loose.notes.map(n=>noteBlock(n)).join('')+costLines(loose.costs)+'</section>':'')+'</div>'
     +'<aside class="story-side">'+(by.length?'<div class="story-spent"><h2>'+esc(tl('Spent'))+'</h2>'+by.map(([label,n])=>'<p><span class="muted">'+esc(tl(label))+'</span><span>'+esc(money(n))+'</span></p>').join('')+'<p class="story-total"><strong>'+esc(tl('Total'))+'</strong><strong>'+esc(money(spent))+'</strong></p></div>':'')
@@ -1853,24 +1935,35 @@ function renderStory(){
   $('story-view').classList.toggle('hidden',!on);shell.classList.toggle('story',on);
   if(state.trip)$('trip-switch-name').textContent=on||state.past&&isDone(state.trip)?tl('Trips'):state.trip.name;
   if(!on)return;
+  storyParts=tripParts(dayDates());
   const html=storyHtml(),box=storyMap?.gl.getContainer();
-  if(html!==storyDrawn){$('story-view').innerHTML=storyDrawn=html;if(box)$('story-map').append(box);}
+  if(html!==storyDrawn){$('story-view').innerHTML=storyDrawn=html;if(box)$('story-map')?.append(box);}
   if(opened)$('story-view').scrollTop=0;
-  drawStoryMap();
+  if(state.storyTab==='map')drawStoryMap();
 }
-// The small map: the road recorded in the colour of its day with the plan dashed beside it, or the plan alone. A press opens the plan on the big map.
+// The Map tab: every road and stop in its own colour, the plan dashed in grey beside what was recorded, and the photos where they were taken.
 function drawStoryMap(){
-  if(!storyMap){const box=document.createElement('div');$('story-map').append(box);storyMap=window.tripMap?.(box,{interactive:false,center:[-25,134],zoom:3});if(!storyMap){box.remove();return;}storyMap.lines=storyMap.group();}
-  const group=storyMap.lines,dates=dayDates(),at=l=>[l.latitude,l.longitude],tracks=state.tracks.filter(t=>t.points.length>1);
-  group.clear();
-  for(const day of state.days)for(const leg of state.legs.get(day.id)||[]){
-    const road=leg.geometry&&window.decodeTripPolyline?window.decodeTripPolyline(leg.geometry):[],line=road.length>1?road:leg.fromLocation&&leg.toLocation?[at(leg.fromLocation),at(leg.toLocation)]:[];
-    if(line.length>1)group.line(line,tracks.length?{colour:'#808080',width:2,dash:[1.5,1.5]}:{colour:colour(day),width:4});
+  if(!storyMap){
+    const box=document.createElement('div');$('story-map').append(box);storyMap=window.tripMap?.(box,{center:[-25,134],zoom:3});if(!storyMap){box.remove();return;}
+    storyMap.gl.addControl(new maplibregl.NavigationControl({showCompass:false}));
+    storyMap.lines=storyMap.group();storyMap.photos=storyMap.group();storyMap.gl.on('zoomend',drawStoryPhotos);
   }
-  for(const t of tracks){const i=t.startedAt?dates.indexOf(localDay(t.startedAt)):-1;group.line(t.points,{colour:i<0?'--track':colour(state.days[i]),width:4});}
-  for(const day of state.days)(state.stops.get(day.id)||[]).forEach(({stop,association},i)=>group.pin(at(stop.location),'<div class="map-pin'+(association.visitedAt||window.tripShared?'':' missed')+'" style="background:'+colour(day)+'">'+(i+1)+'</div>',{title:stop.name,order:association.visitedAt?2:1}));
-  const key=state.trip.id+':'+tracks.length+':'+state.days.length;
-  if(key!==storyFit&&group.points.length){storyFit=key;storyMap.gl.resize();storyMap.fit(group.points,{padding:{top:30,bottom:30,left:30,right:30},maxZoom:13});}
+  const group=storyMap.lines,recorded=state.tracks.some(t=>t.points.length),dates=dayDates();
+  group.clear();
+  if(recorded)for(const day of state.days)for(const leg of state.legs.get(day.id)||[])if(leg.geometry&&window.decodeTripPolyline)group.line(window.decodeTripPolyline(leg.geometry),{colour:'#808080',width:2,dash:[1.5,1.5]});
+  for(const t of state.tracks)if(!(t.startedAt&&dates.includes(localDay(t.startedAt))))for(const line of t.points)group.line(line,{colour:'--track'});
+  for(const {roads} of storyParts.days.values())for(const r of roads)for(const line of r.lines)group.line(line,{colour:r.colour,width:5,tip:r.name,...(r.guess&&{dash:[2,1.5]})});
+  for(const day of state.days)(state.stops.get(day.id)||[]).forEach(({stop},i)=>{const part=storyParts.days.get(day.id).stops.get(stop.id);group.pin([stop.location.latitude,stop.location.longitude],'<div class="map-pin'+(part?'" style="background:'+part.colour+'"':' missed"')+'>'+(i+1)+'</div>',{title:stop.name,order:part?2:1});});
+  const key=state.trip.id+':'+state.tracks.length+':'+state.days.length;
+  if(key!==storyFit&&group.points.length){storyFit=key;storyMap.gl.resize();storyMap.fit(group.points,{padding:STORY_PADDING,maxZoom:13});}
+  drawStoryPhotos();
+}
+const STORY_PADDING={top:90,bottom:40,left:50,right:50};
+function drawStoryPhotos(){
+  storyMap.photos.clear();
+  // A link gives no exact positions, so there a photo is put on its road.
+  const part=p=>storyParts.photos.get(p.id),at=p=>window.tripShared&&part(p)?.point||[p.latitude,p.longitude];
+  photoPins(storyMap,storyMap.photos,state.photos.filter(p=>Number.isFinite(p.latitude)),{padding:()=>STORY_PADDING,at,part});
 }
 // The rest of what a finished trip can do, behind ⋯. Each row: its id, icon, name and what it does.
 function openStoryMore(){
@@ -1898,9 +1991,9 @@ async function driveAgain(){
   state.trip=trip;await loadTrips();toast(tl('The plan is copied into a new trip. Set its dates in Trip settings.'));
 }
 $('story-view').addEventListener('click',e=>{
-  const b=e.target.closest('button,#story-map');
+  const b=e.target.closest('button');
   if(b?.id==='story-back')openJournal().catch(err=>toast(err.message));
-  else if(b?.id==='story-map'){if(!window.tripShared)showStoryPlan();}
+  else if(b?.dataset.storyTab){state.storyTab=b.dataset.storyTab||null;renderStory();$('story-view').querySelector('[data-story-tab][aria-checked=true]').focus();}
   else if(b?.dataset.storyMore!==undefined)openStoryMore();
   else if(b?.dataset.storyPhotos){state.storyAll=b.dataset.storyPhotos;renderStory();}
   else entryClick(e);
@@ -3963,6 +4056,7 @@ async function saveImported(chosen,category){
   toast(tl('Places saved for another trip: {n}.',{n:added.size}));
 }
 // Each segment is its own line, so a gap in a recording (the phone asleep) shows as a break, not a straight line across.
+// A track's lines, one for each time recording ran without a break.
 function gpxPoints(text){
   const doc=new DOMParser().parseFromString(text,'application/xml'),segs=[...doc.getElementsByTagName('trkseg')];
   const lines=(segs.length?segs:[doc]).map(s=>[...s.getElementsByTagName('trkpt')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)));

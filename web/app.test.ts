@@ -1159,6 +1159,40 @@ test('a photo known only by its day still gets a stop or a pin to choose', () =>
   assert.match(ctx.html, /On their day/); assert.doesNotMatch(ctx.html, /data-place="pin"/);
 });
 
+test('a finished trip colours each stop and road, cuts the recorded road at the stops, and gives photos the colour of where they were taken', () => {
+  const cut = (from: string, to: string) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  const place = (latitude: number, longitude: number) => ({ latitude, longitude }), home = place(0, 0), a = place(0, 1), skipped = place(0, 1.5), b = place(0, 2);
+  const entry = (id: string, location: object, visitedAt?: string) => ({ stop: { id, name: id, location }, association: { visitedAt } });
+  const leg = (fromLocation: object, toLocation: object) => ({ fromLocation, toLocation });
+  const ctx: any = {
+    window: {}, toRad: (d: number) => d * Math.PI / 180, tl: (s: string, v?: any) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]), localDay: (iso: string) => iso.slice(0, 10), photoDay: (p: any) => p.dayId,
+    state: {
+      days: [{ id: 'd' }], stops: new Map([['d', [entry('A', a, '2026-12-12T01:00:00Z'), entry('Skipped', skipped), entry('B', b, '2026-12-12T03:00:00Z')]]]),
+      legs: new Map([['d', [leg(home, a), leg(a, skipped), leg(skipped, b), leg(b, home)]]]),
+      // Out along the equator and back the same way: A is passed twice, and only the first time counts.
+      tracks: [{ startedAt: '2026-12-12T00:00:00Z', points: [[[0, 0], [0, .9], [0, 1.2], [0, 2], [0, .5]]] }],
+      photos: [
+        { id: 'atA', dayId: 'd', stopId: 'A', latitude: 0, longitude: 1 },
+        { id: 'toA', dayId: 'd', latitude: .001, longitude: .5, takenAt: '2026-12-12T00:30:00Z' }, { id: 'back', dayId: 'd', latitude: .001, longitude: .5, takenAt: '2026-12-12T05:00:00Z' },
+        { id: 'timeOnly', dayId: 'd', takenAt: '2026-12-12T02:00:00Z' }, { id: 'nothing', dayId: 'd' },
+      ],
+    },
+  };
+  runInNewContext(cut('function metresBetween(', '\n') + cut('const pt=', '\n') + '\n' + cut('const visitTimeKnown=', '\n') + '\n' + cut('const PART_COLOURS=', 'let storyParts=') + ';this.run=()=>tripParts(["2026-12-12"]);', ctx);
+  let { days, photos } = ctx.run(), { roads, stops } = days.get('d');
+  assert.deepEqual([...roads.map((r: any) => r.name)], ['On the way to A', 'On the way to B', 'On the way from B'], 'no road to a stop that was skipped');
+  const colours = [...roads.map((r: any) => r.colour), ...[...stops.values()].map((s: any) => s.colour)];
+  assert.equal(new Set(colours).size, 5);
+  const ends = (r: any) => [r.lines[0][0][1], r.lines.at(-1).at(-1)[1]].map(n => Math.round(n * 100) / 100);
+  assert.deepEqual([...roads.map(ends)], [[0, 1], [1, 2], [2, .5]]);
+  assert.ok(roads.every((r: any) => !r.guess));
+  const colourOf = (id: string) => photos.get(id)?.colour;
+  assert.deepEqual(['atA', 'toA', 'back', 'timeOnly', 'nothing'].map(colourOf), [stops.get('A').colour, roads[0].colour, roads[2].colour, roads[1].colour, undefined]);
+  ctx.state.tracks = [];
+  ({ days, photos } = ctx.run()); ({ roads } = days.get('d'));
+  assert.deepEqual([...roads.map((r: any) => r.lines.length)], [1, 2, 1], 'nothing recorded: the plan, past the skipped stop');
+});
+
 test('the left panel plans and drives the trip, and the right toolbar keeps the journal, sharing and settings', () => {
   const panel = html.slice(html.indexOf('<aside id="itinerary"'), html.indexOf('</aside>', html.indexOf('<aside id="itinerary"')));
   for (const id of ['get-ready', 'car-button', 'checklist-button', 'fuel-button', 'trip-settings', 'trip-lifecycle', 'day-filters', 'ai-button']) assert.match(panel, new RegExp('id="' + id + '"'), id);
