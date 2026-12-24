@@ -1295,7 +1295,11 @@ test('a day on the road over a meal with no food stop at the time says so', asyn
   assert.deepEqual(meals([stop('a', 'beach', 60)]), [], 'home before lunch');
   assert.deepEqual(meals([stop('a', 'beach', 180)]), ['lunch']);
   assert.deepEqual(meals([stop('a', 'beach', 60)], [{ durationSeconds: 3 * 3600 }]), ['lunch'], 'the drive home counts');
-  assert.deepEqual(meals([stop('a', 'beach', 150), stop('b', 'cafe', 30)]), []);
+  assert.deepEqual(meals([stop('a', 'beach', 122), stop('b', 'cafe', 30), stop('c', 'beach', 180)]), ['lunch'], 'a coffee at 11:02 is not lunch');
+  assert.deepEqual(meals([stop('a', 'beach', 150), stop('b', 'cafe', 45)]), [], 'a longer visit is');
+  assert.deepEqual(meals([stop('a', 'beach', 80), stop('b', 'cafe', 45), stop('c', 'beach', 180)]), ['lunch'], 'unless most of it is before lunchtime');
+  assert.deepEqual(meals([stop('a', 'beach', 270), stop('b', 'cafe', 45), stop('c', 'beach', 30)]), [], 'a late one that ends after lunchtime still counts');
+  assert.deepEqual(meals([stop('a', 'beach', 122), stop('b', 'lunch', 30), stop('c', 'beach', 180)]), [], 'a stop marked Lunch counts however short');
   assert.deepEqual(meals([stop('b', 'cafe', 30), stop('a', 'beach', 180)]), ['lunch'], 'a morning coffee is not lunch');
   assert.deepEqual(meals([stop('a', 'beach', 150), stop('b', 'lunch', 60), stop('c', 'beach', 300)]), ['dinner']);
   assert.match(source, /unsealedNote\(day,checks\)\+mealNote\(day\)/);
