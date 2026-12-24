@@ -23,7 +23,7 @@ test('trip selector exposes a disabled-until-selected duplicate action', () => {
 test('opening a trip adds the last drive when it is missing, and only then', async () => {
   const home = { latitude: -37.5, longitude: 143.8 }, falls = { latitude: -37.6, longitude: 144 };
   const run = async (trip: object, stops: object[], legs: object[]) => {
-    const refreshed: string[] = [], state = { trip: { id: 't', startLocation: home, ...trip }, days: [{ id: 'd' }], stops: new Map([['d', stops.map(location => ({ stop: { location } }))]]), legs: new Map([['d', legs]]) };
+    const refreshed: string[] = [], state = { trip: { id: 't', startLocation: home, ...trip }, days: [{ id: 'd' }], stops: new Map([['d', stops.map((location, i) => ({ stop: { id: 's' + (i || ''), location } }))]]), legs: new Map([['d', legs.map((leg, i) => ({ fromLocation: [home, ...stops][i], ...leg }))]]) };
     const { addEndLeg } = await inApp('// The last day ends with the drive', 'function googleMapsStopUrl(', ['addEndLeg'], {
       state, viewOnly: () => false, samePlace: (a: any, b: any) => Boolean(a && b) && a.latitude === b.latitude, dayStart: () => home, refreshLegs: (id: string) => { refreshed.push(id); }, renderSidebar() {}, renderMap() {},
     });
@@ -31,9 +31,12 @@ test('opening a trip adds the last drive when it is missing, and only then', asy
   };
   assert.equal(await run({}, [falls], [{ toStopId: 's' }]), 1, 'a loop saved without its drive home gets it');
   assert.equal(await run({}, [falls], [{ toStopId: 's' }, {}]), 0, 'it is there already');
-  assert.equal(await run({}, [falls, home], [{ toStopId: 's' }]), 0, 'the last stop is home');
+  assert.equal(await run({}, [falls, home], [{ toStopId: 's' }, { toStopId: 's1' }]), 0, 'the last stop is home');
   assert.equal(await run({}, [], []), 0, 'a new loop has nowhere to drive home from');
   assert.equal(await run({ endLocation: falls }, [], []), 1, 'an empty day still drives to the destination');
+  assert.equal(await run({}, [falls], [{ toStopId: 's', fromLocation: falls }, {}]), 1, 'a drive left from another order is worked out again');
+  assert.equal(await run({}, [falls], [{}, { fromLocation: falls }]), 1, 'and so is one that is missing');
+  assert.equal(await run({}, [falls], [{ toStopId: 's' }, {}, { toStopId: 'gone' }]), 1, 'and one to a stop that has left the day');
 });
 
 test('AI ideas shows one text field, for the open trip or for a new one', async () => {
@@ -2249,4 +2252,19 @@ test('switching a day between departing and arriving keeps the plan as it is', a
   Object.assign(day, { startTime: undefined, arriveTime: '12:25' });
   await switchDayTime('d', 'startTime');
   assert.deepEqual(sent, [['d', 'arriveTime', '12:25'], ['d', 'startTime', '09:05']]);
+});
+
+test('a trip that can\'t be loaded leaves the one before it open', async () => {
+  const state: any = { trips: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], stops: new Map(), legs: new Map(), mapping: new Map() }, saved: Record<string, string> = {}, name: any = {};
+  const { selectTrip } = await inApp('async function selectTrip(', 'function render()', ['selectTrip'], {
+    unsent: () => [], showUnsentVisits() {}, window: {}, state, mapped: new Map(), $: () => name, localStorage: { setItem(key: string, value: string) { saved[key] = value; } }, encodeURIComponent, render() {}, closeIdeas() {}, fitRoute() {}, addEndLeg() {}, loadCar() {}, syncIdeas() {}, loadTracks: async () => {}, loadPhotos: async () => {},
+    api: async (path: string) => { if (path.startsWith('/api/trips/b')) throw new Error('No signal'); return path.endsWith('/days') ? { days: [{ id: 'day-a' }] } : {}; },
+  });
+  await selectTrip('a');
+  await assert.rejects(selectTrip('b'), /No signal/);
+  assert.deepEqual([state.trip.id, name.textContent, saved['trip-last'], state.days[0].id], ['a', 'A', 'a', 'day-a']);
+});
+
+test('ids are only made in the way that also works over plain HTTP', () => {
+  assert.equal(source.match(/crypto\.randomUUID\(/), null);
 });

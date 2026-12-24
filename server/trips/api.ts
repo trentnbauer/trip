@@ -8,6 +8,7 @@ import { parseTripUpdate } from './update-validation.ts';
 import { parseTripDayCreate } from './day-validation.ts';
 import { parseTripDayUpdate } from './day-update-validation.ts';
 import { buildDaySchedule } from './schedule.ts';
+import { dayPoints, samePlace } from './route-refresh.ts';
 import type { TripPhotoStore } from './photo-store.ts';
 import { automaticTimeZone, tripTimeZone } from './trip-zone.ts';
 
@@ -206,9 +207,12 @@ export async function handleTripApi(
         stop: { id: stop.id, name: stop.name, category: stop.category, durationMinutes: stop.durationMinutes },
       }));
       const routeLegs = store.listRouteLegs(dayId);
-      const drivingLegs = routeLegs.flatMap(leg => leg.toStopId
-        ? [{ toStopId: leg.toStopId, durationSeconds: leg.durationSeconds }]
-        : []);
+      const drivingLegs = [
+        ...routeLegs.flatMap(leg => leg.toStopId ? [{ toStopId: leg.toStopId, durationSeconds: leg.durationSeconds }] : []),
+        // Two points at the same place have no drive between them, so no leg is saved.
+        ...dayPoints(store, tripId, dayId).flatMap((point, i, points) => point.stopId && samePlace(points[i - 1].location, point.location)
+          && !routeLegs.some(leg => leg.toStopId === point.stopId) ? [{ toStopId: point.stopId, durationSeconds: 0 }] : []),
+      ];
       const finalDrivingSeconds = routeLegs
         .filter(leg => !leg.toStopId)
         .reduce((total, leg) => total + leg.durationSeconds, 0);
@@ -244,7 +248,14 @@ export async function handleTripApi(
           sendJson(res, 404, { error: tl('Not found') });
           return true;
         }
-        const parsed = parseTripDayUpdate(await readJsonBody(req), existingDay);
+        const body = await readJsonBody(req);
+        // Read again: another change may have been saved while this one was arriving.
+        const current = store.getDay(tripId, dayId);
+        if (!current) {
+          sendJson(res, 404, { error: tl('Not found') });
+          return true;
+        }
+        const parsed = parseTripDayUpdate(body, current);
         if (!parsed.ok) {
           sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
           return true;
@@ -253,7 +264,7 @@ export async function handleTripApi(
           sendJson(res, 409, { error: tl('A trip day with this day number already exists') });
           return true;
         }
-        if (!store.updateDay({ ...existingDay, ...parsed.value })) {
+        if (!store.updateDay({ ...current, ...parsed.value })) {
           sendJson(res, 404, { error: tl('Not found') });
           return true;
         }
@@ -282,12 +293,18 @@ export async function handleTripApi(
       return true;
     }
     if (req.method === 'PATCH') {
+      if (!store.get(id)) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
+      const body = await readJsonBody(req);
+      // Read after the body: another change may have been saved while this one was arriving.
       const existing = store.get(id);
       if (!existing) {
         sendJson(res, 404, { error: tl('Not found') });
         return true;
       }
-      const parsed = parseTripUpdate(await readJsonBody(req), existing);
+      const parsed = parseTripUpdate(body, existing);
       if (!parsed.ok) {
         sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
         return true;

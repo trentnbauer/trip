@@ -129,3 +129,18 @@ test('the trip list says which trips are under way: started and not yet done', a
     assert.deepEqual(await started(), {});
   } finally { server.close(); completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a track from before the trip was started doesn\'t stop it being finished', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-completion-old-track-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), completions = openTripCompletionStore(path), tracks = openTripTrackStore(path), trip = trips.create(tripInput());
+  const server = createServer(createHandler({ tripStore: trips, completionStore: completions, trackStore: tracks })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { tracks.close(); completions.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/trips/${trip.id}`;
+  const gpx = '<gpx><trk><trkseg><trkpt lat="-37.8" lon="144.9"><time>2020-01-01T08:00:00Z</time></trkpt><trkpt lat="-37.9" lon="145"><time>2020-01-01T09:00:00Z</time></trkpt></trkseg></trk></gpx>';
+  assert.equal((await fetch(endpoint + '/track', { method: 'POST', headers: { 'content-type': 'application/gpx+xml' }, body: gpx })).status, 201);
+  const post = (action: string) => fetch(endpoint + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const { startedAt } = await (await post('/start')).json() as { startedAt: string }, done = await post('/complete');
+  assert.equal(done.status, 200);
+  assert.ok((await done.json() as { outcome: { actualEndedAt: string } }).outcome.actualEndedAt >= startedAt);
+});

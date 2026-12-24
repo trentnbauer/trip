@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -271,4 +271,25 @@ test('reorders several days at once, moving stops between them, all or nothing',
   assert.equal((await fetch(path)).status, 405);
   assert.equal((await fetch(`${base}/api/trips/nope/stops`, json({ days: [] }, 'PATCH'))).status, 404);
   assert.deepEqual(names(), [['D1', 'A2'], ['B1', 'C2']]);
+});
+
+test('a change saved while another one is still arriving is kept', async t => {
+  const { base, collection, store, dayId } = await startApi(t), trip = store.list()[0];
+  const headers = { 'content-type': 'application/json' };
+  const { stop } = await (await fetch(collection, { method: 'POST', headers, body: JSON.stringify(stopInput('Lookout')) })).json() as { stop: { id: string } };
+  const patch = (url: string, body: unknown) => fetch(url, { method: 'PATCH', headers, body: JSON.stringify(body) });
+  /** Sends the start of the body, lets another change through, then sends the rest. */
+  const slowly = (url: string, body: unknown, meanwhile: () => Promise<unknown>) => new Promise<number>((resolve, reject) => {
+    const text = JSON.stringify(body), req = request(url, { method: 'PATCH', headers: { ...headers, 'content-length': Buffer.byteLength(text) } }, res => { res.resume(); resolve(res.statusCode!); });
+    req.on('error', reject); req.write(text[0]);
+    setTimeout(() => { meanwhile().then(() => req.end(text.slice(1)), reject); }, 50);
+  });
+  const tripUrl = base + '/api/trips/' + trip.id, dayUrl = tripUrl + '/days/' + dayId, stopUrl = collection + '/' + stop.id;
+  assert.equal(await slowly(stopUrl, { name: 'Renamed' }, () => patch(stopUrl, { durationMinutes: 95 })), 200);
+  assert.equal(await slowly(dayUrl, { startTime: '08:00' }, () => patch(dayUrl, { notes: 'Pack lunch' })), 200);
+  assert.equal(await slowly(tripUrl, { name: 'New name' }, () => patch(tripUrl, { preferences: { dailyDrivingMaxMinutes: 400 } })), 200);
+  const saved = store.getStop(stop.id)!, day = store.getDay(trip.id, dayId)!, now = store.get(trip.id)!;
+  assert.deepEqual([saved.name, saved.durationMinutes], ['Renamed', 95]);
+  assert.deepEqual([day.startTime, day.notes], ['08:00', 'Pack lunch']);
+  assert.deepEqual([now.name, now.preferences.dailyDrivingMaxMinutes], ['New name', 400]);
 });

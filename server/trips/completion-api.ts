@@ -95,11 +95,14 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
       // The start reading was taken when the trip started; finishing only asks for the one at the end.
       const fromStart = body.endOdometer !== undefined && body.startOdometer === undefined && state.startOdometer !== undefined
         ? { startOdometer: state.startOdometer, odometerUnit: state.odometerUnit } : {};
+      const startedAt = body.actualStartedAt ?? state.startedAt ?? driven?.startedAt;
+      // A track from before the trip was started doesn't say when it ended.
+      const trackEnd = driven?.endedAt && !(startedAt && Date.parse(driven.endedAt) < Date.parse(startedAt)) ? driven.endedAt : undefined;
       const input: TripCompletionInput = {
         ...fromStart, ...body, completedAt,
         ...(body.trackDistanceMetres === undefined && driven ? { trackDistanceMetres: driven.distanceMetres } : {}),
-        ...(body.actualStartedAt || state.startedAt || driven?.startedAt ? { actualStartedAt: body.actualStartedAt ?? state.startedAt ?? driven?.startedAt } : {}),
-        actualEndedAt: body.actualEndedAt ?? driven?.endedAt ?? completedAt,
+        ...(startedAt ? { actualStartedAt: startedAt } : {}),
+        actualEndedAt: body.actualEndedAt ?? trackEnd ?? completedAt,
       };
       const outcome = buildTripCompletionOutcome(snapshot, input);
       const revision = trips.createRevision(tripId, 'Trip completed');

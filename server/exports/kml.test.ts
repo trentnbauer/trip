@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { exportGpx } from './gpx.ts';
 import { exportKml, type KmlExportDay } from './kml.ts';
 
 const days = (): KmlExportDay[] => [
@@ -63,4 +64,12 @@ test('rejects invalid coordinates, durations and day numbers', () => {
   assert.throws(() => exportKml(badDuration), /invalid visit duration/i);
 
   assert.throws(() => exportKml([{ dayNumber: 0, stops: [] }]), /positive whole-number/i);
+});
+
+test('control characters, which XML can\'t hold, are left out of KML and GPX', () => {
+  const [day] = days(), entry = day.stops[0], named = [{ ...day, stops: [{ ...entry, stop: { ...entry.stop, name: 'Look\u0007out\u0000' } }] }];
+  for (const file of [exportKml(named), exportGpx(named as never)]) {
+    assert.match(file, /Lookout/);
+    assert.doesNotMatch(file, /[\x00-\x08\x0b\x0c\x0e-\x1f]/);
+  }
 });

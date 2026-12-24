@@ -95,3 +95,13 @@ test('returns 404 for a missing trip day and rejects non-GET methods', async t =
   assert.equal(method.status, 405);
   assert.equal(method.headers.get('allow'), 'GET');
 });
+
+test('two stops at the same place have no drive between them, and the day still has a schedule', async t => {
+  const { origin, tripId, dayId, store } = await startScheduleApi(t), url = origin + '/api/trips/' + tripId + '/days/' + dayId;
+  const lunch = store.createStop({ name: 'Kiosk', category: 'lunch', location: { ...store.listDayStops(dayId)[0].stop.location, label: 'Kiosk' }, durationMinutes: 45, origin: 'manual' });
+  store.addStopToDay(dayId, lunch.id, 2);
+  assert.equal((await fetch(url + '/route-legs/refresh', { method: 'POST' })).status, 200);
+  const response = await fetch(url + '/schedule?startTime=09:00');
+  assert.equal(response.status, 200);
+  assert.equal((await response.json() as { schedule: { stops: unknown[] } }).schedule.stops.length, 2);
+});

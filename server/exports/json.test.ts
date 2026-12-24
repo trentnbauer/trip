@@ -32,7 +32,7 @@ test('exports a versioned trip document with ordered stops and route metadata', 
       id: 'leg-1', tripDayId: 'day-1', order: 1, toStopId: first.id,
       fromLocation: trip.startLocation, toLocation: first.location,
       distanceMetres: 1200, durationSeconds: 240, provider: 'test-router',
-      calculatedAt: '2026-12-20T00:00:00.000Z', geometry: 'encoded-route',
+      calculatedAt: '2026-12-20T00:00:00.000Z', geometry: 'encoded-route', tollMetres: 800,
     }],
   }], { now: new Date('2026-12-21T08:00:00.000Z') })) as any;
 
@@ -45,6 +45,7 @@ test('exports a versioned trip document with ordered stops and route metadata', 
   assert.equal(output.days[0].stops[0].association.plannedArrival, '09:30');
   assert.equal(output.days[0].stops[0].association.locked, true);
   assert.equal(output.days[0].routeLegs[0].geometry, 'encoded-route');
+  assert.equal(output.days[0].routeLegs[0].tollMetres, 800);
 });
 
 test('exports only selected days in day order', () => {

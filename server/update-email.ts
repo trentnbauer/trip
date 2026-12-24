@@ -25,10 +25,11 @@ export async function emailUpdate(o: { version: string; releases: (current: stri
     const [sent, at] = (o.store.listAppSettings()[SENT] ?? '').split(' ');
     if (at && now - Date.parse(at) < DAY_MS) return;
     const newer = (await o.releases(o.version)).releases.filter(r => isNewer(r.name, o.version));
-    if (!newer.length || newer[0].name === sent) return;
+    const latest = newer[0]?.name.replace(/\s+/g, ''); // as it is saved
+    if (!latest || latest === sent) return;
     const email = updateEmail({ version: newer[0].name.replace(/^v/, ''), current: o.version, changes: newer.flatMap(r => r.items), url: newer[0].url });
     const admins = o.store.listUsers().filter(u => u.role === 'admin' && u.email);
     const results = await Promise.allSettled(admins.map(u => o.mailer.send(u.email!, email)));
-    if (results.some(r => r.status === 'fulfilled')) o.store.saveAppSettings({ [SENT]: `${newer[0].name.replace(/\s+/g, '')} ${new Date(now).toISOString()}` });
+    if (results.some(r => r.status === 'fulfilled')) o.store.saveAppSettings({ [SENT]: `${latest} ${new Date(now).toISOString()}` });
   } catch (error) { console.warn('Trip update email:', error); }
 }

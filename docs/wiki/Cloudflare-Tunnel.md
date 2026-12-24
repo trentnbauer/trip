@@ -75,6 +75,7 @@ The section's dot is red when the tunnel is on but not connected. The page shows
 | No Cloudflare zone found | The domain isn't on this account, or the token doesn't include its zone. |
 | Already has a DNS record Trip did not create | Remove that record in Cloudflare, or use another hostname. |
 | No Trip account has an email yet | Add an email to your account, or choose **Public**. |
+| Could not reach the Cloudflare API, or Cloudflare did not answer | Trip tries again every minute, for example when the server starts before its internet connection is up. If it stays, check the server's internet connection. |
 | cloudflared stopped | Trip retries by itself. The log says why. |
 
 To turn it off from outside the app, set `TUNNEL_ENABLED=false` in `.env` and run `docker compose up -d`. This stops the connector and leaves the tunnel, DNS record and Access app in Cloudflare; delete them there if you're finished with them.

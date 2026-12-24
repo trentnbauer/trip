@@ -38,7 +38,7 @@ function parseResults(value: unknown): GeocodedLocation[] {
       ? `${item.osm_type}:${item.osm_id}`
       : item.place_id !== undefined ? `place:${item.place_id}` : undefined;
     const hours = item.extratags?.opening_hours;
-    return [{ label: item.display_name, latitude, longitude, ...(providerPlaceId ? { providerPlaceId } : {}), ...(typeof hours === 'string' && hours.trim() ? { openingHours: [hours.slice(0, 300)] } : {}) }];
+    return [{ label: item.display_name.trim().slice(0, 300), latitude, longitude, ...(providerPlaceId ? { providerPlaceId } : {}), ...(typeof hours === 'string' && hours.trim() ? { openingHours: [hours.slice(0, 300)] } : {}) }];
   });
 }
 

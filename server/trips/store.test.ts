@@ -858,3 +858,55 @@ test('a day with an arrival time leaves early enough for its drives and visits',
   store.restoreRevision(trip.id, revision.id);
   assert.deepEqual([read().startTime, read().arriveTime], ['13:45', '17:00']);
 });
+
+test('a version saved before the route caught up with a moved stop can still be restored and copied', (t) => {
+  const store = openTripStore(':memory:');
+  t.after(() => store.close());
+  const trip = store.create(validInput()), day = store.createDay(trip.id, { dayNumber: 1, notes: '' });
+  const at = (label: string) => ({ label, latitude: -37, longitude: 145 });
+  const [a, b] = ['A', 'B'].map((name, i) => {
+    const stop = store.createStop({ name, category: 'attraction', location: at(name), durationMinutes: 30, origin: 'manual' });
+    store.addStopToDay(day.id, stop.id, i + 1);
+    return stop;
+  });
+  const leg = (order: number, ends: object) => ({ order, fromLocation: at('x'), toLocation: at('y'), distanceMetres: 1, durationSeconds: 60, provider: 'test', calculatedAt: new Date().toISOString(), ...ends });
+  store.replaceRouteLegs(day.id, [leg(1, { toStopId: a.id }), leg(2, { fromStopId: a.id, toStopId: b.id })]);
+  const old = store.createRevision(trip.id);
+  store.removeStopFromDay(day.id, b.id); // its drive is still saved until the route is worked out again
+  const revision = store.createRevision(trip.id);
+  assert.ok(store.duplicateTrip(trip.id));
+  store.replaceRouteLegs(day.id, []);
+  store.restoreRevision(trip.id, revision.id);
+  assert.deepEqual(store.listDayStops(day.id).map(entry => entry.stop.name), ['A']);
+  assert.deepEqual(store.listRouteLegs(day.id).map(l => l.toStopId), [a.id]);
+  store.restoreRevision(trip.id, old.id);
+  assert.equal(store.listRouteLegs(day.id).length, 2, 'drives that fit their day come back');
+});
+
+test('versions saved with an old drive by an earlier Trip restore too', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-old-leg-')), path = join(dir, 'trips.sqlite'), store = openTripStore(path);
+  t.after(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const trip = store.create(validInput()), day = store.createDay(trip.id, { dayNumber: 1, notes: '' }), revision = store.createRevision(trip.id);
+  const at = { label: 'x', latitude: -37, longitude: 145 };
+  const db = new DatabaseSync(path), snapshot = structuredClone(revision.snapshot);
+  snapshot.days[0].routeLegs.push({ id: 'leg', tripDayId: day.id, order: 1, toStopId: 'gone', fromLocation: at, toLocation: at, distanceMetres: 1, durationSeconds: 1, provider: 'test', calculatedAt: new Date().toISOString() });
+  db.prepare('UPDATE trip_revisions SET snapshot = ? WHERE id = ?').run(JSON.stringify(snapshot), revision.id);
+  db.close();
+  store.restoreRevision(trip.id, revision.id);
+  assert.deepEqual(store.listRouteLegs(day.id), []);
+});
+
+test('a longer visit moves the planned times after it, on a day with a start time too', (t) => {
+  const store = openTripStore(':memory:');
+  t.after(() => store.close());
+  const trip = store.create(validInput()), day = store.createDay(trip.id, { dayNumber: 1, notes: '', startTime: '09:00' }), at = { label: 'x', latitude: -37, longitude: 145 };
+  store.applyItinerarySuggestion(trip.id, store.listRevisions(trip.id)[0]?.revisionNumber ?? 0, [{ dayNumber: 1, routeLegs: [], stops: ['p1', 'p2'].map((placeId, i) => ({
+    placeId, durationMinutes: 30, plannedArrival: ['09:00', '09:30'][i], plannedDeparture: ['09:30', '10:00'][i],
+    place: { id: placeId, name: placeId, category: 'attraction' as const, location: at, source: { provider: 'test' } },
+  })) }]);
+  const times = () => store.listDayStops(day.id).map(({ association }) => association.plannedArrival + '-' + association.plannedDeparture);
+  assert.deepEqual(times(), ['09:00-09:30', '09:30-10:00']);
+  const { stop } = store.listDayStops(day.id)[0];
+  store.updateStop({ ...stop, durationMinutes: 90 });
+  assert.deepEqual(times(), ['09:00-10:30', '10:30-11:00']);
+});

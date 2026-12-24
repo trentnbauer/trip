@@ -31,7 +31,7 @@ const MPG_FACTOR={mpg_us:235.214583,mpg_uk:282.480936,mi_kwh:62.1371192};
 const isElectric=unit=>unit==='kwh100'||unit==='mi_kwh';
 const toLitres=(value,unit)=>MPG_FACTOR[unit]?MPG_FACTOR[unit]/value:value;
 const fromLitres=(litres,unit)=>Math.round((MPG_FACTOR[unit]?MPG_FACTOR[unit]/litres:litres)*10)/10;
-if(!Array.isArray(prefs.vehicles)){prefs.vehicles=Number(prefs.consumption)>0?[{id:crypto.randomUUID(),name:tl('My vehicle'),economy:Number(prefs.consumption),unit:'l100'}]:[];}
+if(!Array.isArray(prefs.vehicles)){prefs.vehicles=Number(prefs.consumption)>0?[{id:newId(),name:tl('My vehicle'),economy:Number(prefs.consumption),unit:'l100'}]:[];}
 // Ranges typed in before tank size replaced them become the tank they imply. One with no economy to work from keeps its range until it can.
 for(const v of prefs.vehicles){const tank=tankFromRange(v);if(tank){v.tankLitres=tank;delete v.rangeKm;}}
 const vehicleLitres=v=>Number(v?.economy)>0?toLitres(Number(v.economy),v.unit):null;
@@ -45,11 +45,17 @@ const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
 async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
-async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
+async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; try{await openTrip(id);}catch(err){leaveTrip(id);throw err;} }
+async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
   for(const [day,found] of mapped)if(legs.has(day))legs.set(day,found); // worked out since the load began
   showUnsentVisits(id,stops,[...before,...unsent()]);
-  Object.assign(state,{days,stops,legs,lifecycle});for(const day of days)if(state.mapping.has(day.id))guessLegs(day.id);state.tracks=[];state.car=null;state.photos=[];render();if(!state.ideas)fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{});syncIdeas(); }
+  Object.assign(state,{days,stops,legs,lifecycle,loaded:id});for(const day of days)if(state.mapping.has(day.id))guessLegs(day.id);state.tracks=[];state.car=null;state.photos=[];render();if(!state.ideas)fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{});syncIdeas(); }
+// A trip that couldn't be loaded is left for the one whose days are still shown, or changes made to those would be saved in the wrong trip.
+function leaveTrip(id){
+  const back=state.trips.find(t=>t.id===state.loaded);if(state.trip?.id!==id||!back||back.id===id)return;
+  state.trip=back;$('trip-switch-name').textContent=back.name;try{localStorage.setItem('trip-last',back.id);}catch{}render();
+}
 function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 // A finished trip shows the days it really took and how far it went; null while it's still a plan.
@@ -345,7 +351,7 @@ const allUnsent=()=>{try{const list=JSON.parse(localStorage.getItem(UNSENT)||'[]
 const unsent=()=>window.tripShared?[]:allUnsent().filter(e=>e.user===(me.user?.id||''));
 function storeUnsent(list){localStorage.setItem(UNSENT,JSON.stringify(list));renderUnsent();}
 // randomUUID is missing when Trip is opened over plain HTTP.
-const newId=()=>crypto.randomUUID?.()||'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+function newId(){return crypto.randomUUID?.()||'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));}
 async function sendUnsent(e){
   const base='/api/trips/'+encodeURIComponent(e.trip),send=async(path,options)=>{
     const answer=await api(base+path,{...options,signal:AbortSignal.timeout(15000)});
@@ -574,14 +580,15 @@ function legRow(leg,day,to=''){
   return '<div class="leg-row"><span>↳ '+(to?esc(to)+' · ':'')+(busy?spinner()+' ≈ '+esc(fmtDist(leg.distanceMetres)+' · '+fmtMinutes(leg.durationSeconds)):legSummary(leg))+'</span>'+routeTag(leg)+altButton(leg,day)+(busy?'':longDriveNote(leg,day)+rangeWarning(leg)+tollNote(leg)+unsealedLegNote(leg,day))+'</div>';
 }
 // The last day ends with the drive to the destination, or home on a loop, even with no stops. New trips, and trips from before that was counted, get it when they're opened.
+// So does a day with its own end, such as the night away on a round trip, and a day whose drives don't follow its stops, as in a version saved while they were being worked out.
 async function addEndLeg(){
   const trip=state.trip,last=state.days[state.days.length-1];
   if(viewOnly()||state.lifecycle?.outcome)return;
-  // So does a day with its own end, such as the night away on a round trip.
   for(const [i,day] of state.days.entries()){
-    const end=day.endLocation||(day===last?trip.endLocation||trip.startLocation:null);
-    if(!end||samePlace(state.stops.get(day.id)?.at(-1)?.stop.location||dayStart(i),end)||state.legs.get(day.id)?.some(l=>!l.toStopId))continue;
-    refreshLegs(day.id);
+    const end=day.endLocation||(day===last?trip.endLocation||trip.startLocation:null),legs=(state.legs.get(day.id)||[]).filter(l=>!samePlace(l.fromLocation,l.toLocation));
+    const points=[{at:dayStart(i)},...(state.stops.get(day.id)||[]).map(({stop})=>({at:stop.location,id:stop.id})),...(end?[{at:end}]:[])];
+    const drives=points.slice(1).map((to,k)=>({from:points[k].at,to})).filter(d=>!samePlace(d.from,d.to.at));
+    if(legs.length!==drives.length||drives.some(d=>!legs.some(l=>l.toStopId===d.to.id&&samePlace(l.fromLocation,d.from))))refreshLegs(day.id);
   }
 }
 function googleMapsStopUrl(stop){
@@ -664,7 +671,7 @@ function renderSidebar(){
     const legs=state.legs.get(day.id)||[];
     const removeDayButton=state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'';
     const checks=[]; // checks still running or failed: below the day's stops, out of the way of the plan
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+removeDayButton+dayTimeField(day,idx+1)+'</div>'+tooLongNote(day)+roadNote(day)+dayWeather(day,entries)+fuelGap(day,checks)+unsealedNote(day,checks)+mealNote(day)+dayPhotos(day));
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>'+esc(tl('Day {n}',{n:idx+1}))+removeDayButton+dayTimeField(day,idx+1)+'</div>'+tooLongNote(day)+roadNote(day)+dayWeather(day,entries)+fuelGap(day,checks)+unsealedNote(day,checks)+mealNote(day)+dayPhotos(day));
     const times=todayTimes(entries,legs,dayStartMin(day)),ends=dayEnds(idx);
     if(!query)html.push(dayEndRow('▶',day,ends.from,day.untimed?tl('Start'):tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
     entries.forEach((entry,i)=>{
@@ -674,7 +681,7 @@ function renderSidebar(){
       if(incoming)html.push(legRow(incoming,day));
       else if(i>0)html.push('<div class="leg-row"><span>↳ '+esc(tl('Route estimate unavailable'))+'</span></div>');
       const selected=state.selected===s.id,visited=Boolean(entry.association.visitedAt);
-      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ Visited</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta">'+(plannedStop(times[i].planned,s.durationMinutes)?'<strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · ':'')+esc(categories[s.category]||s.category)+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(bookingText(s)?'<div class="stop-meta">'+esc(bookingText(s))+'</div>':'')+lateNote(entry,times[i].planned)+closedNote(entry,day,times[i].planned)+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+(visited?'Undo visit':'Mark visited')+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">Edit</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">Remove</button></div></div></article>');
+      html.push('<article class="stop-card '+(selected?'selected ':'')+(visited?'visited':'')+'" data-stop="'+esc(s.id)+'" data-on-day="'+esc(day.id)+'" style="--day:'+colour(day)+'"><span class="stop-number">'+(i+1)+'</span><div class="stop-main"><div class="stop-title"><span>'+esc(iconFor[s.category]||'•')+' '+esc(s.name)+(visited?'<small class="visited-badge">✓ '+esc(tl('Visited'))+'</small>':'')+'</span><span class="stop-order"><button class="mini-button" data-up="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move up'))+'" '+(i===0?'disabled':'')+'>↑</button><button class="mini-button" data-down="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-label="'+esc(tl('Move down'))+'" '+(i===entries.length-1?'disabled':'')+'>↓</button></span></div><div class="stop-meta">'+(plannedStop(times[i].planned,s.durationMinutes)?'<strong class="stop-time">'+esc(plannedStop(times[i].planned,s.durationMinutes))+'</strong> · ':'')+esc(tl(categories[s.category]||s.category))+(s.location.label&&s.location.label!==s.name?' · '+esc(s.location.label):'')+(visited?'':visitedBeforeBadge(entry.visitedBefore))+'</div>'+(bookingText(s)?'<div class="stop-meta">'+esc(bookingText(s))+'</div>':'')+lateNote(entry,times[i].planned)+closedNote(entry,day,times[i].planned)+(s.notes?'<p class="stop-notes">'+esc(s.notes)+'</p>':'')+'<div class="stop-actions"><button class="mini-button" data-visited="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'" aria-pressed="'+visited+'">'+esc(tl(visited?'Undo visit':'Mark visited'))+'</button><button class="mini-button" data-edit="'+esc(s.id)+'">'+esc(tl('Edit'))+'</button><button class="mini-button danger" data-delete="'+esc(s.id)+'" data-day-id="'+esc(day.id)+'">'+esc(tl('Remove'))+'</button></div></div></article>');
     });
     const last=entries[entries.length-1]?.stop;
     // On a day with no stops this is the whole day's drive, from where the day before ended.
@@ -1780,7 +1787,7 @@ function editVehicle(v){
     if(!f.name.trim())throw new Error(tl('Give the vehicle a name.'));
     if(economy!==''&&!(economy>0))throw new Error(tl('Fuel economy must be more than 0.'));
     if(tank!==''&&!(tank>0))throw new Error(tl('Tank or battery size must be more than 0.'));
-    const next={...(v||{id:crypto.randomUUID()}),name:f.name.trim().slice(0,80),economy,townEconomy:town,highwayEconomy:highway,unit:f.unit,tankLitres:tank===''?'':tankLitres(tank,f.unit),roads:f.roads,offRoad:f.offRoad==='yes'};
+    const next={...(v||{id:newId()}),name:f.name.trim().slice(0,80),economy,townEconomy:town,highwayEconomy:highway,unit:f.unit,tankLitres:tank===''?'':tankLitres(tank,f.unit),roads:f.roads,offRoad:f.offRoad==='yes'};
     if(tank!=='')delete next.rangeKm;
     const at=prefs.vehicles.findIndex(x=>x.id===next.id);
     if(at<0)prefs.vehicles.push(next);else prefs.vehicles[at]=next;
@@ -1813,7 +1820,7 @@ async function importGarageVehicles(){
       const economy=car.consumptionLitresPer100Km?fromLitres(car.consumptionLitresPer100Km,unit):'';
       let mine=prefs.vehicles.find(x=>x.garageId===car.id);
       if(mine){mine.name=car.label;if(economy){mine.economy=economy;mine.unit=unit;}}
-      else{mine={id:crypto.randomUUID(),garageId:car.id,name:car.label,economy,unit};prefs.vehicles.push(mine);added++;}
+      else{mine={id:newId(),garageId:car.id,name:car.label,economy,unit};prefs.vehicles.push(mine);added++;}
       if(car.tankLitres&&!isElectric(mine.unit)){mine.tankLitres=car.tankLitres;delete mine.rangeKm;}
     }
     savePref('garageUnits',v.units);savePref('vehicles',prefs.vehicles);renderSettings();
@@ -3443,7 +3450,7 @@ async function openFuelEstimate(){
   const economy=Number.isFinite(saved.economy)?saved.economy:Number.isFinite(saved.consumptionLitresPer100Km)?fromLitres(saved.consumptionLitresPer100Km,unit):useGarage?garage.economy:vehicleEconomy(vehicle);
   const price=Number.isFinite(saved.fuelPricePerLitre)?saved.fuelPricePerLitre:useGarage&&garage.price!==''?garage.price:prefs.fuelPrice;
   const unitOptions=u=>ECONOMY_UNITS.map(([k,l])=>'<option value="'+k+'"'+(u===k?' selected':'')+'>'+esc(tl(l))+'</option>').join('');
-  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+(garage?'<option value="garage"'+(useGarage?' selected':'')+'>'+esc(tl('{car} (Garage)',{car:car.carLabel}))+'</option>':'')+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle||useGarage?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><p id="fuel-garage" class="muted"></p><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label><span id="fuel-price-label"></span><input id="fuel-price" type="number" min="0" step="any" required value="'+esc(pricePer(price,unit))+'" placeholder="'+(unit==='mpg_us'?'e.g. 3.50':'e.g. 1.85')+'"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">Estimate fuel</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
+  showDrawer('Fuel estimate','<p class="muted">'+esc(tl('Pick a vehicle and enter the fuel price. The estimate uses the saved route distances across all trip days.'))+'</p><form id="fuel-estimate-form" class="ai-controls"><label>'+esc(tl('Vehicle'))+'<select id="fuel-vehicle">'+(garage?'<option value="garage"'+(useGarage?' selected':'')+'>'+esc(tl('{car} (Garage)',{car:car.carLabel}))+'</option>':'')+prefs.vehicles.map(v=>'<option value="'+esc(v.id)+'"'+(v===vehicle?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'<option value=""'+(vehicle||useGarage?'':' selected')+'>'+esc(tl('Another vehicle'))+'</option></select></label><p id="fuel-garage" class="muted"></p><div class="fuel-economy"><label>'+esc(tl('Fuel economy'))+'<input id="fuel-consumption" type="number" min="0.1" step="any" required value="'+esc(economy)+'" placeholder="e.g. 8.5"></label><label>'+esc(tl('Unit'))+'<select id="fuel-unit">'+unitOptions(unit)+'</select></label></div><label><span id="fuel-price-label"></span><input id="fuel-price" type="number" min="0" step="any" required value="'+esc(pricePer(price,unit))+'" placeholder="'+(unit==='mpg_us'?'e.g. 3.50':'e.g. 1.85')+'"></label><button id="fuel-estimate-submit" class="primary-button" type="submit">'+esc(tl('Estimate fuel'))+'</button><p id="fuel-estimate-error" class="form-error" role="alert"></p></form><div id="fuel-estimate-result"></div>');
   // Electric units price energy per kWh; the server's sums are the same either way.
   // Going between litres and gallons converts the price; the price of electricity isn't the price of fuel, so that is left to the person.
   let priced=unit;
@@ -3465,7 +3472,7 @@ async function openFuelEstimate(){
       try{localStorage.setItem(key,JSON.stringify(fromGarage?{vehicleId:'garage',...(ownEconomy?{economy:entered,unit}:{}),...(ownPrice?{fuelPricePerLitre:fuelPrice}:{})}:{vehicleId:$('fuel-vehicle').value,economy:entered,unit,fuelPricePerLitre:fuelPrice}));}catch{}
       const estimate=result.fuelEstimate;
       const ev=isElectric(unit),gallons=unit==='mpg_us',amount=(Number(estimate.estimatedLitres)/(gallons?3.785411784:1)).toFixed(1);
-      resultElement.innerHTML='<div class="history-item"><strong>'+esc(ev?tl('Estimated trip energy'):tl('Estimated trip fuel'))+'</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+esc(ev?tl('{n} kWh of charging',{n:amount}):gallons?tl('{n} US gallons of fuel',{n:amount}):tl('{n} L of fuel',{n:amount}))+'</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">Cost uses the same currency unit as the price entered.</p></div>';
+      resultElement.innerHTML='<div class="history-item"><strong>'+esc(ev?tl('Estimated trip energy'):tl('Estimated trip fuel'))+'</strong><p>'+esc(tl('{distance} across {legs} route legs',{distance:fmtDist(Number(estimate.distanceKm)*1000),legs:estimate.routeLegCount}))+'</p><p>'+esc(ev?tl('{n} kWh of charging',{n:amount}):gallons?tl('{n} US gallons of fuel',{n:amount}):tl('{n} L of fuel',{n:amount}))+'</p><p><strong>'+esc(tl('Estimated cost: {cost}',{cost:prefs.currency+Number(estimate.estimatedCost).toFixed(2)}))+'</strong></p><p class="muted">'+esc(tl('Cost uses the same currency unit as the price entered.'))+'</p></div>';
     }catch(error){errorElement.textContent=error.message;}
     finally{button.disabled=false;button.textContent=tl('Estimate fuel');}
   });
@@ -3506,7 +3513,7 @@ function packingRow(items){
 async function garageForChecklist(){if(state.car?.unreachable)await loadCar();if(state.car?.unreachable)return true;return state.car?.linked?loadGarageList().then(()=>false,()=>true):false;}
 async function openChecklist(){if(!state.trip){showDrawer('Checklist','<div class="empty-state">'+esc(tl('Create a trip before adding a checklist.'))+'</div>');return;}const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/checklist';const [{items},garageDown]=await Promise.all([api(base),garageForChecklist()]);const done=items.filter(i=>i.completedAt).length;state.checklist={trip:state.trip.id,done,total:items.length};if(!$('get-ready').classList.contains('hidden'))renderReady();showDrawer('Checklist',garageChecklist(garageDown?null:garageList(),garageDown)+(items.length?'<p class="muted">'+esc(tl('{done} of {total} done',{done,total:items.length}))+'</p>'+items.map(i=>'<div class="checklist-item"><label><input type="checkbox" data-check-id="'+esc(i.id)+'"'+(i.completedAt?' checked':'')+'> <span>'+esc(i.text)+'</span></label><button class="mini-button danger" data-remove-check="'+esc(i.id)+'" aria-label="'+esc(tl('Remove {item}',{item:i.text}))+'">⚠ '+esc(tl('Remove'))+'</button></div>').join(''):'<div class="empty-state">'+esc(tl('Nothing on the checklist yet.'))+'</div>'),'<form id="checklist-form" class="search-row checklist-form"><input id="checklist-text" maxlength="240" required placeholder="'+esc(tl('Add an item, such as Pack camera batteries'))+'" aria-label="'+esc(tl('New checklist item'))+'"><button class="primary-button">'+esc(tl('＋ Add'))+'</button></form>'+packingRow(items));
   $('checklist-form').addEventListener('submit',async e=>{e.preventDefault();try{await api(base,json('POST',{text:$('checklist-text').value}));await openChecklist();$('checklist-text').focus();}catch(err){toast(err.message);}});
-  document.querySelectorAll('[data-check-id]').forEach(box=>box.addEventListener('change',()=>api(base+'/'+encodeURIComponent(box.dataset.checkId),json('PATCH',{completed:box.checked})).then(openChecklist).catch(err=>toast(err.message))));
+  document.querySelectorAll('[data-check-id]').forEach(box=>box.addEventListener('change',()=>api(base+'/'+encodeURIComponent(box.dataset.checkId),json('PATCH',{completed:box.checked})).then(openChecklist).catch(err=>{box.checked=!box.checked;toast(err.message);})));
   $('packing-form').addEventListener('submit',async e=>{e.preventDefault();const list=templates()[Number($('packing-list')?.value)]?.items||[];
     const have=new Set(items.map(i=>i.text.trim().toLowerCase()));let added=0;
     try{for(const text of list)if(!have.has(text.trim().toLowerCase())){await api(base,json('POST',{text}));have.add(text.trim().toLowerCase());added++;}toast(tl('{n} items added.',{n:added}));await openChecklist();}catch(err){toast(err.message);}});
@@ -4037,7 +4044,7 @@ function renderDrive(){
   const {day,entry}=target,stop=entry.stop,to=stop.location;
   $('drive-day').textContent=tl('Next stop · Day {n}',{n:state.days.indexOf(day)+1});
   $('drive-stop').textContent=stop.name;
-  $('drive-meta').textContent=[categories[stop.category]||stop.category,stop.details?.address].filter(Boolean).join(' · ');
+  $('drive-meta').textContent=[tl(categories[stop.category]||stop.category),stop.details?.address].filter(Boolean).join(' · ');
   if(!pos){$('drive-distance').textContent='—';$('drive-bearing').textContent=tl('Waiting for GPS');$('drive-time').textContent=tl('Waiting for GPS');$('drive-sub').textContent=stop.name;['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));return;}
   if(drive.route?.stopId!==stop.id)ensureDriveRoute(pos,stop,day);
   const points=drive.route?.stopId===stop.id?drive.route.points:[];

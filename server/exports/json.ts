@@ -49,6 +49,7 @@ export function exportTripJson(trip: Trip, days: readonly JsonExportDay[], optio
         provider: leg.provider,
         calculatedAt: leg.calculatedAt,
         ...(leg.geometry ? { geometry: leg.geometry } : {}),
+        ...(leg.tollMetres !== undefined ? { tollMetres: leg.tollMetres } : {}),
       })),
     }));
   return JSON.stringify({

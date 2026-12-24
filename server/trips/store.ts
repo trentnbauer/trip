@@ -611,7 +611,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     WHERE d.trip_id = ? AND d.date = (SELECT ${tripDate} FROM trips t WHERE t.id = d.trip_id)`);
   const updateDay = db.prepare('UPDATE trip_days SET day_number = ?, date = ?, start_location = ?, end_location = ?, notes = ?, start_time = ?, arrive_time = ? WHERE trip_id = ? AND id = ?');
   const selectDayStart = db.prepare('SELECT id, start_time, arrive_time FROM trip_days WHERE id = ?');
-  const selectArriveDays = db.prepare('SELECT d.id FROM trip_days d JOIN trip_day_stops a ON a.trip_day_id = d.id WHERE a.stop_id = ? AND d.arrive_time IS NOT NULL');
+  const selectStopDays = db.prepare('SELECT d.id, d.start_time, d.arrive_time FROM trip_days d JOIN trip_day_stops a ON a.trip_day_id = d.id WHERE a.stop_id = ?');
   const setDayStart = db.prepare('UPDATE trip_days SET start_time = ? WHERE id = ?');
   const deleteDay = db.prepare('DELETE FROM trip_days WHERE trip_id = ? AND id = ?');
   const setDayNumber = db.prepare('UPDATE trip_days SET day_number = ? WHERE id = ?');
@@ -691,6 +691,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     }
   };
 
+  /** Whether a saved leg still belongs to its day. A stop that leaves a day keeps its old legs there until the route is worked out again. */
+  const legFits = (leg: Pick<TripDayRouteLeg, 'fromStopId' | 'toStopId'>, stopIds: ReadonlySet<string>): boolean =>
+    leg.fromStopId || leg.toStopId ? [leg.fromStopId, leg.toStopId].every(id => !id || stopIds.has(id)) : !stopIds.size;
+
   const buildSnapshot = (tripId: string): TripSnapshot => {
     const tripRow = selectTrip.get(tripId) as TripRow | undefined;
     if (!tripRow) throw new RangeError('Trip does not exist.');
@@ -701,7 +705,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         if (!stopRow) throw new Error('Trip-day stop references a missing stop.');
         return { association: fromAssociationRow(associationRow), stop: fromStopRow(stopRow) };
       });
-      const routeLegs = (selectRouteLegs.all(dayRow.id) as RouteLegRow[]).map(fromRouteLegRow);
+      const stopIds = new Set(stops.map(entry => entry.stop.id));
+      const routeLegs = (selectRouteLegs.all(dayRow.id) as RouteLegRow[]).map(fromRouteLegRow).filter(leg => legFits(leg, stopIds));
       return { day: readDay(dayRow), stops, routeLegs };
     });
     return { trip, days };
@@ -927,7 +932,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       for (const tripId of tripIds) createRevisionSnapshot(tripId, 'Before stop update');
       const result = updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
         stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.mustArriveBy ?? null, stop.bookingReference ?? null, stop.id);
-      for (const { id } of selectArriveDays.all(stop.id) as Array<{ id: string }>) replan(id, startOf(selectDayStart.get(id) as TripDayRow));
+      for (const day of selectStopDays.all(stop.id) as TripDayRow[]) {
+        const startTime = startOf(day);
+        if (startTime) replan(day.id, startTime);
+      }
       return Number(result.changes) > 0;
     },
     deleteStop(id) {
@@ -1421,10 +1429,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
             );
           }
           for (const leg of item.routeLegs) {
-            if (leg.tripDayId !== day.id || (leg.fromStopId && !dayStopIds.has(leg.fromStopId))
-              || (leg.toStopId && !dayStopIds.has(leg.toStopId))) {
-              throw new TypeError('Trip revision contains a route leg with an invalid stop reference.');
-            }
+            if (leg.tripDayId !== day.id) throw new TypeError('Trip revision contains a route leg of another day.');
+            if (!legFits(leg, dayStopIds)) continue; // versions saved before these were left out
             insertRouteLeg.run(
               leg.id, day.id, leg.order, leg.fromStopId ?? null, leg.toStopId ?? null,
               JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
