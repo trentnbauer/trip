@@ -243,6 +243,35 @@ test('lists what is beside a road in one query: each place with its kinds, and a
   assert.deepEqual([data[3].latitude, data[3].longitude], [-37.6, 144.2]);
 });
 
+test('lists the roads beside a path with their speed limits, and keeps the ones the map has no limit for', async () => {
+  let query = '';
+  const way = (id: number, tags?: Record<string, unknown>, geometry: unknown = [{ lat: -37.5, lon: 144.1 }, { lat: -37.6, lon: 144.2 }]) => ({ type: 'way', id, tags, geometry });
+  const provider = new OverpassPlacesProvider({
+    endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async (_input, init) => {
+      query = new URLSearchParams(String(init?.body)).get('data') || '';
+      return new Response(JSON.stringify({ elements: [
+        way(1, { highway: 'primary', maxspeed: '80' }), way(2, { highway: 'residential' }), way(3, { highway: 'motorway', maxspeed: '50 mph' }),
+        way(4, { highway: 'tertiary', 'maxspeed:forward': '60', 'maxspeed:backward': '80' }), way(5, { highway: 'primary', oneway: '-1', maxspeed: '70' }),
+        ...['none', 'AU:urban', '60;80', '0', '999', '<b>'].map((maxspeed, i) => way(10 + i, { highway: 'primary', maxspeed })),
+        way(20, { maxspeed: '50' }, [{ lat: -37.5, lon: 144.1 }, null]), way(21, { maxspeed: '50' }, 'x'), null, { type: 'way' },
+      ] }));
+    } },
+  });
+  const { data } = await provider.speedLimits([[-37.5, 144.1], [-38.123456, 144.9]]);
+  assert.match(query, /\(around:150,-37\.50000,144\.10000,-38\.12346,144\.90000\)/);
+  assert.doesNotMatch(query, /\["maxspeed/, 'a road with no limit has to be known too');
+  const points = [[-37.5, 144.1], [-37.6, 144.2]];
+  assert.deepEqual(data.slice(0, 5), [
+    { id: 1, points, limit: 80, back: 80 }, { id: 2, points }, { id: 3, points, oneway: true, limit: 50 * 1.609344 },
+    { id: 4, points, limit: 60, back: 80 }, { id: 5, points: [...points].reverse(), oneway: true, limit: 70 },
+  ]);
+  assert.deepEqual(data.slice(5).map(road => [road.id, road.limit]), [10, 11, 12, 13, 14, 15].map(id => [id, undefined]));
+  const asked = query; query = '';
+  await provider.speedLimits([[-37.5, 144.1], [-38.123456, 144.9]]);
+  assert.deepEqual([asked.length > 0, query], [true, ''], 'the answer is saved');
+});
+
 test('runs one query at a time, and takes a query the server gave up on as a failure, not as no results', async () => {
   let running = 0, most = 0, now = 0;
   const provider = new OverpassPlacesProvider({

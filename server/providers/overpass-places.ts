@@ -1,5 +1,5 @@
 import type { Place, StopCategory } from '../trips/model.ts';
-import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, RoadsideKind, RoadsidePlace, UnsealedRoad } from './contracts.ts';
+import type { BoundingBox, PlacesProvider, PlacesSearch, ProviderResponse, RoadsideKind, RoadsidePlace, SpeedRoad, UnsealedRoad } from './contracts.ts';
 import { createProviderCacheKey, MemoryProviderCache } from './cache.ts';
 import type { SavedChecks } from './saved-checks.ts';
 import { failureReason, ProviderPausedError, replyExcerpt, requestProvider, type ProviderRequestOptions } from './request.ts';
@@ -211,6 +211,13 @@ function parseFoodTowns(response: ResponseData): { towns: Place[]; rest: Respons
   return { towns, rest: { elements: elements.filter((raw, i) => !isCount(raw) && !isCount(elements[i + 1])) } };
 }
 
+/** An OpenStreetMap maxspeed in km/h. Only a plain number, or one in mph: "none", "walk" or "AU:urban" is not a number to show. */
+function speedLimit(value: unknown): number | undefined {
+  const match = typeof value === 'string' ? /^(\d{1,3})( ?mph)?$/.exec(value.trim()) : null;
+  const kmh = match ? Number(match[1]) * (match[2] ? 1.609344 : 1) : 0;
+  return kmh > 0 && kmh <= 200 ? kmh : undefined;
+}
+
 /** The roads that may touch this path, by the box around each, so one drive isn't saved with the whole day's roads. */
 function roadsNear(path: Array<[number, number]>, roads: UnsealedRoad[]): UnsealedRoad[] {
   const box = (points: Array<[number, number]>) => [0, 1].map(i => [Math.min(...points.map(p => p[i])), Math.max(...points.map(p => p[i]))]);
@@ -231,6 +238,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
   private readonly roadsCache: ProviderResponseCache<UnsealedRoad[]>;
   private readonly stationsCache: ProviderResponseCache<Array<[number, number]>>;
   private readonly roadsideCache: ProviderResponseCache<RoadsidePlace[]>;
+  private readonly speedCache: ProviderResponseCache<SpeedRoad[]>;
   private readonly saved: SavedChecks;
   private alongTurn: Promise<void> = Promise.resolve();
   private readonly hasFallback: boolean;
@@ -261,6 +269,7 @@ export class OverpassPlacesProvider implements PlacesProvider {
     this.roadsCache = routeCache();
     this.stationsCache = routeCache();
     this.roadsideCache = routeCache();
+    this.speedCache = routeCache();
     this.hasFallback = options.hasFallback ?? false;
   }
 
@@ -432,6 +441,29 @@ export class OverpassPlacesProvider implements PlacesProvider {
         if (kinds.length) places.push({ kinds, ...(name ? { name } : {}), latitude, longitude });
       }
       return { data: places, metadata: this.metadata() };
+    });
+  }
+
+  /** Every road for cars beside a path, the ones with no limit on the map too: without them the limit of the next road over would be taken for theirs. */
+  async speedLimits(path: Array<[number, number]>): Promise<ProviderResponse<SpeedRoad[]>> {
+    // shortcut: at most 4000 roads for one stretch; ask for shorter stretches if a city ever has more.
+    const query = '[out:json][timeout:25];way["highway"~"^((motorway|trunk|primary|secondary|tertiary)(_link)?|unclassified|residential|living_street|road)$"](around:150,'
+      + path.map(([lat, lon]) => lat.toFixed(5) + ',' + lon.toFixed(5)).join(',') + ');out tags geom 4000;';
+    return this.speedCache.getOrLoad('overpass', 'speed-limits', query, async () => {
+      const elements = (await this.run(query, 'speed limits')).elements as unknown[];
+      const roads: SpeedRoad[] = [];
+      for (const element of elements.slice(0, 4000)) {
+        const e = element as { id?: unknown; tags?: Record<string, unknown>; geometry?: unknown } | null, tags = e?.tags ?? {};
+        if (typeof e?.id !== 'number' || !Array.isArray(e.geometry)) continue;
+        const points = e.geometry.filter((g): g is { lat: number; lon: number } => !!g && Math.abs(g.lat) <= 90 && Math.abs(g.lon) <= 180).map(g => [g.lat, g.lon] as [number, number]);
+        if (points.length < 2) continue;
+        const reversed = tags.oneway === '-1';
+        const oneway = reversed || ['yes', 'true', '1'].includes(String(tags.oneway)) || (tags.oneway === undefined && (tags.highway === 'motorway' || tags.junction === 'roundabout'));
+        const forward = speedLimit(tags['maxspeed:forward'] ?? tags.maxspeed), backward = speedLimit(tags['maxspeed:backward'] ?? tags.maxspeed);
+        const [limit, back] = reversed ? [backward, forward] : [forward, backward];
+        roads.push({ id: e.id, points: reversed ? points.reverse() : points, ...(oneway ? { oneway } : {}), ...(limit ? { limit } : {}), ...(back && !oneway ? { back } : {}) });
+      }
+      return { data: roads, metadata: this.metadata() };
     });
   }
 

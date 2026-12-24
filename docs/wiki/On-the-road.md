@@ -46,6 +46,7 @@ It opens the day dated today. If no day has that date, it opens the next day wit
 - The route from where you are follows the trip's road setting and **Avoid tolls** in [Settings](Settings), as the plan does. If the routing server can't leave out unsealed or toll roads, you get the nearest route it can give.
 - **✓ Visited** marks the stop and moves to the next. **Skip** passes over it until you reload the page, without changing the plan.
 - **What’s ahead** shows how far it is to the next fuel, toilets, food and rest area on the road to your next stop and through the rest of the day, and marks them on the map. See [below](#whats-ahead).
+- **Navigation** also shows your speed and the road's speed limit. See [below](#speed-and-speed-limits).
 - Switch between **Navigation** and **Compass** at the top of the screen. **Exit** leaves driving mode from either one.
 - The screen stays on while driving mode is open. It turns dark from sunset to sunrise; choose Auto, Light or Dark in [Settings](Settings).
 
@@ -62,6 +63,17 @@ Press **What’s ahead** in driving mode to see the distance by road to the next
 - If the places service isn't answering, it says so and offers **Try again**. It can take a minute or two to give up.
 
 It has been tested against a stand-in places server, not yet a live one.
+
+### Speed and speed limits
+
+**Navigation** shows the limit of the road you're on in a red ring, with your speed under it, in km/h or mph as in [Settings](Settings). **-** means it isn't known.
+
+- **The limit is a guide: go by the signs.** It comes from OpenStreetMap, which has no limit for some roads and an old one for others. It leaves out school zone times, roadworks and electronic signs.
+- It also shows **-** when the GPS isn't sure which of two roads you're on, or when no [Places server](Admin-settings) is set up.
+- Trip looks up the rest of the day's road, up to 300 km ahead, when you open Navigation. What it has found still works without a signal until you reload the page. The server keeps each answer for 30 days.
+- Your speed comes from the phone's GPS, so it can differ a little from the car's. Some devices don't give one.
+
+Speed limits have been tested against a stand-in places server, not yet a live one.
 
 Driving mode has been tested with a simulated GPS, not yet on a real phone in a car. Set it up before you drive, or have a passenger use it.
 
