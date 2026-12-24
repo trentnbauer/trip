@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Script } from 'node:vm';
+import { runInNewContext, Script } from 'node:vm';
 
 const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -909,7 +909,7 @@ test('driving mode asks once per trip before it records, and the button changes 
   answer = true; await askRecord();
   assert.deepEqual([recChoice(), drive.rec.on], ['yes', true]);
   assert.match(source, /startRec\(recChoice\(\)==='yes'\)/);
-  assert.match(source, /if\(!recChoice\(\)&&!window\.tripDemo\)await askRecord\(\)/);
+  assert.match(source, /if\(!recChoice\(\)&&!window\.tripDemo&&!window\.tripShared\)await askRecord\(\)/);
 });
 
 test('What’s ahead gives the next place of each kind along the road, asks once for each stretch, and says when it could not look', async () => {
@@ -2267,4 +2267,21 @@ test('a trip that can\'t be loaded leaves the one before it open', async () => {
 
 test('ids are only made in the way that also works over plain HTTP', () => {
   assert.equal(source.match(/crypto\.randomUUID\(/), null);
+});
+
+test('a co-driver link sends only visits and routes to the server, and keeps its own list of what is waiting', async () => {
+  const page = (drive?: string) => {
+    const calls: unknown[][] = [], window: any = {};
+    const document = { getElementById: () => ({ textContent: JSON.stringify({ answers: { '/api/trips': { trips: [] } }, note: '', drive }) }) };
+    runInNewContext(readFileSync(new URL('./shared.js', import.meta.url), 'utf8'), { window, document, Response, location: { pathname: '/shared/token' },
+      fetch: async (path: string, options: any) => { calls.push([path, options.method, JSON.parse(options.body)]); return new Response('{}'); } });
+    return { calls, ask: async (path: string, method?: string, body?: unknown) => (await window.tripShared.fetch(path, { method, body: JSON.stringify(body) })).status };
+  };
+  const visit = ['/api/trips/shared/days/d1/stops/abc/visited', 'PATCH', { visited: true }] as const, route = ['/api/providers/route', 'POST', { from: 1, to: 2, options: {} }] as const;
+  const guest = page('key'), viewer = page();
+  assert.deepEqual([await guest.ask('/api/trips'), await guest.ask(...visit), await guest.ask(...route)], [200, 200, 200]);
+  assert.deepEqual(guest.calls, [['/shared/token/visited', 'PATCH', { visited: true, stop: 'abc' }], ['/shared/token/route', 'POST', { from: 1, to: 2 }]]);
+  for (const [path, method] of [['/api/trips/shared', 'PATCH'], ['/api/trips/shared/days/d1/stops/abc', 'DELETE'], ['/api/providers/roadside', 'POST'], ['/api/me/preferences', 'GET']]) assert.equal(await guest.ask(path, method, method === 'GET' ? undefined : {}), 404, path);
+  assert.deepEqual([await viewer.ask(...visit), await viewer.ask(...route), viewer.calls.length, guest.calls.length], [404, 404, 0, 2]);
+  assert.match(source, /const UNSENT='trip-unsent'\+\(window\.tripShared\?':'\+tripShared\.drive:''\);/, 'the trip’s owner may use the same browser');
 });

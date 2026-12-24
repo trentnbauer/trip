@@ -1,4 +1,4 @@
-import { isProviderResponse, routeAsNearAsPossible, type RoutingProvider } from '../providers/contracts.ts';
+import { isProviderResponse, routeAsNearAsPossible, type RouteOptions, type RoutingProvider } from '../providers/contracts.ts';
 import type { Location, TripDayRouteLeg } from './model.ts';
 import type { TripStore } from './store.ts';
 
@@ -39,6 +39,20 @@ export function dayPoints(store: TripStore, tripId: string, dayId: string): Arra
   return [{ location: start }, ...stops.map(s => ({ location: s.location, stopId: s.id })), ...(end ? [{ location: end }] : [])];
 }
 
+type Drive = Pick<TripDayRouteLeg, 'distanceMetres' | 'durationSeconds' | 'provider' | 'calculatedAt' | 'geometry' | 'tollMetres'>;
+/** The drive between two places, or a straight line when the routing service can't answer. */
+export async function driveBetween(from: Location, to: Location, options: RouteOptions, routing?: RoutingProvider): Promise<Drive> {
+  if (routing) {
+    try {
+      const response: unknown = await routeAsNearAsPossible(routing, from, to, options);
+      const r = isProviderResponse(response) ? response.data as Drive : undefined;
+      if (r && Number.isFinite(r.distanceMetres) && r.distanceMetres >= 0 && Number.isFinite(r.durationSeconds) && r.durationSeconds >= 0 && r.provider && !Number.isNaN(Date.parse(r.calculatedAt))) return r;
+    } catch { /* falls back to a straight line below */ }
+  }
+  const distanceMetres = Math.round(straightLineMetres(from, to));
+  return { distanceMetres, durationSeconds: Math.round(distanceMetres / STRAIGHT_LINE_SPEED), provider: STRAIGHT_LINE, calculatedAt: new Date().toISOString() };
+}
+
 /**
  * Works out a day's legs through its points and saves them. Throws a RangeError when the day doesn't exist.
  * A day with no stops still has a leg when it has an end to reach, so an empty last day keeps the drive to the destination.
@@ -52,19 +66,8 @@ export async function refreshDayRouteLegs(store: TripStore, tripId: string, dayI
   for (let i = 1; i < points.length; i++) {
     const from = points[i - 1], to = points[i];
     if (samePlace(from.location, to.location)) continue;
-    let route: { distanceMetres: number; durationSeconds: number; provider: string; calculatedAt: string; geometry?: string; tollMetres?: number } | undefined;
-    if (routing) {
-      try {
-        const response: unknown = await routeAsNearAsPossible(routing, from.location, to.location, { avoidTolls, roadSurface });
-        const r = isProviderResponse(response) ? response.data : undefined;
-        if (r && Number.isFinite(r.distanceMetres) && r.distanceMetres >= 0 && Number.isFinite(r.durationSeconds) && r.durationSeconds >= 0 && r.provider && !Number.isNaN(Date.parse(r.calculatedAt))) route = r;
-      } catch { /* falls back to a straight line below */ }
-      if (!route) fallback++;
-    }
-    if (!route) {
-      const distanceMetres = Math.round(straightLineMetres(from.location, to.location));
-      route = { distanceMetres, durationSeconds: Math.round(distanceMetres / STRAIGHT_LINE_SPEED), provider: STRAIGHT_LINE, calculatedAt: new Date().toISOString() };
-    }
+    const route = await driveBetween(from.location, to.location, { avoidTolls, roadSurface }, routing);
+    if (routing && route.provider === STRAIGHT_LINE) fallback++;
     legs.push({
       order: legs.length + 1,
       ...(from.stopId ? { fromStopId: from.stopId } : {}),

@@ -10,6 +10,7 @@ import { test, type TestContext } from 'node:test';
 import { openActivityLogStore } from '../activity-log.ts';
 import { createHandler } from '../app.ts';
 import { Auth } from '../auth.ts';
+import type { ProviderApiOptions } from '../providers/api.ts';
 import { createSecretBox } from '../settings.ts';
 import { backupTripDatabase } from './backup.ts';
 import { openTripCompletionStore } from './completion-store.ts';
@@ -26,13 +27,13 @@ const PREFS = { dailyDrivingTargetMinutes: 180, dailyDrivingMaxMinutes: 300, roa
 const sharedData = (html: string) => JSON.parse(/id="shared-trip">(.*?)<\/script>/.exec(html)![1]);
 const GPX = '<gpx><trk><trkseg><trkpt lat="0" lon="0"></trkpt><trkpt lat="0.01" lon="0.01"></trkpt></trkseg></trk></gpx>';
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, providers?: ProviderApiOptions) {
   const dir = mkdtempSync(join(tmpdir(), 'trip-sharing-')), path = join(dir, 'trips.sqlite');
   const store = openTripStore(path);
   const stores = { journalStore: openJournalStore(path), costStore: openTripCostStore(path), completionStore: openTripCompletionStore(path), photoStore: openTripPhotoStore(path), trackStore: openTripTrackStore(path), garageVehicleStore: openTripGarageVehicleStore(path), activityLog: openActivityLogStore(path) };
   const quiet = console.log, warn = console.warn; console.log = console.warn = () => {};
   const auth = new Auth({ store });
-  const server = createServer(createHandler({ tripStore: store, auth, secretBox: createSecretBox({}, dir), ...stores })).listen(0, '127.0.0.1');
+  const server = createServer(createHandler({ tripStore: store, auth, secretBox: createSecretBox({}, dir), providers, ...stores })).listen(0, '127.0.0.1');
   console.log = quiet; console.warn = warn;
   await new Promise<void>(resolve => server.once('listening', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => { for (const s of Object.values(stores)) s.close(); store.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
@@ -57,7 +58,7 @@ async function setup(t: TestContext) {
 const ROUTES = ['', 'duplicate', 'days', 'days/x', 'days/x/schedule', 'days/x/stops', 'days/x/stops/x', 'days/x/stops/x/visited', 'stops', 'days/x/route-legs', 'days/x/route-legs/refresh', 'revisions', 'revisions/x',
   'fuel-estimate', 'road-alerts', 'progress', 'ideas', 'checklist', 'checklist/x', 'costs', 'costs/x', 'journal', 'journal/x', 'journal/timeline', 'journal/export.html', 'lifecycle', 'start', 'complete', 'reopen',
   'photos', 'photos/x', 'photos/x/original', 'photos/x/thumbnail', 'track', 'track/x', 'track/x/original', 'garage-vehicle', 'garage-vehicle/fuel-summary', 'garage-checklist', 'garage-return',
-  'exports/google-maps.csv', 'exports/itinerary.kml', 'exports/itinerary.kmz', 'exports/itinerary.gpx', 'exports/itinerary.json', 'exports/itinerary.ics', 'suggest-itinerary', 'apply-suggestion', 'sharing', 'share-link', 'not-a-route'];
+  'exports/google-maps.csv', 'exports/itinerary.kml', 'exports/itinerary.kmz', 'exports/itinerary.gpx', 'exports/itinerary.json', 'exports/itinerary.ics', 'suggest-itinerary', 'apply-suggestion', 'sharing', 'share-link', 'codriver-link', 'not-a-route'];
 
 test('the route list used here names every trip route in the code', () => {
   const dir = new URL('./', import.meta.url), known = new Set(ROUTES.map(r => r.split('/')[0]));
@@ -192,6 +193,115 @@ test('the map on a read-only link has no road, distance or place that leads to w
   assert.doesNotMatch(shown.html, /are left out/);
 });
 
+const TOWN = { label: 'Middletown, Victoria', latitude: -37.75, longitude: 144.95 };
+/** An address search that knows one town, and roads that name the places they join. */
+const townProviders = (asked: any[] = []): ProviderApiOptions => {
+  const metadata = { provider: 'test', retrievedAt: '2026-12-01T00:00:00Z' };
+  return {
+    geocoding: { search: async () => ({ data: [], metadata }), reverse: async () => ({ data: [{ ...TOWN, providerPlaceId: 'TOWNID' }], metadata }) },
+    routing: { route: async (from, to, options) => { asked.push({ from, to, options }); return { data: { fromLocation: from, toLocation: to, distanceMetres: 90_000, durationSeconds: 3600, provider: 'test', calculatedAt: metadata.retrievedAt, geometry: `ROAD ${from.latitude} ${to.latitude}` } as any, metadata }; } },
+  };
+};
+
+test('a link shows the middle of the town instead of where the trip starts and ends, and works everything out from there', async t => {
+  const asked: any[] = [], { store, call, makeTrip, bob } = await setup(t, townProviders(asked));
+  const id = await makeTrip(bob.cookie, 'Coast'), url = '/api/trips/' + id;
+  const day = store.createDay(id, { dayNumber: 1, notes: '', arriveTime: '17:00' }), back = store.createDay(id, { dayNumber: 2, notes: '', startTime: '08:15' });
+  const add = (dayId: string, name: string, latitude: number, longitude: number, order: number) => {
+    const stop = store.createStop({ name, category: 'rest', durationMinutes: 30, location: { label: name, latitude, longitude }, origin: 'manual' });
+    store.addStopToDay(dayId, stop.id, order);
+    return stop;
+  };
+  const lorne = add(day.id, 'Lorne', -38.54, 143.97, 1), otway = add(back.id, 'Otway', -38.85, 143.51, 1), shop = add(back.id, 'Corner shop', -37.801, 144.9, 2);
+  const leg = (from: any, to: any, geometry: string, durationSeconds: number, toStopId?: string) => ({ order: 1, fromLocation: from, toLocation: to, distanceMetres: 123_457, durationSeconds, provider: 'test', calculatedAt: '2026-12-01T00:00:00Z', geometry, ...(toStopId ? { toStopId } : {}) });
+  store.replaceRouteLegs(day.id, [leg(HOME, lorne.location, 'HOMEROAD', 7260, lorne.id)], { snapshot: false });
+  store.replaceRouteLegs(back.id, [leg(lorne.location, otway.location, 'COASTROAD', 3000, otway.id), { ...leg(otway.location, shop.location, 'SHOPROAD', 7000, shop.id), order: 2 }, { ...leg(shop.location, HOME, 'LASTROAD', 60), order: 3, fromStopId: shop.id }], { snapshot: false });
+  assert.equal(store.listDays(id)[0].startTime, '14:59', 'worked out from the real drive');
+  for (const kind of ['share-link', 'codriver-link']) {
+    const html = (await call('GET', (await call('POST', `${url}/${kind}`, bob.cookie, {})).body.path)).text, { answers, note } = sharedData(html);
+    for (const secret of ['Private', '-37.8', '144.9,', '144.9}', 'Corner', 'HOMEROAD', 'SHOPROAD', 'LASTROAD', '123457,"durationSeconds":7', '7260', '14:59', 'TOWNID']) assert.equal(html.includes(secret), false, `${kind}: ${secret}`);
+    assert.deepEqual(answers['/api/trips'].trips[0].startLocation, TOWN);
+    const { days } = answers['/api/trips/shared/days'], drives = (day: string) => answers[`/api/trips/shared/days/${day}/route-legs`].routeLegs.map((l: any) => [l.geometry, l.durationSeconds, !!l.toStopId]);
+    assert.deepEqual(drives('d1'), [['ROAD -37.75 -38.54', 3600, true]]);
+    assert.deepEqual(drives('d2'), [['COASTROAD', 3000, true], ['ROAD -38.85 -37.75', 3600, false]], 'the shop near home is part of the town');
+    assert.deepEqual(days.map((d: any) => d.startTime), ['16:00', '08:15'], 'arriving at 17:00 after the drive from the town');
+    assert.match(note, /middle of the town/);
+    assert.doesNotMatch(note, /left out/);
+  }
+  assert.ok(asked.every(({ from, to }) => ![from, to].some(l => l.latitude === HOME.latitude)));
+  assert.equal(asked[0].options.avoidTolls, true);
+});
+
+test('a co-driver link can navigate to the trip’s stops and mark them visited, and nothing else', async t => {
+  const asked: any[] = [], { store, base, call, makeTrip, bob } = await setup(t, townProviders(asked));
+  const id = await makeTrip(bob.cookie, 'Coast'), url = '/api/trips/' + id, other = await makeTrip(bob.cookie, 'Other');
+  const add = (trip: string, name: string, latitude: number) => {
+    const day = store.listDays(trip)[0] ?? store.createDay(trip, { dayNumber: 1, notes: '' });
+    const stop = store.createStop({ name, category: 'rest', durationMinutes: 5, location: { label: name, latitude, longitude: 143.97 }, notes: 'STOPNOTE', bookingReference: 'BOOKINGREF', origin: 'manual' });
+    store.addStopToDay(day.id, stop.id, store.listDayStops(day.id).length + 1);
+    return { day: day.id, id: stop.id, visited: () => store.listDayStops(day.id).find(s => s.stop.id === stop.id)?.association.visitedAt };
+  };
+  const lorne = add(id, 'Lorne', -38.54), apollo = add(id, 'Apollo Bay', -38.75), theirs = add(other, 'Elsewhere', -36);
+  assert.equal((await call('POST', url + '/codriver-link', undefined, {})).status, 401);
+  const { path } = (await call('POST', url + '/codriver-link', bob.cookie, {})).body, readOnly = (await call('POST', url + '/share-link', bob.cookie, {})).body.path;
+  const res = await fetch(base + path), html = await res.text(), page = sharedData(html);
+  assert.match(res.headers.get('content-security-policy')!, /connect-src 'self' https:\/\/tiles\.openfreemap\.org;/);
+  for (const secret of ['STOPNOTE', 'BOOKINGREF', id, lorne.id, lorne.day, path.slice(8)]) assert.equal(html.includes(secret), false, secret);
+  assert.ok(page.drive);
+  assert.equal(sharedData((await call('GET', readOnly)).text).drive, undefined);
+  const stops = (html: string) => sharedData(html).answers['/api/trips/shared/days/d1/stops'].stops, [first, second] = stops(html).map((s: any) => s.stop.id);
+  const visit = (body: unknown, at = path) => call('PATCH', at + '/visited', undefined, body);
+
+  const visitedAt = '2026-12-01T01:02:03.000Z';
+  assert.deepEqual((await visit({ stop: first, visited: true, visitedAt })).body, { association: { visitedAt } });
+  assert.equal(lorne.visited(), visitedAt);
+  assert.equal(stops((await call('GET', path)).text)[0].association.visitedAt, visitedAt, 'and it is there after a reload');
+  assert.equal((await call('GET', readOnly)).text.includes('visitedAt'), false);
+  await visit({ stop: first, visited: false });
+  assert.equal(lorne.visited(), undefined);
+  store.reorderDayStops(lorne.day, [apollo.id, lorne.id]);
+  await visit({ stop: second, visited: true });
+  assert.deepEqual([lorne.visited(), !!apollo.visited()], [undefined, true], 'the same stop, though the plan was changed under the open page');
+
+  for (const body of [undefined, [], {}, { stop: first }, { stop: 1, visited: true }, { stop: first, visited: 'yes' }, { stop: first, visited: true, visitedAt: 'now' }]) assert.equal((await visit(body)).status, 400, JSON.stringify(body));
+  for (const stop of [lorne.id, theirs.id, 's1']) assert.equal((await visit({ stop, visited: true })).status, 404, stop);
+  assert.equal((await visit({ stop: first, visited: true }, readOnly)).status, 403, 'a read-only link can’t');
+  assert.equal((await call('POST', readOnly + '/route', undefined, {})).status, 403);
+  for (const method of ['POST', 'PUT', 'DELETE', 'GET']) assert.equal((await call(method, path + '/visited', undefined, method === 'GET' ? undefined : {})).status, 405, method);
+  for (const at of ['/stops', '/visited/x', '/route/x', '/']) assert.ok([404, 405].includes((await call('PATCH', path + at, undefined, {})).status), at);
+
+  const from = { latitude: -37.5, longitude: 144 }, route = (to: unknown, start: unknown = from) => call('POST', path + '/route', undefined, { from: start, to });
+  asked.length = 0;
+  store.saveUserPreferences(store.listTripSharing().get(id)!.ownerId!, { avoidTolls: false });
+  assert.equal((await route({ latitude: -38.54, longitude: 143.97 })).body.data.geometry, 'ROAD -37.5 -38.54');
+  assert.deepEqual(asked[0].options, { avoidTolls: false, roadSurface: 'any' }, 'as whoever owns the trip set them');
+  assert.equal((await route({ latitude: -36, longitude: 143.97 })).status, 404, 'only to a stop of this trip');
+  assert.equal((await route({ latitude: -38.54, longitude: 143.97 }, { latitude: 'x' })).status, 400);
+  assert.equal(asked.length, 1);
+
+  store.update({ ...store.get(id)!, status: 'completed' });
+  assert.equal((await visit({ stop: first, visited: true })).status, 403, 'a finished trip stays as it was');
+  assert.equal(sharedData((await call('GET', path)).text).drive, undefined, 'and is only shown');
+  store.update({ ...store.get(id)!, status: 'planned' });
+  await call('DELETE', url + '/codriver-link', bob.cookie);
+  assert.equal((await visit({ stop: first, visited: true })).status, 403);
+  assert.equal((await call('GET', path)).status, 404);
+  assert.equal((await call('GET', readOnly)).status, 200, 'the read-only link stays');
+  assert.equal(lorne.visited(), undefined);
+});
+
+test('a co-driver link can’t mark a stop near home that it doesn’t show, or save visits without end', async t => {
+  const { store, call, makeTrip, bob } = await setup(t);
+  const id = await makeTrip(bob.cookie, 'Coast'), day = store.createDay(id, { dayNumber: 1, notes: '' });
+  const add = (latitude: number, longitude: number, order: number) => { const stop = store.createStop({ name: 'Stop', category: 'rest', durationMinutes: 5, location: { label: 'x', latitude, longitude }, origin: 'manual' }); store.addStopToDay(day.id, stop.id, order); return stop.id; };
+  const near = add(-37.801, 144.9, 1), far = add(-38.5, 143.9, 2), { path } = (await call('POST', `/api/trips/${id}/codriver-link`, bob.cookie, {})).body;
+  const idOf = (stop: string) => createHash('sha256').update([path.slice(8), day.id, stop].join(' ')).digest('base64url').slice(0, 22);
+  assert.equal((await call('PATCH', path + '/visited', undefined, { stop: idOf(near), visited: true })).status, 404);
+  const statuses: number[] = [];
+  for (let i = 0; i <= 100; i++) statuses.push((await call('PATCH', path + '/visited', undefined, { stop: idOf(far), visited: i % 2 === 0 })).status);
+  assert.deepEqual([statuses[0], statuses[99], statuses[100]], [200, 200, 429]);
+});
+
 test('a read-only link holds only the fields it shows', async t => {
   const { store, call, makeTrip, bob } = await setup(t);
   const id = await makeTrip(bob.cookie, 'Coast </script> {data}'), url = '/api/trips/' + id;
@@ -238,6 +348,14 @@ test('an active link is shown again to whoever manages sharing, and to nobody el
   db.close();
   await call('DELETE', url + '/share-link', bob.cookie);
   assert.equal((await sharing(bob.cookie)).linkPath, undefined);
+  const coDriver = (await call('POST', url + '/codriver-link', bob.cookie, {})).body;
+  assert.equal((await sharing(bob.cookie)).coDriver.linkPath, coDriver.path);
+  assert.deepEqual((await sharing(cat.cookie)).coDriver, { link: true });
+  assert.equal((await sharing(bob.cookie)).link, false, 'the two links are apart');
+  rmSync(copy); backupTripDatabase(path, copy);
+  const again = new DatabaseSync(copy, { readOnly: true });
+  assert.equal(again.prepare('SELECT codriver_link_sealed AS s FROM trips').get()!.s, null);
+  again.close();
   store.setShareLinkHash(id, 'a'.repeat(64));
   const old = await sharing(bob.cookie);
   assert.deepEqual([old.link, old.linkPath], [true, undefined], 'a link from before addresses were kept');
