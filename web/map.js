@@ -83,13 +83,13 @@
       gl,
       // Where a place is on a flat map at this zoom, in pixels. Unlike gl.project it doesn't change when the map tilts or turns.
       flat([lat, lon], zoom = gl.getZoom()) { const n = 512 * 2 ** zoom, r = lat * Math.PI / 180; return { x: (lon + 180) / 360 * n, y: (1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n }; },
-      // Flat and north up, so everything asked for is in view.
-      fit(points, { padding = {}, maxZoom = 18 } = {}) {
+      // Flat, so everything asked for is in view. bearing: the way that points up, north unless it is given.
+      fit(points, { padding = {}, maxZoom = 18, bearing = 0 } = {}) {
         if (!points.length) return;
         const { width, height } = size(), { top = 0, bottom = 0, left = 0, right = 0 } = padding;
         const across = Math.min(1, width * .8 / (left + right || 1)), down = Math.min(1, height * .8 / (top + bottom || 1)); // MapLibre stays put when padding fills the map
         const bounds = points.reduce((b, p) => b.extend(flip(p)), new maplibregl.LngLatBounds(flip(points[0]), flip(points[0])));
-        gl.fitBounds(bounds, { padding: { top: top * down, bottom: bottom * down, left: left * across, right: right * across }, maxZoom, pitch: 0, bearing: 0, duration: placed ? 500 : 0 });
+        gl.fitBounds(bounds, { padding: { top: top * down, bottom: bottom * down, left: left * across, right: right * across }, maxZoom, pitch: 0, bearing, duration: placed ? 500 : 0 });
         placed = true;
       },
       // One popup at a time, moved into view when it opens under a panel, and again when it grows. The HTML must be escaped.

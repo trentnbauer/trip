@@ -66,6 +66,8 @@ Check visible changes in the real app, in both themes, with long names and on a 
   - **Best order** (`openBestOrder`) (a day, or the whole trip) shows its proposal in a dialog and changes nothing until it is accepted. A meal is never moved by the app: it asks, with the planned place chosen first.
   - **Top bar, right: what's kept and shared.** Journal (with the trip's photos, tracks and history), Share ▾ (people, export files), theme and settings. Rarely used trip actions (import places, keep offline, delete trip) are in Trip settings.
   - **Driving mode asks once per trip whether to record**, with one button that turns recording on and off and shows the distance recorded, or says why it can't record.
+  - **Navigation and Compass share the bottom bar** (`.drive-bottom`): the time left, then Exit beside Skip this stop. Compass only ever gives a rough time. Its dial and map turn with the driver, so up is straight ahead.
+  - **Stops mark themselves visited** in driving mode, with Undo in the message (`toast(message, undo)`). A driver isn't asked to press anything.
   - **What's ahead** in driving mode is a card between the turn card and your position, with four distances and no actions. It never covers the turn card or your position.
   - **Speed** in Navigation is two marks on the left: the limit as a road sign, the same in both themes, and your speed under it. A value that isn't known is **-**, never a guess.
 - **Read-only links** open the planner itself with the `shared` class (`web/shared.js`), showing only what someone without an account can use. A new button or note in the planner is hidden there unless it works without the server.
