@@ -128,10 +128,9 @@ try {
   await capture('planner-mobile');
   await page.setViewportSize({ width: 1440, height: 960 });
 
-  // A seeded, completed trip in the demo.
+  // A seeded, completed trip in the demo, on its own page.
   await selectTrip('Lakes day loop');
-  await openTool(page, 'journal-button');
-  await page.waitForFunction(() => document.querySelector('#drawer-title')?.textContent === 'Journal');
+  await page.waitForFunction(() => storyOpen() && state.costs?.length && storyMap?.gl.loaded() && storyMap.gl.areTilesLoaded(), null, { timeout: 15_000 }).catch(() => console.warn('finished-trip: the map was still loading'));
   await capture('finished-trip');
 
   // Driving mode on a phone. The demo has no routing server, so the road and its turns are asked for here, the way

@@ -35,18 +35,19 @@ function header(req: IncomingMessage, name: string): string | undefined {
   return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
 }
 
-/** A hand-placed position: a plain JSON object with exactly latitude and longitude on the map. */
-async function readPlacement(req: IncomingMessage): Promise<{ latitude: number; longitude: number } | undefined> {
+/** A hand-placed position: a plain JSON object with latitude and longitude on the map, and the day and stop when a stop was chosen. */
+async function readPlacement(req: IncomingMessage): Promise<{ latitude: number; longitude: number; dayId?: string; stopId?: string } | undefined> {
   if (header(req, 'content-type')?.split(';', 1)[0].toLowerCase() !== 'application/json') return undefined;
   let text = '';
   for await (const chunk of req) { text += chunk; if (text.length > 1000) return undefined; }
   let body: unknown;
   try { body = JSON.parse(text); } catch { return undefined; }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
-  const { latitude, longitude, ...rest } = body as Record<string, unknown>;
+  const { latitude, longitude, dayId, stopId, ...rest } = body as Record<string, unknown>;
   if (Object.keys(rest).length || typeof latitude !== 'number' || typeof longitude !== 'number'
     || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return undefined;
-  return { latitude, longitude };
+  if (dayId === undefined && stopId === undefined) return { latitude, longitude };
+  return typeof dayId === 'string' && typeof stopId === 'string' ? { latitude, longitude, dayId, stopId } : undefined;
 }
 
 function visitedStops(trips: TripStore, tripId: string) {
@@ -76,7 +77,7 @@ function placeFromTrack(photos: TripPhotoStore, trips: TripStore, tracks: TripTr
       const at = trackPositionAt(segments, time);
       if (!at) continue;
       const near = matchPhotoPlacement(at, stops);
-      photos.place(tripId, photo.id, near.kind === 'stop' ? { ...at, dayId: near.tripDayId, stopId: near.stopId } : at, 'track');
+      photos.place(tripId, photo.id, near.kind === 'stop' && (!photo.dayId || photo.dayId === near.tripDayId) ? { ...at, dayId: near.tripDayId, stopId: near.stopId } : at, 'track');
       placed.add(photo.id);
     }
   }
@@ -112,10 +113,11 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
       if (stopId && (!dayId || !trips.listDayStops(dayId).some(item => item.stop.id === stopId))) {
         send(res, 400, { error: tl('Photo stop must belong to the selected day.') }); return true;
       }
-      let placementMethod: PhotoPlacementMethod = dayId || stopId ? 'manual' : 'unassigned';
-      if (!dayId && !stopId && metadata.latitude !== undefined && metadata.longitude !== undefined) {
+      // Added to a day only, a photo still finds its place on that day by its camera position or the recorded track.
+      let placementMethod: PhotoPlacementMethod = stopId ? 'manual' : 'unassigned';
+      if (!stopId && metadata.latitude !== undefined && metadata.longitude !== undefined) {
         const placement = matchPhotoPlacement({ latitude: metadata.latitude, longitude: metadata.longitude }, visitedStops(trips, tripId));
-        if (placement.kind === 'stop') { dayId = placement.tripDayId; stopId = placement.stopId; placementMethod = 'gps'; }
+        if (placement.kind === 'stop' && (!dayId || placement.tripDayId === dayId)) { dayId = placement.tripDayId; stopId = placement.stopId; placementMethod = 'gps'; }
       }
       const thumbnail = await createPhotoThumbnail(data);
       const photo = photos.create({ tripId, dayId, stopId, upload, metadata, data, thumbnail, placementMethod }, newId);
@@ -142,6 +144,9 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
     if (photoId && !match[3] && req.method === 'PATCH') {
       const body = await readPlacement(req);
       if (!body) { send(res, 400, { error: tl('Validation failed') }); return true; }
+      if (body.stopId && !(trips.getDay(tripId, body.dayId!) && trips.listDayStops(body.dayId!).some(item => item.stop.id === body.stopId))) {
+        send(res, 400, { error: tl('Photo stop must belong to the selected day.') }); return true;
+      }
       const photo = photos.place(tripId, photoId, body);
       if (!photo) { send(res, 404, { error: tl('Photo not found.') }); return true; }
       send(res, 200, photo); return true;

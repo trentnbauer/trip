@@ -100,7 +100,7 @@ test('stops, visits, routes, the checklist and finishing a trip change in memory
   assert.equal(done.outcome.distanceMetres, 250000);
   assert.equal(done.outcome.distanceSource, 'odometer');
   assert.equal((await call('/api/trips')).body.trips.find((t: any) => t.id === trip.id).status, 'completed');
-  assert.equal((await call(base + '/reopen', 'POST', {})).body.phase, 'planned');
+  assert.equal((await call(base + '/reopen', 'POST', {})).body.phase, 'underway');
 });
 
 test('days are added and removed, and a stop moves between them, in memory', async () => {

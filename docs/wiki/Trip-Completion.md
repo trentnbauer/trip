@@ -8,10 +8,10 @@ All routes need a sign-in session, or an [API key](API) under `/api/v1`.
 
 | Method | Route | Behaviour |
 |---|---|---|
-| GET | `/api/trips/:id/lifecycle` | Returns the current phase, lifecycle timestamps and completion history. |
+| GET | `/api/trips/:id/lifecycle` | Returns the current phase, lifecycle timestamps and completion history. Until the trip is completed, `drivenMetres` is the distance on its recorded tracks. |
 | POST | `/api/trips/:id/start` | Marks a non-archived, non-completed trip underway. Accepts optional `actualStartedAt` (default: the server's time), and `startOdometer` with `odometerUnit` (`km` or `mi`). |
 | POST | `/api/trips/:id/complete` | Records the actual outcome and a revision of the planned itinerary. |
-| POST | `/api/trips/:id/reopen` | Returns a completed trip to the planned phase while retaining its completion history. |
+| POST | `/api/trips/:id/reopen` | Returns a completed trip to underway, with its start time and starting odometer reading, or to planned if it was never started. Its completion history is kept. |
 
 Timestamps must be ISO 8601 values with an explicit timezone. Invalid transitions return HTTP 409; invalid payloads return HTTP 400. Unknown trips return HTTP 404.
 

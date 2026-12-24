@@ -1,6 +1,6 @@
 # Photos
 
-Open **Journal › Photos** and choose **Add photos**. During a trip, **Add photos** is also in the phone's **Drive** view, and in driving mode while you're stopped. With no signal, photos [wait on your phone](On-the-road#with-no-signal). Trip takes JPEG, PNG and WebP, up to 20 MB each. HEIC isn't supported, so set an iPhone to share or save as JPEG. A trip can hold 2,000 photos, and the server 20 GiB in all.
+On a finished trip's page in the [Journal](Trip-Journal), choose **Add photos**. On any other trip, open **Journal › Photos**. During a trip, **Add photos** is also in the phone's **Drive** view, and in driving mode while you're stopped. With no signal, photos [wait on your phone](On-the-road#with-no-signal). Trip takes JPEG, PNG and WebP, up to 20 MB each. HEIC isn't supported, so set an iPhone to share or save as JPEG. A trip can hold 2,000 photos, and the server 20 GiB in all.
 
 ## Where photos go on the map
 
@@ -8,7 +8,9 @@ Open **Journal › Photos** and choose **Add photos**. During a trip, **Add phot
 |---|---|
 | GPS from the camera | It goes on the map where it was taken. Within 250 m of a stop you've visited, it is added to that stop. |
 | A time but no GPS | It goes where a [recorded track](GPX) was at that time. |
-| Neither | It stays off the map until you choose **Pin on map** and click the spot. |
+| Neither | Trip asks where it was when you add it to a finished trip: choose a stop, pin it on the map, or leave it off the map. On other trips, choose **Pin on map** and click the spot. |
+
+Photos added with **＋ Photos** on a day go under that day, whatever date the camera gave them.
 
 Cameras often record the time without a time zone. Trip reads those in the time zone of the trip's starting place. If the camera was on another one, choose it under **Time zone** in Trip settings: photos placed by their time are then placed again, and photos you pinned by hand stay put.
 
@@ -29,7 +31,7 @@ These need a sign-in session, or an [API key](API) under `/api/v1`. Send the ima
 | GET | `/api/trips/:id/photos` | Lists the photos' details. |
 | POST | `/api/trips/:id/photos` | Uploads one image. Optional `x-trip-day-id` and `x-trip-stop-id` headers attach it to a day and stop. An optional `x-photo-id` header, a UUID in lower case, names the photo, so one sent twice is kept once. |
 | GET | `/api/trips/:id/photos/:photoId` | One photo's details. |
-| PATCH | `/api/trips/:id/photos/:photoId` | Pins it: `{ "latitude": …, "longitude": … }`. |
+| PATCH | `/api/trips/:id/photos/:photoId` | Pins it: `{ "latitude": …, "longitude": … }`, with `dayId` and `stopId` to add it to a stop. |
 | GET | `/api/trips/:id/photos/:photoId/original` | The original image. |
 | GET | `/api/trips/:id/photos/:photoId/thumbnail` | A WebP copy, 640 px at most on its longest side. |
 | DELETE | `/api/trips/:id/photos/:photoId` | Deletes the photo. |

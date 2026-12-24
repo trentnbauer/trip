@@ -83,17 +83,21 @@ Driving mode has been tested with a simulated GPS, not yet on a real phone in a 
 
 ## Mark it done
 
-Press **✓ Mark trip done** when you get home. It is under **▲ Drive** while the trip is under way, and moves above it as the main button once every stop is visited or the last day is over. On a phone it is in the **Drive** view. Driving mode shows it too when there are no more stops. If you gave a starting odometer reading, it asks for the one at the end.
+Press **✓ Mark trip done** when you get home. It is under **▲ Drive** while the trip is under way, and moves above it as the main button once every stop is visited or the last day is over. On a phone it is in the **Drive** view. Driving mode shows it too when there are no more stops. Before it is done, Trip shows what it has and asks for what is missing:
 
-- Stops you didn't mark visited are recorded as skipped.
+- Stops you didn't mark visited are listed. Tick the ones you did go to; the rest are recorded as skipped. A stop ticked here shows as visited with no time.
+- If you gave a starting odometer reading, it asks for the one at the end.
+- You can add photos here, or later.
 - The distance comes from the recorded tracks if there are any, added up over the days, then the odometer readings, then the planned route. Trip says which it used. See [Recorded tracks](GPX).
 - Your plan isn't changed.
 - With a [Garage](Garage) car on the trip, you're offered to send fill-ups and the odometer back to Garage.
 
-The trip then leaves the list of trips at the top left and shows in the [Journal](Trip-Journal) with your other finished trips. Press it there to open it, for example to duplicate or reopen it.
+The trip then opens on [its own page](Trip-Journal#a-finished-trips-page). It leaves the list of trips at the top left and is in the [Journal](Trip-Journal) with your other finished trips.
 
 ## Reopen it
 
-**Reopen trip** makes it planned again so you can change it. The record of the finished drive is kept, and marking it done again adds a new one.
+**Reopen trip**, under **⋯** on the trip's page, puts it back under way so you can carry on driving. Its visits, photos, notes, costs and starting odometer reading stay. A trip that was marked done without being started goes back to planned. The record of the finished drive is kept, and marking it done again adds a new one.
+
+You don't need to reopen a trip to add photos, notes or costs.
 
 Apps can do all of this through the [Trip lifecycle API](Trip-Completion).

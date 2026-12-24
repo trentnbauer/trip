@@ -32,7 +32,8 @@ test('stores start, completion history and reopen state without losing prior out
   assert.equal(lifecycle.reopen(trip.id), true);
   assert.equal(lifecycle.get(trip.id).completedAt, undefined);
   assert.equal(lifecycle.history(trip.id).length, 1);
-  assert.equal(lifecycle.start(trip.id, '2027-03-14T08:00:00Z').startedAt, '2027-03-14T08:00:00Z');
+  assert.equal(lifecycle.get(trip.id).startedAt, '2027-03-12T08:00:00Z', 'a reopened trip is still under way');
+  assert.deepEqual(Object.keys(lifecycle.started()), [trip.id]);
 });
 
 test('rejects a second completion until the trip is reopened and cascades history on trip deletion', t => {

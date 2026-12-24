@@ -8,7 +8,7 @@ Plan a road trip on a map, drive it, then keep a record of it. **[Live demo](htt
 - [Planning a trip](Planning-a-trip): days, stops, stop details, routes, warnings, checklists and trip settings.
 - [AI suggestions](AI-Suggestions): ask for ideas, and add or dismiss them on the map.
 - [On the road](On-the-road): start a trip, Today, driving mode, and marking it done.
-- [Journal](Trip-Journal): notes, costs and looking back at finished trips.
+- [Journal](Trip-Journal): your finished trips, with photos, notes and costs.
 - [Photos](Photos): upload photos and put them on the map.
 - [Recorded tracks](GPX): the road you actually drove.
 - [Fuel estimates](Fuel-Estimates): fuel or electricity use, and what it costs.

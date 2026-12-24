@@ -64,7 +64,9 @@ Check visible changes in the real app, in both themes, with long names and on a 
   - **Changes to the plan show at once** (`changeStops`, `refreshLegs`) and never wait for the routing server. A drive still being worked out shows a loading circle (`spinner`) and a straight-line guess, dashed on the map.
   - **Visits, notes and costs never wait for signal** (`keepChange`): they show at once, wait on the device when Trip can't be reached, and a line under the trip's totals counts them.
   - **Best order** (`openBestOrder`) (a day, or the whole trip) shows its proposal in a dialog and changes nothing until it is accepted. A meal is never moved by the app: it asks, with the planned place chosen first.
-  - **Top bar, right: what's kept and shared.** Journal (with the trip's photos, tracks and history), Share ▾ (people, export files), theme and settings. Rarely used trip actions (import places, keep offline, delete trip) are in Trip settings.
+  - **Top bar, right: what's kept and shared.** Journal (finished trips, and the open trip's notes, photos, tracks and history), Share ▾ (people, export files), theme and settings. Rarely used trip actions (import places, keep offline, delete trip) are in Trip settings.
+  - **Left for planning and driving, right for past trips.** The Journal is a panel on the right with every finished trip on the map, and the plan folds away while it is open. Finished trips are never listed in the trip menu.
+  - **A finished trip opens on a page of its own** (`renderStory`) over the map: a cover photo, large photos for each day, a small map. Everything can be added there without reopening the trip. Say where a number came from, and show no time that isn't known.
   - **Driving mode asks once per trip whether to record**, with one button that turns recording on and off and shows the distance recorded, or says why it can't record.
   - **Navigation and Compass share the bottom bar** (`.drive-bottom`): the time left, then Exit beside Skip this stop. Compass only ever gives a rough time. Its dial and map turn with the driver, so up is straight ahead.
   - **Stops mark themselves visited** in driving mode, with Undo in the message (`toast(message, undo)`). A driver isn't asked to press anything.
@@ -74,6 +76,7 @@ Check visible changes in the real app, in both themes, with long names and on a 
 - **Phone (600 px and narrower, `web/phone.css`):** the map fills the screen under a one-row top bar, and the trip panel and tool drawers are sheets along the bottom.
   - A sheet is dragged by its heading and rests low, at half or full height. A tap on the grab bar or heading steps through them. Dragging a drawer down closes it. Use `makeSheet` in `web/app.js` rather than writing another one.
   - Under way, the trip sheet has **Drive** (what's next, shown first) and **Plan** (every day).
+  - Dialogs about the trip as a whole (finishing it, ⋯, photos just added) come up from the bottom: give them the `sheet` class.
   - Touch targets are at least 44 px, and text in fields is 16 px so iPhones don't zoom in.
   - A list row shows one thing to tap; its other actions are in the drawer it opens. Anything that needs a tap on the map lowers the sheet first (`showMap`).
 - **Settings:** a full-screen page in Garage's layout: title with a back button, "Saved automatically" label, two columns of cards with segmented controls, switches and labelled fields. One column on a phone.
