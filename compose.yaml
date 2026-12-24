@@ -58,7 +58,7 @@ services:
         cd /data
         if [ "$$(cut -d' ' -f1 ready 2>/dev/null)" != "$$url" ] && [ "$$(cat fetched 2>/dev/null)" != "$$url" ]; then
           echo "Downloading roads for $$region."
-          curl -fsSL --retry 5 --retry-connrefused --retry-delay 15 -o region.osm.pbf.part "$$url"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 -o region.osm.pbf.part "$$url"
           mv region.osm.pbf.part region.osm.pbf
           echo "$$url" > fetched
         fi

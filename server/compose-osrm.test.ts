@@ -12,6 +12,7 @@ test('the bundled OSRM service is wired into every compose file, .env.example an
   assert.match(osrm, /healthcheck:/, 'every service has a health check');
   assert.match(osrm, /OSRM_REGION: \$\{OSRM_REGION:-australia-oceania\/australia\}/);
   assert.doesNotMatch(base.slice(base.indexOf('\n  osrm-fetch:')), /env_file:/, 'Trip’s secrets in .env are not handed to the routing containers');
+  assert.match(base, /--retry-all-errors/, 'the download is tried again after any failed connection, not only a refused one');
   assert.doesNotMatch(osrm, /ports:/, 'routing is reachable inside the stack only');
   assert.match(read('.env.example'), /^OSRM_REGION=australia-oceania\/australia$/m);
   assert.ok(ENV_ONLY.some(v => v.key === 'OSRM_REGION'));
