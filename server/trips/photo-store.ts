@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { JpegExifMetadata } from './photo-metadata.ts';
 import type { ValidatedPhotoUpload } from './photo-upload.ts';
 
-/** manual: pinned by hand; gps: the camera's position; track: the recorded track at the time it was taken. */
+/** manual: pinned by hand; gps: the camera's position; track: the recorded track at the time it was taken, or exactly at the stop visited around then. */
 export type PhotoPlacementMethod = 'manual' | 'gps' | 'track' | 'unassigned';
 export interface TripPhotoMetadata {
   id: string; tripId: string; dayId?: string; stopId?: string;

@@ -64,16 +64,18 @@ function privatePlaces(store: TripStore, trip: Trip, tracks?: TripTrackStore): L
   return [trip.startLocation, ...(trip.endLocation ? [trip.endLocation] : []), ...[...points.slice(0, 1), ...points.slice(-1)].filter(p => !stops.some(l => metresApart(p, l) <= 300))];
 }
 const photoName = (token: string, photoId: string) => createHash('sha256').update([token, 'photo', photoId].join(' ')).digest('base64url').slice(0, 22);
-/** The photos a link shows, under names that work on this link only. One without a place can't be told to be near home, so it is shown. */
-function shownPhotos(token: string, trip: Trip, homes: Location[], photos?: TripPhotoStore): Array<{ name: string; photo: TripPhotoMetadata }> {
+/** The photos a link shows, under names that work on this link only. One without a place, or placed at a stop only by its time, may have been taken at home, so it is left out until someone places it. */
+function shownPhotos(token: string, trip: Trip, homes: Location[], store: TripStore, photos?: TripPhotoStore): Array<{ name: string; photo: TripPhotoMetadata }> {
+  const stops = store.listDays(trip.id).flatMap(day => store.listDayStops(day.id).map(({ stop }) => stop));
+  const guessed = (p: TripPhotoMetadata) => p.placementMethod === 'track' && stops.some(s => s.id === p.stopId && s.location.latitude === p.latitude && s.location.longitude === p.longitude);
   return (photos?.list(trip.id) ?? [])
-    .filter(p => p.latitude === undefined || p.longitude === undefined || !homes.some(h => metresApart(h, { label: '', latitude: p.latitude!, longitude: p.longitude! }) <= 300))
+    .filter(p => p.latitude !== undefined && p.longitude !== undefined && !guessed(p) && !homes.some(h => metresApart(h, { label: '', latitude: p.latitude!, longitude: p.longitude! }) <= 300))
     .sort((a, b) => (a.takenAt ?? '~').localeCompare(b.takenAt ?? '~')).map(photo => ({ name: photoName(token, photo.id), photo }));
 }
 
 /** A shown photo without the location, time and camera that may be written inside its file, or undefined. */
 export async function sharedPhoto(token: string, name: string, thumbnail: boolean, store: TripStore, trip: Trip, kept: DriveStores): Promise<Uint8Array | undefined> {
-  const found = shownPhotos(token, trip, privatePlaces(store, trip, kept.trackStore), kept.photoStore).find(p => p.name === name)?.photo;
+  const found = shownPhotos(token, trip, privatePlaces(store, trip, kept.trackStore), store, kept.photoStore).find(p => p.name === name)?.photo;
   // Trip makes the small copies itself, without any of it.
   const small = found && thumbnail ? kept.photoStore!.getThumbnail(trip.id, found.id) : undefined;
   const whole = found && !small ? kept.photoStore!.get(trip.id, found.id) : undefined;
@@ -186,7 +188,7 @@ export async function sharedDrive(token: string, trip: Trip, show: readonly Driv
   };
 
   const dayOf = (dayId?: string) => { const n = plan.findIndex(({ day }) => day.id === dayId); return n < 0 ? {} : { dayId: 'd' + (n + 1) }; };
-  if (show.includes('photos')) answers[base + '/photos'] = shownPhotos(token, trip, homes, kept.photoStore).map(({ name, photo }) => {
+  if (show.includes('photos')) answers[base + '/photos'] = shownPhotos(token, trip, homes, store, kept.photoStore).map(({ name, photo }) => {
     const n = photo.takenAt ? days.findIndex(d => d.date === photo.takenAt!.slice(0, 10)) : -1;
     return { id: name, thumbnailByteLength: 1, ...(photo.dayId ? dayOf(photo.dayId) : n < 0 ? {} : { dayId: 'd' + (n + 1) }) };
   });

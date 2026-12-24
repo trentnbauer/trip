@@ -1,7 +1,7 @@
 import type { Buffer } from 'node:buffer';
 
 export interface JpegExifMetadata {
-  /** EXIF wall-clock time in ISO-like form, with the camera's UTC offset when it wrote one (OffsetTimeOriginal). */
+  /** EXIF wall-clock time in ISO-like form, with the camera's UTC offset when it wrote one. */
   takenAt?: string;
   latitude?: number;
   longitude?: number;
@@ -9,7 +9,7 @@ export interface JpegExifMetadata {
 }
 
 type Entry = { type: number; count: number; valueOffset: number };
-const TYPE_BYTES: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8 };
+const TYPE_BYTES: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 129: 1 }; // 13: a pointer to another list; 129: UTF-8 text (EXIF 3.0)
 
 function tiffMetadata(data: Buffer): JpegExifMetadata {
   if (data.length < 8) return {};
@@ -27,7 +27,7 @@ function tiffMetadata(data: Buffer): JpegExifMetadata {
   if (u16(2) !== 42) return {};
   const readIfd = (offset: number): Map<number, Entry> => {
     const count = u16(offset);
-    if (count > 1024 || offset + 2 + count * 12 + 4 > data.length) throw new RangeError();
+    if (count > 1024 || offset + 2 + count * 12 > data.length) throw new RangeError();
     const entries = new Map<number, Entry>();
     for (let i = 0; i < count; i++) {
       const at = offset + 2 + i * 12;
@@ -41,13 +41,13 @@ function tiffMetadata(data: Buffer): JpegExifMetadata {
     return entries;
   };
   const ascii = (entry?: Entry): string | undefined => {
-    if (!entry || entry.type !== 2 || entry.count < 1) return undefined;
+    if (!entry || (entry.type !== 2 && entry.type !== 129) || entry.count < 1) return undefined;
     return data.toString('ascii', entry.valueOffset, entry.valueOffset + entry.count).replace(/\0+$/, '').trim() || undefined;
   };
   const number = (entry?: Entry): number | undefined => {
     if (!entry || entry.count < 1) return undefined;
     if (entry.type === 3) return u16(entry.valueOffset);
-    if (entry.type === 4) return u32(entry.valueOffset);
+    if (entry.type === 4 || entry.type === 13) return u32(entry.valueOffset);
     return undefined;
   };
   const rationals = (entry?: Entry): number[] | undefined => {
@@ -60,13 +60,17 @@ function tiffMetadata(data: Buffer): JpegExifMetadata {
     }
     return values;
   };
+  // One list that can't be read, such as a location that was wiped, doesn't take the others with it.
+  const part = (offset?: number) => { try { return offset ? readIfd(offset) : new Map<number, Entry>(); } catch { return new Map<number, Entry>(); } };
   try {
     const root = readIfd(u32(4));
     const exifOffset = number(root.get(0x8769));
     const gpsOffset = number(root.get(0x8825));
-    const exif = exifOffset ? readIfd(exifOffset) : new Map<number, Entry>();
-    const gps = gpsOffset ? readIfd(gpsOffset) : new Map<number, Entry>();
-    const date = ascii(exif.get(0x9003)) ?? ascii(root.get(0x0132));
+    const exif = part(exifOffset);
+    const gps = part(gpsOffset);
+    // When it was taken, digitised, or else last written, each with the tag that has its UTC offset.
+    const [date, offsetTag] = ([[exif, 0x9003, 0x9011], [exif, 0x9004, 0x9012], [root, 0x0132, 0x9010]] as const)
+      .map(([list, tag, zone]) => [ascii(list.get(tag)), zone] as const).find(([text]) => text) ?? [];
     let takenAt: string | undefined;
     const match = date?.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
     if (match) {
@@ -76,7 +80,7 @@ function tiffMetadata(data: Buffer): JpegExifMetadata {
       if (check.getUTCFullYear() === parts[0] && check.getUTCMonth() === parts[1] - 1
         && check.getUTCDate() === parts[2] && check.getUTCHours() === parts[3]
         && check.getUTCMinutes() === parts[4] && check.getUTCSeconds() === parts[5]) {
-        const offset = exif.has(0x9003) ? ascii(exif.get(0x9011)) : undefined;
+        const offset = ascii(exif.get(offsetTag!));
         takenAt = `${y}-${mo}-${d}T${h}:${mi}:${s}${offset && /^[+-](?:0\d|1[0-4]):[0-5]\d$/.test(offset) ? offset : ''}`;
       }
     }

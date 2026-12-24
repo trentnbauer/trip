@@ -1139,6 +1139,12 @@ test('the Plan menu chooses the trip\'s Garage car through the trip link API', (
   assert.match(source, /json\('PUT',\{carId:id,distanceUnit,volumeUnit\}\)/);
 });
 
+test('Android opens the file browser for photos, as its photo picker takes their location out', () => {
+  const line = /^const PHOTO_TYPES=.*$/m.exec(source)![0], types = (userAgent: string) => { const ctx: any = { navigator: { userAgent } }; runInNewContext(line + ';this.types=PHOTO_TYPES', ctx); return ctx.types.split(','); };
+  assert.ok(types('Mozilla/5.0 (Linux; Android 16; Pixel 9 Pro) Chrome/143.0.0.0 Mobile').some((t: string) => !t.startsWith('image/')), 'one type that is not an image keeps the picker away');
+  for (const other of ['Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)']) assert.ok(types(other).every((t: string) => t.startsWith('image/')), other);
+});
+
 test('the left panel plans and drives the trip, and the right toolbar keeps the journal, sharing and settings', () => {
   const panel = html.slice(html.indexOf('<aside id="itinerary"'), html.indexOf('</aside>', html.indexOf('<aside id="itinerary"')));
   for (const id of ['get-ready', 'car-button', 'checklist-button', 'fuel-button', 'trip-settings', 'trip-lifecycle', 'day-filters', 'ai-button']) assert.match(panel, new RegExp('id="' + id + '"'), id);

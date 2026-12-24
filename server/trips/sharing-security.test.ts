@@ -393,8 +393,10 @@ test('a link to a finished drive shows the drive, and nothing that leads home', 
   assert.deepEqual(answers['/api/trips/shared/journal'].map((n: any) => [n.body, n.occurredAt, n.dayId]), [['Windy at the top', '2026-12-12T10:40', 'd1']]);
   assert.equal(answers['/api/trips/shared/costs'], undefined, 'costs are off');
 
+  const get = async (at: string) => (await fetch(base + at)).status, token = path.slice(8);
+  const nameOf = (photoId: string) => createHash('sha256').update([token, 'photo', photoId].join(' ')).digest('base64url').slice(0, 22);
   const photos = answers['/api/trips/shared/photos'];
-  assert.equal(photos.length, 2, 'not the ones taken at home, or where recording began');
+  assert.deepEqual(photos.map((p: any) => p.id), [nameOf(seaside.id)], 'not the ones taken at home or where recording began, or without a place');
   assert.deepEqual(Object.keys(photos[0]).sort(), ['dayId', 'id', 'thumbnailByteLength']);
   for (const { id: name } of photos) for (const size of ['original', 'thumbnail']) {
     const res = await fetch(`${base}${path}/photos/${name}/${size}`), file = Buffer.from(await res.arrayBuffer()), about = await sharp(file).metadata();
@@ -402,11 +404,16 @@ test('a link to a finished drive shows the drive, and nothing that leads home', 
     assert.deepEqual([about.exif, about.format, about.width], [undefined, 'webp', size === 'original' ? 2048 : 640], 'nothing the camera wrote is left in the file');
     assert.equal(file.includes('TESTCAM'), false);
   }
-  const get = async (at: string) => (await fetch(base + at)).status, token = path.slice(8);
-  const nameOf = (photoId: string) => createHash('sha256').update([token, 'photo', photoId].join(' ')).digest('base64url').slice(0, 22);
-  assert.ok(photos.some((p: any) => p.id === nameOf(nowhere.id)));
-  for (const hidden of [atHome, atGarage]) assert.equal(await get(`${path}/photos/${nameOf(hidden.id)}/original`), 404, 'nor by guessing its name');
+  for (const hidden of [atHome, atGarage, nowhere]) assert.equal(await get(`${path}/photos/${nameOf(hidden.id)}/original`), 404, 'nor by guessing its name');
   for (const wrong of [seaside.id + '/original', photos[0].id, photos[0].id + '/raw', photos[0].id + '/original/x']) assert.equal(await get(`${path}/photos/${wrong}`), 404, wrong);
+
+  // Placed at a stop only because of the time, it may still be from home. Placed by hand, it is shown.
+  stores.trackStore.delete(id, stores.trackStore.list(id)[0].id);
+  const guess = (await call('GET', url + '/photos', bob.cookie)).body.find((p: any) => p.id === nowhere.id);
+  assert.deepEqual([guess.stopId, guess.placementMethod], [lorne.id, 'track']);
+  assert.equal(await get(`${path}/photos/${nameOf(nowhere.id)}/original`), 404);
+  await call('PATCH', `${url}/photos/${nowhere.id}`, bob.cookie, { latitude: guess.latitude, longitude: guess.longitude, dayId: day.id, stopId: lorne.id });
+  assert.equal(await get(`${path}/photos/${nameOf(nowhere.id)}/original`), 200);
 
   // Changing what it shows keeps the address.
   assert.deepEqual((await call('GET', url + '/sharing', bob.cookie)).body.linkDrive, ['photos', 'notes']);

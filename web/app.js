@@ -493,7 +493,6 @@ async function addPhotos(files,day=''){
   return {added,failed};
 }
 // A button that picks photos. The file field is inside it, so the whole button opens the picker.
-const PHOTO_TYPES='image/jpeg,image/png,image/webp';
 const photoPicker=(kind='secondary-button')=>'<label class="'+kind+' photo-picker">'+icon('photos')+' '+esc(tl('Add photos'))+'<input type="file" accept="'+PHOTO_TYPES+'" multiple data-add-photos></label>';
 document.addEventListener('change',e=>{
   if(!e.target.matches?.('[data-add-photos]')||!e.target.files.length)return;
@@ -893,7 +892,7 @@ async function pinPhoto(at){
 async function openPhotos(failed=[]){
   if(!state.trip){showDrawer(tl('Photos'),'<div class="empty-state">'+esc(tl('Create a trip before adding photos.'))+'</div>');return;}
   await loadPhotos();
-  const status=p=>Number.isFinite(p.latitude)?(p.placementMethod==='manual'?tl('Pinned by hand'):p.placementMethod==='track'?tl('On the map, from your recorded track'):tl('On the map, from the camera')):tl('Not on the map yet');
+  const status=p=>Number.isFinite(p.latitude)?(p.placementMethod==='manual'?tl('Pinned by hand'):p.placementMethod==='track'?tl('On the map, by the time it was taken'):tl('On the map, from the camera')):tl('Not on the map yet');
   showDrawer(tl('Photos'),(viewOnly()?'':photoPicker('primary-button')+'<p class="muted" id="photo-list">'+esc(tl('JPEG, PNG or WebP, up to 20 MB each. Photos with GPS go on the map by themselves; pin the others by hand.'))+'</p>'+(failed.length?'<p class="form-error" role="alert">'+failed.map(esc).join('<br>')+'</p>':''))
     +(state.photos.length?'<div class="photo-grid">'+state.photos.map(p=>'<figure><a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy"></a><figcaption>'+esc(status(p))+(viewOnly()?'':'<span><button class="mini-button" data-pin-photo="'+esc(p.id)+'">'+esc(Number.isFinite(p.latitude)?tl('Move pin'):tl('Pin on map'))+'</button><button class="mini-button danger" data-remove-photo="'+esc(p.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</figcaption></figure>').join('')+'</div>'
       :'<div class="empty-state">'+esc(tl('No photos on this trip yet.'))+'</div>'));
@@ -966,7 +965,7 @@ async function openShare(){
 // Without HTTPS there is no clipboard, so the link is selected to copy by hand.
 const copyField=field=>(navigator.clipboard?navigator.clipboard.writeText(field.value):Promise.reject()).then(()=>toast(tl('Link copied.')),()=>field.select());
 // The link to a finished drive: what it hides, and what it shows besides the days.
-const DRIVE_EXTRAS=[['photos','Photos','Photos taken near home stay hidden. One without a location is shown, so check those.'],['notes','Notes'],['costs','Costs']]; // i18n: labels
+const DRIVE_EXTRAS=[['photos','Photos','Photos taken near home stay hidden. So do ones Trip isn’t sure about: choose their stop or pin them to show them.'],['notes','Notes'],['costs','Costs']]; // i18n: labels
 async function openShareDrive(){
   const base='/api/trips/'+encodeURIComponent(state.trip.id),path=base+'/share-link',s=await api(base+'/sharing'),on=s.link&&s.linkDrive,show=on||['photos','notes'],p=(cls,text)=>'<p'+(cls?' class="'+cls+'"':'')+'>'+esc(text)+'</p>';
   if(!s.canManage&&!s.signInOff){openSheet(tl('Share this drive'),p('',tl('Only the owner or an admin can change this.')));return;}
@@ -1918,8 +1917,8 @@ function showPlaced(ids,failed=[],leave=[]){
   openSheet(list.length===1?tl('1 photo added'):tl('{n} photos added',{n:list.length}),
     (failed.length?'<p class="form-error" role="alert">'+failed.map(esc).join('<br>')+'</p>':'')
     +(lost.length?'<p>'+esc(tl('{placed} of {n} found their place by themselves.',{placed,n:list.length}))+'</p>':'')
-    +group(tl('Added to stops'),tl('By where they were taken'),atStop)+group(tl('Along the road'),tl('By their location, or the time on the recorded drive'),road)+group(tl('On their day'),tl('With no spot on the map'),byDay)
-    +lost.map(p=>'<div class="placed-ask" data-photo="'+esc(p.id)+'"><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"><div><p>'+esc(p.takenAt?tl('Trip can’t tell where this one was taken. Where was it?'):tl('No location or time in this one. Where was it?'))+'</p><div class="stop-actions"><select aria-label="'+esc(tl('Choose a stop'))+'"><option value="">'+esc(tl('Choose a stop'))+'</option>'+stops+'</select><button type="button" class="secondary-button" data-place="pin">'+esc(tl('Pin on map'))+'</button><button type="button" class="secondary-button" data-place="leave">'+esc(tl('Leave it off the map'))+'</button></div></div></div>').join('')
+    +group(tl('Added to stops'),tl('By where or when they were taken'),atStop)+group(tl('Along the road'),tl('By their location, or the time on the recorded drive'),road)+group(tl('On their day'),tl('With no spot on the map'),byDay)
+    +lost.map(p=>'<div class="placed-ask" data-photo="'+esc(p.id)+'"><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"><div><p>'+esc(p.takenAt?tl('This photo has a time but no location, and Trip can’t tell where you were then. Where was it?'):tl('This photo has no location or time in it. Phones and photo apps sometimes take them out. Where was it?'))+'</p><div class="stop-actions"><select aria-label="'+esc(tl('Choose a stop'))+'"><option value="">'+esc(tl('Choose a stop'))+'</option>'+stops+'</select><button type="button" class="secondary-button" data-place="pin">'+esc(tl('Pin on map'))+'</button><button type="button" class="secondary-button" data-place="leave">'+esc(tl('Leave it off the map'))+'</button></div></div></div>').join('')
     +'<div class="dialog-actions">'+photoPicker()+'<button type="button" class="primary-button" data-sheet-close>'+esc(tl('Done'))+'</button></div>');
   $('sheet-body').querySelectorAll('[data-photo]').forEach(row=>{
     const id=row.dataset.photo,url=photoBase()+'/'+encodeURIComponent(id);
@@ -4617,6 +4616,8 @@ $('share-drive-button').addEventListener('click',()=>openShareDrive().catch(err=
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});
 $('drive-ahead-button').addEventListener('click',()=>showAhead(!ahead.open));
+// Android's photo picker takes the location out of photos. A type that isn't an image makes Chrome open the file browser instead, which leaves it in.
+const PHOTO_TYPES='image/jpeg,image/png,image/webp'+(/Android/.test(navigator.userAgent)?',application/x-trip-photo':'');
 $('drive-photos').innerHTML=icon('photos')+' '+esc(tl('Add photos'))+'<input type="file" accept="'+PHOTO_TYPES+'" multiple data-add-photos>';
 $('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(!t)return;const {id,name}=t.entry.stop,skip=on=>{on?drive.skipped.add(id):drive.skipped.delete(id);drive.roadsKey='';renderDrive();renderPhoneView();};skip(true);toast(tl('{name} skipped',{name}),()=>skip(false));});
