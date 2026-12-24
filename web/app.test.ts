@@ -668,13 +668,18 @@ test('each drive on unsealed roads is marked in the itinerary with its own dista
   assert.deepEqual(known(0, 500), ['', ''], 'too little for the day to mention');
   assert.ok(known(600, 600).every(Boolean), 'short stretches show when together they earn the day its note');
   assert.match(known(5000, null)[0], /5000 m on unsealed roads/, 'a drive that could not be checked hides nothing about the others');
-  assert.match(app.unsealedNote(day), /5000 m of this day.*check every drive/);
-  assert.match(app.unsealedNote(day), /Try Other routes/);
+  const checks: string[] = [];
+  assert.match(app.unsealedNote(day, checks), /5000 m of this day(?!.*check every drive).*Try Other routes/);
+  assert.match(checks.join(), /check every drive/, 'a failed check is kept apart from the warning');
+  state.unsealed.set(app.unsealedKey(day, legs), false);
+  assert.equal(app.unsealedNote(day, checks), '');
+  assert.match(checks[1]!, /check this route/);
+  assert.match(source, /Where to stay tonight.*\n    html\.push\(\.\.\.checks\);/, 'and shown below the day\'s last stop');
   compared = { unsealed: 'less' };
   assert.match(known(0, 5000)[1], /Another route has less/);
   compared = { unsealed: 'least' };
   assert.match(known(0, 5000)[1], /5000 m on unsealed roads, the least of the routes found/);
-  assert.doesNotMatch(app.unsealedNote(day), /Try Other routes/, 'nothing better to go looking for');
+  assert.doesNotMatch(app.unsealedNote(day, []), /Try Other routes/, 'nothing better to go looking for');
   state.trip.preferences.roadSurface = 'any';
   assert.match(known(0, 5000)[1], /leg-note/, 'no warning when the trip takes any road');
   const before = app.unsealedKey(day, legs);
@@ -1293,7 +1298,7 @@ test('a day on the road over a meal with no food stop at the time says so', asyn
   assert.deepEqual(meals([stop('a', 'beach', 150), stop('b', 'cafe', 30)]), []);
   assert.deepEqual(meals([stop('b', 'cafe', 30), stop('a', 'beach', 180)]), ['lunch'], 'a morning coffee is not lunch');
   assert.deepEqual(meals([stop('a', 'beach', 150), stop('b', 'lunch', 60), stop('c', 'beach', 300)]), ['dinner']);
-  assert.match(source, /unsealedNote\(day\)\+mealNote\(day\)/);
+  assert.match(source, /unsealedNote\(day,checks\)\+mealNote\(day\)/);
 });
 
 test('a stop\'s popup on the map gives its day and the itinerary\'s planned times', async () => {
