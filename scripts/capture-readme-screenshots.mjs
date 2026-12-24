@@ -73,10 +73,8 @@ try {
       .toFile(`${output}/${name}.webp`);
   };
   const selectTrip = async (name) => {
-    await page.locator('#trip-switch').click();
-    const item = page.locator('#trip-menu [data-trip]').filter({ hasText: name }).first();
-    await item.waitFor({ state: 'visible' });
-    await item.click();
+    // By the app's own function, not by clicking: planned trips are in the menu and finished ones in the Journal.
+    await page.evaluate(name => window.selectTrip(state.trips.find(trip => trip.name === name).id), name);
     await page.waitForFunction(expected => document.querySelector('#trip-heading')?.textContent?.trim() === expected, name);
     await page.waitForTimeout(700);
   };
