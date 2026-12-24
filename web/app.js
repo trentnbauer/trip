@@ -64,7 +64,7 @@ function leaveTrip(id){
   const back=state.trips.find(t=>t.id===state.loaded);if(state.trip?.id!==id||!back||back.id===id)return;
   state.trip=back;$('trip-switch-name').textContent=back.name;try{localStorage.setItem('trip-last',back.id);}catch{}render();
 }
-function render(){ renderFilters();renderSidebar();renderMap();renderStory();syncSoon(); }
+function render(){ renderFilters();renderSidebar();renderMap();renderStory(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 // A finished trip shows the days it really took and how far it went; null while it's still a plan.
 const localDay=iso=>new Date(iso).toLocaleDateString('en-CA');
@@ -1932,6 +1932,7 @@ function storyTimeline(dates,loose,by,spent){
 }
 let storyDrawn='',storyMap=null,storyFit='';
 function renderStory(){
+  syncSoon();
   const on=storyOpen(),shell=document.querySelector('.app-shell'),opened=on&&!shell.classList.contains('story');
   $('story-view').classList.toggle('hidden',!on);shell.classList.toggle('story',on);
   if(state.trip)$('trip-switch-name').textContent=on||state.past&&isDone(state.trip)?tl('Trips'):state.trip.name;
@@ -1994,7 +1995,7 @@ async function driveAgain(){
 $('story-view').addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(b?.id==='story-back')openJournal().catch(err=>toast(err.message));
-  else if(b?.dataset.storyTab){state.storyTab=b.dataset.storyTab||null;renderStory();$('story-view').querySelector('[data-story-tab][aria-checked=true]').focus();}
+  else if(b?.dataset.storyTab!==undefined){state.storyTab=b.dataset.storyTab||null;renderStory();$('story-view').querySelector('[data-story-tab][aria-checked=true]').focus();}
   else if(b?.dataset.storyMore!==undefined)openStoryMore();
   else if(b?.dataset.storyPhotos){state.storyAll=b.dataset.storyPhotos;renderStory();}
   else entryClick(e);
@@ -2041,7 +2042,7 @@ async function boot(){
   await openAddress();
 }
 // Every page has an address, so a reload returns to it and Back goes to the one before: /trips/<id>, /trips/<id>/drive, /journal
-// (?car=<id> from a car's page in Garage), /journal/<id> (a finished drive), /journal/<id>/plan, /settings and /admin/<section>.
+// (?car=<id> from a car's page in Garage), /journal/<id> (a finished drive), /journal/<id>/map, /journal/<id>/plan, /settings and /admin/<section>.
 // A panel, menu or dialog has none, but it adds a step to the browser's history, so Back closes it.
 // Screens open and close as before and syncPage brings the address after them. A new page needs a line in pageNow, openPage and server/pages.ts.
 // The demo is a single file on GitHub Pages, so its addresses come after a #.
@@ -2071,7 +2072,7 @@ function pageNow(){
   if(trip&&shown('drive-view'))return '/trips/'+tripName(trip)+'/drive';
   if(shown('drawer')&&state.drawer==='Journal')return '/journal'+(state.journalCar?'?car='+encodeURIComponent(state.journalCar):'');
   if(!trip)return '/';
-  return isDone(trip)?'/journal/'+tripName(trip)+(storyOpen()?'':'/plan'):'/trips/'+tripName(trip);
+  return isDone(trip)?'/journal/'+tripName(trip)+(!storyOpen()?'/plan':state.storyTab==='map'?'/map':''):'/trips/'+tripName(trip);
 }
 // Where an address leads by now: a trip can have been finished, reopened or deleted (null) since.
 function pageFor(page){
@@ -2082,6 +2083,8 @@ function pageFor(page){
 const viewKey=({page,over})=>[page,...over].join(' ');
 // Pages and panels that are opened over another page: closing one goes back rather than on.
 const closes=key=>/ |^\/(settings|admin)(\/|$)|\/drive$/.test(key);
+// The two tabs of a finished drive, like the sections of Admin, are one step.
+const oneStep=(a,b)=>a.startsWith('/admin')&&b.startsWith('/admin')||/^\/journal\/[^/]+(\/map)?$/.test(b)&&a.replace(/\/map$/,'')===b.replace(/\/map$/,'');
 // What the history needs when the view goes from was to now: 'push', 'replace', a number of steps back, or null for nothing.
 function historyStep(was,now){
   if(!was)return 'replace';
@@ -2089,7 +2092,7 @@ function historyStep(was,now){
   for(let i=was.trail.length-1;i>=0;i--){if(was.trail[i]===key)return i-was.trail.length;if(!closes(was.trail[i]))break;}
   if(was.page===now.page)return now.over.length>was.over.length?'push':'replace';
   return was.page==='/'||was.over.some(o=>!now.over.includes(o)) // the menu or panel it was opened from has closed
-    ||closes(was.page)&&!closes(now.page)||was.page.startsWith('/admin')&&now.page.startsWith('/admin')
+    ||closes(was.page)&&!closes(now.page)||oneStep(was.page,now.page)
     ||pageFor(was.page)!==was.page?'replace':'push';
 }
 function syncPage(){
@@ -2156,7 +2159,7 @@ async function openPage(page){
   if(state.loaded!==id||state.trip?.id!==id)await selectTrip(id);
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
   if(!isDone(state.trip)){if(sub==='drive')openDrive().catch(err=>toast(err.message));return;} // not waited for: it may ask whether to record
-  if(sub==='plan')showStoryPlan();else if(!state.story){state.story=true;renderStory();}
+  if(sub==='plan')showStoryPlan();else{state.story=true;state.storyTab=sub==='map'?'map':null;renderStory();}
 }
 async function openAddress(){
   nav.n=history.state?.n||0;

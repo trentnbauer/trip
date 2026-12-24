@@ -11,7 +11,7 @@ Every page has its own address, so you can bookmark it, open it in another tab, 
 | `/trips/k7m2x9qd` | A trip. Each has its own 8-character ID, which stays the same when you rename it. |
 | `/trips/k7m2x9qd/drive` | Driving mode for that trip |
 | `/journal` | The [Journal](Trip-Journal) |
-| `/journal/k7m2x9qd` | A finished drive; add `/plan` for its plan on the map |
+| `/journal/k7m2x9qd` | A finished drive; add `/map` for its Map tab, or `/plan` for its plan on the map |
 | `/settings` | [Settings](Settings) |
 | `/admin` | [Admin settings](Admin-settings), such as `/admin/ai` for one section |
 

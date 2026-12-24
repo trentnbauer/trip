@@ -2560,6 +2560,8 @@ test('closing goes back, opening goes on, and a page that has moved replaces its
   assert.equal(historyStep(at('/settings'), at(A)), 'replace', 'opened from a bookmark, then closed');
   assert.equal(historyStep(at(A, ['menu'], [A]), at(B)), 'replace', 'the menu a trip was chosen from is gone');
   assert.equal(historyStep(at(B, [], [B, A]), at(D)), 'push');
+  assert.deepEqual([historyStep(at(D), at(D + '/map')), historyStep(at(D + '/map'), at(D))], ['replace', 'replace'], 'nor are the tabs of a finished drive');
+  assert.equal(historyStep(at(D + '/map'), at(D + '/plan')), 'push');
   assert.equal(historyStep(at(D, [], [A, '/journal']), at(A)), 'push', 'only what was opened over a page is closed');
   assert.equal(historyStep(at('/trips/dddddddd'), at(D)), 'replace', 'a trip that has just been finished');
   assert.deepEqual([A, '/trips/1', D + '/plan', '/trips/dddddddd', '/trips/cccccccc', '/settings'].map(p => pageFor(p)), [A, '/trips/1', D + '/plan', D, null, '/settings']);
@@ -2575,4 +2577,14 @@ test('with no signal every page opens from the copy kept of the first one, but a
   assert.equal(await ask('/trips/k7m2x9qd'), home);
   assert.equal(await ask('/shared/abc'), null);
   assert.equal(await ask('/api/trips', 'cors'), null);
+});
+
+test('a finished drive goes to its Map tab and back to its Timeline', async () => {
+  let press = (_: object) => {};
+  const state: any = { storyTab: null };
+  await inApp("$('story-view').addEventListener('click'", "$('drawer-content').addEventListener('click',entryClick)", [], {
+    state, renderStory() {}, $: () => ({ addEventListener: (_: string, f: typeof press) => { press = f; }, querySelector: () => ({ focus() {} }) }),
+  });
+  const tab = (storyTab: string) => { press({ target: { closest: () => ({ dataset: { storyTab } }) } }); return state.storyTab; };
+  assert.deepEqual([tab('map'), tab('')], ['map', null]);
 });

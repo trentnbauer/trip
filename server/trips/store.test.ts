@@ -920,7 +920,8 @@ test('every trip has a short id of its own, which copying, changing and restorin
   assert.match(copy.shortId, /^[a-z2-9]{8}$/);
   assert.notEqual(copy.shortId, trip.shortId);
   assert.equal(store.get(copy.id)?.shortId, copy.shortId);
-  assert.equal(store.update(trip.id, { name: 'Renamed' })?.shortId, trip.shortId);
+  store.update({ ...trip, name: 'Renamed' });
+  assert.equal(store.get(trip.id)?.shortId, trip.shortId);
   store.restoreRevision(trip.id, revision.id);
   assert.equal(store.get(trip.id)?.shortId, trip.shortId);
 });
