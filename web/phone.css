@@ -68,6 +68,7 @@
 .wide-only{display:none!important}.phone-tile{display:block}
 .story-photos[data-n]>.t0{grid-column:span 6;aspect-ratio:9/5}.story-photos:is([data-n="4"],[data-n="5"])>:is(.t1,.t2,.t3){grid-column:span 2;aspect-ratio:1}
 .story-adds .text-button{min-height:44px}
+.shared .story .brand{display:flex}
 /* Dialogs that belong to the trip come up from the bottom. */
 dialog.sheet{width:100%!important;max-width:none;margin:auto 0 0;max-height:calc(100% - 60px);border-width:1px 0 0;border-radius:var(--r-lg) var(--r-lg) 0 0}
 #editor.sheet .dialog-actions{display:grid;grid-template-columns:auto 1fr}.placed-photos{grid-template-columns:repeat(3,1fr)}

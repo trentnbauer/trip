@@ -8,6 +8,7 @@ import { rateLimiter } from '../rate-limit.ts';
 import { validTimestamp } from './journal.ts';
 import type { Location, Trip } from './model.ts';
 import { dayPoints, driveBetween, STRAIGHT_LINE } from './route-refresh.ts';
+import { sharedDrive, sharedPhoto, type DriveStores } from './shared-drive.ts';
 import type { TripStore } from './store.ts';
 
 /** The public pages besides /healthz, and the two things a co-driver link may ask for. Cloudflare Access lets this path through too (server/tunnel.ts). */
@@ -73,22 +74,22 @@ function sendJson(res: ServerResponse, status: number, body: unknown): true {
 }
 
 type Point = Pick<Location, 'label' | 'latitude' | 'longitude'>;
-const place = (l: Location): Point => ({ label: l.label, latitude: l.latitude, longitude: l.longitude });
+export const place = (l: Location): Point => ({ label: l.label, latitude: l.latitude, longitude: l.longitude });
 const minutes = (seconds = 0) => Math.ceil(seconds / 60);
 /** What a promise gives, or undefined once it has taken too long: someone is waiting for the page. A slow answer is still cached for the next time. */
-async function soon<T>(asked: Promise<T>): Promise<T | undefined> {
+export async function soon<T>(asked: Promise<T>): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout>;
   return Promise.race([asked, new Promise<undefined>(resolve => { timer = setTimeout(resolve, 8000, undefined); })]).finally(() => clearTimeout(timer));
 }
 /** The middle of the town or suburb a place is in, as the address search has it. Undefined when that isn't known. */
-async function townOf({ latitude, longitude }: Location, geocoding: ProviderApiOptions['geocoding']): Promise<Point | undefined> {
+export async function townOf({ latitude, longitude }: Location, geocoding: ProviderApiOptions['geocoding']): Promise<Point | undefined> {
   try {
     const found = geocoding?.reverse && (await soon(geocoding.reverse({ latitude, longitude })))?.data[0];
     return found && place(found);
   } catch (error) { logProviderFailure('town of a shared trip', error); return undefined; }
 }
 /** Whoever a trip belongs to decides about toll roads, as in the planner. */
-const routeOptions = (store: TripStore, trip: Trip) => {
+export const routeOptions = (store: TripStore, trip: Trip) => {
   const owner = store.listTripSharing().get(trip.id)?.ownerId;
   return { avoidTolls: !owner || store.getUserPreferences(owner).avoidTolls !== false, roadSurface: trip.preferences.roadSurface };
 };
@@ -101,7 +102,7 @@ const shownStops = (store: TripStore, trip: Trip, showHome: boolean) => store.li
   .flatMap(day => store.listDayStops(day.id).map(({ stop }) => ({ day, stop }))).filter(({ stop }) => showHome || !nearHome(trip, stop.location));
 
 // Per link. Every visit also saves a version of the trip, so these are kept to more than a day out needs and no more.
-const visitLimit = rateLimiter(100, 1000, 3_600_000), routeLimit = rateLimiter(30, 1000);
+const visitLimit = rateLimiter(100, 1000, 3_600_000), routeLimit = rateLimiter(30, 1000), photoLimit = rateLimiter(600, 1000);
 
 /** PATCH /shared/:token/visited and POST /shared/:token/route: all that a co-driver link may do. */
 async function handleCoDriver(req: IncomingMessage, res: ServerResponse, token: string, action: string, store: TripStore | undefined, providers: ProviderApiOptions): Promise<true> {
@@ -139,19 +140,39 @@ async function handleCoDriver(req: IncomingMessage, res: ServerResponse, token: 
   }
 }
 
+function sendPlanner(res: ServerResponse, trip: Trip, data: unknown, policy = PLANNER_CSP): void {
+  const fill: Record<string, string> = { lang: lang(), title: esc(trip.name), data: JSON.stringify(data).replace(/</g, '\\u003c') };
+  send(res, 200, planner.replace(/\{(lang|title|data)\}/g, (_, key: string) => fill[key]), policy);
+}
+/** What a read-only link shows of the finished drive; undefined when it was made for the plan, or the trip isn't finished. */
+const finishedDrive = (trip: Trip, store: TripStore, kept: DriveStores) => !canDrive(trip) && kept.completionStore?.get(trip.id).outcome ? store.listTripSharing().get(trip.id)?.linkDrive : undefined;
+
+/** GET /shared/:token/photos/:name/original and /thumbnail: a photo on the page of a finished drive. */
+async function handleSharedPhoto(req: IncomingMessage, res: ServerResponse, token: string, [name, size, ...more]: string[], store: TripStore | undefined, kept: DriveStores): Promise<true> {
+  const hash = hashShareToken(token), tripId = store?.tripIdForShareLink(hash), trip = tripId ? store!.get(tripId) : undefined;
+  if (trip && photoLimit.over(hash)) { res.setHeader('retry-after', '60'); return sendJson(res, 429, { error: tl('Too many requests. Try again shortly.') }); }
+  const photo = trip && !more.length && (size === 'original' || size === 'thumbnail') && finishedDrive(trip, store!, kept)?.includes('photos')
+    ? await sharedPhoto(token, name, size === 'thumbnail', store!, trip, kept) : undefined;
+  if (!photo) return sendJson(res, 404, { error: tl('Not found') });
+  res.writeHead(200, { 'content-type': 'image/webp', 'content-length': photo.byteLength, 'cache-control': 'private, max-age=300', 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'" }).end(req.method === 'HEAD' ? undefined : photo);
+  return true;
+}
+
 /**
  * GET /shared/:token: a trip's plan for someone without an account. No notes, journal, photos or tracks. Where it starts and ends is shown as the
  * middle of the town, with the drives and times worked out from there, unless the link was made to show the exact places; without an address
  * search to find the town they are left out. Stops near them are always left out. The map's data has none of it either.
+ * A link made for a finished drive shows the drive's page instead (shared-drive.ts), for as long as the trip is finished.
  * A co-driver link is the same page, with driving mode and Mark visited. Returns true when it answered.
  */
-export async function handleSharedTripPage(req: IncomingMessage, res: ServerResponse, store: TripStore | undefined, providers: ProviderApiOptions = {}): Promise<boolean> {
+export async function handleSharedTripPage(req: IncomingMessage, res: ServerResponse, store: TripStore | undefined, providers: ProviderApiOptions = {}, kept: DriveStores = {}): Promise<boolean> {
   const path = new URL(req.url ?? '/', 'http://localhost').pathname;
   if (!path.startsWith(SHARE_LINK_PREFIX)) return false;
   const [token, action, ...more] = path.slice(SHARE_LINK_PREFIX.length).split('/');
   if (TOKEN.test(token) && (action === 'visited' || action === 'route') && !more.length) return handleCoDriver(req, res, token, action, store, providers);
   const notFound = () => send(res, 404, page(tl('Link not found'), `<h1>${esc(tl('This link doesn’t open a trip.'))}</h1><p class="muted">${esc(tl('It may have been turned off or replaced by a new link. Ask whoever sent it for a new one.'))}</p>`));
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { allow: 'GET, HEAD' }).end(); return true; }
+  if (TOKEN.test(token) && action === 'photos') return handleSharedPhoto(req, res, token, more, store, kept);
   const file = ASSETS.get(path);
   if (file) {
     res.writeHead(200, { 'content-type': file.type + '; charset=utf-8', 'cache-control': 'no-cache' }).end(req.method === 'HEAD' ? undefined : file.content);
@@ -161,6 +182,12 @@ export async function handleSharedTripPage(req: IncomingMessage, res: ServerResp
   const viewed = hash && store!.tripIdForShareLink(hash), tripId = viewed || (hash && store!.tripIdForShareLink(hash, 'codriver'));
   const trip = tripId ? store!.get(tripId) : undefined;
   if (!trip) { notFound(); return true; }
+  const showing = finishedDrive(trip, store!, kept);
+  if (viewed && showing) {
+    const { distance, currency } = store!.getUserPreferences(store!.listTripSharing().get(trip.id)?.ownerId ?? '');
+    sendPlanner(res, trip, { answers: await sharedDrive(token, trip, showing, store!, providers, kept), note: '', finished: true, units: { distance, currency } });
+    return true;
+  }
   const sharing = store!.listTripSharing().get(trip.id), showHome = !!(viewed ? sharing : sharing?.coDriver)?.linkShowsHome;
   const drives = !viewed && canDrive(trip);
   const homes = [trip.startLocation, ...(trip.endLocation ? [trip.endLocation] : [])];
@@ -243,7 +270,6 @@ export async function handleSharedTripPage(req: IncomingMessage, res: ServerResp
     ...(towns.some(Boolean) ? [tl('Where it starts and ends is shown as the middle of the town, not the exact place.')] : []),
     ...(leftOut ? [tl('Drives to and from where it starts and ends are left out.')] : [])].join(' ');
   const data = { answers, note, ...(drives ? { drive: hash!.slice(0, 16) } : {}) };
-  const fill: Record<string, string> = { lang: lang(), title: esc(trip.name), data: JSON.stringify(data).replace(/</g, '\\u003c') };
-  send(res, 200, planner.replace(/\{(lang|title|data)\}/g, (_, key: string) => fill[key]), drives ? CO_DRIVER_CSP : PLANNER_CSP);
+  sendPlanner(res, trip, data, drives ? CO_DRIVER_CSP : PLANNER_CSP);
   return true;
 }

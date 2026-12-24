@@ -28,6 +28,27 @@ While a link is on, **Share** shows it with a **Copy** button, to the trip's own
 - **Link on, but not shown?** It was made in a version of Trip that couldn't show it again, or before a backup was restored: backups leave the address out. It still works. Make a new one to see it, and the old one stops working.
 - **How it is kept:** encrypted with `APP_SECRET_KEY`.
 
+## Link to a finished drive
+
+Once a trip is finished, open it from the Journal and choose **Share › Share this drive** (on a phone, **⋯ › Share this drive**). **Make a link** gives an address that shows [the drive's own page](Trip-Journal) to anyone who has it, without an account: its cover, map, days, the stops you visited and when, photos and notes. They can't change anything. Stops you skipped, booking references and odometer readings are never shown.
+
+Under **Also show**, tick what goes with it. Photos and notes start on, costs start off. A change counts straight away, and the address stays the same.
+
+What it always hides, as it usually leads to your home:
+
+- **Where the trip starts and ends:** the page says the nearest town, such as *From Werribee*. Without an answer from the [address search](Provider-Integration), it says nothing.
+- **The road near home:** the first and last drives are drawn from the middle of the town, along a worked-out road. Between two stops the page shows the road you really drove, unless it came within 5 km of home. Then it shows the planned one.
+- **Distances** are rounded to 10 km, and it doesn't say when you left or got back.
+- **Stops within 300 m** of the start or end. **Photos** too, and those taken within 300 m of where recording began and stopped, unless that was at a stop.
+- **Inside photo files:** Trip draws each photo again, up to 2048 pixels, so no location, time or camera is left in the file. A photo without a location can't be told to be near home, so it is shown: look through those first, or untick **Photos**. The same goes for what you wrote in notes.
+
+Good to know:
+
+- Times are the clock where the trip was, wherever the page is opened.
+- A trip has one read-only link. Making this one replaces a link to the plan, which stops working. A link made for the plan keeps showing only the plan after the trip is finished.
+- **Reopen the trip** and the link shows the plan until you finish it again.
+- A photo already opened can stay in that browser for up to 5 minutes after you turn the link off.
+
 ## Co-driver link
 
 For someone in the car. **Share › Co-driver link › Make a link** gives a second address, separate from the read-only one. Without an account, whoever has it sees what a read-only link shows, and can also:
@@ -45,4 +66,4 @@ They can't change anything else. Notes, booking references, the journal, costs a
 
 ## API
 
-Through the API, `POST /api/trips/:id/share-link` takes `{ "expiresInDays": 7, "showHome": true }`; both are optional. While a link is on, `GET /api/trips/:id/sharing` has its address in `linkPath`, for the owner and admins. `/codriver-link` works the same way, and `/sharing` has that link under `coDriver`.
+Through the API, `POST /api/trips/:id/share-link` takes `{ "expiresInDays": 7, "showHome": true }`; both are optional. While a link is on, `GET /api/trips/:id/sharing` has its address in `linkPath`, for the owner and admins. For a finished drive, send `{ "drive": ["photos", "notes"] }` (any of `photos`, `notes` and `costs`; not with `showHome`), and `PATCH` the same address with a new list to change what it shows; `/sharing` has the list in `linkDrive`. `/codriver-link` takes the first two and works the same way, and `/sharing` has that link under `coDriver`.

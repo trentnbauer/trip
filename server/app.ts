@@ -238,7 +238,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
 
   if (handleGooglePage(req, res)) return;
   // Public, no sign-in: a trip's page, opened by its secret read-only or co-driver link.
-  if (await handleSharedTripPage(req, res, tripStore, options.providers)) return;
+  if (await handleSharedTripPage(req, res, tripStore, options.providers, options)) return;
   if (options.auth && (path === '/api/v1' || path.startsWith('/api/v1/')) && options.auth.apiKeyRequest(req, res)) return;
   if (options.auth && await options.auth.handle(req, res)) return;
   if (await handleSecurityAdminApi(req, res, options.securityAdmin, (request, event) => logActivity(request, {

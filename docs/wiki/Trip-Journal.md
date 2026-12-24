@@ -42,7 +42,7 @@ Photos go under the day they were taken. Photos with no date, or from a date tha
 
 **Download a copy** saves the journal as one web page with small versions of the photos. Print it to make a PDF. It leaves out where the trip starts and ends, any stop or photo within 300 m of them, and the distances driven to and from them, as those are often home; **Download with them** includes them. Photo locations and costs are never in the file, but your notes are included as you wrote them.
 
-A [read-only link](Sharing-trips) never shows the journal.
+To show a finished drive to someone without an account, [share it with a link](Sharing-trips#link-to-a-finished-drive). It hides where you live, and shows costs only if you tick them. A read-only link to a plan never shows the journal.
 
 ## API
 
