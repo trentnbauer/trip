@@ -142,6 +142,7 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 :root{--unsealed:#b7791f;--track:#d9480f}:root[data-theme=dark]{--track:#ff8a4c}.drive-me{width:100%;height:100%;box-sizing:border-box;border:3px solid #fff;border-radius:50%;background:#2563eb;box-shadow:0 1px 4px #0006}
 /* Stays in reach when a short screen has to scroll. */
 .drive-actions{position:sticky;bottom:0;z-index:1;background:var(--page);display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}.drive-actions>*{min-height:54px;font-size:15px;display:flex;align-items:center;justify-content:center;text-decoration:none;border-radius:14px}
+.drive-actions>#drive-complete{grid-column:span 2}
 .drive-actions .arrived{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 35%,transparent)}
 .gmaps-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gmaps-links a{text-decoration:none}
 .drive-modes{margin-left:12px}.drive-modes button{min-height:44px}.drive-modes [aria-checked=true]{background:var(--text);color:var(--surface-solid)}

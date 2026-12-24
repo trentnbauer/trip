@@ -67,14 +67,14 @@ Driving mode has been tested with a simulated GPS, not yet on a real phone in a 
 
 ## Mark it done
 
-**Mark trip done** when you get home. If you gave a starting odometer reading, it asks for the one at the end.
+Press **✓ Mark trip done** when you get home. It is under **▲ Drive** while the trip is under way, and moves above it as the main button once every stop is visited or the last day is over. On a phone it is in the **Drive** view. Driving mode shows it too when there are no more stops. If you gave a starting odometer reading, it asks for the one at the end.
 
 - Stops you didn't mark visited are recorded as skipped.
 - The distance comes from the recorded tracks if there are any, added up over the days, then the odometer readings, then the planned route. Trip says which it used. See [Recorded tracks](GPX).
 - Your plan isn't changed.
 - With a [Garage](Garage) car on the trip, you're offered to send fill-ups and the odometer back to Garage.
 
-The trip then shows in the [Journal](Trip-Journal) with your other finished trips.
+The trip then leaves the list of trips at the top left and shows in the [Journal](Trip-Journal) with your other finished trips. Press it there to open it, for example to duplicate or reopen it.
 
 ## Reopen it
 

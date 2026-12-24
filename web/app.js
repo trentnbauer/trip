@@ -44,7 +44,7 @@ const toHours=minutes=>Math.round(minutes/60*100)/100,toMinutes=hours=>Math.roun
 const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"';
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; try{await openTrip(id);}catch(err){leaveTrip(id);throw err;} }
 async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
@@ -56,7 +56,7 @@ function leaveTrip(id){
   const back=state.trips.find(t=>t.id===state.loaded);if(state.trip?.id!==id||!back||back.id===id)return;
   state.trip=back;$('trip-switch-name').textContent=back.name;try{localStorage.setItem('trip-last',back.id);}catch{}render();
 }
-function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
+function render(){ renderFilters();renderSidebar();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 // A finished trip shows the days it really took and how far it went; null while it's still a plan.
 const localDay=iso=>new Date(iso).toLocaleDateString('en-CA');
@@ -70,6 +70,11 @@ function drivenDate(day,index,entries,life){
 }
 const dateRange=(start,end)=>end&&end!==start?fmtDate(start)+' – '+fmtDate(end):fmtDate(start);
 const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
+// Nothing left to drive: every stop is visited, or the last day has passed.
+function tripFinished(){
+  const stops=state.days.flatMap(d=>state.stops.get(d.id)||[]),last=state.days.at(-1)?.date||state.trip?.endDate;
+  return stops.length>0&&stops.every(e=>e.association.visitedAt)||Boolean(last&&last<localToday());
+}
 // Planned → under way → done, and back again. The left panel shows what to do next: get ready and start, then drive, then the journal.
 function renderLifecycle(){
   const box=$('trip-lifecycle'),life=state.lifecycle,trip=state.trip,ro=viewOnly();
@@ -89,9 +94,11 @@ function renderLifecycle(){
       +(o?.distanceMetres!==undefined&&distanceSources[o.distanceSource]?' '+esc(tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])})):'')
       +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+(state.car?.linked&&!ro?button('garage-return','Send to Garage','secondary-button'):'')+button('lifecycle-reopen','Reopen trip','text-button')+settings;
   }else if(life?.phase==='underway'||!life){
-    html=button('lifecycle-drive','▲ Drive','primary-button drive-wide')
-      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' <span class="today-link">'+button('lifecycle-today','Today\'s plan','text-button')+' · </span>'+button('lifecycle-complete','Mark trip done','text-button')+(settings&&' · '+settings)+'</p>':'');
-  }else if(over&&!ro)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','Mark trip done','primary-button');
+    // Once there is nothing left to drive, marking the trip done is the main button.
+    const finished=Boolean(life)&&!ro&&tripFinished(),done=life&&!ro?button('lifecycle-complete','✓ Mark trip done',(finished?'primary-button':'secondary-button')+' drive-wide'):'';
+    html=(finished?done:'')+button('lifecycle-drive','▲ Drive',(finished?'secondary-button':'primary-button')+' drive-wide')+(finished?'':done)
+      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' <span class="today-link">'+button('lifecycle-today','Today\'s plan','text-button')+(settings&&' · ')+'</span>'+settings+'</p>':'');
+  }else if(over&&!ro)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','✓ Mark trip done','primary-button drive-wide');
   // A driving limit on one of the car's open Garage jobs, until the trip is done.
   renderPhoneView();
   const limits=trip&&!['completed','archived'].includes(life?.phase)?garageList()?.drivingWarnings||[]:[];
@@ -658,7 +665,7 @@ function renderSidebar(){
   const stats=totalStats(days);
   const allEntries=state.days.flatMap(day=>state.stops.get(day.id)||[]);
   const visitedCount=allEntries.filter(entry=>Boolean(entry.association.visitedAt)).length;
-  $('duplicate-trip').disabled=!trip;renderPhoneView();
+  $('duplicate-trip').disabled=!trip;renderLifecycle();
   $('trip-heading').textContent=trip?.name||'Your trips';
   document.body.classList.toggle('view-only',viewOnly());
   $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length&&!window.tripShared?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+(days.some(d=>state.mapping.has(d.id))?' '+spinner():'')+'</span>':'';
@@ -1403,7 +1410,7 @@ async function signOut(){await pushPrefs();await pushUnsent();const left=unsent(
 // Trips are grouped by where they stand: under way means started, whatever the dates say; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(state.started?.[t.id])return 'now';if(!t.startDate)return 'undated';return end>=now?'upcoming':'past';}
-const TRIP_GROUPS=[['now','Under way'],['upcoming','Upcoming'],['undated','Not dated yet'],['past','Past'],['done','Done']]; // i18n: labels
+const TRIP_GROUPS=[['now','Under way'],['upcoming','Upcoming'],['undated','Not dated yet'],['past','Past']]; // i18n: labels
 const fmtDate=d=>new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
 const shortPlace=l=>(l?.label||'').split(',')[0].trim();
 // life: a finished trip's lifecycle, for its real dates and distance in place of the planned ones.
@@ -1421,14 +1428,14 @@ function tripRow(t){
   const g=tripGroup(t),dates=t.startDate?dateRange(t.startDate,t.endDate):tl('No dates yet');
   return '<button type="button" role="menuitem" class="trip-row'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-row-name">'+esc(t.name)+'</span><span class="trip-row-meta">'+esc(dates)+'</span></button>';
 }
-// The trip dropdown: every trip, grouped by time, soonest first for what's ahead and most recent first for what's behind.
+// The trip dropdown: every trip not done yet (those are in the journal), grouped by time, soonest first for what's ahead and most recent first for what's behind.
 function renderTrips(){
   const groups=new Map(TRIP_GROUPS.map(([k])=>[k,[]]));
-  for(const t of state.trips)groups.get(tripGroup(t)).push(t);
+  for(const t of state.trips)groups.get(tripGroup(t))?.push(t);
   const by=(a,b)=>(a.startDate||'').localeCompare(b.startDate||'')||a.name.localeCompare(b.name);
   groups.get('upcoming').sort(by);groups.get('now').sort(by);groups.get('undated').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
-  for(const k of ['past','done'])groups.get(k).sort((a,b)=>by(b,a));
-  $('trip-menu').innerHTML=(state.trips.length?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(tl('No trips yet.'))+'</p>')
+  groups.get('past').sort((a,b)=>by(b,a));
+  $('trip-menu').innerHTML=([...groups.values()].some(list=>list.length)?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(state.trips.length?tl('No trips to plan or drive. Finished trips are in the Journal.'):tl('No trips yet.'))+'</p>')
     +'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-new">'+esc(tl('＋ New trip'))+'</button>'
     +(state.trip&&!viewOnly()?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+icon('copy')+' '+esc(tl('Duplicate this trip'))+'</button>':'');
   $('trip-menu-duplicate')?.addEventListener('click',()=>{closeTrips();duplicateTrip().catch(err=>toast(err.message));});
@@ -1548,6 +1555,8 @@ function toggleEverywhere(past){
 }
 const wholeJournal=()=>'<button type="button" class="mini-button" id="whole-journal">'+esc(tl('Show the whole journal'))+'</button>';
 const bindWholeJournal=()=>$('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
+// The journal closes so the trip can be seen: what it shows belongs to the trip that was open before.
+function openPastTrip(id){$('drawer').classList.add('hidden');selectTrip(id).catch(err=>toast(err.message));}
 // carId: only the finished trips made with that Garage car, as opened from the car's page in Garage.
 async function openJournal(carId=''){
   const done=state.trips.filter(t=>tripGroup(t)==='done'&&(carId?state.garageCars?.[t.id]?.id===carId:t.id!==state.trip?.id)).sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
@@ -1568,10 +1577,10 @@ async function openJournal(carId=''){
   $('journal-search')?.addEventListener('input',e=>{
     const q=e.target.value.trim().toLowerCase(),hits=q?past.flatMap(p=>p.notes.filter(n=>((n.title||'')+' '+n.body).toLowerCase().includes(q)).map(n=>({p,n}))).slice(0,20):[];
     $('journal-results').innerHTML=q&&!hits.length?'<p class="muted">'+esc(tl('No notes match.'))+'</p>':hits.map(({p,n})=>'<button class="jt-note jt-hit" data-trip="'+esc(p.trip.id)+'">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body.length>160?n.body.slice(0,160)+'…':n.body)+'</p><span class="muted">'+esc(tl('{trip}, {date}',{trip:p.trip.name,date:new Date(n.occurredAt).toLocaleDateString()}))+'</span></button>').join('');
-    $('journal-results').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
+    $('journal-results').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>openPastTrip(b.dataset.trip)));
   });
   const content=$('drawer-content');
-  content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
+  content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>openPastTrip(b.dataset.trip)));
   content.querySelectorAll('[data-note-add]').forEach(b=>b.addEventListener('click',()=>noteEditor(null,b.dataset.noteAdd)));
   content.querySelectorAll('[data-cost-add]').forEach(b=>b.addEventListener('click',()=>costEditor(b.dataset.costAdd)));
   content.querySelectorAll('[data-cost-edit]').forEach(b=>b.addEventListener('click',()=>{const cost=state.costs.find(c=>c.id===b.dataset.costEdit);costEditor(cost.dayId||'',cost);}));
@@ -4044,8 +4053,8 @@ function renderDrive(){
   $('drive-view').dataset.mode=mode;$('drive-view').dataset.north=String(!!prefs.driveNorthUp);$('drive-north-up').setAttribute('aria-pressed',String(!!prefs.driveNorthUp));
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
   const target=driveTarget(),pos=drive.pos;
-  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited'].forEach(id=>$(id).classList.add('hidden'));return;}
-  ['drive-skip','drive-visited'].forEach(id=>$(id).classList.remove('hidden'));
+  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited'].forEach(id=>$(id).classList.add('hidden'));$('drive-complete').classList.toggle('hidden',viewOnly()||state.lifecycle?.phase!=='underway');return;}
+  ['drive-skip','drive-visited'].forEach(id=>$(id).classList.remove('hidden'));$('drive-complete').classList.add('hidden');
   const {day,entry}=target,stop=entry.stop,to=stop.location;
   $('drive-day').textContent=tl('Next stop · Day {n}',{n:state.days.indexOf(day)+1});
   $('drive-stop').textContent=stop.name;
@@ -4168,7 +4177,7 @@ function renderAhead(kinds,next,here,looked){
   for(const x of new Set(next.filter(Boolean).map(x=>x.place)))ahead.layer?.pin([x.latitude,x.longitude],'<div class="map-pin drive-ahead-pin">'+x.kinds.filter(k=>kinds.includes(k)).map(k=>ROADSIDE_MARK[k])[0]+'</div>',{title:x.name||tl(ROADSIDE[x.kinds[0]])});
 }
 function showAhead(open){ahead.open=open;ahead.problem=null;$('drive-ahead').classList.toggle('hidden',!open);$('drive-ahead-button').setAttribute('aria-expanded',String(open));if(open)lookAhead();else ahead.layer?.clear();}
-async function driveVisited(){const t=driveTarget();if(!t)return;await toggleStopVisited(t.day.id,t.entry.stop.id,tl('{name} visited',{name:t.entry.stop.name}));renderDrive();renderLifecycle();}
+async function driveVisited(){const t=driveTarget();if(!t)return;await toggleStopVisited(t.day.id,t.entry.stop.id,tl('{name} visited',{name:t.entry.stop.name}));renderDrive();}
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);
@@ -4178,5 +4187,6 @@ $('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
 $('drive-roads-retry').addEventListener('click',()=>{drive.roadsKey='';renderDrive();});
 $('drive-visited').addEventListener('click',driveVisited);
+$('drive-complete').addEventListener('click',()=>{closeDrive();openCompleteTrip();});
 
 document.querySelectorAll('[data-drive-mode]').forEach(b=>b.addEventListener('click',()=>{savePref('driveMode',b.dataset.driveMode);renderDrive();}));
