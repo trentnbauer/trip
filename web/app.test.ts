@@ -1145,6 +1145,20 @@ test('Android opens the file browser for photos, as its photo picker takes their
   for (const other of ['Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)']) assert.ok(types(other).every((t: string) => t.startsWith('image/')), other);
 });
 
+test('a photo known only by its day still gets a stop or a pin to choose', () => {
+  const start = source.indexOf('function showPlaced('), code = source.slice(start, source.indexOf('\n}\n', start) + 3);
+  const ctx: any = {
+    html: '', state: { photos: [{ id: 'a', takenAt: '2026-12-24T13:39:55+11:00' }], days: [], stops: new Map() }, dayDates: () => [], photoDay: () => ({ id: 'day' }),
+    esc: String, tl: (s: string) => s, photoUrl: () => '', photoAlt: () => '', photoPicker: () => '', photoBase: () => '',
+    openSheet: (_: string, html: string) => { ctx.html = html; }, $: () => ({ querySelectorAll: () => [] }),
+  };
+  runInNewContext(code, ctx);
+  ctx.showPlaced(['a']);
+  assert.match(ctx.html, /<select/); assert.match(ctx.html, /data-place="pin"/); assert.doesNotMatch(ctx.html, /On their day/);
+  ctx.showPlaced(['a'], [], ['a']);
+  assert.match(ctx.html, /On their day/); assert.doesNotMatch(ctx.html, /data-place="pin"/);
+});
+
 test('the left panel plans and drives the trip, and the right toolbar keeps the journal, sharing and settings', () => {
   const panel = html.slice(html.indexOf('<aside id="itinerary"'), html.indexOf('</aside>', html.indexOf('<aside id="itinerary"')));
   for (const id of ['get-ready', 'car-button', 'checklist-button', 'fuel-button', 'trip-settings', 'trip-lifecycle', 'day-filters', 'ai-button']) assert.match(panel, new RegExp('id="' + id + '"'), id);

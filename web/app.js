@@ -1910,7 +1910,7 @@ $('sheet-dialog').addEventListener('click',e=>{if(e.target===$('sheet-dialog')||
 // Where the photos just added went, asking about the ones Trip can't place. leave: the ones left off the map.
 function showPlaced(ids,failed=[],leave=[]){
   const list=state.photos.filter(p=>ids.includes(p.id)),dates=dayDates(),onMap=p=>Number.isFinite(p.latitude);
-  const atStop=list.filter(p=>p.stopId),road=list.filter(p=>!p.stopId&&onMap(p)),byDay=list.filter(p=>!p.stopId&&!onMap(p)&&photoDay(p,dates)),lost=list.filter(p=>!p.stopId&&!onMap(p)&&!photoDay(p,dates)&&!leave.includes(p.id));
+  const atStop=list.filter(p=>p.stopId),road=list.filter(p=>!p.stopId&&onMap(p)),lost=list.filter(p=>!p.stopId&&!onMap(p)&&!leave.includes(p.id)),byDay=list.filter(p=>leave.includes(p.id)&&photoDay(p,dates));
   const placed=list.length-lost.length-leave.length,again=(more=[])=>showPlaced(ids,failed,[...leave,...more]),close=()=>$('sheet-dialog').close();
   const group=(name,about,of)=>of.length?'<h3>'+esc(name)+' <span class="muted">'+esc(about)+'</span></h3><div class="placed-photos">'+of.slice(0,6).map((p,i)=>'<span><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'">'+(i===5&&of.length>6?'<b>+'+(of.length-5)+'</b>':'')+'</span>').join('')+'</div>':'';
   const stops=state.days.map((d,i)=>'<optgroup label="'+esc(tl('Day {n}',{n:i+1}))+'">'+(state.stops.get(d.id)||[]).map(({stop})=>'<option value="'+esc(d.id+' '+stop.id)+'">'+esc(stop.name)+'</option>').join('')+'</optgroup>').join('');

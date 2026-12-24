@@ -7,7 +7,7 @@ On a finished trip's page in the [Journal](Trip-Journal), choose **Add photos**.
 | The photo has | What happens |
 |---|---|
 | GPS from the camera | It goes on the map where it was taken. Within 250 m of a stop you've visited, it is added to that stop. |
-| A time but no GPS | It goes where a [recorded track](GPX) was at that time. With no track then, it goes to the stop you visited around that time: from 5 minutes before you marked it to 30 minutes after. Move the pin if that's wrong. |
+| A time but no GPS | It goes where a [recorded track](GPX) was at that time. With no track then, it goes to the stop you visited around that time: from 5 minutes before you marked it to 30 minutes after. Move the pin if that's wrong. If neither fits, it goes under its day, and Trip asks where it was when you add it to a finished trip. |
 | Neither | Trip asks where it was when you add it to a finished trip: choose a stop, pin it on the map, or leave it off the map. On other trips, choose **Pin on map** and click the spot. |
 
 Photos added with **＋ Photos** on a day go under that day, whatever date the camera gave them.
