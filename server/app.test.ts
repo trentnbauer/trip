@@ -39,6 +39,11 @@ test('serves browser assets with their content types', async () => {
   const icon = await fetch(origin + '/favicon.svg');
   assert.equal(icon.status, 200);
   assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+  for (const page of ['/journal?car=1', '/journal/k7m2x9qd', '/journal/k7m2x9qd/plan', '/journal/k7m2x9qd/map', '/trips/k7m2x9qd', '/trips/k7m2x9qd/drive', '/settings', '/admin', '/admin/ai']) {
+    const response = await fetch(origin + page);
+    assert.equal(response.status, 200, page); assert.match(await response.text(), /<script defer src="\/app\.js/, page);
+  }
+  for (const other of ['/trips', '/trips/a/b/c', '/settings/x', '/admin/a/b', '/nope']) assert.equal((await fetch(origin + other)).status, 404, other);
   const styles = await fetch(origin + '/styles.css');
   assert.equal(styles.status, 200);
   assert.match(styles.headers.get('content-type') || '', /text\/css/);

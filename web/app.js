@@ -50,7 +50,7 @@ const toHours=minutes=>Math.round(minutes/60*100)/100,toMinutes=hours=>Math.roun
 const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"';
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||tripAt(address())||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; try{await openTrip(id);}catch(err){leaveTrip(id);throw err;} }
 async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
@@ -1536,7 +1536,7 @@ async function submitAuth(e){
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
 async function signOut(){await pushPrefs();await pushUnsent();await pushPhotos();const left=unsent().length+photoQueue.length;
   if(left&&!await askConfirm('Sign out and lose changes?',tl('Changes and photos not saved yet: {n}. Signing out removes them from this device. It can\'t be undone.',{n:left}),'Sign out'))return;
-  await api('/api/auth/logout',{method:'POST'});for(const p of [...photoQueue])await dropPhoto(p.id).catch(()=>{});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{const mine=unsent().map(e=>e.stamp);storeUnsent(allUnsent().filter(e=>!mine.includes(e.stamp)));for(const k of Object.keys(localStorage))if(k===COMPARED||k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;location.reload();} // a fresh page: nothing of this person's trips is left for the next one
+  await api('/api/auth/logout',{method:'POST'});for(const p of [...photoQueue])await dropPhoto(p.id).catch(()=>{});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{const mine=unsent().map(e=>e.stamp);storeUnsent(allUnsent().filter(e=>!mine.includes(e.stamp)));for(const k of Object.keys(localStorage))if(k===COMPARED||k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;history.replaceState(null,'',ADDRESS_BASE+'/');location.reload();} // a fresh page: nothing of this person's trips is left for the next one
 // Trips are grouped by where they stand: under way means started, whatever the dates say; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(state.started?.[t.id])return 'now';if(!t.startDate)return 'undated';return end>=now?'upcoming':'past';}
@@ -1751,6 +1751,7 @@ async function openJournal(carId=''){
   const whole=carId?'<p class="eyebrow">'+esc(done.length?tl('Trips with {car}',{car:state.garageCars[done[0].id].label}):tl('Trips with this car'))+'</p><button type="button" class="mini-button" id="whole-journal">'+esc(tl('Show the whole journal'))+'</button>':'';
   // The open trip's own notes, photos and costs, while it isn't finished.
   const own=!carId&&state.trip&&!isDone(state.trip)?'<button type="button" class="past-own" id="own-journal"><span>'+esc(tl('Notes, photos and costs for {trip}',{trip:state.trip.name}))+'</span><span aria-hidden="true">›</span></button>':'';
+  state.journalCar=carId;
   showDrawer('Journal',whole+(done.length?pastTotals(past)+'<div class="search-row jt-search"><input id="journal-search" type="search" placeholder="'+esc(tl('Search names and notes'))+'" aria-label="'+esc(tl('Search names and notes'))+'"></div>'+own+onThisDay(past)+pastGroups(past)+'<p class="muted hidden" id="journal-none">'+esc(tl('No drives match.'))+'</p>'
     :'<div class="empty-state">'+esc(carId?tl('No finished trips with this car yet. Choose it under Get ready › Car on a trip, and mark the trip done when you get home.'):tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>'));
   $('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
@@ -1931,6 +1932,7 @@ function storyTimeline(dates,loose,by,spent){
 }
 let storyDrawn='',storyMap=null,storyFit='';
 function renderStory(){
+  syncSoon();
   const on=storyOpen(),shell=document.querySelector('.app-shell'),opened=on&&!shell.classList.contains('story');
   $('story-view').classList.toggle('hidden',!on);shell.classList.toggle('story',on);
   if(state.trip)$('trip-switch-name').textContent=on||state.past&&isDone(state.trip)?tl('Trips'):state.trip.name;
@@ -1993,7 +1995,7 @@ async function driveAgain(){
 $('story-view').addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(b?.id==='story-back')openJournal().catch(err=>toast(err.message));
-  else if(b?.dataset.storyTab){state.storyTab=b.dataset.storyTab||null;renderStory();$('story-view').querySelector('[data-story-tab][aria-checked=true]').focus();}
+  else if(b?.dataset.storyTab!==undefined){state.storyTab=b.dataset.storyTab||null;renderStory();$('story-view').querySelector('[data-story-tab][aria-checked=true]').focus();}
   else if(b?.dataset.storyMore!==undefined)openStoryMore();
   else if(b?.dataset.storyPhotos){state.storyAll=b.dataset.storyPhotos;renderStory();}
   else entryClick(e);
@@ -2024,7 +2026,7 @@ function showPlaced(ids,failed=[],leave=[]){
   });
 }
 // A read-only or co-driver link: nobody signs in, and the page already holds the trip (web/shared.js).
-async function bootShared(){for(const [k,v] of Object.entries(tripShared.units||{}))prefs[k]=v;$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.toggle('co-driver',!!tripShared.drive);document.body.classList.remove('signed-out');renderUnsent();pushUnsent();readPhotoQueue().then(()=>pushPhotos());await loadTrips();}
+async function bootShared(){for(const [k,v] of Object.entries(tripShared.units||{}))prefs[k]=v;$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.toggle('co-driver',!!tripShared.drive);document.body.classList.remove('signed-out');renderUnsent();pushUnsent();readPhotoQueue().then(()=>pushPhotos());await loadTrips();nav.on=true;syncPage();}
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';ssoName=r.sso||'';accessEmail=r.access||'';mailOn=!!r.mail;applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
@@ -2039,12 +2041,129 @@ async function boot(){
   await loadTrips();
   await openAddress();
 }
-// /journal?car=<id>, as a car's page in Garage links to it. The address goes back to / so a reload later doesn't reopen it.
+// Every page has an address, so a reload returns to it and Back goes to the one before: /trips/<id>, /trips/<id>/drive, /journal
+// (?car=<id> from a car's page in Garage), /journal/<id> (a finished drive), /journal/<id>/map, /journal/<id>/plan, /settings and /admin/<section>.
+// A panel, menu or dialog has none, but it adds a step to the browser's history, so Back closes it.
+// Screens open and close as before and syncPage brings the address after them. A new page needs a line in pageNow, openPage and server/pages.ts.
+// The demo is a single file on GitHub Pages, so its addresses come after a #.
+const ADDRESS_BASE=window.tripDemo?location.pathname+'#':'';
+const address=()=>window.tripDemo?(location.hash.startsWith('#/')?location.hash.slice(1):'/'):location.pathname+location.search;
+// A trip goes by its short id there. A trip kept for offline use before short ids came has only its long one.
+const tripIn=page=>/^\/(?:trips|journal)\/([^/?]+)/.exec(page)?.[1],tripName=t=>t.shortId||t.id;
+const tripAt=page=>{const name=tripIn(page);return name&&state.trips.find(t=>t.shortId===name||t.id===name);};
+// on: the first page is open. busy: a page is being opened from its address. quiet: the next popstate is of our own making. n: how many steps in we are.
+const nav={on:false,busy:0,quiet:false,n:0,timer:0};
+const shown=id=>!$(id).classList.contains('hidden');
+// What can stand over a page, and how Back closes it, the lowest first.
+const OVERLAYS=[
+  ['drive',()=>Boolean(window.tripShared)&&shown('drive-view'),()=>closeDrive()], // a shared link has one address
+  ['ahead',()=>shown('drive-ahead'),()=>showAhead(false)],
+  ['drawer',()=>shown('drawer')&&(state.drawer!=='Journal'||Boolean(window.tripShared)),()=>$('close-drawer').click()],
+  ['menu',()=>Boolean(document.querySelector('.trip-menu:not(.hidden)')),()=>{closeTrips();closeToolMenus();}],
+  ...['editor','sheet-dialog','releases-dialog','ai-log-dialog','confirm-dialog'].map(id=>[id,()=>$(id).open,()=>{if($(id).dispatchEvent(new Event('cancel',{cancelable:true})))$(id).close();}]),
+];
+const openOverlays=()=>OVERLAYS.filter(([,open])=>open()).map(([id])=>id);
+// The address of the page now showing, or null while a trip is loading.
+function pageNow(){
+  if(window.tripShared)return location.pathname;
+  if(shown('admin-view')){const tab=$('admin-nav').querySelector('[aria-selected=true]')?.dataset,section=tab?.extraSection||tab?.section||adminState.section;return '/admin'+(section==='people'?'':'/'+section);}
+  if(shown('settings-view'))return '/settings';
+  const trip=state.trip;if(trip&&state.loaded!==trip.id)return null;
+  if(trip&&shown('drive-view'))return '/trips/'+tripName(trip)+'/drive';
+  if(shown('drawer')&&state.drawer==='Journal')return '/journal'+(state.journalCar?'?car='+encodeURIComponent(state.journalCar):'');
+  if(!trip)return '/';
+  return isDone(trip)?'/journal/'+tripName(trip)+(!storyOpen()?'/plan':state.storyTab==='map'?'/map':''):'/trips/'+tripName(trip);
+}
+// Where an address leads by now: a trip can have been finished, reopened or deleted (null) since.
+function pageFor(page){
+  if(!tripIn(page))return page;
+  const trip=tripAt(page);if(!trip)return null;
+  return isDone(trip)===page.startsWith('/journal/')?page:(isDone(trip)?'/journal/':'/trips/')+tripName(trip);
+}
+const viewKey=({page,over})=>[page,...over].join(' ');
+// Pages and panels that are opened over another page: closing one goes back rather than on.
+const closes=key=>/ |^\/(settings|admin)(\/|$)|\/drive$/.test(key);
+// The two tabs of a finished drive, like the sections of Admin, are one step.
+const oneStep=(a,b)=>a.startsWith('/admin')&&b.startsWith('/admin')||/^\/journal\/[^/]+(\/map)?$/.test(b)&&a.replace(/\/map$/,'')===b.replace(/\/map$/,'');
+// What the history needs when the view goes from was to now: 'push', 'replace', a number of steps back, or null for nothing.
+function historyStep(was,now){
+  if(!was)return 'replace';
+  const key=viewKey(now);if(key===viewKey(was))return null;
+  for(let i=was.trail.length-1;i>=0;i--){if(was.trail[i]===key)return i-was.trail.length;if(!closes(was.trail[i]))break;}
+  if(was.page===now.page)return now.over.length>was.over.length?'push':'replace';
+  return was.page==='/'||was.over.some(o=>!now.over.includes(o)) // the menu or panel it was opened from has closed
+    ||closes(was.page)&&!closes(now.page)||oneStep(was.page,now.page)
+    ||pageFor(was.page)!==was.page?'replace':'push';
+}
+function syncPage(){
+  clearTimeout(nav.timer);nav.timer=0;
+  if(!nav.on||nav.busy||nav.quiet||document.body.classList.contains('signed-out'))return;
+  const page=pageNow();if(!page)return;
+  const now={page,over:openOverlays()},was=history.state?.trail?history.state:null,step=historyStep(was,now);
+  if(step===null)return;
+  if(typeof step==='number'){nav.quiet=true;history.go(step);return;}
+  // A page and a panel over it that came together, such as driving mode and its question, are two steps.
+  if(page!==was?.page){now.over=now.over.filter(o=>was?.over.includes(o));syncSoon();}
+  const push=step==='push',trail=push?[...was.trail,viewKey(was)].slice(-20):was?.trail||[];
+  nav.n=(was?.n||0)+(push?1:0);
+  history[push?'pushState':'replaceState']({...now,trail,n:nav.n},'',ADDRESS_BASE+page);
+}
+// Once everything a press changes has changed.
+function syncSoon(){nav.timer||=setTimeout(syncPage);}
+{
+  const watch=new MutationObserver(syncSoon);
+  for(const el of [...['drawer','settings-view','admin-view','drive-view','drive-ahead','story-view'].map($),...document.querySelectorAll('.trip-menu,dialog')])watch.observe(el,{attributes:true,attributeFilter:['class','open']});
+  watch.observe($('admin-nav'),{subtree:true,childList:true,attributes:true,attributeFilter:['aria-selected']});
+}
+window.addEventListener('popstate',e=>{
+  const to=e.state?.trail?e.state:null,back=to&&to.n<nav.n;if(to)nav.n=to.n;
+  if(nav.quiet){nav.quiet=false;syncPage();return;}
+  if(!nav.on)return;
+  const open=openOverlays(),page=to&&pageFor(to.page);
+  // A panel can't be opened again from the history, and a step that would change nothing looks like a dead button: pass both by.
+  if(to&&(!page||to.over.some(o=>!open.includes(o))||viewKey({page,over:to.over})===viewKey({page:pageNow(),over:open}))){
+    if(!back){nav.quiet=true;history.go(-1);return;}
+    if(to.n){history.go(-1);return;}
+  }
+  for(const [id,isOpen,close] of [...OVERLAYS].reverse())if(isOpen()&&!to?.over.includes(id))close();
+  showPage(to?to.page:address()).catch(err=>toast(err.message));
+});
+// Opens an address, then puts right what the address says if it led somewhere else.
+async function showPage(page){
+  const turn=++nav.busy;
+  try{await openPage(page);}
+  finally{if(nav.busy===turn){nav.busy=0;nav.on=true;syncPage();}}
+}
+async function openPage(page){
+  if(window.tripShared)return;
+  const url=new URL(page,location.origin),[,kind,name,sub]=url.pathname.split('/');
+  const admin=kind==='admin'&&me.user?.role==='admin';
+  if(!admin&&shown('admin-view'))closeAdmin();
+  if(admin){
+    if(!shown('admin-view'))await openAdmin();
+    await new Promise(done=>setTimeout(done)); // web/src/admin-panels.js adds its tabs after the others
+    [...$('admin-nav').querySelectorAll('[role=tab]')].find(b=>(b.dataset.extraSection||b.dataset.section)===(name||'people'))?.click();
+    return;
+  }
+  if(kind==='settings'){if(!shown('settings-view'))openSettings();return;}
+  if(shown('settings-view'))closeSettings();
+  if(page===pageNow())return;
+  if(shown('drive-view'))closeDrive();
+  if(kind==='journal'&&!name)return openJournal(url.searchParams.get('car')||'');
+  if(!name)return;
+  const id=tripAt(page)?.id;
+  if(!id){toast(tl('That trip isn’t here any more, or isn’t shared with you.'));return;}
+  if(state.drawer==='Journal')$('drawer').classList.add('hidden');
+  if(state.past)leavePast();
+  state.placing=null;pickForPhoto(null);
+  if(state.loaded!==id||state.trip?.id!==id)await selectTrip(id);
+  if(state.trip?.id!==id)return; // another trip was opened meanwhile
+  if(!isDone(state.trip)){if(sub==='drive')openDrive().catch(err=>toast(err.message));return;} // not waited for: it may ask whether to record
+  if(sub==='plan')showStoryPlan();else{state.story=true;state.storyTab=sub==='map'?'map':null;renderStory();}
+}
 async function openAddress(){
-  if(location.pathname!=='/journal')return;
-  const car=new URLSearchParams(location.search).get('car')||'';
-  history.replaceState(null,'','/');
-  await openJournal(car);
+  nav.n=history.state?.n||0;
+  await showPage(address());
 }
 // TEMPLATE.md §5: the version and What's new, and one reload when the server is updated under an open page.
 let appInfo=null,appInfoAt=0;

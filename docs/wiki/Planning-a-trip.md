@@ -2,6 +2,21 @@
 
 **On a phone** the trip sits in a sheet over the map. Drag it by its heading, or tap the heading, to make it low, half or full height. Everything else you open is a sheet too; drag it down to close it.
 
+## Pages, links and the back button
+
+Every page has its own address, so you can bookmark it, open it in another tab, or reload and stay where you were. Your phone's or browser's **back** button closes what you opened last (a panel, a menu, a dialog, driving mode), then goes to the page before.
+
+| Address | What it opens |
+| --- | --- |
+| `/trips/k7m2x9qd` | A trip. Each has its own 8-character ID, which stays the same when you rename it. |
+| `/trips/k7m2x9qd/drive` | Driving mode for that trip |
+| `/journal` | The [Journal](Trip-Journal) |
+| `/journal/k7m2x9qd` | A finished drive; add `/map` for its Map tab, or `/plan` for its plan on the map |
+| `/settings` | [Settings](Settings) |
+| `/admin` | [Admin settings](Admin-settings), such as `/admin/ai` for one section |
+
+The ID only names the trip. People still have to sign in, and can open only the trips they own or that are shared with them. To show a trip to someone without an account, [make a link](Sharing-trips).
+
 ## Start a trip
 
 Choose **＋ New trip** from the list of trips. It needs a name and a starting place, which is your home if you saved one in [Settings](Settings). Leave the destination empty for a trip that ends where it started.

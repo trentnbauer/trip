@@ -1,6 +1,7 @@
 // Sign-in through an identity provider (OpenID Connect): discovery from the issuer, authorization code with PKCE, then the
 // account's verified email from userinfo, as in Garage. Point both apps at the same provider and one sign-in covers both.
 // Trip decides who that email is (server/auth.ts); a provider never creates an account.
+import { isPage } from './pages.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { envBool } from './env.ts';
 
@@ -21,7 +22,7 @@ export const safeIssuer = (address: string) => /^(https:\/\/|http:\/\/(localhost
 export function landing(to: unknown): string {
   try {
     const url = new URL(String(to), 'http://trip.invalid');
-    if (url.origin === 'http://trip.invalid' && url.pathname === '/journal') return url.pathname + url.search;
+    if (url.origin === 'http://trip.invalid' && isPage(url.pathname)) return url.pathname + url.search;
   } catch { /* the home page */ }
   return '/';
 }

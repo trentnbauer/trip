@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,7 +7,7 @@ import type { DriveExtra } from './shared-drive.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 24;
+const SCHEMA_VERSION = 25;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -15,7 +15,7 @@ const STOP_CATEGORIES = new Set<StopCategory>([
 const STOP_ORIGINS = new Set<Stop['origin']>(['manual', 'generated', 'imported']);
 
 type TripRow = {
-  id: string; name: string; status: string; start_date: string | null; end_date: string | null;
+  id: string; short_id: string; name: string; status: string; start_date: string | null; end_date: string | null;
   start_location: string; end_location: string | null; preferences: string; created_at: string; updated_at: string;
 };
 type TripDayRow = {
@@ -178,6 +178,15 @@ const fromApiKeyRow = (row: ApiKeyRow): ApiKey => ({ id: row.id, name: row.name,
 export interface AppUser { id: string; name: string; email?: string; displayName?: string; role: UserRole; hasPassword: boolean; setupPending: boolean; createdAt: string; /** When this session signed in; only on a session's user. */ signedInAt?: string }
 interface UserRow { id: string; name: string; email: string | null; display_name: string | null; role: UserRole; password_hash: string | null; setup_hash: string | null; setup_expires_at: string | null; created_at: string }
 const fromUserRow = (row: UserRow): AppUser => ({ id: row.id, name: row.name, ...(row.email ? { email: row.email } : {}), ...(row.display_name ? { displayName: row.display_name } : {}), role: row.role, hasPassword: !!row.password_hash, setupPending: !!row.setup_hash && !row.password_hash, createdAt: row.created_at });
+
+/** 8 random characters no other trip has, without the ones that look alike (0 and o, 1, i and l). */
+function newShortId(db: DatabaseSync): string {
+  const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+  for (;;) {
+    const id = Array.from({ length: 8 }, () => letters[randomInt(letters.length)]).join('');
+    if (!db.prepare('SELECT 1 FROM trips WHERE short_id = ?').get(id)) return id;
+  }
+}
 
 function migrate(db: DatabaseSync): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
@@ -515,6 +524,13 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 25) {
+    // The trip's name in the app's own addresses, /trips/k7m2x9qd. It opens nothing by itself: signing in and access stay the same.
+    db.exec('BEGIN IMMEDIATE; ALTER TABLE trips ADD COLUMN short_id TEXT; CREATE UNIQUE INDEX trips_short_id ON trips (short_id);');
+    const name = db.prepare('UPDATE trips SET short_id = ? WHERE id = ?');
+    for (const { id } of db.prepare('SELECT id FROM trips').all() as { id: string }[]) name.run(newShortId(db), id);
+    db.exec('PRAGMA user_version = 25; COMMIT;');
+  }
 }
 /** How far a leg runs on toll roads, when the router said; anything else is stored as unknown. */
 const tollMetresOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -530,7 +546,7 @@ function fromChecklistItemRow(row: ChecklistItemRow): TripChecklistItem {
 function fromTripRow(row: TripRow): Trip {
   if (!STATUSES.has(row.status as TripStatus)) throw new Error('Trip database contains an unsupported status.');
   return {
-    id: row.id, name: row.name, status: row.status as TripStatus,
+    id: row.id, shortId: row.short_id, name: row.name, status: row.status as TripStatus,
     ...(row.start_date ? { startDate: row.start_date } : {}),
     ...(row.end_date ? { endDate: row.end_date } : {}),
     startLocation: JSON.parse(row.start_location),
@@ -614,8 +630,8 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   }
 
   const insertTrip = db.prepare(`
-    INSERT INTO trips (id, name, status, start_date, end_date, start_location, end_location, preferences, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO trips (id, name, status, start_date, end_date, start_location, end_location, preferences, created_at, updated_at, short_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const selectTrip = db.prepare('SELECT * FROM trips WHERE id = ?');
   const selectTrips = db.prepare('SELECT * FROM trips ORDER BY updated_at DESC, id ASC');
@@ -766,7 +782,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     create(input) {
       const now = new Date().toISOString();
       const trip: Trip = {
-        id: randomUUID(), name: input.name, status: 'draft',
+        id: randomUUID(), shortId: newShortId(db), name: input.name, status: 'draft',
         ...(input.startDate ? { startDate: input.startDate } : {}),
         ...(input.endDate ? { endDate: input.endDate } : {}),
         startLocation: structuredClone(input.startLocation),
@@ -776,7 +792,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       insertTrip.run(
         trip.id, trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
         JSON.stringify(trip.startLocation), trip.endLocation ? JSON.stringify(trip.endLocation) : null,
-        JSON.stringify(trip.preferences), trip.createdAt, trip.updatedAt,
+        JSON.stringify(trip.preferences), trip.createdAt, trip.updatedAt, trip.shortId,
       );
       return trip;
     },
@@ -787,7 +803,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         const now = new Date().toISOString();
         const trip: Trip = {
           ...source.trip,
-          id: randomUUID(),
+          id: randomUUID(), shortId: newShortId(db),
           name: ('Copy of ' + source.trip.name).slice(0, 120),
           status: 'draft',
           createdAt: now,
@@ -797,7 +813,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         insertTrip.run(
           trip.id, trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
           JSON.stringify(trip.startLocation), trip.endLocation ? JSON.stringify(trip.endLocation) : null,
-          JSON.stringify(trip.preferences), trip.createdAt, trip.updatedAt,
+          JSON.stringify(trip.preferences), trip.createdAt, trip.updatedAt, trip.shortId,
         );
         for (const item of source.days) {
           const dayId = randomUUID();
@@ -1468,7 +1484,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           }
         }
         db.exec('COMMIT');
-        return { ...restoredTrip, status: currentSnapshot.trip.status, updatedAt: now };
+        return { ...restoredTrip, shortId: currentSnapshot.trip.shortId, status: currentSnapshot.trip.status, updatedAt: now };
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;

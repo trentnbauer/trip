@@ -95,8 +95,9 @@ test('migrates a version 1 database to the current schema without losing trips',
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   assert.equal(store.get('existing-trip')?.name, input.name);
+  assert.match(store.get('existing-trip')?.shortId ?? '', /^[a-z2-9]{8}$/, 'a trip from before short ids gets one');
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 24);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 25);
   check.close();
 });
 
@@ -247,7 +248,7 @@ test('migrates a version 2 database to the current schema', (t) => {
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 24);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 25);
   check.close();
   assert.deepEqual(store.listRouteLegs('no-day'), []);
 });
@@ -760,7 +761,7 @@ test('persists visited timestamps in trip snapshots and restores them', t => {
   assert.equal(store.listDayStops(day.id)[0].association.visitedAt, marked?.visitedAt);
 
   const schema = new DatabaseSync(databasePath);
-  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 24);
+  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 25);
   assert.ok((schema.prepare('PRAGMA table_info(trip_day_stops)').all() as Array<{ name: string }>).some(column => column.name === 'visited_at'));
   schema.close();
 });
@@ -909,4 +910,18 @@ test('a longer visit moves the planned times after it, on a day with a start tim
   const { stop } = store.listDayStops(day.id)[0];
   store.updateStop({ ...stop, durationMinutes: 90 });
   assert.deepEqual(times(), ['09:00-10:30', '10:30-11:00']);
+});
+
+test('every trip has a short id of its own, which copying, changing and restoring it leave alone', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-store-')), store = openTripStore(join(directory, 'trips.sqlite'));
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const trip = store.create(validInput()), revision = store.createRevision(trip.id, 'Test')!, copy = store.duplicateTrip(trip.id)!;
+  assert.match(trip.shortId, /^[a-z2-9]{8}$/);
+  assert.match(copy.shortId, /^[a-z2-9]{8}$/);
+  assert.notEqual(copy.shortId, trip.shortId);
+  assert.equal(store.get(copy.id)?.shortId, copy.shortId);
+  store.update({ ...trip, name: 'Renamed' });
+  assert.equal(store.get(trip.id)?.shortId, trip.shortId);
+  store.restoreRevision(trip.id, revision.id);
+  assert.equal(store.get(trip.id)?.shortId, trip.shortId);
 });

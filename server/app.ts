@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { inLang, lang, langContext, localeFor, resolveLang, tl } from '../lib/i18n.ts';
 import { handleTripApi } from './trips/api.ts';
+import { isPage } from './pages.ts';
 import { guardTripRequest } from './trips/sharing.ts';
 import { handleSharedTripPage } from './trips/share-link.ts';
 import { handleTripStopApi } from './trips/stop-api.ts';
@@ -203,7 +204,6 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (req.method === 'GET' || req.method === 'HEAD') {
     const assets: Record<string, { file: string; type: string }> = {
       '/': { file: '../web/index.html', type: 'text/html; charset=utf-8' },
-      '/journal': { file: '../web/index.html', type: 'text/html; charset=utf-8' }, // a car's page in Garage opens /journal?car=<id>
       '/app.js': { file: '../web/app.js', type: 'text/javascript; charset=utf-8' },
       '/polyline.js': { file: '../web/polyline.js', type: 'text/javascript; charset=utf-8' },
       '/hours.js': { file: '../web/hours.js', type: 'text/javascript; charset=utf-8' },
@@ -215,7 +215,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
       '/sw.js': { file: '../web/sw.js', type: 'text/javascript; charset=utf-8' },
       '/favicon.svg': { file: '../web/favicon.svg', type: 'image/svg+xml' },
     };
-    const asset = assets[path];
+    const asset = assets[isPage(path) ? '/' : path];
     if (asset) {
       const file = readFileSync(new URL(asset.file, import.meta.url));
       const content = asset.type.startsWith('text/html') ? Buffer.from(versionAssets(file.toString('utf8'), assets)) : file;

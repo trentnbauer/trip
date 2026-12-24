@@ -2544,3 +2544,47 @@ test('photos wait on the device without a signal, and a refused one says why', a
   answer = () => { throw Object.assign(new Error('busy'), { status: 503 }); };
   await ctx.addPhotos([file('e')]); assert.equal(saved.size, 1, 'a busy server gets it later');
 });
+
+test('closing goes back, opening goes on, and a page that has moved replaces its address', async () => {
+  const state = { trips: [{ id: '1', shortId: 'aaaaaaaa' }, { id: '2', shortId: 'bbbbbbbb' }, { id: '3', shortId: 'dddddddd', done: true }] };
+  const { historyStep, pageFor, viewKey } = await inApp('// A trip goes by its short id there.', 'function syncPage(', ['historyStep', 'pageFor', 'viewKey'], { state, isDone: (t: any) => Boolean(t?.done), $: () => ({}), window: {}, document: {} });
+  const at = (page: string, over: string[] = [], trail: string[] = []) => ({ page, over, trail }), A = '/trips/aaaaaaaa', B = '/trips/bbbbbbbb', D = '/journal/dddddddd';
+  assert.equal(historyStep(null, at(A)), 'replace', 'the first page');
+  assert.equal(historyStep(at('/'), at(A)), 'replace');
+  assert.equal(historyStep(at(A), at(A)), null);
+  assert.equal(historyStep(at(A), at('/settings')), 'push');
+  assert.equal(historyStep(at(A), at(A, ['drawer'])), 'push');
+  assert.equal(historyStep(at(A, ['drawer'], [A]), at(A)), -1, 'closing a panel leaves no step behind');
+  assert.equal(historyStep(at('/admin/ai', [], [A, '/settings']), at(A)), -2, 'closing Admin closes Settings too');
+  assert.equal(historyStep(at('/admin'), at('/admin/ai')), 'replace', 'sections are not steps');
+  assert.equal(historyStep(at('/settings'), at(A)), 'replace', 'opened from a bookmark, then closed');
+  assert.equal(historyStep(at(A, ['menu'], [A]), at(B)), 'replace', 'the menu a trip was chosen from is gone');
+  assert.equal(historyStep(at(B, [], [B, A]), at(D)), 'push');
+  assert.deepEqual([historyStep(at(D), at(D + '/map')), historyStep(at(D + '/map'), at(D))], ['replace', 'replace'], 'nor are the tabs of a finished drive');
+  assert.equal(historyStep(at(D + '/map'), at(D + '/plan')), 'push');
+  assert.equal(historyStep(at(D, [], [A, '/journal']), at(A)), 'push', 'only what was opened over a page is closed');
+  assert.equal(historyStep(at('/trips/dddddddd'), at(D)), 'replace', 'a trip that has just been finished');
+  assert.deepEqual([A, '/trips/1', D + '/plan', '/trips/dddddddd', '/trips/cccccccc', '/settings'].map(p => pageFor(p)), [A, '/trips/1', D + '/plan', D, null, '/settings']);
+  assert.equal(viewKey(at(A, ['drawer', 'editor'])), A + ' drawer editor');
+});
+
+test('with no signal every page opens from the copy kept of the first one, but a shared link does not', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const listeners: Record<string, (event: object) => void> = {}, home = { home: true };
+  const self = { location: { origin: 'https://trip.example' }, addEventListener: (name: string, f: (event: object) => void) => { listeners[name] = f; } };
+  runInNewContext(readFileSync(new URL('./sw.js', import.meta.url), 'utf8'), { self, URL, fetch: async () => { throw new Error('offline'); }, caches: { open: async () => ({ match: async (key: unknown) => key === '/' ? home : undefined }) } });
+  const ask = (path: string, mode = 'navigate') => new Promise(resolve => listeners.fetch({ request: { method: 'GET', mode, url: 'https://trip.example' + path }, respondWith: (answer: Promise<unknown>) => resolve(answer.catch(() => null)) }));
+  assert.equal(await ask('/trips/k7m2x9qd'), home);
+  assert.equal(await ask('/shared/abc'), null);
+  assert.equal(await ask('/api/trips', 'cors'), null);
+});
+
+test('a finished drive goes to its Map tab and back to its Timeline', async () => {
+  let press = (_: object) => {};
+  const state: any = { storyTab: null };
+  await inApp("$('story-view').addEventListener('click'", "$('drawer-content').addEventListener('click',entryClick)", [], {
+    state, renderStory() {}, $: () => ({ addEventListener: (_: string, f: typeof press) => { press = f; }, querySelector: () => ({ focus() {} }) }),
+  });
+  const tab = (storyTab: string) => { press({ target: { closest: () => ({ dataset: { storyTab } }) } }); return state.storyTab; };
+  assert.deepEqual([tab('map'), tab('')], ['map', null]);
+});
