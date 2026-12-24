@@ -12,7 +12,7 @@
 .trip-picker,.top-actions{position:static;height:52px;padding:3px;backdrop-filter:none;gap:0}
 .trip-picker{flex:1;min-width:0;max-width:none}
 .trip-switch{flex:1;min-width:0;max-width:none;height:44px;padding:0 12px;font-size:var(--text-md);display:flex;align-items:center;gap:8px}#trip-switch-name{overflow:hidden;text-overflow:ellipsis}
-.top-actions{flex:none}.top-actions .subtle-button,.top-actions .icon-button{width:44px;height:44px;padding:0;font-size:var(--title-sm)}
+.top-actions{flex:none}.top-actions .subtle-button,.top-actions .icon-button{justify-content:center;width:44px;height:44px;padding:0;font-size:var(--title-sm)}
 .top-actions .subtle-button>span{display:none}
 .tool-menu{position:static}.trip-menu,.tool-menu-list{left:0;right:0;width:auto}
 .trip-row,.menu-item{min-height:48px;justify-content:center;font-size:var(--text-md)}.menu-item{justify-content:flex-start}.trip-row-name{font-size:var(--text-md)}
