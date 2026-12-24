@@ -142,6 +142,7 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 :root{--unsealed:#b7791f;--track:#d9480f}:root[data-theme=dark]{--track:#ff8a4c}.drive-me{width:100%;height:100%;box-sizing:border-box;border:3px solid #fff;border-radius:50%;background:#2563eb;box-shadow:0 1px 4px #0006}
 /* Stays in reach when a short screen has to scroll. */
 .drive-actions{position:sticky;bottom:0;z-index:1;background:var(--page);display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}.drive-actions>*{min-height:54px;font-size:15px;display:flex;align-items:center;justify-content:center;text-decoration:none;border-radius:14px}
+.drive-actions>#drive-complete{grid-column:span 2}
 .drive-actions .arrived{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 35%,transparent)}
 .gmaps-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gmaps-links a{text-decoration:none}
 .drive-modes{margin-left:12px}.drive-modes button{min-height:44px}.drive-modes [aria-checked=true]{background:var(--text);color:var(--surface-solid)}
@@ -325,8 +326,10 @@ body:not(.view-only) .stop-card{cursor:grab;user-select:none;-webkit-user-select
 .leg-links button:disabled{opacity:.45;cursor:default}
 #saved-places summary{padding:8px 0;font-size:var(--text-sm);color:var(--muted);cursor:pointer}#saved-places .place-search-results{margin-top:0}.saved-place{display:flex;align-items:center;gap:4px}.saved-place .place-result{flex:1;min-width:0}.saved-place .icon-button{flex:none}
 
-/* The planner on a read-only link (server/trips/share-link.ts): only what someone without an account can use. */
+/* The planner on a read-only or co-driver link (server/trips/share-link.ts): only what someone without an account can use. */
 .shared :is(#journal-button,.tool-menu,#settings-button,#duplicate-trip,#ai-button,.menu-caret){display:none!important}
+.shared :is(#drive-record,#drive-ahead-button,.drive-legend){display:none!important}
+.co-driver .stop-actions{display:flex}.co-driver .stop-actions :is([data-edit],[data-delete],#details-edit,#details-remove){display:none}
 .shared .trip-switch:disabled{color:inherit;opacity:1;cursor:default}
 .shared .save-status{font:var(--text-sm)/1.45 var(--font);letter-spacing:0;text-transform:none}
 .unsent-note{margin-top:8px;flex:none}.unsent-mark{display:block;color:var(--warn);font-size:var(--text-sm);font-weight:600}.unsent-mark:empty{display:none}

@@ -68,7 +68,7 @@
     const p = path.split('?')[0], parts = p.split('/').map(decodeURIComponent); // ['', 'api', 'trips', t, 'days', d, 'stops', s, ...]
     if (p.startsWith('/api/garage/') || p === '/api/google-maps' || /^\/api\/trips\/[^/]+\/track(\/|$)/.test(p)) return refuse();
     // The demo has one person, so there is nobody to share a trip with.
-    if (method === 'GET' && parts[2] === 'trips' && trip(parts[3]) && parts[4] === 'sharing' && parts.length === 5) return reply(200, { ownerId: 'demo', ownerName: 'Demo', access: 'owner', canManage: true, link: false, shares: [], people: [] });
+    if (method === 'GET' && parts[2] === 'trips' && trip(parts[3]) && parts[4] === 'sharing' && parts.length === 5) return reply(200, { ownerId: 'demo', ownerName: 'Demo', access: 'owner', canManage: true, link: false, coDriver: { link: false }, shares: [], people: [] });
     // Nothing is checked: made-up warnings would look real, and real ones wouldn't fit the sample trips.
     if (method === 'GET' && trip(parts[3]) && p === tripPath(parts[3]) + '/road-alerts') return reply(503, { error: say('This is the demo, so this part is switched off. Install trip to use it.'), notConfigured: true });
     if (method === 'GET') return fx[p] ? reply(200, structuredClone(fx[p])) : reply(404, { error: say('Not found.') });

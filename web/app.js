@@ -44,7 +44,7 @@ const toHours=minutes=>Math.round(minutes/60*100)/100,toMinutes=hours=>Math.roun
 const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"';
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; try{await openTrip(id);}catch(err){leaveTrip(id);throw err;} }
 async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
@@ -56,7 +56,7 @@ function leaveTrip(id){
   const back=state.trips.find(t=>t.id===state.loaded);if(state.trip?.id!==id||!back||back.id===id)return;
   state.trip=back;$('trip-switch-name').textContent=back.name;try{localStorage.setItem('trip-last',back.id);}catch{}render();
 }
-function render(){ renderFilters();renderSidebar();renderLifecycle();renderMap(); }
+function render(){ renderFilters();renderSidebar();renderMap(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 // A finished trip shows the days it really took and how far it went; null while it's still a plan.
 const localDay=iso=>new Date(iso).toLocaleDateString('en-CA');
@@ -70,12 +70,17 @@ function drivenDate(day,index,entries,life){
 }
 const dateRange=(start,end)=>end&&end!==start?fmtDate(start)+' – '+fmtDate(end):fmtDate(start);
 const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
+// Nothing left to drive: every stop is visited, or the last day has passed.
+function tripFinished(){
+  const stops=state.days.flatMap(d=>state.stops.get(d.id)||[]),last=state.days.at(-1)?.date||state.trip?.endDate;
+  return stops.length>0&&stops.every(e=>e.association.visitedAt)||Boolean(last&&last<localToday());
+}
 // Planned → under way → done, and back again. The left panel shows what to do next: get ready and start, then drive, then the journal.
 function renderLifecycle(){
   const box=$('trip-lifecycle'),life=state.lifecycle,trip=state.trip,ro=viewOnly();
   const button=(id,label,kind='secondary-button')=>'<button id="'+id+'" class="'+kind+'">'+esc(tl(label))+'</button>';
   const planned=!life||life.phase==='planned',over=planned&&trip?.endDate&&trip.endDate<localToday();
-  $('trip-actions').innerHTML=!trip?'':(ro?'<span class="muted">'+esc(tl('View only'))+'</span>':(life&&planned&&!over?button('lifecycle-start','▶ Start trip','primary-button'):''))+button('maps-export','↗ Google Maps');
+  $('trip-actions').innerHTML=!trip?'':(ro?'<span class="muted">'+esc(window.tripShared?.drive?tl('Co-driver'):tl('View only'))+'</span>':(life&&planned&&!over?button('lifecycle-start','▶ Start trip','primary-button'):''))+button('maps-export','↗ Google Maps');
   $('get-ready').classList.toggle('hidden',!trip||ro||!planned);
   if(trip&&planned)renderReady();
   const day=iso=>new Date(iso).toLocaleDateString();
@@ -89,9 +94,11 @@ function renderLifecycle(){
       +(o?.distanceMetres!==undefined&&distanceSources[o.distanceSource]?' '+esc(tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])})):'')
       +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+(state.car?.linked&&!ro?button('garage-return','Send to Garage','secondary-button'):'')+button('lifecycle-reopen','Reopen trip','text-button')+settings;
   }else if(life?.phase==='underway'||!life){
-    html=button('lifecycle-drive','▲ Drive','primary-button drive-wide')
-      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' <span class="today-link">'+button('lifecycle-today','Today\'s plan','text-button')+' · </span>'+button('lifecycle-complete','Mark trip done','text-button')+(settings&&' · '+settings)+'</p>':'');
-  }else if(over&&!ro)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','Mark trip done','primary-button');
+    // Once there is nothing left to drive, marking the trip done is the main button.
+    const finished=Boolean(life)&&!ro&&tripFinished(),done=life&&!ro?button('lifecycle-complete','✓ Mark trip done',(finished?'primary-button':'secondary-button')+' drive-wide'):'';
+    html=(finished?done:'')+button('lifecycle-drive','▲ Drive',(finished?'secondary-button':'primary-button')+' drive-wide')+(finished?'':done)
+      +(life?'<p>'+esc(tl('Under way since {date}.',{date:day(life.startedAt)}))+' <span class="today-link">'+button('lifecycle-today','Today\'s plan','text-button')+(settings&&' · ')+'</span>'+settings+'</p>':'');
+  }else if(over&&!ro)html='<p>'+esc(tl('The dates for this trip have passed. Mark it done to keep a record of the drive.'))+'</p>'+button('lifecycle-complete','✓ Mark trip done','primary-button drive-wide');
   // A driving limit on one of the car's open Garage jobs, until the trip is done.
   renderPhoneView();
   const limits=trip&&!['completed','archived'].includes(life?.phase)?garageList()?.drivingWarnings||[]:[];
@@ -344,11 +351,12 @@ function openOffline(){
 }
 // Changes made without signal: visits, journal notes and costs are kept on this device first and then sent, so one made out of range
 // waits instead of being lost. Each names its own id, so a change sent twice, because the answer never came back, is saved once.
-const UNSENT='trip-unsent';
+// A co-driver link has a list of its own: the trip's owner may use the same browser.
+const UNSENT='trip-unsent'+(window.tripShared?':'+tripShared.drive:'');
 const KEPT='No connection to Trip. This is kept on this device and saved when you\'re back in range.'; // i18n: labels
 const allUnsent=()=>{try{const list=JSON.parse(localStorage.getItem(UNSENT)||'[]');return Array.isArray(list)?list:[];}catch{return [];}};
 // Only the signed-in person's: someone else's on this browser wait for them. A read-only link has nobody's.
-const unsent=()=>window.tripShared?[]:allUnsent().filter(e=>e.user===(me.user?.id||''));
+const unsent=()=>window.tripShared&&!tripShared.drive?[]:allUnsent().filter(e=>e.user===(me.user?.id||''));
 function storeUnsent(list){localStorage.setItem(UNSENT,JSON.stringify(list));renderUnsent();}
 // randomUUID is missing when Trip is opened over plain HTTP.
 function newId(){return crypto.randomUUID?.()||'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));}
@@ -658,10 +666,10 @@ function renderSidebar(){
   const stats=totalStats(days);
   const allEntries=state.days.flatMap(day=>state.stops.get(day.id)||[]);
   const visitedCount=allEntries.filter(entry=>Boolean(entry.association.visitedAt)).length;
-  $('duplicate-trip').disabled=!trip;renderPhoneView();
+  $('duplicate-trip').disabled=!trip;renderLifecycle();
   $('trip-heading').textContent=trip?.name||'Your trips';
   document.body.classList.toggle('view-only',viewOnly());
-  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length&&!window.tripShared?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+(days.some(d=>state.mapping.has(d.id))?' '+spinner():'')+'</span>':'';
+  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length&&(!window.tripShared||tripShared.drive)?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+(days.some(d=>state.mapping.has(d.id))?' '+spinner():'')+'</span>':'';
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'<p><button id="empty-new-trip" class="primary-button">'+esc(tl('＋ New trip'))+'</button></p></div>';$('empty-new-trip').addEventListener('click',openNewTrip);return;}
   const query=$('stop-search').value.trim().toLowerCase();
   const addDayButton='<button id="add-day" class="dashed-button">'+esc(tl('＋ Add day'))+'</button>';
@@ -815,18 +823,23 @@ async function openShare(){
       ?(s.people.length?s.people.map(p=>'<label class="share-row"><span>'+esc(p.name)+'</span><select data-person="'+esc(p.id)+'">'+levels.map(([v,l])=>'<option value="'+v+'"'+((shared.get(p.id)||'')===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>').join('')
         +'<button class="primary-button" id="share-save">'+esc(tl('Save'))+'</button>':'<div class="empty-state">'+esc(tl('There is nobody else to share with yet. An admin can add people in Admin settings.'))+'</div>')
       :(s.shares.map(x=>'<div class="share-row"><span>'+esc(x.name)+'</span><span class="muted">'+esc(x.access==='edit'?tl('Can edit'):tl('Can view'))+'</span></div>').join('')+'<p class="muted">'+esc(tl('Only the owner or an admin can change this.'))+'</p>'));
-  // A read-only link for someone without an account, shown for as long as it is on.
-  const link=(s.canManage||s.signInOff)?'<h3 class="share-heading">'+esc(tl('Read-only link'))+'</h3><p class="muted">'+esc(s.link
-      ?tl('A link is on. Anyone who has it can see the plan: days, stops and routes, but not notes, the journal or photos.')
-      :tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.'))+'</p>'
-    +(s.linkPath?'<div class="share-row"><input class="share-url" readonly aria-label="'+esc(tl('Read-only link'))+'" value="'+esc(location.origin+s.linkPath)+'"><button class="secondary-button" id="share-copy">'+esc(tl('Copy'))+'</button></div>'
-      :s.link?'<p class="muted">'+esc(tl('This link still works, but Trip can’t show it: it was made in an earlier version, or before a backup was restored. Make a new link to see it here.'))+'</p>':'')
-    +(s.link?'<p class="muted">'+esc(s.linkShowsHome?tl('It shows where the trip starts and ends.'):tl('It leaves out where the trip starts and ends.'))+'</p>':'')
-    +(s.linkExpiresAt?'<p class="muted">'+esc(tl('It stops working on {date}.',{date:new Date(s.linkExpiresAt).toLocaleString()}))+'</p>':'')
-    +'<label class="share-row"><span>'+esc(tl('A new link lasts'))+'</span><select id="share-link-days">'+'<option value="">'+esc(tl('Until you turn it off'))+'</option>'+[1,7,30,90].map(n=>'<option value="'+n+'">'+esc(tl(n===1?'{n} day':'{n} days',{n}))+'</option>').join('')+'</select></label>'
-    +'<label class="share-row"><span>'+esc(tl('Show where the trip starts and ends'))+'</span><input type="checkbox" id="share-link-home"></label><p class="muted">'+esc(tl('Left out unless you tick this, along with stops within 300 m of them, as they are often home.'))+'</p>'
-    +'<div class="share-actions"><button class="secondary-button" id="share-link-make">'+esc(s.link?tl('Make a new link'):tl('Make a link'))+'</button>'
-    +(s.link?'<button class="secondary-button danger-text" id="share-link-off">'+esc(tl('Turn off the link'))+'</button>':'')+'</div>':'';
+  // Links for someone without an account, each shown for as long as it is on.
+  const links=[
+    {path:'/share-link',on:s,name:tl('Read-only link'),
+      about:s.link?tl('A link is on. Anyone who has it can see the plan: days, stops and routes, but not notes, the journal or photos.'):tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.')},
+    {path:'/codriver-link',on:s.coDriver,name:tl('Co-driver link'),
+      about:s.coDriver.link?tl('A co-driver link is on. Anyone who has it can see the plan, navigate to its stops and mark them visited, until the trip is done. They can’t change anything else.'):tl('Make a link for someone in the car. Without an account, they can see the plan, navigate to its stops and mark them visited, and change nothing else.')},
+  ];
+  const linkHtml=({path,on,name,about})=>'<section data-share-link="'+path+'"><h3 class="share-heading">'+esc(name)+'</h3><p class="muted">'+esc(about)+'</p>'
+    +(on.linkPath?'<div class="share-row"><input class="share-url" readonly aria-label="'+esc(name)+'" value="'+esc(location.origin+on.linkPath)+'"><button class="secondary-button" data-link-copy>'+esc(tl('Copy'))+'</button></div>'
+      :on.link?'<p class="muted">'+esc(tl('This link still works, but Trip can’t show it: it was made in an earlier version, or before a backup was restored. Make a new link to see it here.'))+'</p>':'')
+    +(on.link?'<p class="muted">'+esc(on.linkShowsHome?tl('It shows exactly where the trip starts and ends.'):tl('It shows only the town where the trip starts and ends.'))+'</p>':'')
+    +(on.linkExpiresAt?'<p class="muted">'+esc(tl('It stops working on {date}.',{date:new Date(on.linkExpiresAt).toLocaleString()}))+'</p>':'')
+    +'<label class="share-row"><span>'+esc(tl('A new link lasts'))+'</span><select data-link-days>'+'<option value="">'+esc(tl('Until you turn it off'))+'</option>'+[1,7,30,90].map(n=>'<option value="'+n+'">'+esc(tl(n===1?'{n} day':'{n} days',{n}))+'</option>').join('')+'</select></label>'
+    +'<label class="share-row"><span>'+esc(tl('Show exactly where the trip starts and ends'))+'</span><input type="checkbox" data-link-home></label><p class="muted">'+esc(tl('Unless you tick this, the link shows the middle of the town instead, and leaves out stops within 300 m of the real place, as it is often home.'))+'</p>'
+    +'<div class="share-actions"><button class="secondary-button" data-link-make>'+esc(on.link?tl('Make a new link'):tl('Make a link'))+'</button>'
+    +(on.link?'<button class="secondary-button danger-text" data-link-off>'+esc(tl('Turn off the link'))+'</button>':'')+'</div></section>';
+  const link=s.canManage||s.signInOff?links.map(linkHtml).join(''):'';
   showDrawer(title,people+link);
   $('share-save')?.addEventListener('click',async e=>{
     e.target.disabled=true;
@@ -834,22 +847,25 @@ async function openShare(){
     try{await api(url,json('PUT',{shares}));$('drawer').classList.add('hidden');toast(tl('Sharing saved.'));await loadTrips();}
     catch(err){e.target.disabled=false;toast(err.message);}
   });
-  $('share-copy')?.addEventListener('click',()=>{
-    const field=$('drawer-content').querySelector('.share-url');
-    // Without HTTPS there is no clipboard, so the link is selected to copy by hand.
-    (navigator.clipboard?navigator.clipboard.writeText(field.value):Promise.reject()).then(()=>toast(tl('Link copied.')),()=>field.select());
-  });
-  $('share-link-make')?.addEventListener('click',async()=>{
-    if(s.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
-    try{
-      const days=Number($('share-link-days').value);
-      await api(base+'/share-link',json('POST',{...(days?{expiresInDays:days}:{}),showHome:$('share-link-home').checked}));
-      await openShare();
-    }catch(err){toast(err.message);}
-  });
-  $('share-link-off')?.addEventListener('click',async()=>{
-    if(!await askConfirm('Turn off the link?',tl('Anyone who has it will no longer see the trip.'),tl('Turn off the link')))return;
-    try{await api(base+'/share-link',{method:'DELETE'});toast(tl('The link is off.'));await openShare();}catch(err){toast(err.message);}
+  $('drawer-content').querySelectorAll('[data-share-link]').forEach(box=>{
+    const find=what=>box.querySelector(what),path=base+box.dataset.shareLink,{on}=links.find(l=>l.path===box.dataset.shareLink);
+    find('[data-link-copy]')?.addEventListener('click',()=>{
+      const field=find('.share-url');
+      // Without HTTPS there is no clipboard, so the link is selected to copy by hand.
+      (navigator.clipboard?navigator.clipboard.writeText(field.value):Promise.reject()).then(()=>toast(tl('Link copied.')),()=>field.select());
+    });
+    find('[data-link-make]').addEventListener('click',async()=>{
+      if(on.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
+      try{
+        const days=Number(find('[data-link-days]').value);
+        await api(path,json('POST',{...(days?{expiresInDays:days}:{}),showHome:find('[data-link-home]').checked}));
+        await openShare();
+      }catch(err){toast(err.message);}
+    });
+    find('[data-link-off]')?.addEventListener('click',async()=>{
+      if(!await askConfirm('Turn off the link?',tl('Anyone who has it will no longer see the trip.'),tl('Turn off the link')))return;
+      try{await api(path,{method:'DELETE'});toast(tl('The link is off.'));await openShare();}catch(err){toast(err.message);}
+    });
   });
 }
 // Overnight: real places to stay near where a day ends, from the places server. Picking one makes it the day's last stop,
@@ -1403,7 +1419,7 @@ async function signOut(){await pushPrefs();await pushUnsent();const left=unsent(
 // Trips are grouped by where they stand: under way means started, whatever the dates say; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(state.started?.[t.id])return 'now';if(!t.startDate)return 'undated';return end>=now?'upcoming':'past';}
-const TRIP_GROUPS=[['now','Under way'],['upcoming','Upcoming'],['undated','Not dated yet'],['past','Past'],['done','Done']]; // i18n: labels
+const TRIP_GROUPS=[['now','Under way'],['upcoming','Upcoming'],['undated','Not dated yet'],['past','Past']]; // i18n: labels
 const fmtDate=d=>new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
 const shortPlace=l=>(l?.label||'').split(',')[0].trim();
 // life: a finished trip's lifecycle, for its real dates and distance in place of the planned ones.
@@ -1421,14 +1437,14 @@ function tripRow(t){
   const g=tripGroup(t),dates=t.startDate?dateRange(t.startDate,t.endDate):tl('No dates yet');
   return '<button type="button" role="menuitem" class="trip-row'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-row-name">'+esc(t.name)+'</span><span class="trip-row-meta">'+esc(dates)+'</span></button>';
 }
-// The trip dropdown: every trip, grouped by time, soonest first for what's ahead and most recent first for what's behind.
+// The trip dropdown: every trip not done yet (those are in the journal), grouped by time, soonest first for what's ahead and most recent first for what's behind.
 function renderTrips(){
   const groups=new Map(TRIP_GROUPS.map(([k])=>[k,[]]));
-  for(const t of state.trips)groups.get(tripGroup(t)).push(t);
+  for(const t of state.trips)groups.get(tripGroup(t))?.push(t);
   const by=(a,b)=>(a.startDate||'').localeCompare(b.startDate||'')||a.name.localeCompare(b.name);
   groups.get('upcoming').sort(by);groups.get('now').sort(by);groups.get('undated').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
-  for(const k of ['past','done'])groups.get(k).sort((a,b)=>by(b,a));
-  $('trip-menu').innerHTML=(state.trips.length?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(tl('No trips yet.'))+'</p>')
+  groups.get('past').sort((a,b)=>by(b,a));
+  $('trip-menu').innerHTML=([...groups.values()].some(list=>list.length)?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(state.trips.length?tl('No trips to plan or drive. Finished trips are in the Journal.'):tl('No trips yet.'))+'</p>')
     +'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-new">'+esc(tl('＋ New trip'))+'</button>'
     +(state.trip&&!viewOnly()?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+icon('copy')+' '+esc(tl('Duplicate this trip'))+'</button>':'');
   $('trip-menu-duplicate')?.addEventListener('click',()=>{closeTrips();duplicateTrip().catch(err=>toast(err.message));});
@@ -1548,6 +1564,8 @@ function toggleEverywhere(past){
 }
 const wholeJournal=()=>'<button type="button" class="mini-button" id="whole-journal">'+esc(tl('Show the whole journal'))+'</button>';
 const bindWholeJournal=()=>$('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
+// The journal closes so the trip can be seen: what it shows belongs to the trip that was open before.
+function openPastTrip(id){$('drawer').classList.add('hidden');selectTrip(id).catch(err=>toast(err.message));}
 // carId: only the finished trips made with that Garage car, as opened from the car's page in Garage.
 async function openJournal(carId=''){
   const done=state.trips.filter(t=>tripGroup(t)==='done'&&(carId?state.garageCars?.[t.id]?.id===carId:t.id!==state.trip?.id)).sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
@@ -1568,10 +1586,10 @@ async function openJournal(carId=''){
   $('journal-search')?.addEventListener('input',e=>{
     const q=e.target.value.trim().toLowerCase(),hits=q?past.flatMap(p=>p.notes.filter(n=>((n.title||'')+' '+n.body).toLowerCase().includes(q)).map(n=>({p,n}))).slice(0,20):[];
     $('journal-results').innerHTML=q&&!hits.length?'<p class="muted">'+esc(tl('No notes match.'))+'</p>':hits.map(({p,n})=>'<button class="jt-note jt-hit" data-trip="'+esc(p.trip.id)+'">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body.length>160?n.body.slice(0,160)+'…':n.body)+'</p><span class="muted">'+esc(tl('{trip}, {date}',{trip:p.trip.name,date:new Date(n.occurredAt).toLocaleDateString()}))+'</span></button>').join('');
-    $('journal-results').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
+    $('journal-results').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>openPastTrip(b.dataset.trip)));
   });
   const content=$('drawer-content');
-  content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>selectTrip(b.dataset.trip).catch(err=>toast(err.message))));
+  content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>openPastTrip(b.dataset.trip)));
   content.querySelectorAll('[data-note-add]').forEach(b=>b.addEventListener('click',()=>noteEditor(null,b.dataset.noteAdd)));
   content.querySelectorAll('[data-cost-add]').forEach(b=>b.addEventListener('click',()=>costEditor(b.dataset.costAdd)));
   content.querySelectorAll('[data-cost-edit]').forEach(b=>b.addEventListener('click',()=>{const cost=state.costs.find(c=>c.id===b.dataset.costEdit);costEditor(cost.dayId||'',cost);}));
@@ -1587,8 +1605,8 @@ async function openJournal(carId=''){
     try{showKept(await keepChange({kind:'journal',trip:state.trip.id,id:note.id,name:noteName(note),remove:true}));}catch(err){toast(err.message);}
   }));
 }
-// A read-only link: nobody signs in, and the page already holds the trip (web/shared.js).
-async function bootShared(){$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.remove('signed-out');await loadTrips();}
+// A read-only or co-driver link: nobody signs in, and the page already holds the trip (web/shared.js).
+async function bootShared(){$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.toggle('co-driver',!!tripShared.drive);document.body.classList.remove('signed-out');renderUnsent();pushUnsent();await loadTrips();}
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';ssoName=r.sso||'';accessEmail=r.access||'';mailOn=!!r.mail;applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
@@ -2307,7 +2325,7 @@ function stopDetailsHtml(stop,association,day,visitedBefore){
     +(d.website?row('Website','<a href="'+esc(d.website)+'" target="_blank" rel="noopener noreferrer">'+esc(d.website.replace(/^https?:\/\//,''))+'</a>'):'')
     +(stop.description?row('About',esc(stop.description)):'')
     +(stop.notes?row('Notes',esc(stop.notes)):'')
-    +(window.tripShared?'':row('Visited',esc(association.visitedAt?tl('Yes, on {date}',{date:new Date(association.visitedAt).toLocaleDateString()}):visitedBefore?tl('Not on this trip yet'):tl('Not yet'))+(visitedBefore?'<br><span class="muted">'+esc(visitedBeforeText(visitedBefore))+'</span>':''))
+    +(window.tripShared&&!tripShared.drive?'':row('Visited',esc(association.visitedAt?tl('Yes, on {date}',{date:new Date(association.visitedAt).toLocaleDateString()}):visitedBefore?tl('Not on this trip yet'):tl('Not yet'))+(visitedBefore?'<br><span class="muted">'+esc(visitedBeforeText(visitedBefore))+'</span>':''))
     +row('Where this came from',esc(tl(origin))+(src&&src.provider!=='manual'?'<br><span class="muted">'+esc(checked?tl('Place details from {provider}, checked {date}.',{provider:providerNames[src.provider]||src.provider,date:checked}):tl('Place details from {provider}.',{provider:providerNames[src.provider]||src.provider}))+'</span>':'')))
     +'</dl><details class="pick-manual"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><p class="muted">'+esc(stop.location.latitude.toFixed(5)+', '+stop.location.longitude.toFixed(5))+'</p></details>';
 }
@@ -3905,9 +3923,9 @@ async function openDrive(){
   drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();ahead.layer=drive.map?.group();}
-  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;startRec(recChoice()==='yes');
+  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;if(!window.tripShared)startRec(recChoice()==='yes');
   renderDrive();
-  if(!recChoice()&&!window.tripDemo)await askRecord();
+  if(!recChoice()&&!window.tripDemo&&!window.tripShared)await askRecord();
 }
 function closeDrive(){
   clearInterval(drive.recTimer);if(drive.rec?.on){pauseRec();flushRec().then(()=>loadTracks().catch(()=>{}));}
@@ -4044,8 +4062,8 @@ function renderDrive(){
   $('drive-view').dataset.mode=mode;$('drive-view').dataset.north=String(!!prefs.driveNorthUp);$('drive-north-up').setAttribute('aria-pressed',String(!!prefs.driveNorthUp));
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
   const target=driveTarget(),pos=drive.pos;
-  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited'].forEach(id=>$(id).classList.add('hidden'));return;}
-  ['drive-skip','drive-visited'].forEach(id=>$(id).classList.remove('hidden'));
+  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited'].forEach(id=>$(id).classList.add('hidden'));$('drive-complete').classList.toggle('hidden',viewOnly()||state.lifecycle?.phase!=='underway');return;}
+  ['drive-skip','drive-visited'].forEach(id=>$(id).classList.remove('hidden'));$('drive-complete').classList.add('hidden');
   const {day,entry}=target,stop=entry.stop,to=stop.location;
   $('drive-day').textContent=tl('Next stop · Day {n}',{n:state.days.indexOf(day)+1});
   $('drive-stop').textContent=stop.name;
@@ -4070,7 +4088,7 @@ function renderDrive(){
     drive.layers.pin([to.latitude,to.longitude],'<div class="map-pin" style="background:'+(mode==='nav'?colour(day):'var(--accent)')+'">'+esc(iconFor[stop.category]||'•')+'</div>',{title:stop.name});
     if(mode==='nav')renderNav(pos,points,g,stop,eta,here);
     else{drive.map.gl.setPadding({top:0,bottom:0,left:0,right:0});drive.map.fit([[pos.latitude,pos.longitude],[to.latitude,to.longitude]],{padding:{top:40,bottom:40,left:40,right:40},maxZoom:14});}
-    loadUnsealed(pos,to);
+    if(!window.tripShared)loadUnsealed(pos,to);
   }
 }
 // Unsealed roads between you and the stop (at most about 60 km across), refetched after you move a few kilometres.
@@ -4168,7 +4186,7 @@ function renderAhead(kinds,next,here,looked){
   for(const x of new Set(next.filter(Boolean).map(x=>x.place)))ahead.layer?.pin([x.latitude,x.longitude],'<div class="map-pin drive-ahead-pin">'+x.kinds.filter(k=>kinds.includes(k)).map(k=>ROADSIDE_MARK[k])[0]+'</div>',{title:x.name||tl(ROADSIDE[x.kinds[0]])});
 }
 function showAhead(open){ahead.open=open;ahead.problem=null;$('drive-ahead').classList.toggle('hidden',!open);$('drive-ahead-button').setAttribute('aria-expanded',String(open));if(open)lookAhead();else ahead.layer?.clear();}
-async function driveVisited(){const t=driveTarget();if(!t)return;await toggleStopVisited(t.day.id,t.entry.stop.id,tl('{name} visited',{name:t.entry.stop.name}));renderDrive();renderLifecycle();}
+async function driveVisited(){const t=driveTarget();if(!t)return;await toggleStopVisited(t.day.id,t.entry.stop.id,tl('{name} visited',{name:t.entry.stop.name}));renderDrive();}
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);
@@ -4178,5 +4196,6 @@ $('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
 $('drive-roads-retry').addEventListener('click',()=>{drive.roadsKey='';renderDrive();});
 $('drive-visited').addEventListener('click',driveVisited);
+$('drive-complete').addEventListener('click',()=>{closeDrive();openCompleteTrip();});
 
 document.querySelectorAll('[data-drive-mode]').forEach(b=>b.addEventListener('click',()=>{savePref('driveMode',b.dataset.driveMode);renderDrive();}));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Script } from 'node:vm';
+import { runInNewContext, Script } from 'node:vm';
 
 const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -253,7 +253,7 @@ test('latitude and longitude are only ever behind an Advanced toggle', () => {
 test('the map is the home screen and other trips are in the dropdown under the trip name', () => {
   assert.doesNotMatch(html, /id="trips-view"/);
   assert.match(html, /id="trip-menu"[^>]*role="menu"/);
-  for (const group of ['Under way', 'Upcoming', 'Not dated yet', 'Past', 'Done']) assert.ok(source.includes(`'${group}'`), group);
+  for (const group of ['Under way', 'Upcoming', 'Not dated yet', 'Past']) assert.ok(source.includes(`'${group}'`), group);
   assert.match(source, /await loadTrips\(\);\n  await openAddress\(\);\n\}/);
   assert.doesNotMatch(source, /loadTrips\(\);openTrips\(\)/);
 });
@@ -909,7 +909,7 @@ test('driving mode asks once per trip before it records, and the button changes 
   answer = true; await askRecord();
   assert.deepEqual([recChoice(), drive.rec.on], ['yes', true]);
   assert.match(source, /startRec\(recChoice\(\)==='yes'\)/);
-  assert.match(source, /if\(!recChoice\(\)&&!window\.tripDemo\)await askRecord\(\)/);
+  assert.match(source, /if\(!recChoice\(\)&&!window\.tripDemo&&!window\.tripShared\)await askRecord\(\)/);
 });
 
 test('What’s ahead gives the next place of each kind along the road, asks once for each stretch, and says when it could not look', async () => {
@@ -1023,7 +1023,30 @@ test('the left panel plans and drives the trip, and the right toolbar keeps the 
   for (const gone of ['today-button', 'drive-button', 'new-trip"', 'gmaps-button']) assert.ok(!html.includes('id="' + gone), gone);
   // Get ready shows only before the trip starts; Drive only once it is under way.
   assert.match(source, /\$\('get-ready'\)\.classList\.toggle\('hidden',!trip\|\|ro\|\|!planned\)/);
-  assert.match(source, /life\?\.phase==='underway'\|\|!life\)\{\s*html=button\('lifecycle-drive'/);
+  assert.match(source, /button\('lifecycle-drive','▲ Drive'/);
+});
+
+test('Mark trip done is a button, and the main one once nothing is left to drive', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const box: any = { classList: { toggle() {} } }, other: any = { classList: { toggle() {} } };
+  const stop = (visitedAt?: string) => ({ stop: {}, association: { visitedAt } });
+  const state: any = { trip: { id: 't' }, days: [{ id: 'd1', date: '2027-01-10' }, { id: 'd2', date: '2027-01-11' }], stops: new Map(), lifecycle: { phase: 'underway', startedAt: '2027-01-10T00:00:00Z' } };
+  const ctx: any = { window: {}, state, ro: false, today: '2027-01-11', $: (id: string) => id === 'trip-lifecycle' ? box : id === 'trip-actions' || id === 'get-ready' ? other : null };
+  runInNewContext('const esc=x=>x,tl=x=>x,viewOnly=()=>ro,localToday=()=>today,renderPhoneView=()=>{},garageList=()=>null;'
+    + source.slice(source.indexOf('function tripFinished('), source.indexOf('// Get ready: the car')) + ';this.renderLifecycle=renderLifecycle;', ctx);
+  // The id of each full-width button in order, with its kind.
+  const buttons = () => { ctx.renderLifecycle(); return [...box.innerHTML.matchAll(/id="lifecycle-(\w+)" class="(\w+)-button drive-wide"/g)].map((m: string[]) => m[1] + ' ' + m[2]); };
+  const driving = ['drive primary', 'complete secondary'], finished = ['complete primary', 'drive secondary'];
+  assert.deepEqual(buttons(), driving, 'no stops yet');
+  state.stops = new Map([['d1', [stop('2027-01-10T02:00:00Z')]], ['d2', [stop()]]]);
+  assert.deepEqual(buttons(), driving, 'a stop is left on the last day');
+  ctx.today = '2027-01-12';
+  assert.deepEqual(buttons(), finished, 'the last day is over');
+  ctx.today = '2027-01-10';
+  state.stops.set('d2', [stop('2027-01-10T05:00:00Z')]);
+  assert.deepEqual(buttons(), finished, 'every stop is visited');
+  ctx.ro = true;
+  assert.deepEqual(buttons(), ['drive primary'], 'someone who can only view');
 });
 
 test('a dragged phone sheet rests at the nearest stop, and a flick carries it to the next one', () => {
@@ -1362,6 +1385,19 @@ test('a missing meal is added into the drive under way at mealtime', async () =>
   assert.deepEqual(plain(mealDrive(day, [], 540, 660, 840).leg), { toStopId: 'b' }, 'also with no route worked out');
   assert.equal(mealDrive([], [], 540, 660, 840).leg, undefined, 'an empty day takes it last');
   assert.match(source, /data-add-stop="'\+esc\(day\.id\)\+'" data-meal=/, 'data-add-stop also hides the button on a trip shared to look at');
+});
+
+test('the trip menu leaves finished trips to the journal', async () => {
+  const menu: any = { innerHTML: '', querySelectorAll: () => [] };
+  const trip = (id: string, status: string) => ({ id, name: id, status, updatedAt: '2026-12-01' });
+  const state: any = { trips: [trip('plan', 'draft'), trip('finished', 'completed'), trip('old', 'archived')], started: {} };
+  const { renderTrips } = await inApp('const today=()=>new Date()', '// Totals change with every edit', ['renderTrips'],
+    { state, tl: (x: string) => x, esc: (x: string) => x, viewOnly: () => false, $: (id: string) => id === 'trip-menu' ? menu : { addEventListener() {} } });
+  const listed = () => { renderTrips(); return [...menu.innerHTML.matchAll(/data-trip="(\w+)"/g)].map((m: string[]) => m[1]); };
+  assert.deepEqual(listed(), ['plan']);
+  state.trips.shift();
+  assert.deepEqual(listed(), []);
+  assert.match(menu.innerHTML, /Finished trips are in the Journal/);
 });
 
 test('trips are under way once started, whatever their dates say', async () => {
@@ -2284,4 +2320,21 @@ test('a trip that can\'t be loaded leaves the one before it open', async () => {
 
 test('ids are only made in the way that also works over plain HTTP', () => {
   assert.equal(source.match(/crypto\.randomUUID\(/), null);
+});
+
+test('a co-driver link sends only visits and routes to the server, and keeps its own list of what is waiting', async () => {
+  const page = (drive?: string) => {
+    const calls: unknown[][] = [], window: any = {};
+    const document = { getElementById: () => ({ textContent: JSON.stringify({ answers: { '/api/trips': { trips: [] } }, note: '', drive }) }) };
+    runInNewContext(readFileSync(new URL('./shared.js', import.meta.url), 'utf8'), { window, document, Response, location: { pathname: '/shared/token' },
+      fetch: async (path: string, options: any) => { calls.push([path, options.method, JSON.parse(options.body)]); return new Response('{}'); } });
+    return { calls, ask: async (path: string, method?: string, body?: unknown) => (await window.tripShared.fetch(path, { method, body: JSON.stringify(body) })).status };
+  };
+  const visit = ['/api/trips/shared/days/d1/stops/abc/visited', 'PATCH', { visited: true }] as const, route = ['/api/providers/route', 'POST', { from: 1, to: 2, options: {} }] as const;
+  const guest = page('key'), viewer = page();
+  assert.deepEqual([await guest.ask('/api/trips'), await guest.ask(...visit), await guest.ask(...route)], [200, 200, 200]);
+  assert.deepEqual(guest.calls, [['/shared/token/visited', 'PATCH', { visited: true, stop: 'abc' }], ['/shared/token/route', 'POST', { from: 1, to: 2 }]]);
+  for (const [path, method] of [['/api/trips/shared', 'PATCH'], ['/api/trips/shared/days/d1/stops/abc', 'DELETE'], ['/api/providers/roadside', 'POST'], ['/api/me/preferences', 'GET']]) assert.equal(await guest.ask(path, method, method === 'GET' ? undefined : {}), 404, path);
+  assert.deepEqual([await viewer.ask(...visit), await viewer.ask(...route), viewer.calls.length, guest.calls.length], [404, 404, 0, 2]);
+  assert.match(source, /const UNSENT='trip-unsent'\+\(window\.tripShared\?':'\+tripShared\.drive:''\);/, 'the trip’s owner may use the same browser');
 });

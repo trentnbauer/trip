@@ -9,6 +9,12 @@ test('limits each address per minute and resets after the window', () => {
   assert.equal(limiter.over('203.0.113.9', 60_000), false);
 });
 
+test('can count over a longer window', () => {
+  const limiter = rateLimiter(1, 10, 3_600_000);
+  limiter.over('a link', 0);
+  assert.deepEqual([limiter.over('a link', 3_599_999), limiter.over('a link', 3_600_000)], [true, false]);
+});
+
 test('never limits loopback, and 0 turns the limit off', () => {
   const limiter = rateLimiter(1);
   for (let i = 0; i < 5; i++) assert.equal(limiter.over('127.0.0.1', 0), false);

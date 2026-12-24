@@ -163,7 +163,7 @@ An unfinished checklist doesn't stop you starting.
 - **Keep offline:** see [On the road](On-the-road).
 - **Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.
 
-Once a trip has started, **Get ready** is gone and **Trip settings** is a link next to **Mark trip done**. It stays there after the trip is done.
+Once a trip has started, **Get ready** is gone and **Trip settings** is a link under **Mark trip done**. It stays there after the trip is done.
 
 ## Dates
 
