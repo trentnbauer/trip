@@ -420,28 +420,97 @@ function withUnsent(trip,kind,saved,list){
 }
 const unsentText=e=>!e?'':e.problem?tl('⚠ Not saved: {reason}',{reason:e.problem}):tl('Waiting to be saved');
 const unsentMark=id=>'<span class="unsent-mark" data-unsent="'+esc(id)+'">'+esc(unsentText(unsent().find(e=>e.id===id)))+'</span>';
+// Photos wait the same way, in IndexedDB as they are too big for localStorage. photoQueue is this person's list, oldest first.
+const KEPT_PHOTOS='No connection to Trip. Your photos are kept on this device and upload when you\'re back in range.'; // i18n: labels
+let photoQueue=[],photoPush=null,photoTimer=0,photoDbOpen=null;
+const photoDb=()=>photoDbOpen||=new Promise((resolve,reject)=>{const open=indexedDB.open('trip-photos',1);open.onupgradeneeded=()=>open.result.createObjectStore('waiting',{keyPath:'id'});open.onsuccess=()=>resolve(open.result);open.onerror=()=>{photoDbOpen=null;reject(open.error);};});
+async function photoStore(act,mode='readwrite'){
+  const db=await photoDb();
+  return new Promise((resolve,reject)=>{const tx=db.transaction('waiting',mode),asked=act(tx.objectStore('waiting'));tx.oncomplete=()=>resolve(asked?.result);tx.onerror=tx.onabort=()=>reject(tx.error);});
+}
+async function readPhotoQueue(){
+  if(window.tripShared||window.tripDemo)return;
+  try{photoQueue=(await photoStore(s=>s.getAll(),'readonly')).filter(p=>p.user===(me.user?.id||'')).sort((a,b)=>a.at-b.at);}catch{/* this browser keeps none */}
+  renderUnsent();
+}
+const uploadPhoto=p=>api('/api/trips/'+encodeURIComponent(p.trip)+'/photos',{method:'POST',headers:{'content-type':p.file.type,'x-photo-id':p.id},body:p.file,signal:AbortSignal.timeout(300000)})
+  .then(saved=>{if(saved?.id!==p.id)throw new Error('Not an answer from Trip');}); // such as a Wi-Fi sign-in page: try again later
+const dropPhoto=async id=>{await photoStore(s=>{s.delete(id);});photoQueue=photoQueue.filter(p=>p.id!==id);renderUnsent();};
+/** Uploads what is waiting, one at a time. A photo Trip refuses stays with the reason until it is discarded. */
+function pushPhotos(progress=()=>{}){
+  return photoPush||=(async()=>{
+    const tried=new Set(),trips=new Set();
+    for(let p;!document.body.classList.contains('signed-out')&&(p=photoQueue.find(x=>!x.problem&&!tried.has(x.id)));){
+      tried.add(p.id);progress(tried.size);
+      try{await uploadPhoto(p);trips.add(p.trip);await dropPhoto(p.id);}
+      catch(err){
+        if(!err.status||err.status===401)break;
+        if(err.status>=500||[408,429].includes(err.status)||err.challenge)continue;
+        p.problem=err.message;await photoStore(s=>{s.put(p);}).catch(()=>{});renderUnsent();
+      }
+    }
+    if(trips.has(state.trip?.id))await loadPhotos().catch(()=>{});
+  })().finally(()=>{photoPush=null;clearTimeout(photoTimer);if(photoQueue.some(p=>!p.problem))photoTimer=setTimeout(pushPhotos,30000);});
+}
+/** Keeps the chosen photos on this device, then uploads them. Resolves to what each refused one was refused for. */
+async function addPhotos(files){
+  const trip=state.trip.id,said=n=>n===1?tl('1 photo added.'):tl('{n} photos added.',{n}),failed=[],mine=[];
+  const working=n=>toast(tl('Uploading {n} of {total}…',{n:Math.min(n,files.length),total:files.length}));
+  for(const file of files){
+    const p={id:newId(),user:me.user?.id||'',trip,name:file.name,at:Date.now(),file};
+    try{if(window.tripDemo)throw new Error();await photoStore(s=>{s.put(p);});photoQueue.push(p);mine.push(p);}
+    catch{ // no room on this device, or a browser that keeps nothing: straight to the server
+      working(files.indexOf(file)+1);
+      try{await uploadPhoto(p);}catch(err){failed.push(tl('{file}: {error}',{file:file.name,error:err.message}));}
+    }
+  }
+  renderUnsent();
+  await photoPush;await pushPhotos(working);
+  for(const p of mine.filter(p=>p.problem)){failed.push(tl('{file}: {error}',{file:p.name,error:p.problem}));await dropPhoto(p.id).catch(()=>{});}
+  const waiting=mine.filter(p=>photoQueue.includes(p)).length,done=said(files.length-failed.length-waiting);
+  toast(waiting?KEPT_PHOTOS:failed.length?tl('{done} Not added: {failed}.',{done,failed:failed.length}):done);
+  await loadPhotos().catch(()=>{});
+  return failed;
+}
+// A button that picks photos. The file field is inside it, so the whole button opens the picker.
+const PHOTO_TYPES='image/jpeg,image/png,image/webp';
+const photoPicker=(kind='secondary-button')=>'<label class="'+kind+' photo-picker">'+icon('photos')+' '+esc(tl('Add photos'))+'<input type="file" accept="'+PHOTO_TYPES+'" multiple data-add-photos></label>';
+document.addEventListener('change',e=>{
+  if(!e.target.matches?.('[data-add-photos]')||!e.target.files.length)return;
+  const files=[...e.target.files];e.target.value='';
+  addPhotos(files).then(failed=>{if(failed.length)openPhotos(failed);else if(!$('drawer').classList.contains('hidden')&&$('photo-list'))openPhotos();}).catch(err=>toast(err.message));
+});
+const waitingPhotos=()=>photoQueue.filter(p=>!p.problem);
 function renderUnsent(){
   const list=unsent(),refused=list.filter(e=>e.problem).length,waiting=list.length-refused;
-  $('unsent').classList.toggle('hidden',!list.length);
-  $('unsent').textContent=[refused?tl('⚠ Changes not saved: {n}',{n:refused}):'',waiting?tl('Changes waiting for signal: {n}',{n:waiting}):''].filter(Boolean).join(' · ');
+  const photos=waitingPhotos().length,refusedPhotos=photoQueue.length-photos;
+  $('unsent').classList.toggle('hidden',!list.length&&!photoQueue.length);
+  $('unsent').textContent=[refused?tl('⚠ Changes not saved: {n}',{n:refused}):'',waiting?tl('Changes waiting for signal: {n}',{n:waiting}):'',refusedPhotos?tl('⚠ Photos not added: {n}',{n:refusedPhotos}):'',photos?tl('Photos waiting for signal: {n}',{n:photos}):''].filter(Boolean).join(' · ');
   document.querySelectorAll('[data-unsent]').forEach(el=>{el.textContent=unsentText(list.find(e=>e.id===el.dataset.unsent));});
 }
 function openUnsent(){
   const list=unsent();
-  if(!list.length){$('drawer').classList.add('hidden');toast('Everything is saved.');return;}
+  if(!list.length&&!photoQueue.length){$('drawer').classList.add('hidden');toast('Everything is saved.');return;}
   const what=e=>e.kind==='visit'?(e.visitedAt?tl('Visited: {name}',{name:e.name}):tl('Not visited: {name}',{name:e.name})):e.remove?tl('Remove: {name}',{name:e.name}):e.kind==='journal'?tl('Note: {name}',{name:e.name}):tl('Cost: {name}',{name:e.name});
-  showDrawer('Changes not saved yet','<p class="muted">'+esc(tl('These are kept on this device and saved when Trip can be reached. Keep Trip open, or open it again once you have signal.'))+'</p>'
+  const seen=photoQueue.map(p=>URL.createObjectURL(p.file)),photo=(p,i)=>'<figure><img src="'+esc(seen[i])+'" alt="'+esc(p.name)+'"><figcaption>'+esc([state.trips.find(t=>t.id===p.trip)?.name,p.problem?tl('⚠ Not saved: {reason}',{reason:p.problem}):tl('Waiting to be saved')].filter(Boolean).join(' · '))+'<span><button type="button" class="mini-button danger" data-photo-drop="'+esc(p.id)+'">'+esc(tl('Discard'))+'</button></span></figcaption></figure>';
+  showDrawer(list.length?'Changes not saved yet':'Waiting for signal',(list.length?'<p class="muted">'+esc(tl('These are kept on this device and saved when Trip can be reached. Keep Trip open, or open it again once you have signal.'))+'</p>':'')
     +list.map(e=>'<div class="history-item"><strong>'+esc(what(e))+'</strong><p>'+esc([state.trips.find(t=>t.id===e.trip)?.name,unsentText(e)].filter(Boolean).join(' · '))+'</p>'+(e.problem?'<button type="button" class="mini-button danger" data-unsent-drop="'+esc(e.stamp)+'">'+esc(tl('Discard'))+'</button>':'')+'</div>').join('')
+    +(photoQueue.length?'<p class="muted">'+esc(tl('Photos kept on this device: {n}. They upload by themselves when Trip is open and has signal.',{n:photoQueue.length}))+'</p><div class="photo-grid">'+photoQueue.map(photo).join('')+'</div>':'')
     +'<div class="stop-actions"><button type="button" class="primary-button" id="unsent-send">'+esc(tl('Try now'))+'</button></div>');
-  $('unsent-send').addEventListener('click',async()=>{$('unsent-send').disabled=true;const mine=unsent().map(e=>e.stamp);storeUnsent(allUnsent().map(e=>mine.includes(e.stamp)?{...e,problem:undefined}:e));await pushUnsent();if($('unsent-send')?.isConnected)openUnsent();});
+  $('unsent-send').addEventListener('click',async()=>{$('unsent-send').disabled=true;const mine=unsent().map(e=>e.stamp);storeUnsent(allUnsent().map(e=>mine.includes(e.stamp)?{...e,problem:undefined}:e));photoQueue.forEach(p=>delete p.problem);await Promise.all([pushUnsent(),pushPhotos()]);if($('unsent-send')?.isConnected)openUnsent();});
+  $('drawer-content').querySelectorAll('.photo-grid img').forEach(img=>img.addEventListener('load',()=>URL.revokeObjectURL(img.src)));
+  $('drawer-content').querySelectorAll('[data-photo-drop]').forEach(b=>b.addEventListener('click',async()=>{
+    if(!await askConfirm('Discard this photo?',tl('Trip never got it, so it is only in your phone\'s own photos, if you saved it there.'),'Discard'))return;
+    await dropPhoto(b.dataset.photoDrop).catch(err=>toast(err.message));openUnsent();
+  }));
   $('drawer-content').querySelectorAll('[data-unsent-drop]').forEach(b=>b.addEventListener('click',async()=>{
     if(!await askConfirm('Discard this change?',tl('It was never saved, so it is gone from this device too. It can\'t be undone.'),'Discard'))return;
     storeUnsent(allUnsent().filter(e=>e.stamp!==b.dataset.unsentDrop));openUnsent();
   }));
 }
 $('unsent').addEventListener('click',openUnsent);
-window.addEventListener('online',()=>pushUnsent());
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pushUnsent();});
+window.addEventListener('online',()=>{pushUnsent();pushPhotos();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pushUnsent();pushPhotos();}});
 // Toll roads a leg uses, from the router's step classes; unknown (no tollMetres) shows nothing.
 function tollNote(leg){
   if(!(leg.tollMetres>0))return '';
@@ -776,6 +845,11 @@ const photoAlt=p=>p.takenAt?tl('Photo taken {date}',{date:new Date(p.takenAt).to
 function dayDates(){return state.days.map((d,i)=>drivenDate(d,i,state.stops.get(d.id)||[],state.lifecycle));}
 function photoDay(p,dates){return p.dayId||(p.takenAt?state.days[dates.indexOf(p.takenAt.slice(0,10))]?.id:undefined);}
 async function loadPhotos(){if(!state.trip)return;const id=state.trip.id,list=await api(photoBase());if(state.trip?.id!==id)return;state.photos=Array.isArray(list)?list:[];renderSidebar();renderMap();}
+// The first photos of a stop: those placed on it, or taken within 200 m.
+function stopPhotos(stop){
+  const list=state.photos.filter(p=>p.stopId?p.stopId===stop.id:Number.isFinite(p.latitude)&&metresBetween(p,stop.location)<200);
+  return list.length?'<span class="stop-photos">'+list.slice(0,3).map(p=>'<img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy">').join('')+'</span>':'';
+}
 function dayPhotos(day){
   const dates=dayDates(),list=state.photos.filter(p=>photoDay(p,dates)===day.id);
   if(!list.length)return '';
@@ -793,20 +867,9 @@ async function openPhotos(failed=[]){
   if(!state.trip){showDrawer(tl('Photos'),'<div class="empty-state">'+esc(tl('Create a trip before adding photos.'))+'</div>');return;}
   await loadPhotos();
   const status=p=>Number.isFinite(p.latitude)?(p.placementMethod==='manual'?tl('Pinned by hand'):p.placementMethod==='track'?tl('On the map, from your recorded track'):tl('On the map, from the camera')):tl('Not on the map yet');
-  showDrawer(tl('Photos'),(viewOnly()?'':'<label class="primary-button photo-upload">'+esc(tl('＋ Add photos'))+'<input id="photo-files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden></label><p class="muted">'+esc(tl('JPEG, PNG or WebP, up to 20 MB each. Photos with GPS go on the map by themselves; pin the others by hand.'))+'</p>'+(failed.length?'<p class="form-error" role="alert">'+failed.map(esc).join('<br>')+'</p>':''))
+  showDrawer(tl('Photos'),(viewOnly()?'':photoPicker('primary-button')+'<p class="muted" id="photo-list">'+esc(tl('JPEG, PNG or WebP, up to 20 MB each. Photos with GPS go on the map by themselves; pin the others by hand.'))+'</p>'+(failed.length?'<p class="form-error" role="alert">'+failed.map(esc).join('<br>')+'</p>':''))
     +(state.photos.length?'<div class="photo-grid">'+state.photos.map(p=>'<figure><a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy"></a><figcaption>'+esc(status(p))+(viewOnly()?'':'<span><button class="mini-button" data-pin-photo="'+esc(p.id)+'">'+esc(Number.isFinite(p.latitude)?tl('Move pin'):tl('Pin on map'))+'</button><button class="mini-button danger" data-remove-photo="'+esc(p.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</figcaption></figure>').join('')+'</div>'
       :'<div class="empty-state">'+esc(tl('No photos on this trip yet.'))+'</div>'));
-  $('photo-files')?.addEventListener('change',async e=>{
-    const files=[...e.target.files],failed=[];
-    for(const [i,file] of files.entries()){
-      toast(tl('Uploading {n} of {total}…',{n:i+1,total:files.length}));
-      try{await api(photoBase(),{method:'POST',headers:{'content-type':file.type},body:file});}
-      catch(err){failed.push(tl('{file}: {error}',{file:file.name,error:err.message}));}
-    }
-    const added=files.length-failed.length,done=added===1?tl('1 photo added.'):tl('{n} photos added.',{n:added});
-    toast(failed.length?tl('{done} Not added: {failed}.',{done,failed:failed.length}):done);
-    await openPhotos(failed);
-  });
   $('drawer-content').querySelectorAll('[data-pin-photo]').forEach(b=>b.addEventListener('click',()=>{
     state.addPin=false;pickForPhoto(photoBase()+'/'+encodeURIComponent(b.dataset.pinPhoto));
     $('drawer').classList.add('hidden');showMap();toast(tl('Click the map where this photo was taken.'));
@@ -1415,13 +1478,13 @@ async function submitAuth(e){
     const r=await api('/api/auth/'+(AUTH_MODES[authMode].path||authMode),json('POST',body));
     if(authMode==='forgot'){showAuth('reset',{name:body.name});$('auth-hint').textContent=tl('If {email} has an account here, a code is on its way. It works for 1 hour. Nothing after a few minutes? Check your spam folder, or ask an admin.',{email:body.name});return;}
     if(me.user&&me.user.id!==r.user.id){location.reload();return;} // an emailed link used while someone else was signed in: start clean as the new person
-    me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await syncPrefs().catch(()=>{});renderUnsent();pushUnsent();await loadTrips();await openAddress();}
+    me.user=r.user;$('auth-view').classList.add('hidden');document.body.classList.remove('signed-out');applyMe();loadAppInfo();await syncPrefs().catch(()=>{});renderUnsent();pushUnsent();readPhotoQueue().then(()=>pushPhotos());await loadTrips();await openAddress();}
   catch(err){$('auth-error').textContent=err.message;if(err.challenge)await renderTurnstile(err.challenge);}finally{button.disabled=false;}
 }
 function applyMe(){$('admin-open').classList.toggle('hidden',me.user?.role!=='admin');}
-async function signOut(){await pushPrefs();await pushUnsent();const left=unsent().length;
-  if(left&&!await askConfirm('Sign out and lose changes?',tl('Changes not saved yet: {n}. Signing out removes them from this device. It can\'t be undone.',{n:left}),'Sign out'))return;
-  await api('/api/auth/logout',{method:'POST'});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{const mine=unsent().map(e=>e.stamp);storeUnsent(allUnsent().filter(e=>!mine.includes(e.stamp)));for(const k of Object.keys(localStorage))if(k===COMPARED||k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;location.reload();} // a fresh page: nothing of this person's trips is left for the next one
+async function signOut(){await pushPrefs();await pushUnsent();await pushPhotos();const left=unsent().length+photoQueue.length;
+  if(left&&!await askConfirm('Sign out and lose changes?',tl('Changes and photos not saved yet: {n}. Signing out removes them from this device. It can\'t be undone.',{n:left}),'Sign out'))return;
+  await api('/api/auth/logout',{method:'POST'});for(const p of [...photoQueue])await dropPhoto(p.id).catch(()=>{});try{sessionStorage.setItem('trip-access','1');sessionStorage.setItem('trip-sso','1');}catch{}await clearOffline();try{const mine=unsent().map(e=>e.stamp);storeUnsent(allUnsent().filter(e=>!mine.includes(e.stamp)));for(const k of Object.keys(localStorage))if(k===COMPARED||k.startsWith(REC_PREFIX)||k.startsWith(REC_CHOICE))localStorage.removeItem(k);}catch{}drive.rec=null;location.reload();} // a fresh page: nothing of this person's trips is left for the next one
 // Trips are grouped by where they stand: under way means started, whatever the dates say; done means marked done (status completed or archived).
 const today=()=>new Date().toLocaleDateString('en-CA');
 function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==='completed'||t.status==='archived')return 'done';if(state.started?.[t.id])return 'now';if(!t.startDate)return 'undated';return end>=now?'upcoming':'past';}
@@ -1612,7 +1675,7 @@ async function openJournal(carId=''){
   }));
 }
 // A read-only or co-driver link: nobody signs in, and the page already holds the trip (web/shared.js).
-async function bootShared(){$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.toggle('co-driver',!!tripShared.drive);document.body.classList.remove('signed-out');renderUnsent();pushUnsent();await loadTrips();}
+async function bootShared(){$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.toggle('co-driver',!!tripShared.drive);document.body.classList.remove('signed-out');renderUnsent();pushUnsent();readPhotoQueue().then(()=>pushPhotos());await loadTrips();}
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';ssoName=r.sso||'';accessEmail=r.access||'';mailOn=!!r.mail;applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
@@ -1623,7 +1686,7 @@ async function boot(){
   loadAppInfo();
   // With no signal, this browser's own copy is used.
   await syncPrefs().catch(()=>{});
-  renderUnsent();pushUnsent();
+  renderUnsent();pushUnsent();readPhotoQueue().then(()=>pushPhotos());
   await loadTrips();
   await openAddress();
 }
@@ -3729,7 +3792,7 @@ function renderPhoneView(){
   $('phone-views').classList.toggle('hidden',!underway);
   $('phone-views').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.view===view)));
   const plan=view==='drive'?todayPlan():null;
-  $('phone-drive').innerHTML=view!=='drive'?'':plan?'<h2>'+esc(plan.title)+'</h2>'+plan.html:'<p class="muted">'+esc(tl('This trip has no days yet.'))+'</p>';
+  $('phone-drive').innerHTML=view!=='drive'?'':plan?'<div class="phone-drive-head"><h2>'+esc(plan.title)+'</h2>'+(viewOnly()?'':photoPicker())+'</div>'+plan.html:'<p class="muted">'+esc(tl('This trip has no days yet.'))+'</p>';
   bindTodayVisited($('phone-drive'),()=>{});
 }
 $('phone-views').addEventListener('click',e=>{const b=e.target.closest('button');if(b){state.phoneView=b.dataset.view;renderPhoneView();}});
@@ -3897,7 +3960,7 @@ function todayPlan(){
   const rows=entries.map((e,i)=>{
     const x=times[i],when=x.visited?tl('Visited'):skipped(x)?tl('Skipped'):x.late?tl('{time}, planned {planned}',{time:fmtHm(x.arrive),planned:fmtHm(x.planned)}):fmtHm(x.arrive);
     const nextHtml=x!==next?'':'<div class="today-next"><div class="today-actions"><a class="primary-button" href="'+esc(googleNavUrl(e.stop.location))+'" target="_blank" rel="noopener noreferrer">↗ '+esc(tl('Navigate'))+'</a><button class="secondary-button" data-today-visited="'+esc(e.stop.id)+'" data-day-id="'+esc(day.id)+'">✓ '+esc(tl('Mark visited'))+'</button></div></div>';
-    return '<li class="today-stop'+(x.visited||skipped(x)?' visited':'')+(x===next?' next':'')+'">'+(x===next?'':'<span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span>')+'<span class="today-name">'+esc(e.stop.name)+(x===next?'<small class="today-booking'+(x.late?' late':'')+'">'+esc(leaveText(x,nowMin))+'</small>':'')+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+closedNote(e,day,x.arrive)+'</span>'+nextHtml+'</li>';
+    return '<li class="today-stop'+(x.visited||skipped(x)?' visited':'')+(x===next?' next':'')+'">'+(x===next?'':'<span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span>')+'<span class="today-name">'+esc(e.stop.name)+(x===next?'<small class="today-booking'+(x.late?' late':'')+'">'+esc(leaveText(x,nowMin))+'</small>':'')+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+closedNote(e,day,x.arrive)+'</span>'+stopPhotos(e.stop)+nextHtml+'</li>';
   }).join('');
   const note=isToday?'':'<p class="muted">'+esc(tl('No day of this trip is today, so this is the next day with stops left.'))+'</p>';
   return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+roadNote(day)+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(times.some(skipped)?tl('Every stop is visited or skipped.'):tl('Every stop is visited.'))+'</p>':'')};
@@ -3955,7 +4018,7 @@ async function openDrive(){
   window.addEventListener('deviceorientationabsolute',drive.orient);window.addEventListener('deviceorientation',drive.orient);
   try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
   $('drive-gps').textContent=tl('Finding you…');drive.blocked=false;
-  drive.watch=navigator.geolocation.watchPosition(p=>{clearTimeout(drive.quiet);drive.quiet=setTimeout(()=>{drive.pos.speed=null;renderSpeed();},10000);drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};drive.course=drive.pos.course??drive.course;$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);checkStopped();applyDriveLight();renderDrive();},
+  drive.watch=navigator.geolocation.watchPosition(p=>{clearTimeout(drive.quiet);drive.quiet=setTimeout(()=>{drive.pos.speed=null;renderSpeed();},10000);drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};drive.course=drive.pos.course??drive.course;drive.moving=p.coords.speed>1.5;$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);checkStopped();applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();ahead.layer=drive.map?.group();}
   drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;if(!window.tripShared)startRec(recChoice()==='yes');
@@ -4116,6 +4179,8 @@ function renderDrive(){
   $('drive-view').dataset.mode=mode;
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
   if(mode==='nav')renderSpeed();
+  // Only while stopped: nobody picks photos at the wheel.
+  $('drive-photos').classList.toggle('hidden',viewOnly()||Boolean(window.tripDemo)||!drive.pos||drive.moving);
   const target=driveTarget(),pos=drive.pos;
   if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));$('drive-skip').classList.add('hidden');$('drive-complete').classList.toggle('hidden',viewOnly()||state.lifecycle?.phase!=='underway');return;}
   $('drive-skip').classList.remove('hidden');$('drive-complete').classList.add('hidden');
@@ -4294,6 +4359,7 @@ $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
 document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});
 $('drive-ahead-button').addEventListener('click',()=>showAhead(!ahead.open));
+$('drive-photos').innerHTML=icon('photos')+' '+esc(tl('Add photos'))+'<input type="file" accept="'+PHOTO_TYPES+'" multiple data-add-photos>';
 $('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(!t)return;const {id,name}=t.entry.stop,skip=on=>{on?drive.skipped.add(id):drive.skipped.delete(id);drive.roadsKey='';renderDrive();renderPhoneView();};skip(true);toast(tl('{name} skipped',{name}),()=>skip(false));});
 $('drive-roads-retry').addEventListener('click',()=>{drive.roadsKey='';renderDrive();});

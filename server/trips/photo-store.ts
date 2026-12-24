@@ -18,7 +18,8 @@ export interface CreateTripPhotoInput {
   data: Uint8Array; thumbnail?: Uint8Array; placementMethod: PhotoPlacementMethod;
 }
 export interface TripPhotoStore {
-  create(input: CreateTripPhotoInput): TripPhotoMetadata;
+  /** id: named by the app, so an upload sent again is the same photo. */
+  create(input: CreateTripPhotoInput, id?: string): TripPhotoMetadata;
   list(tripId: string): TripPhotoMetadata[];
   get(tripId: string, photoId: string): StoredTripPhoto | undefined;
   getThumbnail(tripId: string, photoId: string): Uint8Array | undefined;
@@ -96,8 +97,8 @@ export function openTripPhotoStore(databasePath: string): TripPhotoStore {
   const thumbnail = db.prepare('SELECT thumbnail_data FROM trip_photos WHERE trip_id = ? AND id = ?');
   const remove = db.prepare('DELETE FROM trip_photos WHERE trip_id = ? AND id = ?');
   return {
-    create(input) {
-      const id = randomUUID(), uploadedAt = new Date().toISOString();
+    create(input, id = randomUUID()) {
+      const uploadedAt = new Date().toISOString();
       insert.run(id, input.tripId, input.dayId ?? null, input.stopId ?? null, input.upload.mimeType,
         input.upload.byteLength, input.upload.sha256, input.metadata.takenAt ?? null,
         input.metadata.latitude ?? null, input.metadata.longitude ?? null, input.metadata.orientation ?? null,

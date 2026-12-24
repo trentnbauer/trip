@@ -20,7 +20,8 @@ Marking a stop visited, and adding, changing or removing a journal note or a cos
 - If Trip can't accept one later, for example because the stop was removed meanwhile, it stays in that list with the reason until you discard it. A note or cost from a day that was removed stays with the trip.
 - They belong to you and that device. Signing out sends them first, and warns you if some can't be sent, because signing out removes them.
 - If someone else changed the same visit, note or cost meanwhile, the last one to reach Trip wins.
-- Other changes, such as adding or moving stops, photos and trip settings, still need a signal.
+- **Photos wait too.** They are kept on your phone and upload by themselves once Trip is open and has a signal. The same line counts them, and pressing it shows them. If the phone has no room to keep one, it needs a signal.
+- Other changes, such as adding or moving stops and trip settings, still need a signal.
 
 ## Start the trip
 
@@ -50,6 +51,7 @@ It opens the day dated today. If no day has that date, it opens the next day wit
 - **What’s ahead** shows how far it is to the next fuel, toilets, food and rest area on the road to your next stop and through the rest of the day, and marks them on the map. See [below](#whats-ahead).
 - **Navigation** also shows your speed and the road's speed limit. See [below](#speed-and-speed-limits).
 - Switch between **Navigation** and **Compass** at the top of the screen. **Exit** leaves driving mode from either one.
+- **Add photos** shows while you're stopped. The **Drive** view has it too, and shows each stop's photos under it. See [Photos](Photos).
 - The screen stays on while driving mode is open. It turns dark from sunset to sunrise; choose Auto, Light or Dark in [Settings](Settings).
 
 **It can record the road you drive.** Trip asks the first time you press **Drive** on a trip and keeps the answer for that trip on that device. **Stop recording** and **Record this drive** on the screen change it. Recording stops when the phone sleeps or you leave the page. See [Recorded tracks](GPX).

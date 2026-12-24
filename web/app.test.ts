@@ -2434,3 +2434,26 @@ test('a co-driver link sends only visits and routes to the server, and keeps its
   assert.deepEqual([await viewer.ask(...visit), await viewer.ask(...route), viewer.calls.length, guest.calls.length], [404, 404, 0, 2]);
   assert.match(source, /const UNSENT='trip-unsent'\+\(window\.tripShared\?':'\+tripShared\.drive:''\);/, 'the trip’s owner may use the same browser');
 });
+
+test('photos wait on the device without a signal, and a refused one says why', async () => {
+  const saved = new Map<string, any>(), body = { classList: { contains: () => false } }, said: string[] = [];
+  let answer: (p: any) => unknown = () => { throw new Error('offline'); }, ids = 0;
+  const from = source.indexOf('// Photos wait the same way'), to = source.indexOf('// A button that picks photos.');
+  const ctx: any = {
+    state: { trip: { id: 't' } }, me: {}, window: {}, document: { body }, newId: () => 'p' + ++ids, renderUnsent() {}, loadPhotos: async () => {}, toast: (text: string) => said.push(text),
+    tl: (s: string, v: any = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]), setTimeout: () => 1, clearTimeout() {}, AbortSignal, encodeURIComponent,
+    api: async (_: string, o: any) => { const id = o.headers['x-photo-id']; answer(id); return { id }; }, saved,
+  };
+  runInNewContext(source.slice(from, to).replace(/async function photoStore\([\s\S]*?\n\}\n/, "async function photoStore(act){return act({put:p=>{saved.set(p.id,p);},delete:id=>{saved.delete(id);},getAll:()=>[...saved.values()]});}\n")
+    + ';this.addPhotos=addPhotos;this.pushPhotos=pushPhotos;this.queue=()=>photoQueue;this.readPhotoQueue=readPhotoQueue;', ctx);
+  const file = (name: string) => ({ name, type: 'image/jpeg' });
+  assert.deepEqual(plain(await ctx.addPhotos([file('a'), file('b')])), []);
+  assert.deepEqual([saved.size, said.at(-1)!.startsWith('No connection')], [2, true]);
+  await ctx.readPhotoQueue(); assert.equal(ctx.queue().length, 2, 'still there after a reload');
+  answer = () => {}; await ctx.pushPhotos(); assert.deepEqual([saved.size, ctx.queue().length], [0, 0]);
+  answer = id => { if (id === 'p4') throw Object.assign(new Error('Not an image'), { status: 400 }); };
+  assert.deepEqual(plain(await ctx.addPhotos([file('c'), file('d')])), ['d: Not an image']); assert.equal(saved.size, 0);
+  assert.equal(said.at(-1), '1 photo added. Not added: 1.');
+  answer = () => { throw Object.assign(new Error('busy'), { status: 503 }); };
+  await ctx.addPhotos([file('e')]); assert.equal(saved.size, 1, 'a busy server gets it later');
+});

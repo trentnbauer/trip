@@ -51,6 +51,9 @@ test('uploads, lists, downloads and deletes a photo over HTTP', async t => {
   assert.equal((await pin([1, 2])).status, 400);
   assert.equal((await fetch(endpoint + '/no-such-photo', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ latitude: 1, longitude: 1 }) })).status, 404);
   assert.equal((await fetch(endpoint + '/' + photo.id, { method: 'DELETE' })).status, 200);
+  const id = crypto.randomUUID(), send = (name: string) => fetch(endpoint, { method: 'POST', headers: { 'content-type': 'image/png', 'x-photo-id': name }, body: image });
+  assert.deepEqual([(await send(id)).status, (await send(id)).status, (await send('mine')).status], [201, 200, 400], 'sent again after a lost answer');
+  assert.deepEqual((await (await fetch(endpoint)).json() as { id: string }[]).map(p => p.id), [id]);
 });
 
 test('rejects a day belonging to another trip and unsupported file bytes', async t => {
