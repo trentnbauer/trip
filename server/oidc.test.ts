@@ -141,8 +141,8 @@ test('a provider that names another issuer is not used, and passwords keep worki
 });
 
 test('only lands on its own pages', () => {
-  assert.equal(landing('/journal?car=a%20b'), '/journal?car=a%20b');
-  for (const bad of ['https://evil.example', '//evil.example/journal', '/\\evil.example/journal', '/api/auth/logout', 'javascript:alert(1)', '', null, {}]) assert.equal(landing(bad), '/', String(bad));
+  for (const page of ['/journal?car=a%20b', '/trips/k7m2x9qd/drive', '/admin/ai', '/settings']) assert.equal(landing(page), page);
+  for (const bad of ['https://evil.example', '//evil.example/journal', '/\\evil.example/journal', '/api/auth/logout', '/shared/abc', 'javascript:alert(1)', '', null, {}]) assert.equal(landing(bad), '/', String(bad));
 });
 
 test('the issuer must be https, and a new one drops the saved client secret', () => {

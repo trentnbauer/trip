@@ -14,6 +14,9 @@ self.addEventListener('fetch', (event) => {
     const tile = url.origin === 'https://tiles.openfreemap.org' && url.pathname.match(/^\/planet\/[^/]+(\/\d+\/\d+\/\d+\.pbf)$/);
     const hit = await cache.match(tile ? `${url.origin}/planet/latest${tile[1]}` : request, { ignoreSearch: request.mode === 'navigate' || (url.origin === self.location.origin && !url.pathname.startsWith('/api/')), ignoreVary: true });
     if (hit) return hit;
+    // Every page of the app is the same file; web/app.js reads the address. A shared link is a page of its own.
+    const page = request.mode === 'navigate' && !/^\/(api|shared)\//.test(url.pathname) && await cache.match('/');
+    if (page) return page;
     throw error;
   }));
 });

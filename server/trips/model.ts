@@ -23,7 +23,8 @@ export interface TripPreferences {
   timeZone?: string;
 }
 export interface Trip {
-  id: string; name: string; status: TripStatus; startDate?: string; endDate?: string;
+  /** shortId names the trip in the app's addresses only (/trips/k7m2x9qd); everything else goes by id. */
+  id: string; shortId: string; name: string; status: TripStatus; startDate?: string; endDate?: string;
   startLocation: Location; endLocation?: Location; preferences: TripPreferences;
   createdAt: string; updatedAt: string;
 }

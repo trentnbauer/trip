@@ -60,13 +60,14 @@ The create validator supplies default planning preferences when omitted. A succe
 {
   "trip": {
     "id": "server-generated-id",
+    "shortId": "k7m2x9qd",
     "name": "Example weekend",
     "status": "draft"
   }
 }
 ```
 
-The response above is abbreviated; the API returns the complete trip record.
+The response above is abbreviated; the API returns the complete trip record. `shortId` names the trip in the app's own addresses (`/trips/k7m2x9qd`); the API's routes use `id`.
 
 ### Retrieve a trip
 
@@ -83,7 +84,7 @@ Only supplied fields are changed. Supported fields are `name`, `status`, `startD
 - Set `startDate`, `endDate` or `endLocation` to `null` to clear that optional field.
 - `preferences.maxLegMinutes` is the longest drive between two stops, 1 to 1440; `null` removes the limit.
 - A supplied `preferences` object is merged with the current preferences. Meal-window objects are merged individually; supplied lists replace their existing lists.
-- The server controls the trip ID and creation/update timestamps.
+- The server controls the trip's IDs and creation/update timestamps.
 
 A successful update returns `200 OK` with the updated trip.
 
