@@ -52,6 +52,11 @@ export interface UnsealedRoad { surface: string; name?: string; points: Array<[n
 export type RoadsideKind = 'fuel' | 'charging' | 'toilets' | 'food' | 'rest';
 /** Somewhere to pull over: a fuel station with toilets has two kinds. */
 export interface RoadsidePlace { kinds: RoadsideKind[]; name?: string; latitude: number; longitude: number }
+/**
+ * A road cars use, as [latitude, longitude] points. Limits are in km/h: `limit` for driving in the order of the points, `back`
+ * for the other way. Left out when the map has none, so the road can still be told from one beside it that does.
+ */
+export interface SpeedRoad { id: number; points: Array<[number, number]>; oneway?: true; limit?: number; back?: number }
 export interface PlacesProvider {
   search(input: PlacesSearch): Promise<ProviderResponse<Place[]>>;
   /** Optional: unsealed roads in an area (driving mode). */
@@ -62,6 +67,8 @@ export interface PlacesProvider {
   fuelStations?(path: Array<[number, number]>, kind?: 'fuel' | 'charging'): Promise<ProviderResponse<Array<[number, number]>>>;
   /** Optional: fuel, charging, toilets, food and rest areas within 2 km of a path (driving mode's What's ahead). */
   roadside?(path: Array<[number, number]>): Promise<ProviderResponse<RoadsidePlace[]>>;
+  /** Optional: the roads within 150 m of a path with their speed limits (driving mode). */
+  speedLimits?(path: Array<[number, number]>): Promise<ProviderResponse<SpeedRoad[]>>;
 }
 
 export interface RouteOptions {

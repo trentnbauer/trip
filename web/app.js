@@ -3920,7 +3920,7 @@ async function openDrive(){
   window.addEventListener('deviceorientationabsolute',drive.orient);window.addEventListener('deviceorientation',drive.orient);
   try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
   $('drive-gps').textContent=tl('Finding you…');drive.blocked=false;
-  drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
+  drive.watch=navigator.geolocation.watchPosition(p=>{clearTimeout(drive.quiet);drive.quiet=setTimeout(()=>{drive.pos.speed=null;renderSpeed();},10000);drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();ahead.layer=drive.map?.group();}
   drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;if(!window.tripShared)startRec(recChoice()==='yes');
@@ -3929,7 +3929,7 @@ async function openDrive(){
 }
 function closeDrive(){
   clearInterval(drive.recTimer);if(drive.rec?.on){pauseRec();flushRec().then(()=>loadTracks().catch(()=>{}));}
-  if(drive.watch!==null)navigator.geolocation.clearWatch(drive.watch);drive.watch=null;
+  if(drive.watch!==null)navigator.geolocation.clearWatch(drive.watch);drive.watch=null;clearTimeout(drive.quiet);speeds.course=speeds.road=null;
   window.removeEventListener('deviceorientationabsolute',drive.orient);window.removeEventListener('deviceorientation',drive.orient);
   drive.wake?.release?.().catch(()=>{});drive.wake=null;
   $('drive-view').classList.add('hidden');showAhead(false);
@@ -4061,6 +4061,7 @@ function renderDrive(){
   const mode=prefs.driveMode==='nav'?'nav':'compass';
   $('drive-view').dataset.mode=mode;$('drive-view').dataset.north=String(!!prefs.driveNorthUp);$('drive-north-up').setAttribute('aria-pressed',String(!!prefs.driveNorthUp));
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
+  if(mode==='nav')renderSpeed();
   const target=driveTarget(),pos=drive.pos;
   if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited'].forEach(id=>$(id).classList.add('hidden'));$('drive-complete').classList.toggle('hidden',viewOnly()||state.lifecycle?.phase!=='underway');return;}
   ['drive-skip','drive-visited'].forEach(id=>$(id).classList.remove('hidden'));$('drive-complete').classList.add('hidden');
@@ -4073,6 +4074,7 @@ function renderDrive(){
   const points=drive.route?.stopId===stop.id?drive.route.points:[];
   const g=guide(pos,points,to),straight=metresBetween(pos,to),here=straight<150;
   const heading=bearingTo(pos,g.carrot);drive.aim=heading;turnCompass();
+  if(mode==='nav')loadSpeeds(day,stop,points,g.idx??0);
   $('drive-visited').classList.toggle('arrived',here);
   const left=g.remaining,eta=drive.route?.source==='live'&&drive.route.metres?Math.round(drive.route.seconds*left/drive.route.metres):null;
   $('drive-distance').textContent=here?tl('You\'re here'):fmtDist(left,left<10000?1:0);
@@ -4121,8 +4123,8 @@ const ROADSIDE_MARK={fuel:'⛽',charging:'🔌',toilets:'WC',food:'☕',rest:'�
 const AHEAD_MAX=300000,AHEAD_NEAR=1000;
 const ahead={open:false,busy:false,problem:null,pieces:[],route:null,legs:null,path:[],at:[],places:[],layer:null};
 // At most 150 points about a kilometre apart, so each piece is one small question.
-function cutRoad(path){const dots=samplePath(path,1000),pieces=[];for(let i=0;i<dots.length-1;i+=149)pieces.push({points:dots.slice(i,i+150)});return pieces;}
-const onPiece=(p,piece)=>piece.points.some((q,i)=>i&&Math.abs(q[0]-p[0])<0.05&&metresToSegment(p,piece.points[i-1],q)<=AHEAD_NEAR);
+function cutRoad(path,step=1000,most=150){const dots=samplePath(path,step),pieces=[];for(let i=0;i<dots.length-1;i+=most-1)pieces.push({points:dots.slice(i,i+most)});return pieces;}
+const onPiece=(p,piece,near=AHEAD_NEAR)=>piece.points.some((q,i)=>i&&Math.abs(q[0]-p[0])<0.05&&metresToSegment(p,piece.points[i-1],q)<=near);
 // How far along the path each pass by a place is, at its closest: a road driven out and back passes it twice.
 function passes(path,at,place){
   const p=[place.latitude,place.longitude],found=[];let pass=null;
@@ -4186,6 +4188,54 @@ function renderAhead(kinds,next,here,looked){
   for(const x of new Set(next.filter(Boolean).map(x=>x.place)))ahead.layer?.pin([x.latitude,x.longitude],'<div class="map-pin drive-ahead-pin">'+x.kinds.filter(k=>kinds.includes(k)).map(k=>ROADSIDE_MARK[k])[0]+'</div>',{title:x.name||tl(ROADSIDE[x.kinds[0]])});
 }
 function showAhead(open){ahead.open=open;ahead.problem=null;$('drive-ahead').classList.toggle('hidden',!open);$('drive-ahead-button').setAttribute('aria-expanded',String(open));if(open)lookAhead();else ahead.layer?.clear();}
+// Speed limits in Navigation: the roads beside the rest of the day's drives, asked for in stretches of about 40 km, one at a
+// time and nearest first, so they are there when the signal isn't. Cut from the planned road, so the server's saved answers are used.
+const SPEED_STEP=200,SPEED_NEAR=120;
+const speeds={legs:null,planned:[],pieces:[],path:null,from:0,busy:false,retryAt:0,roads:new Map(),course:null,road:null};
+async function loadSpeeds(day,stop,route,idx){
+  if(window.tripShared||speeds.busy||route.length<2||Date.now()<speeds.retryAt)return;
+  roadAhead(day,stop,route);
+  const {path,at,legs}=ahead;
+  if(speeds.legs!==legs){speeds.legs=legs;speeds.planned=legs.flatMap(l=>l.geometry&&window.decodeTripPolyline?cutRoad(decodeTripPolyline(l.geometry),SPEED_STEP,200):[]);}
+  if(speeds.path!==path){speeds.path=path;speeds.from=0;}
+  let i=Math.max(speeds.from,idx),last=-Infinity;
+  for(;i<path.length-1&&at[i]-at[idx]<AHEAD_MAX;i++)if(at[i]-last>=SPEED_STEP){last=at[i];if(!speeds.pieces.some(piece=>onPiece(path[i],piece,SPEED_NEAR)))break;}
+  speeds.from=i;
+  if(i>=path.length-1||at[i]-at[idx]>=AHEAD_MAX)return;
+  const piece=speeds.planned.find(piece=>onPiece(path[i],piece,SPEED_NEAR))||cutRoad(path.slice(i),SPEED_STEP,200)[0];
+  speeds.busy=true;
+  try{for(const road of (await api('/api/providers/speed-limits',json('POST',{path:piece.points}))).data||[])speeds.roads.set(road.id,road);speeds.pieces.push(piece);}
+  catch(err){speeds.retryAt=featureOff(err)?Infinity:Date.now()+60000;}
+  finally{speeds.busy=false;}
+  renderSpeed();
+}
+// The road you are on: within 25 m and running your way. Where two are as close, the one you were already on, so a crossing or
+// a road alongside doesn't change the sign; with neither, no limit unless both have the same.
+function speedRoad(pos,course,roads,last){
+  if(!(pos?.accuracy<=50))return null;
+  const p=[pos.latitude,pos.longitude],found=[];
+  for(const road of roads){
+    let apart=25,limit,on=false;
+    for(let i=1;i<road.points.length;i++){
+      const a=road.points[i-1],b=road.points[i];
+      if([0,1].some(k=>Math.min(a[k],b[k])-p[k]>.001||p[k]-Math.max(a[k],b[k])>.001))continue;
+      const metres=metresToSegment(p,a,b);if(metres>apart)continue;
+      const turn=course==null?0:Math.abs((bearingTo(pt(a),pt(b))-course+540)%360-180);
+      if(turn>40&&(road.oneway||turn<140))continue;
+      apart=metres;on=true;limit=course==null&&!road.oneway&&road.limit!==road.back?undefined:turn>90?road.back:road.limit;
+    }
+    if(on)found.push({id:road.id,apart,limit});
+  }
+  const closest=Math.min(...found.map(x=>x.apart)),near=found.filter(x=>x.apart<=closest+10),same=near.find(x=>x.id===last?.id);
+  return same||(near.every(x=>x.limit===near[0].limit)&&near.find(x=>x.apart===closest))||null;
+}
+function renderSpeed(){
+  const pos=drive.pos,mph=prefs.distance==='mi',number=kmh=>Number.isFinite(kmh)?String(Math.round(mph?kmh/1.609344:kmh)):'-',unit=mph?tl('mph'):tl('km/h');
+  speeds.course=pos?.course??speeds.course;speeds.road=speedRoad(pos,speeds.course,speeds.roads.values(),speeds.road);
+  const limit=number(speeds.road?.limit),pace=number(pos?.speed>=0&&pos.speed!==null?pos.speed*3.6:NaN);
+  $('drive-limit').textContent=limit;$('drive-limit').setAttribute('aria-label',limit==='-'?tl('Speed limit not known'):tl('Speed limit {n} {unit}',{n:limit,unit}));
+  $('drive-pace-number').textContent=pace;$('drive-pace-unit').textContent=unit;$('drive-pace').setAttribute('aria-label',pace==='-'?tl('Your speed isn’t known'):tl('Your speed {n} {unit}',{n:pace,unit}));
+}
 async function driveVisited(){const t=driveTarget();if(!t)return;await toggleStopVisited(t.day.id,t.entry.stop.id,tl('{name} visited',{name:t.entry.stop.name}));renderDrive();}
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.

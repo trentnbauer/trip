@@ -35,7 +35,7 @@ For someone in the car. **Share › Co-driver link › Make a link** gives a sec
 - press **Drive** for driving mode, with turn-by-turn directions or the compass, from where their own phone is to the trip's next stop;
 - mark stops visited, and undo it. You see it the next time you open the trip.
 
-They can't change anything else. Notes, booking references, the journal, costs and photos stay hidden, nothing they drive is recorded, and What's ahead and the unsealed road check aren't there.
+They can't change anything else. Notes, booking references, the journal, costs and photos stay hidden, nothing they drive is recorded, and What's ahead, speed limits and the unsealed road check aren't there.
 
 - **No signal:** a visit marked out of range waits on their phone and is saved once it is back in range, while the page is open. The page itself needs a signal to open.
 - **Both of you marking stops:** what the other one marked shows after a reload.

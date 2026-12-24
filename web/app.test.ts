@@ -958,6 +958,56 @@ test('What’s ahead gives the next place of each kind along the road, asks once
   assert.deepEqual([...app.passes(back, at, place([], 5))].map((x: any) => Math.round(x.at / 1000)), [5, 39]);
 });
 
+test('Navigation shows your speed and the limit of the road you are on, with - for what is not known', async () => {
+  const { metresToSegment } = await inApp('function metresToSegment(', '// Each stretch has its length', ['metresToSegment'], { toRad: (d: number) => d * Math.PI / 180 });
+  const { metresBetween, toRad } = await inApp('const toRad=', 'function bearingTo(', ['metresBetween', 'toRad']);
+  const { bearingTo } = await inApp('function bearingTo(', 'const COMPASS=', ['bearingTo'], { toRad });
+  const { samplePath, pt } = await inApp('const pt=', '// Metres between points of the path', ['samplePath', 'pt'], { metresBetween });
+  const els: Record<string, any> = {}, prefs: Record<string, string> = {}, drive: any = {}, asked: number[][][] = [];
+  const $ = (id: string) => els[id] ??= { textContent: '', setAttribute(_: string, v: string) { this.label = v; } };
+  // North for 100 km, then the day's next drive goes on for 50 km more.
+  const road = Array.from({ length: 1351 }, (_, i) => [-38 + i * .001, 144]), first = road.slice(0, 901), legs = [{ toStopId: 'a', geometry: first }, { toStopId: 'b', geometry: road.slice(900) }];
+  let answer = async (): Promise<unknown> => ({ data: [] }), shared = false;
+  const app = await inApp('// What\'s ahead:', 'async function driveVisited(', ['loadSpeeds', 'renderSpeed', 'speedRoad', 'speeds'], {
+    metresToSegment, metresBetween, bearingTo, samplePath, pt, drive, prefs, $, document: {}, state: { legs: new Map([['d', legs]]) },
+    window: { decodeTripPolyline: true, get tripShared() { return shared; } }, decodeTripPolyline: (g: unknown) => g,
+    tl: (s: string, v: Record<string, string> = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]), featureOff: (e: any) => !!e.notConfigured,
+    json: (_: string, body: { path: number[][] }) => body, api: async (_: string, body: { path: number[][] }) => { asked.push(body.path); return answer(); },
+  });
+  const shown = () => { app.renderSpeed(); return [els['drive-limit'].textContent, els['drive-pace-number'].textContent, els['drive-pace-unit'].textContent]; };
+  assert.deepEqual(shown(), ['-', '-', 'km/h'], 'no GPS yet');
+  assert.deepEqual([els['drive-limit'].label, els['drive-pace'].label], ['Speed limit not known', 'Your speed isn’t known']);
+
+  // The whole day is asked for, a stretch at a time, and never twice.
+  const load = () => app.loadSpeeds({ id: 'd' }, { id: 'a' }, first, 0);
+  shared = true; await load(); assert.equal(asked.length, 0, 'a shared link has no such answers'); shared = false;
+  answer = async () => { throw { status: 503 }; };
+  await load(); await load(); assert.equal(asked.length, 1, 'a failure is left alone for a minute');
+  app.speeds.retryAt = 0; answer = async () => ({ data: [{ id: 1, points: [[-38, 144], [-37.95, 144]], limit: 100, back: 80 }, { id: 2, points: [[-37.95, 144], [-37.9, 144]] }] });
+  for (let i = 0; i < 20; i++) await load();
+  const count = asked.length;
+  assert.ok(count >= 4 && count <= 7, String(count)); assert.ok(asked.every(path => path.length <= 200), 'the server takes at most 200 points');
+  assert.equal(asked.at(-1)!.at(-1)![0], road.at(-1)![0], 'to the end of the day');
+  await app.loadSpeeds({ id: 'd' }, { id: 'a' }, road.slice(300, 901), 0); assert.equal(asked.length, count, 'a new route on the same road asks nothing');
+
+  const at = (latitude: number, course: number | null, extra = {}) => { drive.pos = { latitude, longitude: 144.0001, accuracy: 5, course, speed: 22.2, ...extra }; return shown(); };
+  assert.deepEqual(at(-37.98, 2), ['100', '80', 'km/h']); assert.equal(els['drive-limit'].label, 'Speed limit 100 km/h');
+  assert.equal(at(-37.98, 178)[0], '80', 'the other way has its own limit');
+  assert.equal(at(-37.98, null, { speed: 0 })[0], '80', 'stopped, it is still the way you were going'); assert.equal(shown()[1], '0');
+  assert.equal(at(-37.93, 0)[0], '-', 'a road the map has no limit for');
+  assert.equal(at(-37.98, 90)[0], '-', 'a road you only cross');
+  assert.equal(at(-37.98, 0, { accuracy: 200 })[0], '-', 'not sure where you are');
+  prefs.distance = 'mi'; assert.deepEqual(at(-37.98, 0, { speed: null }), ['62', '-', 'mph']);
+
+  // Two roads side by side: the one you were on, else nothing when their limits differ.
+  const side = (id: number, longitude: number, limit?: number, more = {}) => ({ id, points: [[-38, longitude], [-37.9, longitude]], limit, back: limit, ...more });
+  const pos = { latitude: -37.95, longitude: 144, accuracy: 5 }, freeway = side(1, 144.00005, 100), beside = side(2, 144.0001, 50);
+  assert.equal(app.speedRoad(pos, 0, [freeway, beside], { id: 2 }).limit, 50);
+  assert.equal(app.speedRoad(pos, 0, [freeway, beside], null), null);
+  assert.equal(app.speedRoad(pos, 0, [freeway, side(2, 144.0001, 100)], null).limit, 100);
+  assert.equal(app.speedRoad(pos, 180, [side(1, 144, 100, { oneway: true }), side(3, 144.0002, 60)], null).limit, 60, 'not the other side of a divided road');
+});
+
 test('driving mode shows the mode switch and an Exit button in both Navigation and Compass', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   const view = html.slice(html.indexOf('id="drive-view"'), html.indexOf('id="drawer"'));
@@ -2334,7 +2384,7 @@ test('a co-driver link sends only visits and routes to the server, and keeps its
   const guest = page('key'), viewer = page();
   assert.deepEqual([await guest.ask('/api/trips'), await guest.ask(...visit), await guest.ask(...route)], [200, 200, 200]);
   assert.deepEqual(guest.calls, [['/shared/token/visited', 'PATCH', { visited: true, stop: 'abc' }], ['/shared/token/route', 'POST', { from: 1, to: 2 }]]);
-  for (const [path, method] of [['/api/trips/shared', 'PATCH'], ['/api/trips/shared/days/d1/stops/abc', 'DELETE'], ['/api/providers/roadside', 'POST'], ['/api/me/preferences', 'GET']]) assert.equal(await guest.ask(path, method, method === 'GET' ? undefined : {}), 404, path);
+  for (const [path, method] of [['/api/trips/shared', 'PATCH'], ['/api/trips/shared/days/d1/stops/abc', 'DELETE'], ['/api/providers/roadside', 'POST'], ['/api/providers/speed-limits', 'POST'], ['/api/me/preferences', 'GET']]) assert.equal(await guest.ask(path, method, method === 'GET' ? undefined : {}), 404, path);
   assert.deepEqual([await viewer.ask(...visit), await viewer.ask(...route), viewer.calls.length, guest.calls.length], [404, 404, 0, 2]);
   assert.match(source, /const UNSENT='trip-unsent'\+\(window\.tripShared\?':'\+tripShared\.drive:''\);/, 'the trip’s owner may use the same browser');
 });
