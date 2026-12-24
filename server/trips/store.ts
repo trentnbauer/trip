@@ -3,10 +3,11 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { reorderTripDayStops } from './order.ts';
+import type { DriveExtra } from './shared-drive.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 23;
+const SCHEMA_VERSION = 24;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -74,7 +75,7 @@ export interface ApplyItineraryDayInput {
 export interface TripShare { userId: string; access: 'view' | 'edit' }
 /** A read-only link, or a co-driver link: one that can also navigate and mark stops visited. */
 export type ShareLinkKind = 'share' | 'codriver';
-export interface ShareLinkState { /** The link is on. */ link: boolean; /** When it stops working, if it does. */ linkExpiresAt?: string; /** Its token, sealed; absent when it isn't known. Never sent as it is. */ linkSealed?: string; /** It shows exactly where the trip starts and ends. */ linkShowsHome?: boolean }
+export interface ShareLinkState { /** The link is on. */ link: boolean; /** When it stops working, if it does. */ linkExpiresAt?: string; /** Its token, sealed; absent when it isn't known. Never sent as it is. */ linkSealed?: string; /** It shows exactly where the trip starts and ends. */ linkShowsHome?: boolean; /** It was made for the finished drive, and what it shows of it besides the days. */ linkDrive?: DriveExtra[] }
 /** The link fields are the read-only link's. */
 export interface TripSharing extends ShareLinkState { ownerId: string | null; shares: TripShare[]; coDriver: ShareLinkState }
 export interface TripSummary { days: number; stops: number; visited: number; distanceMetres: number; durationSeconds: number }
@@ -144,7 +145,9 @@ export interface TripStore {
   /** Replaces the trip's share list. */
   setTripShares(tripId: string, shares: readonly TripShare[]): void;
   /** Sets (a hash) or clears (null) the trip's link of a kind, the read-only one unless given. */
-  setShareLinkHash(tripId: string, hash: string | null, expiresAt?: string, showHome?: boolean, sealed?: string, kind?: ShareLinkKind): boolean;
+  setShareLinkHash(tripId: string, hash: string | null, expiresAt?: string, showHome?: boolean, sealed?: string, kind?: ShareLinkKind, drive?: readonly DriveExtra[]): boolean;
+  /** Changes what a link to the finished drive shows. False when there is no such link. */
+  setShareLinkDrive(tripId: string, drive: readonly DriveExtra[]): boolean;
   tripIdForShareLink(hash: string, kind?: ShareLinkKind): string | undefined;
   /** Name lookup ignores case. Includes the stored hashes, for sign-in only. */
   getUserSecrets(name: string): (AppUser & { passwordHash?: string; setupHash?: string; setupExpiresAt?: string }) | undefined;
@@ -500,6 +503,15 @@ function migrate(db: DatabaseSync): void {
       ALTER TABLE trips ADD COLUMN codriver_link_sealed TEXT;
       CREATE UNIQUE INDEX trips_codriver_link_idx ON trips(codriver_link_hash) WHERE codriver_link_hash IS NOT NULL;
       PRAGMA user_version = 23;
+      COMMIT;
+    `);
+  }
+  if (row.user_version < 24) {
+    // What a link to the finished drive shows, as a JSON list; null for a link made for the plan, which never shows the drive.
+    db.exec(`
+      BEGIN IMMEDIATE;
+      ALTER TABLE trips ADD COLUMN share_link_shows TEXT;
+      PRAGMA user_version = 24;
       COMMIT;
     `);
   }
@@ -1488,9 +1500,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       const link = (row: Record<string, string | number | null>, kind: ShareLinkKind): ShareLinkState => {
         const expiresAt = row[kind + '_link_expires_at'] as string | null, sealed = row[kind + '_link_sealed'] as string | null;
         if (!row[kind + '_link_hash'] || (expiresAt && expiresAt <= now)) return { link: false };
-        return { link: true, ...(expiresAt ? { linkExpiresAt: expiresAt } : {}), ...(row[kind + '_link_home'] ? { linkShowsHome: true } : {}), ...(sealed ? { linkSealed: sealed } : {}) };
+        return { link: true, ...(expiresAt ? { linkExpiresAt: expiresAt } : {}), ...(row[kind + '_link_home'] ? { linkShowsHome: true } : {}), ...(sealed ? { linkSealed: sealed } : {}), ...(kind === 'share' && row.share_link_shows ? { linkDrive: JSON.parse(row.share_link_shows as string) as DriveExtra[] } : {}) };
       };
-      for (const row of db.prepare(`SELECT id, owner_id, share_link_hash, share_link_expires_at, share_link_home, share_link_sealed,
+      for (const row of db.prepare(`SELECT id, owner_id, share_link_hash, share_link_expires_at, share_link_home, share_link_sealed, share_link_shows,
         codriver_link_hash, codriver_link_expires_at, codriver_link_home, codriver_link_sealed FROM trips`).all() as Array<Record<string, string | number | null>>) {
         out.set(row.id as string, { ownerId: row.owner_id as string | null, shares: [], ...link(row, 'share'), coDriver: link(row, 'codriver') });
       }
@@ -1500,8 +1512,13 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     setTripOwner(tripId, userId) {
       return db.prepare('UPDATE trips SET owner_id = ? WHERE id = ?').run(userId, tripId).changes > 0;
     },
-    setShareLinkHash(tripId, hash, expiresAt, showHome, sealed, kind = 'share') {
-      return db.prepare(`UPDATE trips SET ${kind}_link_hash = ?, ${kind}_link_expires_at = ?, ${kind}_link_home = ?, ${kind}_link_sealed = ? WHERE id = ?`).run(hash, hash ? expiresAt ?? null : null, hash && showHome ? 1 : 0, hash ? sealed ?? null : null, tripId).changes > 0;
+    setShareLinkHash(tripId, hash, expiresAt, showHome, sealed, kind = 'share', drive) {
+      const changed = db.prepare(`UPDATE trips SET ${kind}_link_hash = ?, ${kind}_link_expires_at = ?, ${kind}_link_home = ?, ${kind}_link_sealed = ? WHERE id = ?`).run(hash, hash ? expiresAt ?? null : null, hash && showHome ? 1 : 0, hash ? sealed ?? null : null, tripId).changes > 0;
+      if (kind === 'share') db.prepare('UPDATE trips SET share_link_shows = ? WHERE id = ?').run(hash && drive ? JSON.stringify(drive) : null, tripId);
+      return changed;
+    },
+    setShareLinkDrive(tripId, drive) {
+      return db.prepare('UPDATE trips SET share_link_shows = ? WHERE id = ? AND share_link_hash IS NOT NULL AND share_link_shows IS NOT NULL').run(JSON.stringify(drive), tripId).changes > 0;
     },
     tripIdForShareLink(hash, kind = 'share') {
       return (db.prepare(`SELECT id FROM trips WHERE ${kind}_link_hash = ? AND (${kind}_link_expires_at IS NULL OR ${kind}_link_expires_at > ?)`).get(hash, new Date().toISOString()) as { id: string } | undefined)?.id;

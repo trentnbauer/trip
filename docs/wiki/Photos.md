@@ -19,7 +19,7 @@ Photos close together share one pin with a count. Zoom in to separate them.
 ## Privacy
 
 - The original file is kept as uploaded, **including its GPS position**. Everyone who can open the trip can open the originals, even people who can only view it.
-- Read-only links never show photos. A [downloaded journal](Trip-Journal) has small copies with no location in them.
+- A [link to a finished drive](Sharing-trips#link-to-a-finished-drive) shows its photos unless you untick them, without the ones taken near home and with no location left in the files. Other links never show photos. A [downloaded journal](Trip-Journal) has small copies with no location in them.
 - Removing a photo wipes it from the database. Backups made earlier still have it until they are deleted.
 
 ## API

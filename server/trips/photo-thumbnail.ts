@@ -31,3 +31,9 @@ export async function createPhotoThumbnail(input: Uint8Array): Promise<Buffer> {
   }
   throw new TypeError('Photo could not be reduced to the thumbnail size limit.');
 }
+
+/** A photo for someone without an account, large enough for a whole screen: drawn again, so no location, time or camera is left inside the file. */
+export async function publicPhoto(input: Uint8Array): Promise<Buffer> {
+  return sharp(Buffer.from(input), { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true }).rotate()
+    .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+}

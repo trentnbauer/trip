@@ -72,7 +72,7 @@ Check visible changes in the real app, in both themes, with long names and on a 
   - **Stops mark themselves visited** in driving mode, with Undo in the message (`toast(message, undo)`). A driver isn't asked to press anything.
   - **What's ahead** in driving mode is a card between the turn card and your position, with four distances and no actions. It never covers the turn card or your position.
   - **Speed** in Navigation is two marks on the left: the limit as a road sign, the same in both themes, and your speed under it. A value that isn't known is **-**, never a guess.
-- **Read-only links** open the planner itself with the `shared` class (`web/shared.js`), showing only what someone without an account can use. A new button or note in the planner is hidden there unless it works without the server.
+- **Read-only links** open the planner itself with the `shared` class (`web/shared.js`), showing only what someone without an account can use. A new button or note in the planner is hidden there unless it works without the server. A link to a finished drive opens its page alone, with only the brand and theme in the top bar.
 - **Phone (600 px and narrower, `web/phone.css`):** the map fills the screen under a one-row top bar, and the trip panel and tool drawers are sheets along the bottom.
   - A sheet is dragged by its heading and rests low, at half or full height. A tap on the grab bar or heading steps through them. Dragging a drawer down closes it. Use `makeSheet` in `web/app.js` rather than writing another one.
   - Under way, the trip sheet has **Drive** (what's next, shown first) and **Plan** (every day).

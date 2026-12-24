@@ -3,6 +3,7 @@ import { tl, tx } from '../../lib/i18n.ts';
 import type { ActivityEventInput } from '../activity-log.ts';
 import type { AppUser, ShareLinkKind, ShareLinkState, TripShare, TripSharing, TripStore } from './store.ts';
 import type { SecretBox } from '../settings.ts';
+import { DRIVE_EXTRAS, type DriveExtra } from './shared-drive.ts';
 import { newShareToken, readBody, SHARE_LINK_PREFIX } from './share-link.ts';
 
 /** What a signed-in person may do with a trip. Undefined: they can't see it. */
@@ -21,6 +22,9 @@ function shareNames(users: readonly AppUser[]): Map<string, string> {
   const taken = (u: AppUser) => users.some(o => o.id !== u.id && [o.name, o.displayName].some(n => n?.trim().toLowerCase() === u.displayName?.trim().toLowerCase()));
   return new Map(users.map(u => [u.id, u.displayName && !taken(u) ? u.displayName : u.name]));
 }
+
+/** What a link to a finished drive shows, or undefined when it isn't a list of things it can. */
+const parseDrive = (value: unknown) => Array.isArray(value) && value.length <= DRIVE_EXTRAS.length && value.every(x => DRIVE_EXTRAS.includes(x)) ? [...new Set(value as DriveExtra[])] : undefined;
 
 type LogActivity = (event: Pick<ActivityEventInput, 'type' | 'summary' | 'metadata'>) => void;
 // An admin's edits to someone else's trip are logged once an hour per trip, so a planning session doesn't push everything else out of the log.
@@ -68,28 +72,36 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
     const kind: ShareLinkKind = match[2] === '/share-link' ? 'share' : 'codriver';
     if (user && !canManage(sharing, user)) { send(res, 403, { error: tl('Only the trip’s owner or an admin can change who sees it.') }); return true; }
     if (req.method === 'POST') {
-      // Optional {expiresInDays: 1–365, showHome: boolean}; no body or {} makes a link that works until it is turned off and shows only the town of the start and end.
+      // Optional {expiresInDays: 1–365, showHome: boolean, drive: ['photos', 'notes', 'costs']}. drive: the link is for the finished drive, which never shows home; no body or {} makes a link that works until it is turned off and shows only the town of the start and end.
       const body = req.headers['content-length'] === '0' || !req.headers['content-type'] ? {} : await readBody(req);
-      const { expiresInDays: days, showHome } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'expiresInDays' && k !== 'showHome')
+      const { expiresInDays: days, showHome, drive } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'expiresInDays' && k !== 'showHome' && k !== 'drive')
         || (showHome !== undefined && typeof showHome !== 'boolean')
+        || (drive !== undefined && (kind !== 'share' || showHome || !parseDrive(drive)))
         || (days !== undefined && (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 365))) {
         send(res, 400, { error: tl('A link can last from 1 to 365 days, or until you turn it off.') }); return true;
       }
       // A new link replaces the old one, which stops working. It is looked up by hash; the sealed copy is only for showing it again to whoever manages sharing.
       const { token, hash } = newShareToken();
       const expiresAt = days === undefined ? undefined : new Date(Date.now() + (days as number) * 864e5).toISOString();
-      store.setShareLinkHash(tripId, hash, expiresAt, showHome === true, box?.seal(token), kind);
+      store.setShareLinkHash(tripId, hash, expiresAt, showHome === true, box?.seal(token), kind, parseDrive(drive));
       log({ type: 'trip_sharing_changed', summary: kind === 'share' ? tx('Made a read-only link for {trip}', { trip: name }) : tx('Made a co-driver link for {trip}', { trip: name }), metadata: { tripId } });
       send(res, 201, { path: SHARE_LINK_PREFIX + token, ...(expiresAt ? { expiresAt } : {}) });
       return true;
+    }
+    if (req.method === 'PATCH' && kind === 'share') {
+      const body = await readBody(req) as { drive?: unknown } | undefined, drive = body && typeof body === 'object' && Object.keys(body).every(k => k === 'drive') ? parseDrive(body.drive) : undefined;
+      if (!drive) { send(res, 400, { error: tl('Validation failed') }); return true; }
+      if (!store.setShareLinkDrive(tripId, drive)) { send(res, 404, { error: tl('Not found') }); return true; }
+      log({ type: 'trip_sharing_changed', summary: tx('Changed what the link to {trip} shows', { trip: name }), metadata: { tripId } });
+      res.writeHead(204).end(); return true;
     }
     if (req.method === 'DELETE') {
       store.setShareLinkHash(tripId, null, undefined, undefined, undefined, kind);
       log({ type: 'trip_sharing_changed', summary: kind === 'share' ? tx('Turned off the read-only link for {trip}', { trip: name }) : tx('Turned off the co-driver link for {trip}', { trip: name }), metadata: { tripId } });
       res.writeHead(204).end(); return true;
     }
-    res.writeHead(405, { allow: 'POST, DELETE' }).end();
+    res.writeHead(405, { allow: kind === 'share' ? 'POST, PATCH, DELETE' : 'POST, DELETE' }).end();
     return true;
   }
   if (!user) {
@@ -147,7 +159,7 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
 /** One of the trip's links, with its address when a box is given to open it: only for someone who may make or turn off the link. */
 function linkInfo(sharing: ShareLinkState, box?: SecretBox) {
   const token = sharing.linkSealed ? box?.open(sharing.linkSealed) : undefined;
-  return { link: sharing.link, ...(sharing.linkExpiresAt ? { linkExpiresAt: sharing.linkExpiresAt } : {}), ...(sharing.linkShowsHome ? { linkShowsHome: true } : {}), ...(token ? { linkPath: SHARE_LINK_PREFIX + token } : {}) };
+  return { link: sharing.link, ...(sharing.linkExpiresAt ? { linkExpiresAt: sharing.linkExpiresAt } : {}), ...(sharing.linkShowsHome ? { linkShowsHome: true } : {}), ...(sharing.linkDrive ? { linkDrive: sharing.linkDrive } : {}), ...(token ? { linkPath: SHARE_LINK_PREFIX + token } : {}) };
 }
 
 function sendSharing(res: ServerResponse, store: TripStore, tripId: string, user: AppUser, box?: SecretBox): true {
