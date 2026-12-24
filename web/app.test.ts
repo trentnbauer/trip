@@ -1192,6 +1192,11 @@ test('the phone layout switches at the same width in the script and the styleshe
   assert.match(source, /cache\.addAll\(\[[^\]]*'\/phone\.css'/);
 });
 
+test('the icons in the phone\'s top bar sit in the middle of their buttons', () => {
+  const css = readFileSync(new URL('./phone.css', import.meta.url), 'utf8');
+  assert.match(css, /\.top-actions \.subtle-button,\.top-actions \.icon-button\{[^}]*justify-content:center/);
+});
+
 test('photo pins fill their frame whatever the photo\'s shape', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.photo-frame img\{width:100%;height:100%;[^}]*object-fit:cover/);
