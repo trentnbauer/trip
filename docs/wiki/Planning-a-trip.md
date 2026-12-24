@@ -93,7 +93,7 @@ Trip warns when:
 - a leg uses a toll road;
 - rain is likely at an outdoor stop on a dated day.
 
-Apart from the times you must be there by or want to arrive at, these need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). While a check runs, or when its service didn't answer, the day says so; **Try again** asks once more. The reason it failed is in the container's log, on a line starting `Trip provider`. A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
+Apart from the times you must be there by or want to arrive at, these need a places, routing or weather server, set by an admin in [Admin settings](Admin-settings). While a check runs, or when its service didn't answer, the bottom of the day says so; **Try again** asks once more. The reason it failed is in the container's log, on a line starting `Trip provider`. A missing warning isn't a promise: they are only as good as OpenStreetMap's data for the area.
 
 **Closed when you get there.** On a dated day, Trip compares when you are planned to be at each stop with the stop's opening hours. The warning shows in the itinerary, on the stop's pin, in its details and in today's plan, and it follows every change you make to the day. Today's plan goes by when you will really arrive if you are running late. A place to stay only has to be open when you arrive.
 

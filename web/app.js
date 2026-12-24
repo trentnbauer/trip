@@ -663,7 +663,8 @@ function renderSidebar(){
     const entries=state.stops.get(day.id)||[];
     const legs=state.legs.get(day.id)||[];
     const removeDayButton=state.days.length>1?'<button class="mini-button danger" data-remove-day="'+esc(day.id)+'" aria-label="'+esc(tl('Remove day {n}',{n:idx+1}))+'">'+esc(tl('Remove day'))+'</button>':'';
-    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+removeDayButton+dayTimeField(day,idx+1)+'</div>'+tooLongNote(day)+roadNote(day)+dayWeather(day,entries)+fuelGap(day)+unsealedNote(day)+mealNote(day)+dayPhotos(day));
+    const checks=[]; // checks still running or failed: below the day's stops, out of the way of the plan
+    html.push('<div class="day-heading"><span class="day-dot" style="--day:'+colour(day)+'"></span>Day '+(idx+1)+removeDayButton+dayTimeField(day,idx+1)+'</div>'+tooLongNote(day)+roadNote(day)+dayWeather(day,entries)+fuelGap(day,checks)+unsealedNote(day,checks)+mealNote(day)+dayPhotos(day));
     const times=todayTimes(entries,legs,dayStartMin(day)),ends=dayEnds(idx);
     if(!query)html.push(dayEndRow('▶',day,ends.from,day.untimed?tl('Start'):tl('Start · {time}',{time:fmtHm(dayStartMin(day))})));
     entries.forEach((entry,i)=>{
@@ -684,6 +685,7 @@ function renderSidebar(){
     if(last&&!query&&state.days.indexOf(day)<state.days.length-1)html.push('<div class="stay-row">'+(last.category==='accommodation'
       ?'🛏 '+esc(tl('Staying at {place}',{place:last.name}))+' <button class="text-button" data-stay="'+esc(day.id)+'">'+esc(tl('Change'))+'</button>'
       :'<button class="text-button" data-stay="'+esc(day.id)+'">🛏 '+esc(tl('Where to stay tonight'))+'</button>')+'</div>');
+    html.push(...checks);
   }
   if(state.filter==='all'&&!query&&state.days.length>1&&canReorder(state.days))html.push('<div class="list-adds"><button class="dashed-button" data-best-order="">'+esc(tl('⇅ Best order for the whole trip'))+'</button></div>');
   $('stop-list').innerHTML=(html.join('')||'<div class="empty-state">'+esc(tl('No stops match your search, or this day has no stops yet.'))+'</div>')
@@ -893,7 +895,7 @@ function unsealedStretches(path,roads,near=30){
   return stretches.map(({metres,points})=>({metres,at:points[Math.floor(points.length/2)]}));
 }
 const sumMetres=list=>list.reduce((n,s)=>n+s.metres,0);
-// What a route check shows while it runs and when it failed. Its answers are kept by key: null while asking, false after a failure.
+// What a route check shows, at the bottom of the day, while it runs and when it failed. Its answers are kept by key: null while asking, false after a failure.
 const checkNote=(text,retry,key)=>'<div class="day-weather" role="status">'+esc(text)+(retry?' <button class="text-button" data-retry-check="'+retry+'" data-key="'+esc(key)+'">'+esc(tl('Try again'))+'</button>':'')+'</div>';
 // Stretches on unsealed roads (null when it couldn't be checked) for each of these paths, which together are one drive of `length` metres.
 async function unsealedOn(paths,length){
@@ -905,7 +907,7 @@ async function unsealedOn(paths,length){
 // The distance is in the key because every route in one Other routes answer has the same calculatedAt.
 const unsealedKey=(day,legs)=>day.id+'|'+legs.map(l=>l.calculatedAt+' '+l.distanceMetres).join();
 const wantsSealed=()=>['sealed_preferred','sealed_only'].includes(strictestSurface(state.trip.preferences?.roadSurface,tripVehicle()));
-function unsealedNote(day){
+function unsealedNote(day,checks){
   const legs=state.legs.get(day.id)||[];
   if(state.unsealedOff||state.mapping.has(day.id)||!legs.some(l=>l.geometry))return '';
   const key=unsealedKey(day,legs),known=state.unsealed.get(key);
@@ -914,16 +916,17 @@ function unsealedNote(day){
     unsealedOn(paths,legs.reduce((n,l)=>n+l.distanceMetres,0))
       .then(found=>{state.unsealed.set(key,found.map(f=>f&&sumMetres(f)));renderSidebar();})
       .catch(err=>{state.unsealed.set(key,false);if(featureOff(err))state.unsealedOff=true;renderSidebar();});
-    return checkNote(tl('Checking for unsealed roads…'));}
-  if(known===null)return checkNote(tl('Checking for unsealed roads…'));
-  if(known===false)return checkNote(tl('Couldn’t check this route for unsealed roads.'),'unsealed',key);
-  const metres=known.reduce((n,m)=>n+m,0),missed=known.includes(null)?checkNote(tl('Couldn’t check every drive of this day for unsealed roads.'),'unsealed',key):'';
-  if(metres<1000)return missed;
+    checks.push(checkNote(tl('Checking for unsealed roads…')));return '';}
+  if(known===null){checks.push(checkNote(tl('Checking for unsealed roads…')));return '';}
+  if(known===false){checks.push(checkNote(tl('Couldn’t check this route for unsealed roads.'),'unsealed',key));return '';}
+  const metres=known.reduce((n,m)=>n+m,0);
+  if(known.includes(null))checks.push(checkNote(tl('Couldn’t check every drive of this day for unsealed roads.'),'unsealed',key));
+  if(metres<1000)return '';
   const sealed=wantsSealed(),least=legs.every((l,i)=>!(known[i]>=100)||compareDrive(l,known[i]).unsealed==='least');
   return '<div class="'+(sealed?'leg-warn ':'')+'day-weather-warn day-unsealed" role="note">〰 '+esc(sealed&&least
     ?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. The routes you have use the least of those found.',{distance:fmtDist(metres,0)})
     :sealed?tl('About {distance} of this day\'s route is on unsealed roads, but this trip prefers sealed roads. Try Other routes on the drives marked 〰.',{distance:fmtDist(metres,0)})
-    :tl('About {distance} of this day\'s route is on unsealed roads.',{distance:fmtDist(metres,0)}))+'</div>'+missed;
+    :tl('About {distance} of this day\'s route is on unsealed roads.',{distance:fmtDist(metres,0)}))+'</div>';
 }
 // Which drives those unsealed roads are on, shown on each one whenever the day has its note.
 function unsealedLegNote(leg,day){
@@ -1039,7 +1042,7 @@ function longestFuelGap(path,stations,near=3000){
   }
   return Math.max(longest,run);
 }
-function fuelGap(day){
+function fuelGap(day,checks){
   const legs=state.legs.get(day.id)||[];
   if(state.fuelOff||state.mapping.has(day.id)||!legs.length)return '';
   const v=tripVehicle(),ev=isElectric(v?.unit),range=vehicleRangeKm(v)*1000;
@@ -1052,9 +1055,9 @@ function fuelGap(day){
     api('/api/providers/fuel-stations',json('POST',{path:samplePath(path,Math.max(2000,length/170)).slice(0,200),...(ev?{kind:'charging'}:{})}))
       .then(r=>{state.fuel.set(key,longestFuelGap(samplePath(path,Math.max(500,length/2000)),r.data||[]));renderSidebar();})
       .catch(err=>{state.fuel.set(key,false);if(featureOff(err))state.fuelOff=true;renderSidebar();});
-    return checking;}
-  if(known===null)return checking;
-  if(known===false)return checkNote(ev?tl('Couldn’t check for charging stations on this route.'):tl('Couldn’t check for fuel stations on this route.'),'fuel',key);
+    checks.push(checking);return '';}
+  if(known===null){checks.push(checking);return '';}
+  if(known===false){checks.push(checkNote(ev?tl('Couldn’t check for charging stations on this route.'):tl('Couldn’t check for fuel stations on this route.'),'fuel',key));return '';}
   if(known<Math.min(FUEL_GAP_METRES,range>0?range*0.8:Infinity))return '';
   if(ev)return '<div class="leg-warn day-weather-warn" role="note">🔌 '+esc(range>0&&known>range*0.8
     ?tl('Up to {distance} of this day\'s drive has no charging station near the road, close to the {vehicle}\'s range of {range}. Charge before it.',{distance:fmtDist(known,0),vehicle:v.name,range:fmtDist(range,0)})
