@@ -64,7 +64,7 @@
 /* A finished trip's page in one column, the map first. Its photos show four to a day. */
 .story-wrap{padding:0 16px}.story-cover{min-height:300px}.story-cover.plain{min-height:220px}.story-cover h1{font-size:var(--title-lg)}.story-cover>.story-wrap{padding-top:76px;padding-bottom:16px}.story-cover .pill-button{top:72px;height:44px}
 .story-actions .story-more{display:none}.story-facts{gap:12px 24px}.story-top{padding:16px 0}.story-actions>*{height:44px}
-.story-grid{display:flex;flex-direction:column;padding-top:16px}.story-days{padding-top:16px}.story-map{height:220px}
+.story-tabs{display:flex}.story-tabs button{flex:1;min-height:44px}.story-grid{display:flex;flex-direction:column;padding-top:16px}.story-map{height:calc(100dvh - 240px);min-height:360px}
 .wide-only{display:none!important}.phone-tile{display:block}
 .story-photos[data-n]>.t0{grid-column:span 6;aspect-ratio:9/5}.story-photos:is([data-n="4"],[data-n="5"])>:is(.t1,.t2,.t3){grid-column:span 2;aspect-ratio:1}
 .story-adds .text-button{min-height:44px}

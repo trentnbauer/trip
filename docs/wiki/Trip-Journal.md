@@ -15,12 +15,14 @@ Every finished trip is on the map while the Journal is open. The plan on the lef
 
 ## A finished trip's page
 
-At the top are the distance, days, stops visited, photos and money spent. Then each day has:
+At the top are the distance, days, stops visited, photos and money spent. Below are two tabs, **Timeline** and **Map**. The timeline opens first. Each day has:
 
 - how far you drove and between which times, if Trip recorded it, or the planned route if not;
 - its photos, notes, and stops with when you visited them and what you spent there.
 
-The small map shows the road Trip recorded in the colour of each day, with the plan as a dashed grey line. With nothing recorded it shows the plan. Under it Trip says where the distance came from. Press the map to see the plan on the big map.
+Every stop and every road between two stops has its own colour, in both tabs. A photo's border has the colour of the stop or road where it was taken. There are twelve colours, so a long trip uses them again. A photo has no coloured border when Trip can't tell where it belongs.
+
+**Map** shows the stops, the roads and your photos where they were taken. Photos close together share one pin with a count: press it to zoom in, or to see them all if they were taken in one place. The roads are the ones Trip recorded, with the plan as a thin dashed grey line. A road that wasn't recorded is dashed in its own colour. With nothing recorded, the map shows the plan. Under it Trip says where the distance came from.
 
 You can add to a finished trip at any time, without reopening it:
 
