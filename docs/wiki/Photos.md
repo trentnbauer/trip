@@ -7,7 +7,7 @@ On a finished trip's page in the [Journal](Trip-Journal), choose **Add photos**.
 | The photo has | What happens |
 |---|---|
 | GPS from the camera | It goes on the map where it was taken. Within 250 m of a stop you've visited, it is added to that stop. |
-| A time but no GPS | It goes where a [recorded track](GPX) was at that time. |
+| A time but no GPS | It goes where a [recorded track](GPX) was at that time. With no track then, it goes to the stop you visited around that time: from 5 minutes before you marked it to 30 minutes after. Move the pin if that's wrong. If neither fits, it goes under its day, and Trip asks where it was when you add it to a finished trip. |
 | Neither | Trip asks where it was when you add it to a finished trip: choose a stop, pin it on the map, or leave it off the map. On other trips, choose **Pin on map** and click the spot. |
 
 Photos added with **＋ Photos** on a day go under that day, whatever date the camera gave them.
@@ -16,10 +16,20 @@ Cameras often record the time without a time zone. Trip reads those in the time 
 
 Photos close together share one pin with a count. Zoom in to separate them.
 
+## When a photo has no location
+
+Trip uses what is written inside the file, and sends it to your server unchanged. If the location is missing, it was taken out before Trip got the photo:
+
+- **Android's photo picker** takes the location out. In Chrome, **Add photos** therefore opens the file browser. Pick the photo there, from **Images** or the camera's folder (*DCIM/Camera*). Choosing Google Photos inside it can still give a copy without a location.
+- **Chat and other apps** often save copies with no location, and some with no date either.
+- **The camera** only writes it when its own location setting is on.
+
+To check on a computer, look at the file's properties for *Date taken* and *GPS*.
+
 ## Privacy
 
 - The original file is kept as uploaded, **including its GPS position**. Everyone who can open the trip can open the originals, even people who can only view it.
-- A [link to a finished drive](Sharing-trips#link-to-a-finished-drive) shows its photos unless you untick them, without the ones taken near home and with no location left in the files. Other links never show photos. A [downloaded journal](Trip-Journal) has small copies with no location in them.
+- A [link to a finished drive](Sharing-trips#link-to-a-finished-drive) shows its photos unless you untick them, without the ones taken near home or with no sure place, and with no location left in the files. Other links never show photos. A [downloaded journal](Trip-Journal) has small copies with no location in them.
 - Removing a photo wipes it from the database. Backups made earlier still have it until they are deleted.
 
 ## API

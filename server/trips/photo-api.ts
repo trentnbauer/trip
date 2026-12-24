@@ -57,20 +57,22 @@ function visitedStops(trips: TripStore, tripId: string) {
       longitude: item.stop.location.longitude, visitedAt: item.association.visitedAt })));
 }
 
+/** A photo this long after a visit was marked is taken to be at that stop; a little before too, as Trip marks one after 2 minutes there. */
+const VISIT_BEFORE_MS = 5 * 60_000, VISIT_AFTER_MS = 30 * 60_000;
 /**
  * Places photos that have a time but no position where a recorded track was at that time, and at a
- * visited stop when that spot is next to one. Run on every list, so a later track or time zone reaches older photos.
+ * visited stop when that spot is next to one. With no track then, at the stop visited around that time. Run on every list, so a later track or time zone reaches older photos.
  * shortcut: re-reads the tracks around them on each list while timed photos stay unplaced; keep a placement pass per track if that gets slow.
  */
 function placeFromTrack(photos: TripPhotoStore, trips: TripStore, tracks: TripTrackStore | undefined, tripId: string): void {
   const waiting = photos.list(tripId).filter(photo => photo.placementMethod === 'unassigned' && photo.latitude === undefined && photo.takenAt);
-  if (!waiting.length || !tracks) return;
+  if (!waiting.length) return;
   const trip = trips.get(tripId), timeZone = trip && tripTimeZone(trip), stops = visitedStops(trips, tripId), placed = new Set<string>();
   const timed = waiting.flatMap(photo => { const time = photoInstant(photo.takenAt, timeZone); return time === undefined ? [] : [{ photo, time }]; });
-  for (const { id, startedAt, endedAt } of tracks.list(tripId)) {
+  for (const { id, startedAt, endedAt } of tracks?.list(tripId) ?? []) {
     if (!startedAt || !endedAt) continue;
     const during = timed.filter(({ photo, time }) => !placed.has(photo.id) && time >= Date.parse(startedAt) && time <= Date.parse(endedAt));
-    const track = during.length ? tracks.get(tripId, id) : undefined;
+    const track = during.length ? tracks!.get(tripId, id) : undefined;
     if (!track) continue;
     const segments = gpxSegments(track.data);
     for (const { photo, time } of during) {
@@ -80,6 +82,13 @@ function placeFromTrack(photos: TripPhotoStore, trips: TripStore, tracks: TripTr
       photos.place(tripId, photo.id, near.kind === 'stop' && (!photo.dayId || photo.dayId === near.tripDayId) ? { ...at, dayId: near.tripDayId, stopId: near.stopId } : at, 'track');
       placed.add(photo.id);
     }
+  }
+  for (const { photo, time } of timed) {
+    if (placed.has(photo.id)) continue;
+    const at = stops.map(stop => ({ stop, after: time - Date.parse(stop.visitedAt!) }))
+      .filter(({ stop, after }) => after >= -VISIT_BEFORE_MS && after <= VISIT_AFTER_MS && (!photo.dayId || photo.dayId === stop.tripDayId))
+      .sort((a, b) => Math.abs(a.after) - Math.abs(b.after))[0]?.stop;
+    if (at) photos.place(tripId, photo.id, { latitude: at.latitude, longitude: at.longitude, dayId: at.tripDayId, stopId: at.stopId }, 'track');
   }
 }
 

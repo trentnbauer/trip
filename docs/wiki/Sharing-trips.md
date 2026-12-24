@@ -40,7 +40,7 @@ What it always hides, as it usually leads to your home:
 - **The road near home:** the first and last drives are drawn from the middle of the town, along a worked-out road. Between two stops the page shows the road you really drove, unless it came within 5 km of home. Then it shows the planned one.
 - **Distances** are rounded to 10 km, and it doesn't say when you left or got back.
 - **Stops within 300 m** of the start or end. **Photos** too, and those taken within 300 m of where recording began and stopped, unless that was at a stop.
-- **Inside photo files:** Trip draws each photo again, up to 2048 pixels, so no location, time or camera is left in the file. A photo without a location can't be told to be near home, so it is shown: look through those first, or untick **Photos**. The same goes for what you wrote in notes.
+- **Inside photo files:** Trip draws each photo again, up to 2048 pixels, so no location, time or camera is left in the file. A photo with no location, or placed at a stop only by the time it was taken, may be from home, so it is left out. Choose its stop or pin it yourself to show it. Notes are shown as you wrote them, so look through those first.
 
 Good to know:
 

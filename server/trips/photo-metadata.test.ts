@@ -47,6 +47,18 @@ test('rejects invalid calendar dates and malformed EXIF safely', () => {
   assert.deepEqual(readJpegExif(Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x20, 0x00])), {});
 });
 
+test('a location list that can’t be read leaves the date, and newer ways to write a photo’s details are read', () => {
+  const at = 12, broken = jpegWithDate(); // the TIFF part starts after the JPEG and Exif markers
+  broken.writeUInt32LE(5000, at + 30); // the location list is no longer there
+  assert.deepEqual(readJpegExif(broken), { takenAt: '2026-12-21T08:30:00', orientation: 6 });
+  const newer = jpegWithDate();
+  newer.writeUInt16LE(13, at + 12); newer.writeUInt16LE(129, at + 54); // EXIF 3.0 pointer and UTF-8 text
+  assert.equal(readJpegExif(newer)?.takenAt, '2026-12-21T08:30:00');
+  const digitised = jpegWithDate();
+  digitised.writeUInt16LE(0x9004, at + 52);
+  assert.equal(readJpegExif(digitised)?.takenAt, '2026-12-21T08:30:00');
+});
+
 test('distinguishes non-JPEG input and JPEG files without EXIF', () => {
   assert.equal(readJpegExif(Buffer.from('not a jpeg')), null);
   assert.deepEqual(readJpegExif(Buffer.from([0xff, 0xd8, 0xff, 0xd9])), {});

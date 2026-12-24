@@ -49,6 +49,10 @@ test('reads the camera offset when it wrote one', async () => {
   assert.equal(readJpegExif(await jpeg('+11:00'))?.takenAt, '2027-01-10T10:15:00+11:00');
   assert.equal(readJpegExif(await jpeg())?.takenAt, '2027-01-10T10:15:00');
   assert.equal(readJpegExif(await jpeg('junk'))?.takenAt, '2027-01-10T10:15:00');
+  // A Pixel photo passed on by an app has only the date it was written, with its own offset tag.
+  const written = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).jpeg()
+    .withExif({ IFD0: { DateTime: '2026:12:24 13:39:36' }, IFD2: { OffsetTime: '+11:00' } }).toBuffer();
+  assert.equal(readJpegExif(written)?.takenAt, '2026-12-24T13:39:36+11:00');
 });
 
 test('a trip time zone is optional, checked, and can be cleared', () => {
@@ -105,6 +109,26 @@ test('places timed photos without a position on the recorded track, once the tri
   assert.equal((await list()).get(onRoad.id)?.latitude, -38, 'a track never moves a photo pinned by hand');
   await setZone('Asia/Tokyo');
   assert.equal((await list()).get(onRoad.id)?.latitude, -38, 'nor does a new time zone');
+});
+
+test('places timed photos at the stop visited around then when nothing was recorded', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-photo-visit-')), path = join(dir, 'trips.sqlite'), trips = openTripStore(path), photos = openTripPhotoStore(path);
+  const parsed = parseTripCreate({ name: 'Coast', startLocation: { label: 'Torquay', latitude: -38.33, longitude: 144.32 } });
+  if (!parsed.ok) throw new Error('Test trip input is invalid.');
+  const trip = trips.create(parsed.value), day = trips.createDay(trip.id, { dayNumber: 1, startLocation: null, endLocation: null, notes: '' } as never), other = trips.createDay(trip.id, { dayNumber: 2, startLocation: null, endLocation: null, notes: '' } as never);
+  const [lorne, apollo] = [['Lorne', -38.54, 143.97, '02:00'], ['Apollo Bay', -38.75, 143.67, '02:20']].map(([name, latitude, longitude, at], i) => {
+    const stop = trips.createStop({ name, category: 'beach', durationMinutes: 30, location: { label: name, latitude, longitude }, notes: '', origin: 'manual' } as never);
+    trips.addStopToDay(day.id, stop.id, i + 1); trips.setStopVisited(day.id, stop.id, true, `2026-01-10T${at}:00Z`);
+    return stop;
+  });
+  const add = (takenAt: string, dayId?: string) => photos.create({ tripId: trip.id, dayId, upload: { mimeType: 'image/png', byteLength: 1, sha256: 'x' } as never, metadata: { takenAt }, data: new Uint8Array([1]), placementMethod: 'unassigned' }).id;
+  const ids = [add('2026-01-10T12:56:00'), add('2026-01-10T13:07:00+11:00'), add('2026-01-10T13:16:00'), add('2026-01-10T13:50:00'), add('2026-01-10T12:54:00'), add('2026-01-10T13:51:00'), add('2026-01-10T13:07:00', other.id)];
+  const server = createServer(createHandler({ tripStore: trips, photoStore: photos })).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => { photos.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); resolve(); })));
+  const list = await (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/trips/${trip.id}/photos`)).json() as Array<{ id: string; stopId?: string; latitude?: number }>;
+  assert.deepEqual(ids.map(id => list.find(p => p.id === id)!.stopId), [lorne.id, lorne.id, apollo.id, apollo.id, undefined, undefined, undefined], 'from 5 minutes before a visit to 30 after, the nearest one, on the day it was added to');
+  assert.equal(list.find(p => p.id === ids[4])!.latitude, undefined);
 });
 
 test('an older photo table learns the track placement without losing photos', () => {
