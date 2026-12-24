@@ -24,7 +24,7 @@
 - **Fuel and your car:** Fuel cost and range warnings from your vehicle's economy, with cars, fuel costs, open jobs and reminders read from [Garage](https://github.com/trentnbauer/Garage), and fill-ups sent back after the trip.
 - **Checklists:** A packing and pre-trip checklist for each trip.
 - **Memories:** Photos placed on the route by when they were taken, a journal for each day, what you spent, and a page to keep or share once you're home.
-- **Sharing:** Invite people to plan with you, or share a read-only link, map included, that stops working on a date you choose.
+- **Sharing:** Invite people to plan with you, or share a link that needs no account: one to look at, or a co-driver link to navigate and mark stops visited.
 - **Your data:** Self-hosted, with backups; export to GPX, KML, iCal, JSON or Google My Maps, and keep a trip offline on your phone, where visits, notes and costs wait for signal.
 - **Email:** Invites, password resets and update notices through your own mail server or a provider such as Gmail.
 - **Security:** Built-in Cloudflare tunnel, CrowdSec or Fail2Ban support, Turnstile, single sign-on (OpenID Connect), and roles for everyone.

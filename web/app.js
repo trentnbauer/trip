@@ -80,7 +80,7 @@ function renderLifecycle(){
   const box=$('trip-lifecycle'),life=state.lifecycle,trip=state.trip,ro=viewOnly();
   const button=(id,label,kind='secondary-button')=>'<button id="'+id+'" class="'+kind+'">'+esc(tl(label))+'</button>';
   const planned=!life||life.phase==='planned',over=planned&&trip?.endDate&&trip.endDate<localToday();
-  $('trip-actions').innerHTML=!trip?'':(ro?'<span class="muted">'+esc(tl('View only'))+'</span>':(life&&planned&&!over?button('lifecycle-start','▶ Start trip','primary-button'):''))+button('maps-export','↗ Google Maps');
+  $('trip-actions').innerHTML=!trip?'':(ro?'<span class="muted">'+esc(window.tripShared?.drive?tl('Co-driver'):tl('View only'))+'</span>':(life&&planned&&!over?button('lifecycle-start','▶ Start trip','primary-button'):''))+button('maps-export','↗ Google Maps');
   $('get-ready').classList.toggle('hidden',!trip||ro||!planned);
   if(trip&&planned)renderReady();
   const day=iso=>new Date(iso).toLocaleDateString();
@@ -351,11 +351,12 @@ function openOffline(){
 }
 // Changes made without signal: visits, journal notes and costs are kept on this device first and then sent, so one made out of range
 // waits instead of being lost. Each names its own id, so a change sent twice, because the answer never came back, is saved once.
-const UNSENT='trip-unsent';
+// A co-driver link has a list of its own: the trip's owner may use the same browser.
+const UNSENT='trip-unsent'+(window.tripShared?':'+tripShared.drive:'');
 const KEPT='No connection to Trip. This is kept on this device and saved when you\'re back in range.'; // i18n: labels
 const allUnsent=()=>{try{const list=JSON.parse(localStorage.getItem(UNSENT)||'[]');return Array.isArray(list)?list:[];}catch{return [];}};
 // Only the signed-in person's: someone else's on this browser wait for them. A read-only link has nobody's.
-const unsent=()=>window.tripShared?[]:allUnsent().filter(e=>e.user===(me.user?.id||''));
+const unsent=()=>window.tripShared&&!tripShared.drive?[]:allUnsent().filter(e=>e.user===(me.user?.id||''));
 function storeUnsent(list){localStorage.setItem(UNSENT,JSON.stringify(list));renderUnsent();}
 // randomUUID is missing when Trip is opened over plain HTTP.
 function newId(){return crypto.randomUUID?.()||'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));}
@@ -668,7 +669,7 @@ function renderSidebar(){
   $('duplicate-trip').disabled=!trip;renderLifecycle();
   $('trip-heading').textContent=trip?.name||'Your trips';
   document.body.classList.toggle('view-only',viewOnly());
-  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length&&!window.tripShared?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+(days.some(d=>state.mapping.has(d.id))?' '+spinner():'')+'</span>':'';
+  $('trip-stats').innerHTML=trip?'<span class="stat">'+esc(fmtDist(stats.metres,0))+' · '+fmtMinutes(stats.seconds)+' · '+esc(tl('{n} stops',{n:allEntries.length}))+(allEntries.length&&(!window.tripShared||tripShared.drive)?' · '+esc(tl('{visited}/{total} ✓',{visited:visitedCount,total:allEntries.length})):'')+(days.some(d=>state.mapping.has(d.id))?' '+spinner():'')+'</span>':'';
   if(!trip){$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('No trips yet.'))+'<br>'+esc(tl('Create a trip to start planning your route.'))+'<p><button id="empty-new-trip" class="primary-button">'+esc(tl('＋ New trip'))+'</button></p></div>';$('empty-new-trip').addEventListener('click',openNewTrip);return;}
   const query=$('stop-search').value.trim().toLowerCase();
   const addDayButton='<button id="add-day" class="dashed-button">'+esc(tl('＋ Add day'))+'</button>';
@@ -822,18 +823,23 @@ async function openShare(){
       ?(s.people.length?s.people.map(p=>'<label class="share-row"><span>'+esc(p.name)+'</span><select data-person="'+esc(p.id)+'">'+levels.map(([v,l])=>'<option value="'+v+'"'+((shared.get(p.id)||'')===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>').join('')
         +'<button class="primary-button" id="share-save">'+esc(tl('Save'))+'</button>':'<div class="empty-state">'+esc(tl('There is nobody else to share with yet. An admin can add people in Admin settings.'))+'</div>')
       :(s.shares.map(x=>'<div class="share-row"><span>'+esc(x.name)+'</span><span class="muted">'+esc(x.access==='edit'?tl('Can edit'):tl('Can view'))+'</span></div>').join('')+'<p class="muted">'+esc(tl('Only the owner or an admin can change this.'))+'</p>'));
-  // A read-only link for someone without an account, shown for as long as it is on.
-  const link=(s.canManage||s.signInOff)?'<h3 class="share-heading">'+esc(tl('Read-only link'))+'</h3><p class="muted">'+esc(s.link
-      ?tl('A link is on. Anyone who has it can see the plan: days, stops and routes, but not notes, the journal or photos.')
-      :tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.'))+'</p>'
-    +(s.linkPath?'<div class="share-row"><input class="share-url" readonly aria-label="'+esc(tl('Read-only link'))+'" value="'+esc(location.origin+s.linkPath)+'"><button class="secondary-button" id="share-copy">'+esc(tl('Copy'))+'</button></div>'
-      :s.link?'<p class="muted">'+esc(tl('This link still works, but Trip can’t show it: it was made in an earlier version, or before a backup was restored. Make a new link to see it here.'))+'</p>':'')
-    +(s.link?'<p class="muted">'+esc(s.linkShowsHome?tl('It shows where the trip starts and ends.'):tl('It leaves out where the trip starts and ends.'))+'</p>':'')
-    +(s.linkExpiresAt?'<p class="muted">'+esc(tl('It stops working on {date}.',{date:new Date(s.linkExpiresAt).toLocaleString()}))+'</p>':'')
-    +'<label class="share-row"><span>'+esc(tl('A new link lasts'))+'</span><select id="share-link-days">'+'<option value="">'+esc(tl('Until you turn it off'))+'</option>'+[1,7,30,90].map(n=>'<option value="'+n+'">'+esc(tl(n===1?'{n} day':'{n} days',{n}))+'</option>').join('')+'</select></label>'
-    +'<label class="share-row"><span>'+esc(tl('Show where the trip starts and ends'))+'</span><input type="checkbox" id="share-link-home"></label><p class="muted">'+esc(tl('Left out unless you tick this, along with stops within 300 m of them, as they are often home.'))+'</p>'
-    +'<div class="share-actions"><button class="secondary-button" id="share-link-make">'+esc(s.link?tl('Make a new link'):tl('Make a link'))+'</button>'
-    +(s.link?'<button class="secondary-button danger-text" id="share-link-off">'+esc(tl('Turn off the link'))+'</button>':'')+'</div>':'';
+  // Links for someone without an account, each shown for as long as it is on.
+  const links=[
+    {path:'/share-link',on:s,name:tl('Read-only link'),
+      about:s.link?tl('A link is on. Anyone who has it can see the plan: days, stops and routes, but not notes, the journal or photos.'):tl('Make a link that shows the plan to anyone who has it, without an account: days, stops and routes, but not notes, the journal or photos.')},
+    {path:'/codriver-link',on:s.coDriver,name:tl('Co-driver link'),
+      about:s.coDriver.link?tl('A co-driver link is on. Anyone who has it can see the plan, navigate to its stops and mark them visited, until the trip is done. They can’t change anything else.'):tl('Make a link for someone in the car. Without an account, they can see the plan, navigate to its stops and mark them visited, and change nothing else.')},
+  ];
+  const linkHtml=({path,on,name,about})=>'<section data-share-link="'+path+'"><h3 class="share-heading">'+esc(name)+'</h3><p class="muted">'+esc(about)+'</p>'
+    +(on.linkPath?'<div class="share-row"><input class="share-url" readonly aria-label="'+esc(name)+'" value="'+esc(location.origin+on.linkPath)+'"><button class="secondary-button" data-link-copy>'+esc(tl('Copy'))+'</button></div>'
+      :on.link?'<p class="muted">'+esc(tl('This link still works, but Trip can’t show it: it was made in an earlier version, or before a backup was restored. Make a new link to see it here.'))+'</p>':'')
+    +(on.link?'<p class="muted">'+esc(on.linkShowsHome?tl('It shows exactly where the trip starts and ends.'):tl('It shows only the town where the trip starts and ends.'))+'</p>':'')
+    +(on.linkExpiresAt?'<p class="muted">'+esc(tl('It stops working on {date}.',{date:new Date(on.linkExpiresAt).toLocaleString()}))+'</p>':'')
+    +'<label class="share-row"><span>'+esc(tl('A new link lasts'))+'</span><select data-link-days>'+'<option value="">'+esc(tl('Until you turn it off'))+'</option>'+[1,7,30,90].map(n=>'<option value="'+n+'">'+esc(tl(n===1?'{n} day':'{n} days',{n}))+'</option>').join('')+'</select></label>'
+    +'<label class="share-row"><span>'+esc(tl('Show exactly where the trip starts and ends'))+'</span><input type="checkbox" data-link-home></label><p class="muted">'+esc(tl('Unless you tick this, the link shows the middle of the town instead, and leaves out stops within 300 m of the real place, as it is often home.'))+'</p>'
+    +'<div class="share-actions"><button class="secondary-button" data-link-make>'+esc(on.link?tl('Make a new link'):tl('Make a link'))+'</button>'
+    +(on.link?'<button class="secondary-button danger-text" data-link-off>'+esc(tl('Turn off the link'))+'</button>':'')+'</div></section>';
+  const link=s.canManage||s.signInOff?links.map(linkHtml).join(''):'';
   showDrawer(title,people+link);
   $('share-save')?.addEventListener('click',async e=>{
     e.target.disabled=true;
@@ -841,22 +847,25 @@ async function openShare(){
     try{await api(url,json('PUT',{shares}));$('drawer').classList.add('hidden');toast(tl('Sharing saved.'));await loadTrips();}
     catch(err){e.target.disabled=false;toast(err.message);}
   });
-  $('share-copy')?.addEventListener('click',()=>{
-    const field=$('drawer-content').querySelector('.share-url');
-    // Without HTTPS there is no clipboard, so the link is selected to copy by hand.
-    (navigator.clipboard?navigator.clipboard.writeText(field.value):Promise.reject()).then(()=>toast(tl('Link copied.')),()=>field.select());
-  });
-  $('share-link-make')?.addEventListener('click',async()=>{
-    if(s.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
-    try{
-      const days=Number($('share-link-days').value);
-      await api(base+'/share-link',json('POST',{...(days?{expiresInDays:days}:{}),showHome:$('share-link-home').checked}));
-      await openShare();
-    }catch(err){toast(err.message);}
-  });
-  $('share-link-off')?.addEventListener('click',async()=>{
-    if(!await askConfirm('Turn off the link?',tl('Anyone who has it will no longer see the trip.'),tl('Turn off the link')))return;
-    try{await api(base+'/share-link',{method:'DELETE'});toast(tl('The link is off.'));await openShare();}catch(err){toast(err.message);}
+  $('drawer-content').querySelectorAll('[data-share-link]').forEach(box=>{
+    const find=what=>box.querySelector(what),path=base+box.dataset.shareLink,{on}=links.find(l=>l.path===box.dataset.shareLink);
+    find('[data-link-copy]')?.addEventListener('click',()=>{
+      const field=find('.share-url');
+      // Without HTTPS there is no clipboard, so the link is selected to copy by hand.
+      (navigator.clipboard?navigator.clipboard.writeText(field.value):Promise.reject()).then(()=>toast(tl('Link copied.')),()=>field.select());
+    });
+    find('[data-link-make]').addEventListener('click',async()=>{
+      if(on.link&&!await askConfirm('Make a new link?',tl('The link you sent before will stop working.'),tl('Make a new link')))return;
+      try{
+        const days=Number(find('[data-link-days]').value);
+        await api(path,json('POST',{...(days?{expiresInDays:days}:{}),showHome:find('[data-link-home]').checked}));
+        await openShare();
+      }catch(err){toast(err.message);}
+    });
+    find('[data-link-off]')?.addEventListener('click',async()=>{
+      if(!await askConfirm('Turn off the link?',tl('Anyone who has it will no longer see the trip.'),tl('Turn off the link')))return;
+      try{await api(path,{method:'DELETE'});toast(tl('The link is off.'));await openShare();}catch(err){toast(err.message);}
+    });
   });
 }
 // Overnight: real places to stay near where a day ends, from the places server. Picking one makes it the day's last stop,
@@ -1596,8 +1605,8 @@ async function openJournal(carId=''){
     try{showKept(await keepChange({kind:'journal',trip:state.trip.id,id:note.id,name:noteName(note),remove:true}));}catch(err){toast(err.message);}
   }));
 }
-// A read-only link: nobody signs in, and the page already holds the trip (web/shared.js).
-async function bootShared(){$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.remove('signed-out');await loadTrips();}
+// A read-only or co-driver link: nobody signs in, and the page already holds the trip (web/shared.js).
+async function bootShared(){$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.toggle('co-driver',!!tripShared.drive);document.body.classList.remove('signed-out');renderUnsent();pushUnsent();await loadTrips();}
 async function boot(){
   const r=await api('/api/auth/me');me.user=r.user;me.authDisabled=r.authDisabled;turnstileSiteKey=r.turnstileSiteKey||'';ssoName=r.sso||'';accessEmail=r.access||'';mailOn=!!r.mail;applyMe();
   const kept=offlineInfo();if(kept&&kept.user!==(r.user?.id||''))await clearOffline();
@@ -2316,7 +2325,7 @@ function stopDetailsHtml(stop,association,day,visitedBefore){
     +(d.website?row('Website','<a href="'+esc(d.website)+'" target="_blank" rel="noopener noreferrer">'+esc(d.website.replace(/^https?:\/\//,''))+'</a>'):'')
     +(stop.description?row('About',esc(stop.description)):'')
     +(stop.notes?row('Notes',esc(stop.notes)):'')
-    +(window.tripShared?'':row('Visited',esc(association.visitedAt?tl('Yes, on {date}',{date:new Date(association.visitedAt).toLocaleDateString()}):visitedBefore?tl('Not on this trip yet'):tl('Not yet'))+(visitedBefore?'<br><span class="muted">'+esc(visitedBeforeText(visitedBefore))+'</span>':''))
+    +(window.tripShared&&!tripShared.drive?'':row('Visited',esc(association.visitedAt?tl('Yes, on {date}',{date:new Date(association.visitedAt).toLocaleDateString()}):visitedBefore?tl('Not on this trip yet'):tl('Not yet'))+(visitedBefore?'<br><span class="muted">'+esc(visitedBeforeText(visitedBefore))+'</span>':''))
     +row('Where this came from',esc(tl(origin))+(src&&src.provider!=='manual'?'<br><span class="muted">'+esc(checked?tl('Place details from {provider}, checked {date}.',{provider:providerNames[src.provider]||src.provider,date:checked}):tl('Place details from {provider}.',{provider:providerNames[src.provider]||src.provider}))+'</span>':'')))
     +'</dl><details class="pick-manual"><summary>'+esc(tl('Advanced: latitude and longitude'))+'</summary><p class="muted">'+esc(stop.location.latitude.toFixed(5)+', '+stop.location.longitude.toFixed(5))+'</p></details>';
 }
@@ -3914,9 +3923,9 @@ async function openDrive(){
   drive.watch=navigator.geolocation.watchPosition(p=>{drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();ahead.layer=drive.map?.group();}
-  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;startRec(recChoice()==='yes');
+  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;if(!window.tripShared)startRec(recChoice()==='yes');
   renderDrive();
-  if(!recChoice()&&!window.tripDemo)await askRecord();
+  if(!recChoice()&&!window.tripDemo&&!window.tripShared)await askRecord();
 }
 function closeDrive(){
   clearInterval(drive.recTimer);if(drive.rec?.on){pauseRec();flushRec().then(()=>loadTracks().catch(()=>{}));}
@@ -4079,7 +4088,7 @@ function renderDrive(){
     drive.layers.pin([to.latitude,to.longitude],'<div class="map-pin" style="background:'+(mode==='nav'?colour(day):'var(--accent)')+'">'+esc(iconFor[stop.category]||'•')+'</div>',{title:stop.name});
     if(mode==='nav')renderNav(pos,points,g,stop,eta,here);
     else{drive.map.gl.setPadding({top:0,bottom:0,left:0,right:0});drive.map.fit([[pos.latitude,pos.longitude],[to.latitude,to.longitude]],{padding:{top:40,bottom:40,left:40,right:40},maxZoom:14});}
-    loadUnsealed(pos,to);
+    if(!window.tripShared)loadUnsealed(pos,to);
   }
 }
 // Unsealed roads between you and the stop (at most about 60 km across), refetched after you move a few kilometres.

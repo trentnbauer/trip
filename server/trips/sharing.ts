@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl, tx } from '../../lib/i18n.ts';
 import type { ActivityEventInput } from '../activity-log.ts';
-import type { AppUser, TripShare, TripSharing, TripStore } from './store.ts';
+import type { AppUser, ShareLinkKind, ShareLinkState, TripShare, TripSharing, TripStore } from './store.ts';
 import type { SecretBox } from '../settings.ts';
-import { newShareToken, SHARE_LINK_PREFIX } from './share-link.ts';
+import { newShareToken, readBody, SHARE_LINK_PREFIX } from './share-link.ts';
 
 /** What a signed-in person may do with a trip. Undefined: they can't see it. */
 export type TripAccess = 'owner' | 'edit' | 'view';
@@ -31,13 +31,6 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  if (req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') return undefined;
-  let text = '';
-  for await (const chunk of req) { text += chunk; if (text.length > 20000) return undefined; }
-  try { return JSON.parse(text); } catch { return undefined; }
-}
-
 function parseShares(body: unknown, users: Map<string, AppUser>, ownerId: string): TripShare[] | undefined {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'shares')) return undefined;
   const list = (body as { shares?: unknown }).shares;
@@ -62,7 +55,7 @@ function parseShares(body: unknown, users: Map<string, AppUser>, ownerId: string
 export async function guardTripRequest(req: IncomingMessage, res: ServerResponse, store: TripStore | undefined, user: AppUser | undefined, log: LogActivity = () => {}, box?: SecretBox): Promise<boolean> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '');
   const match = /^\/api\/trips\/([^/]+)(\/.*)?$/.exec(pathname);
-  if (!match || !store || (!user && match[2] !== '/share-link' && match[2] !== '/sharing')) return false;
+  if (!match || !store || (!user && match[2] !== '/share-link' && match[2] !== '/codriver-link' && match[2] !== '/sharing')) return false;
   let tripId: string;
   try { tripId = decodeURIComponent(match[1]); } catch { return false; }
   const sharing = store.listTripSharing().get(tripId);
@@ -71,10 +64,11 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
   const access = user ? accessTo(sharing, user) : 'edit';
   if (!access) { send(res, 404, { error: tl('Not found') }); return true; }
   const name = store.get(tripId)?.name ?? '';
-  if (match[2] === '/share-link') {
+  if (match[2] === '/share-link' || match[2] === '/codriver-link') {
+    const kind: ShareLinkKind = match[2] === '/share-link' ? 'share' : 'codriver';
     if (user && !canManage(sharing, user)) { send(res, 403, { error: tl('Only the trip’s owner or an admin can change who sees it.') }); return true; }
     if (req.method === 'POST') {
-      // Optional {expiresInDays: 1–365, showHome: boolean}; no body or {} makes a link that works until it is turned off and hides the start and end.
+      // Optional {expiresInDays: 1–365, showHome: boolean}; no body or {} makes a link that works until it is turned off and shows only the town of the start and end.
       const body = req.headers['content-length'] === '0' || !req.headers['content-type'] ? {} : await readBody(req);
       const { expiresInDays: days, showHome } = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'expiresInDays' && k !== 'showHome')
@@ -85,14 +79,14 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
       // A new link replaces the old one, which stops working. It is looked up by hash; the sealed copy is only for showing it again to whoever manages sharing.
       const { token, hash } = newShareToken();
       const expiresAt = days === undefined ? undefined : new Date(Date.now() + (days as number) * 864e5).toISOString();
-      store.setShareLinkHash(tripId, hash, expiresAt, showHome === true, box?.seal(token));
-      log({ type: 'trip_sharing_changed', summary: tx('Made a read-only link for {trip}', { trip: name }), metadata: { tripId } });
+      store.setShareLinkHash(tripId, hash, expiresAt, showHome === true, box?.seal(token), kind);
+      log({ type: 'trip_sharing_changed', summary: kind === 'share' ? tx('Made a read-only link for {trip}', { trip: name }) : tx('Made a co-driver link for {trip}', { trip: name }), metadata: { tripId } });
       send(res, 201, { path: SHARE_LINK_PREFIX + token, ...(expiresAt ? { expiresAt } : {}) });
       return true;
     }
     if (req.method === 'DELETE') {
-      store.setShareLinkHash(tripId, null);
-      log({ type: 'trip_sharing_changed', summary: tx('Turned off the read-only link for {trip}', { trip: name }), metadata: { tripId } });
+      store.setShareLinkHash(tripId, null, undefined, undefined, undefined, kind);
+      log({ type: 'trip_sharing_changed', summary: kind === 'share' ? tx('Turned off the read-only link for {trip}', { trip: name }) : tx('Turned off the co-driver link for {trip}', { trip: name }), metadata: { tripId } });
       res.writeHead(204).end(); return true;
     }
     res.writeHead(405, { allow: 'POST, DELETE' }).end();
@@ -100,7 +94,7 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
   }
   if (!user) {
     if (req.method !== 'GET') { send(res, 409, { error: tl('Sign-in is off on this server, so everyone who can reach it sees every trip.') }); return true; }
-    send(res, 200, { signInOff: true, ownerId: null, access: 'edit', canManage: false, ...linkInfo(sharing, box), shares: [] });
+    send(res, 200, { signInOff: true, ownerId: null, access: 'edit', canManage: false, ...linkInfo(sharing, box), coDriver: linkInfo(sharing.coDriver, box), shares: [] });
     return true;
   }
   if (match[2] === '/sharing') {
@@ -150,8 +144,8 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
   return false;
 }
 
-/** The read-only link, with its address when a box is given to open it: only for someone who may make or turn off the link. */
-function linkInfo(sharing: TripSharing, box?: SecretBox) {
+/** One of the trip's links, with its address when a box is given to open it: only for someone who may make or turn off the link. */
+function linkInfo(sharing: ShareLinkState, box?: SecretBox) {
   const token = sharing.linkSealed ? box?.open(sharing.linkSealed) : undefined;
   return { link: sharing.link, ...(sharing.linkExpiresAt ? { linkExpiresAt: sharing.linkExpiresAt } : {}), ...(sharing.linkShowsHome ? { linkShowsHome: true } : {}), ...(token ? { linkPath: SHARE_LINK_PREFIX + token } : {}) };
 }
@@ -163,7 +157,7 @@ function sendSharing(res: ServerResponse, store: TripStore, tripId: string, user
   const manage = canManage(sharing, user);
   send(res, 200, {
     ownerId: sharing.ownerId, ...(sharing.ownerId ? { ownerName: name(sharing.ownerId) } : {}),
-    access: accessTo(sharing, user), canManage: manage, ...linkInfo(sharing, manage ? box : undefined),
+    access: accessTo(sharing, user), canManage: manage, ...linkInfo(sharing, manage ? box : undefined), coDriver: linkInfo(sharing.coDriver, manage ? box : undefined),
     shares: sharing.shares.map(s => ({ ...s, name: name(s.userId) })),
     // Only someone who can share the trip gets the list of people to pick from.
     ...(manage ? { people: users.filter(u => u.id !== (sharing.ownerId ?? user.id)).map(u => ({ id: u.id, name: name(u.id) })) } : {}),
