@@ -97,7 +97,7 @@ function drivenOn(tracks: TripTrackMetadata[], localDay: (iso: string) => string
 /**
  * The page of a finished drive on a read-only link, as answers for web/app.js. Copied field by field, so nothing added to a trip later is public by accident.
  * Where it starts and ends is always the middle of the town. Left out: when it left and got back, exact distances, the recorded road between home and
- * the nearest stops, stops that were skipped or are near home, photo positions, odometer readings.
+ * the nearest stops, stops that were skipped or are near home, exact photo positions, odometer readings.
  */
 export async function sharedDrive(token: string, trip: Trip, show: readonly DriveExtra[], store: TripStore, providers: ProviderApiOptions, kept: DriveStores) {
   const outcome = kept.completionStore!.get(trip.id).outcome!, zone = tripTimeZone(trip), options = routeOptions(store, trip);
@@ -188,9 +188,12 @@ export async function sharedDrive(token: string, trip: Trip, show: readonly Driv
   };
 
   const dayOf = (dayId?: string) => { const n = plan.findIndex(({ day }) => day.id === dayId); return n < 0 ? {} : { dayId: 'd' + (n + 1) }; };
+  // Where a photo is on the map: at its stop, or to about a kilometre on the road, and nowhere when it was taken as near home as a road isn't shown.
   if (show.includes('photos')) answers[base + '/photos'] = shownPhotos(token, trip, homes, store, kept.photoStore).map(({ name, photo }) => {
     const n = photo.takenAt ? days.findIndex(d => d.date === photo.takenAt!.slice(0, 10)) : -1;
-    return { id: name, thumbnailByteLength: 1, ...(photo.dayId ? dayOf(photo.dayId) : n < 0 ? {} : { dayId: 'd' + (n + 1) }) };
+    const stopId = photo.stopId && ids.get((photo.dayId ?? '') + photo.stopId), stop = stopId && plan.flatMap(({ stops }) => stops).find(s => s.stop.id === photo.stopId)!.stop.location;
+    const at = { label: '', latitude: photo.latitude!, longitude: photo.longitude! }, rough = (n: number) => Math.round(n * 100) / 100;
+    return { id: name, thumbnailByteLength: 1, ...(stop ? { stopId, latitude: stop.latitude, longitude: stop.longitude } : homes.some(h => metresApart(h, at) < HOME_METRES) ? {} : { latitude: rough(at.latitude), longitude: rough(at.longitude) }), ...(photo.dayId ? dayOf(photo.dayId) : n < 0 ? {} : { dayId: 'd' + (n + 1) }) };
   });
   if (show.includes('notes')) answers[base + '/journal'] = (kept.journalStore?.list(trip.id) ?? []).map((n, i) => ({ id: 'n' + (i + 1), ...(n.title ? { title: n.title } : {}), body: n.body, occurredAt: clock(n.occurredAt), ...dayOf(n.dayId) }));
   if (show.includes('costs')) answers[base + '/costs'] = (kept.costStore?.list(trip.id) ?? []).map((c, i) => {
