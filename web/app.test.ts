@@ -209,7 +209,7 @@ test('settings feed distances, new trips, AI ideas and Maps links', () => {
 
 test('day routes open in Google Maps from the one button at the top, not from each day too', () => {
   assert.match(source, /button\('maps-export','↗ Google Maps'\)/);
-  assert.equal(source.match(/googleMapsRouteUrls\(/g)?.length, 2, 'its definition, and the Google Maps drawer');
+  assert.equal(source.match(/googleMapsRouteUrls\(/g)?.length, 3, 'its definition, and the Google Maps drawer, twice');
 });
 
 test('theme offers System and is applied before first paint', () => {
@@ -1878,6 +1878,23 @@ test('a day sets off from its own start, else from where the days before it fini
   const state: any = { trip: { startLocation: 'home' }, days: [{ id: '1' }, { id: '2' }, { id: '3', endLocation: 'motel' }, { id: '4' }, { id: '5', startLocation: 'airport' }], stops: new Map([['1', [{ stop: { location: 'falls' } }]]]) };
   const { dayStart } = await inApp('function dayStart(', 'function googleMapsRouteUrls(', ['dayStart'], { state });
   assert.deepEqual([0, 1, 2, 3, 4].map(i => dayStart(i)), ['home', 'falls', 'falls', 'motel', 'airport']);
+});
+
+test('a day opens in Google Maps from where you are, skipping the start and the stops already visited', async () => {
+  const at = (latitude: number) => ({ latitude, longitude: 144 });
+  const stop = (latitude: number, visitedAt?: string) => ({ association: { visitedAt }, stop: { location: at(latitude) } });
+  const state: any = { trip: { startLocation: at(-37) }, days: [{ id: 'd' }], stops: new Map() };
+  const { googleMapsRouteUrls } = await inApp('function dayStart(', '// Shown at once; sending', ['googleMapsRouteUrls'], { state, prefs: {}, URL, googleMapsStopUrl: () => 'stop' });
+  const links = (stops: unknown[], fromHere?: boolean) => { state.stops.set('d', stops); return plain(googleMapsRouteUrls(state.days[0], fromHere)).map((u: string) => { const q = new URL(u).searchParams; return [q.get('origin'), q.get('waypoints'), q.get('destination')]; }); };
+  assert.deepEqual(links([stop(1), stop(2)]), [['-37,144', '1,144', '2,144']]);
+  assert.deepEqual(links([stop(1), stop(2)], true), [[null, '1,144', '2,144']]);
+  assert.deepEqual(links([stop(1)], true), [[null, null, '1,144']]);
+  assert.deepEqual(links([stop(-37), stop(1)], true), [[null, '-37,144', '1,144']], 'a stop at the start is still a stop');
+  assert.deepEqual(links([stop(1, 'then'), stop(2)], true), [[null, null, '2,144']]);
+  assert.deepEqual(links([stop(1, 'then')], true), [], 'nothing left to drive to');
+  assert.deepEqual(links([1, 2, 3, 4, 5].map(n => stop(n)), true), [[null, '1,144|2,144|3,144', '4,144'], ['4,144', null, '5,144']]);
+  delete state.trip.startLocation; // a shared link that hides the start
+  assert.deepEqual(links([stop(1), stop(2)], true), [[null, '1,144', '2,144']]);
 });
 
 test('names in a list to choose from are never read as HTML', async () => {
