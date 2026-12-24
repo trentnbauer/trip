@@ -258,10 +258,38 @@ test('the map is the home screen and other trips are in the dropdown under the t
   assert.doesNotMatch(source, /loadTrips\(\);openTrips\(\)/);
 });
 
-test('the journal lists finished trips with their photos', () => {
+test('the Journal counts, groups and names the finished drives', async () => {
   assert.match(html, /id="journal-button"/);
-  assert.match(source, /tripGroup\(t\)==='done'/);
-  assert.match(source, /'\/photos'\)/);
+  const today = new Date().toLocaleDateString('en-CA');
+  const at = (visitedAt?: string) => ({ stop: { name: 'S', location: {} }, association: { visitedAt } });
+  const drive = (id: string, date: string, metres: number, stops: unknown[]) => ({ trip: { id, name: id, startDate: date }, photos: [], notes: [], days: [{ day: { id: 'd' }, stops }], life: { outcome: { distanceMetres: metres } }, costs: [{ amount: 10 }] });
+  const { pastTotals, pastGroups } = await inApp('// Where a finished trip went', '// Shows the drives whose name', ['pastTotals', 'pastGroups'], {
+    state: { trip: { id: 'new' } }, tl: (s: string, v: any = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]), esc: String, icon: () => '', today: () => today, actualDates: () => null, fmtDist: (m: number) => m / 1000 + ' km', fmtDate: String, dateRange: (a: string) => a, money: (n: number) => '$' + n, photoUrl: String,
+  });
+  const past = [drive('new', today, 252_000, [at('2026-01-01T00:00:00Z'), at()]), drive('old', '2019-05-01', 100_000, [at(), at()])];
+  assert.deepEqual([...pastTotals(past).matchAll(/stat">([^<]+)/g)].map(m => m[1]), ['2 drives', '352 km', '2 days', '3 places', '$20'], 'only visited stops count, or all when none were marked');
+  const groups = pastGroups(past);
+  assert.deepEqual([...groups.matchAll(/<h3[^>]*>([^<]+)/g)].map(m => m[1]), ['2019']);
+  assert.match(groups, /past-row current" data-trip="new"/);
+});
+
+test('a stop ticked at the finish counts as visited, with no made-up time', async () => {
+  const e = (visitedAt?: string) => ({ association: { visitedAt } }), { tickedAt } = await inApp('function tickedAt(', 'const finishPhotos', ['tickedAt'], {});
+  const { visitTimeKnown } = await inApp('const visitTimeKnown=', '\n', ['visitTimeKnown'], {});
+  const day = [e('2026-12-12T00:00:00.000Z'), e(), e('2026-12-12T02:00:00.000Z')];
+  day[1].association.visitedAt = tickedAt(day, 1);
+  assert.equal(day[1].association.visitedAt, '2026-12-12T00:00:00.001Z', 'just after the stop before it');
+  assert.deepEqual(day.map(x => visitTimeKnown(x, day)), [true, false, true]);
+  assert.equal(tickedAt([e(), e('2026-12-12T02:00:00.000Z')], 0), '2026-12-12T02:00:00.001Z', 'or the one after');
+  assert.ok(Date.now() - Date.parse(tickedAt([e()], 0)) < 5000);
+});
+
+test('a finished day adds up what was recorded on it, counting no time twice', async () => {
+  const t = (h: string, to: string, distanceMetres: number) => ({ startedAt: `2026-12-12T${h}:00:00Z`, endedAt: `2026-12-12T${to}:00:00Z`, distanceMetres });
+  const state = { tracks: [t('04', '06', 50), t('01', '03', 100), t('02', '03', 40), { distanceMetres: 9 }] };
+  const { dayDrive } = await inApp('function dayDrive(', '// A stop ticked when', ['dayDrive'], { state, localDay: (s: string) => s.slice(0, 10) });
+  assert.deepEqual(plain(dayDrive('2026-12-12')), { metres: 150, start: '2026-12-12T01:00:00Z', end: '2026-12-12T06:00:00Z' });
+  assert.equal(dayDrive('2026-12-13'), null);
 });
 
 test('Admin security tab shows CrowdSec and Fail2Ban health, blocklists and controls', () => {
@@ -1220,7 +1248,7 @@ async function run(names: string[], from: string, to: string, ctx: Record<string
 
 test('Save sends a form once however often it is pressed, and works again after a failure', async () => {
   const elements: Record<string, any> = {};
-  const $ = (id: string) => elements[id] ??= { textContent: '', innerHTML: '', open: false, remove() {}, showModal() { this.open = true; }, close() { this.open = false; } };
+  const $ = (id: string) => elements[id] ??= { textContent: '', innerHTML: '', open: false, classList: { remove() {} }, remove() {}, showModal() { this.open = true; }, close() { this.open = false; } };
   const { openEditor } = await run(['openEditor'], 'function openEditor(', '\n', { $, fields: () => '', FormData: class { entries() { return []; } } });
   const press = () => $('editor-form').onsubmit({ preventDefault() {} });
   let saves = 0, finish!: (error?: Error) => void;
@@ -1486,9 +1514,9 @@ test('a missing meal is added into the drive under way at mealtime', async () =>
 test('the trip menu leaves finished trips to the journal', async () => {
   const menu: any = { innerHTML: '', querySelectorAll: () => [] };
   const trip = (id: string, status: string) => ({ id, name: id, status, updatedAt: '2026-12-01' });
-  const state: any = { trips: [trip('plan', 'draft'), trip('finished', 'completed'), trip('old', 'archived')], started: {} };
+  const state: any = { trips: [trip('plan', 'draft'), trip('finished', 'completed'), trip('old', 'archived')], started: {} }, isDone = (t: any) => t.status !== 'draft';
   const { renderTrips } = await inApp('const today=()=>new Date()', '// Totals change with every edit', ['renderTrips'],
-    { state, tl: (x: string) => x, esc: (x: string) => x, viewOnly: () => false, $: (id: string) => id === 'trip-menu' ? menu : { addEventListener() {} } });
+    { state, isDone, icon: () => '', tl: (x: string) => x, esc: (x: string) => x, viewOnly: () => false, $: (id: string) => id === 'trip-menu' ? menu : { addEventListener() {} } });
   const listed = () => { renderTrips(); return [...menu.innerHTML.matchAll(/data-trip="(\w+)"/g)].map((m: string[]) => m[1]); };
   assert.deepEqual(listed(), ['plan']);
   state.trips.shift();
@@ -2000,10 +2028,10 @@ test('opening another trip while one is loading never mixes the two', async () =
 });
 
 test('with no trips left, nothing of the last one stays on the map', async () => {
-  const state: any = { trip: { id: 'a' }, days: [{}], stops: new Map([['d', []]]), legs: new Map([['d', []]]), tracks: [{}], photos: [{}], car: {}, lifecycle: {}, everywhere: { remove() {} } };
+  const state: any = { trip: { id: 'a' }, days: [{}], stops: new Map([['d', []]]), legs: new Map([['d', []]]), tracks: [{}], photos: [{}], car: {}, lifecycle: {} };
   const { loadTrips } = await inApp('async function loadTrips(', 'async function selectTrip(', ['loadTrips'], { state, api: async () => ({ trips: [] }), $: () => ({}), tl: String, render() {}, closeIdeas() {} });
   await loadTrips();
-  assert.deepEqual([state.trip, state.days, state.stops.size, state.legs.size, state.tracks, state.photos, state.car, state.lifecycle, state.everywhere].map(plain), [null, [], 0, 0, [], [], null, null, null]);
+  assert.deepEqual([state.trip, state.days, state.stops.size, state.legs.size, state.tracks, state.photos, state.car, state.lifecycle].map(plain), [null, [], 0, 0, [], [], null, null]);
 });
 
 test('a day sets off from its own start, else from where the days before it finished', async () => {
@@ -2036,7 +2064,7 @@ test('names in a list to choose from are never read as HTML', async () => {
 
 test('choosing a second photo to pin forgets the first', async () => {
   const sent: string[] = [], state: any = {};
-  const { pickForPhoto, pinPhoto } = await inApp('function pickForPhoto(', '// failed: what went wrong', ['pickForPhoto', 'pinPhoto'], { state, $: () => ({ classList: { toggle() {} } }), api: async (url: string) => { sent.push(url); }, json: () => ({}), tl: String, toast() {}, loadPhotos: async () => {} });
+  const { pickForPhoto, pinPhoto } = await inApp('function pickForPhoto(', '// failed: what went wrong', ['pickForPhoto', 'pinPhoto'], { state, $: () => ({ classList: { toggle() {} } }), api: async (url: string) => { sent.push(url); }, json: () => ({}), tl: String, toast() {}, renderStory() {}, showMap() {}, loadPhotos: async () => {} });
   pickForPhoto('/one'); pickForPhoto('/two'); await pinPhoto({ lat: 1, lng: 2 });
   assert.deepEqual([sent, state.photoPin], [['/two'], null]);
 });
@@ -2447,12 +2475,12 @@ test('photos wait on the device without a signal, and a refused one says why', a
   runInNewContext(source.slice(from, to).replace(/async function photoStore\([\s\S]*?\n\}\n/, "async function photoStore(act){return act({put:p=>{saved.set(p.id,p);},delete:id=>{saved.delete(id);},getAll:()=>[...saved.values()]});}\n")
     + ';this.addPhotos=addPhotos;this.pushPhotos=pushPhotos;this.queue=()=>photoQueue;this.readPhotoQueue=readPhotoQueue;', ctx);
   const file = (name: string) => ({ name, type: 'image/jpeg' });
-  assert.deepEqual(plain(await ctx.addPhotos([file('a'), file('b')])), []);
+  assert.deepEqual(plain(await ctx.addPhotos([file('a'), file('b')])), { added: [], failed: [] });
   assert.deepEqual([saved.size, said.at(-1)!.startsWith('No connection')], [2, true]);
   await ctx.readPhotoQueue(); assert.equal(ctx.queue().length, 2, 'still there after a reload');
   answer = () => {}; await ctx.pushPhotos(); assert.deepEqual([saved.size, ctx.queue().length], [0, 0]);
   answer = id => { if (id === 'p4') throw Object.assign(new Error('Not an image'), { status: 400 }); };
-  assert.deepEqual(plain(await ctx.addPhotos([file('c'), file('d')])), ['d: Not an image']); assert.equal(saved.size, 0);
+  assert.deepEqual(plain(await ctx.addPhotos([file('c'), file('d')])), { added: ['p3'], failed: ['d: Not an image'] }); assert.equal(saved.size, 0);
   assert.equal(said.at(-1), '1 photo added. Not added: 1.');
   answer = () => { throw Object.assign(new Error('busy'), { status: 503 }); };
   await ctx.addPhotos([file('e')]); assert.equal(saved.size, 1, 'a busy server gets it later');

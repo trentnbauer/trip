@@ -23,6 +23,7 @@ export interface TripCompletionStore {
   get(tripId: string): TripLifecycleState;
   start(tripId: string, startedAt: string, odometer?: { reading: number; unit: 'km' | 'mi' }): TripLifecycleState;
   complete(tripId: string, outcome: TripCompletionOutcome, revisionId?: string): TripLifecycleState;
+  /** Back to under way, or to planned if it was never started: when it started and the odometer then are kept. */
   reopen(tripId: string): boolean;
   history(tripId: string): TripCompletionHistory[];
   /** When each trip that is under way was started, by trip ID. */
@@ -76,7 +77,7 @@ export function openTripCompletionStore(databasePath: string): TripCompletionSto
   const insertHistory = db.prepare(`INSERT INTO trip_completion_history (id, trip_id, revision_id, completed_at, outcome_json, created_at)
     VALUES (?, ?, ?, ?, ?, ?)`);
   const selectHistory = db.prepare('SELECT * FROM trip_completion_history WHERE trip_id = ? ORDER BY completed_at DESC, created_at DESC');
-  const updateReopen = db.prepare('UPDATE trip_lifecycle SET started_at = NULL, start_odometer = NULL, odometer_unit = NULL, completed_at = NULL, outcome_json = NULL, updated_at = ? WHERE trip_id = ?');
+  const updateReopen = db.prepare('UPDATE trip_lifecycle SET completed_at = NULL, outcome_json = NULL, updated_at = ? WHERE trip_id = ?');
   const transaction = <T>(fn: () => T): T => {
     db.exec('BEGIN IMMEDIATE');
     try { const result = fn(); db.exec('COMMIT'); return result; }

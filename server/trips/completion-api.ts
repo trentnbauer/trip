@@ -67,7 +67,9 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
     if (action === 'lifecycle' && req.method === 'GET') {
       const state = completions.get(tripId);
       const currentPhase = trip.status === 'archived' ? 'archived' : trip.status === 'completed' ? 'completed' : phase(state);
-      send(res, 200, { phase: currentPhase, ...state, history: completions.history(tripId) });
+      // What finishing now would record as driven, so the app can say it first.
+      const driven = currentPhase === 'completed' ? undefined : drivenTracks(tracks?.list(tripId) ?? [])?.distanceMetres;
+      send(res, 200, { phase: currentPhase, ...state, ...(driven ? { drivenMetres: driven } : {}), history: completions.history(tripId) });
       return true;
     }
     if (action === 'start' && req.method === 'POST') {
@@ -116,9 +118,10 @@ export async function handleTripCompletionApi(req: IncomingMessage, res: ServerR
       const state = completions.get(tripId);
       if (trip.status !== 'completed' && !state.completedAt) { send(res, 409, { error: tl('Trip is not completed.') }); return true; }
       completions.reopen(tripId);
+      const open = completions.get(tripId);
       const currentTrip = trips.get(tripId);
       if (currentTrip) trips.update({ ...currentTrip, status: 'planned', updatedAt: new Date().toISOString() });
-      send(res, 200, { phase: 'planned', history: completions.history(tripId) });
+      send(res, 200, { phase: phase(open), ...open, history: completions.history(tripId) });
       return true;
     }
     send(res, 405, { error: tl('Method not allowed.') });

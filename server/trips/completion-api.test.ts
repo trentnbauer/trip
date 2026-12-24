@@ -44,7 +44,7 @@ test('starts, completes and reopens a trip over HTTP while preserving the planne
   assert.equal(trips.get(trip.id)?.status, 'completed');
   assert.deepEqual(trips.listDayStops(day.id), original);
   const reopened = await fetch(endpoint + '/reopen', { method: 'POST' });
-  assert.equal((await reopened.json() as { phase: string }).phase, 'planned');
+  assert.equal((await reopened.json() as { phase: string }).phase, 'underway', 'it can be driven on');
   assert.equal(trips.get(trip.id)?.status, 'planned');
   const lifecycle = await (await fetch(endpoint + '/lifecycle')).json() as { history: unknown[] };
   assert.equal(lifecycle.history.length, 1);
@@ -100,7 +100,7 @@ test('the odometer is read at the start when the trip starts, and only the end r
   assert.ok(Math.abs(done.outcome.distanceMetres - 16093.44) < 1);
   await post('/reopen', {});
   const life = await (await fetch(endpoint + '/lifecycle')).json() as { startOdometer?: number };
-  assert.equal(life.startOdometer, undefined);
+  assert.equal(life.startOdometer, 1000, 'a reopened trip keeps the reading it started with');
 });
 
 test('adds up a track for each day, without counting the same drive twice', () => {

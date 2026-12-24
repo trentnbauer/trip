@@ -43,7 +43,7 @@
     const key = tripPath(t) + '/lifecycle', life = fx[key], started = fx['/api/trips'].started ||= {};
     if (action === 'start') started[t] = now(); else delete started[t];
     if (action === 'start') fx[key] = { ...life, phase: 'underway', startedAt: now(), ...(Number.isFinite(body.startOdometer) ? { startOdometer: body.startOdometer, odometerUnit: body.odometerUnit === 'mi' ? 'mi' : 'km' } : {}) };
-    else if (action === 'reopen') { fx[key] = { phase: 'planned', tripId: t, history: [] }; setStatus(t, 'planned'); }
+    else if (action === 'reopen') { const { outcome, completedAt, ...open } = life; fx[key] = { ...open, phase: open.startedAt ? 'underway' : 'planned' }; if (open.startedAt) started[t] = open.startedAt; setStatus(t, 'planned'); }
     else {
       const days = fx[tripPath(t) + '/days'].days;
       const stops = days.flatMap(d => (stopsOf(t, d.id) || []).map(({ association, stop }) => ({ tripDayId: d.id, stopId: stop.id, outcome: association.visitedAt ? 'visited' : 'skipped' })));

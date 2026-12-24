@@ -50,19 +50,21 @@ const toHours=minutes=>Math.round(minutes/60*100)/100,toMinutes=hours=>Math.roun
 const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"';
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;state.everywhere?.remove();state.everywhere=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; try{await openTrip(id);}catch(err){leaveTrip(id);throw err;} }
 async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
   for(const [day,found] of mapped)if(legs.has(day))legs.set(day,found); // worked out since the load began
   showUnsentVisits(id,stops,[...before,...unsent()]);
-  Object.assign(state,{days,stops,legs,lifecycle,loaded:id});for(const day of days)if(state.mapping.has(day.id))guessLegs(day.id);state.tracks=[];state.car=null;state.photos=[];render();if(!state.ideas)fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{});syncIdeas(); }
+  // A finished trip opens on its page, and so does one that has just been finished.
+  const finished=lifecycle?.phase==='completed';if(!finished)state.story=false;else if(state.loaded!==id||state.lifecycle?.phase!=='completed')Object.assign(state,{story:true,storyAll:null});
+  Object.assign(state,{days,stops,legs,lifecycle,loaded:id});for(const day of days)if(state.mapping.has(day.id))guessLegs(day.id);state.tracks=[];state.car=null;state.photos=[];render();if(!state.ideas)fitRoute();addEndLeg();loadTracks().catch(()=>{});loadCar();loadPhotos().catch(()=>{});syncIdeas();if(finished&&!window.tripShared)loadEntries().then(renderStory).catch(()=>{}); }
 // A trip that couldn't be loaded is left for the one whose days are still shown, or changes made to those would be saved in the wrong trip.
 function leaveTrip(id){
   const back=state.trips.find(t=>t.id===state.loaded);if(state.trip?.id!==id||!back||back.id===id)return;
   state.trip=back;$('trip-switch-name').textContent=back.name;try{localStorage.setItem('trip-last',back.id);}catch{}render();
 }
-function render(){ renderFilters();renderSidebar();renderMap(); }
+function render(){ renderFilters();renderSidebar();renderMap();renderStory(); }
 const localToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 // A finished trip shows the days it really took and how far it went; null while it's still a plan.
 const localDay=iso=>new Date(iso).toLocaleDateString('en-CA');
@@ -75,7 +77,6 @@ function drivenDate(day,index,entries,life){
   return seen||(counted<=actual.end?counted:'');
 }
 const dateRange=(start,end)=>end&&end!==start?fmtDate(start)+' – '+fmtDate(end):fmtDate(start);
-const distanceSources={recorded_track:'from the recorded track',odometer:'from odometer readings',planned_route:'planned route, nothing was recorded'};
 // Nothing left to drive: every stop is visited, or the last day has passed.
 function tripFinished(){
   const stops=state.days.flatMap(d=>state.stops.get(d.id)||[]),last=state.days.at(-1)?.date||state.trip?.endDate;
@@ -95,10 +96,8 @@ function renderLifecycle(){
   let html='';
   if(!trip||life?.phase==='archived'){html=life?'<p>'+esc(tl('This trip is archived.'))+'</p>'+settings:'';}
   else if(life?.phase==='completed'){
-    const o=life.outcome,total=o?.stops?.length||0,visited=o?.stops?.filter(s=>s.outcome==='visited').length||0;
-    html='<p><strong>'+esc(life.completedAt?tl('Trip done on {date}. It\'s in your journal.',{date:day(life.completedAt)}):tl('Trip done. It\'s in your journal.'))+'</strong>'
-      +(o?.distanceMetres!==undefined&&distanceSources[o.distanceSource]?' '+esc(tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])})):'')
-      +(total?' '+esc(tl('{visited} of {total} stops visited.',{visited,total})):'')+'</p>'+(state.car?.linked&&!ro?button('garage-return','Send to Garage','secondary-button'):'')+button('lifecycle-reopen','Reopen trip','text-button')+settings;
+    html='<p><strong>'+esc(life.completedAt?tl('Trip done on {date}. It\'s in your journal.',{date:day(life.completedAt)}):tl('Trip done. It\'s in your journal.'))+'</strong></p>'
+      +(window.tripShared?'':button('lifecycle-story','See the finished drive','primary-button drive-wide'))+(ro?'':button('lifecycle-reopen','Reopen trip','text-button'))+settings;
   }else if(life?.phase==='underway'||!life){
     // Once there is nothing left to drive, marking the trip done is the main button.
     const finished=Boolean(life)&&!ro&&tripFinished(),done=life&&!ro?button('lifecycle-complete','✓ Mark trip done',(finished?'primary-button':'secondary-button')+' drive-wide'):'';
@@ -114,8 +113,8 @@ function renderLifecycle(){
   $('lifecycle-start')?.addEventListener('click',startTrip);
   $('lifecycle-settings')?.addEventListener('click',openTripSettings);
   $('maps-export')?.addEventListener('click',openGoogleMaps);
-  $('lifecycle-complete')?.addEventListener('click',openCompleteTrip);
-  $('garage-return')?.addEventListener('click',()=>openGarageReturn().catch(err=>toast(err.message)));
+  $('lifecycle-complete')?.addEventListener('click',()=>openCompleteTrip().catch(err=>toast(err.message)));
+  $('lifecycle-story')?.addEventListener('click',()=>{state.story=true;state.placing=null;pickForPhoto(null);renderStory();});
   $('lifecycle-today')?.addEventListener('click',openToday);
   $('lifecycle-drive')?.addEventListener('click',()=>openDrive().catch(err=>toast(err.message)));
   $('lifecycle-reopen')?.addEventListener('click',()=>reopenTrip().catch(err=>toast(err.message)));
@@ -158,17 +157,37 @@ function startTrip(){
   },'<p class="field full muted">'+esc(tl('Add the odometer reading if you want the distance you actually drove. You\'ll be asked for the end reading when you finish.'))+'</p>'+state.days.filter(drivenSoon).slice(0,1).map(day=>'<div class="field full">'+roadNote(day)+'</div>').join(''));
   if(car)$('editor-fields').insertAdjacentHTML('beforeend','<label class="field full fill-row"><input type="checkbox" name="toGarage" checked> <span>'+esc(tl('Also update {car} in Garage with this reading',{car:car.carLabel}))+'</span></label>');
 }
-function openCompleteTrip(){
-  const life=state.lifecycle,hasStart=life?.startOdometer!==undefined;
-  openEditor('Mark trip done',hasStart?[{name:'endOdometer',label:tl('Odometer now, in {unit} (optional)',{unit:life.odometerUnit||'km'}),type:'number',step:'any'}]:[],
+// A stop ticked at the end: when it was visited isn't known, so it goes a moment after the stop before it that day, or the one after it.
+function tickedAt(entries,i){
+  const beside=[...entries.slice(0,i).reverse(),...entries.slice(i+1)].find(e=>e.association.visitedAt)?.association.visitedAt;
+  return beside?new Date(Date.parse(beside)+1).toISOString():new Date().toISOString();
+}
+const finishPhotos=()=>'<span class="finish-thumbs">'+state.photos.slice(0,4).map(p=>'<img src="'+esc(photoUrl(p))+'" alt="">').join('')+'</span><span class="muted">'+esc(state.photos.length?tl('{n} so far',{n:state.photos.length}):tl('None yet'))+'</span>';
+async function openCompleteTrip(){
+  await loadLifecycle(); // what was recorded since the trip was opened
+  const life=state.lifecycle,hasStart=life?.startOdometer!==undefined,entries=state.days.flatMap(d=>(state.stops.get(d.id)||[]).map((entry,i)=>({day:d.id,i,entry}))),missed=entries.filter(x=>!x.entry.association.visitedAt);
+  const said=[entries.length?tl('{visited} of {total} stops visited.',{visited:entries.length-missed.length,total:entries.length}):'',life?.drivenMetres?tl('{distance} driven, from the road Trip recorded.',{distance:fmtDist(life.drivenMetres,0)}):''].filter(Boolean).join(' ');
+  openEditor('Finish this trip',hasStart?[{name:'endOdometer',label:tl('Odometer now, in {unit} (optional)',{unit:life.odometerUnit||'km'}),type:'number',step:'any',full:true}]:[],
   async v=>{
     if(hasStart&&v.endOdometer!==''&&Number(v.endOdometer)<life.startOdometer)throw new Error(tl('The reading is lower than the {start} it showed at the start.',{start:life.startOdometer}));
     const body=hasStart&&v.endOdometer!==''?{endOdometer:Number(v.endOdometer)}:{};
+    for(const {day,i,entry} of missed)if(v['went-'+entry.stop.id]){
+      const visitedAt=tickedAt(state.stops.get(day)||[],i);
+      await keepChange({kind:'visit',trip:state.trip.id,day,id:entry.stop.id,visitedAt,name:entry.stop.name});entry.association={...entry.association,visitedAt};
+    }
     await pushUnsent(); // a visit still on this device would be recorded as skipped
     await api(lifecycleUrl('complete'),json('POST',body));const hadCar=state.car?.linked;await loadTrips();toast('Trip marked done.');if(hadCar)openGarageReturn().catch(err=>toast(err.message));
-  },'<p class="field full muted">'+esc(tl('Stops you did not mark visited are recorded as skipped. The distance comes from a recorded track if there is one, then the odometer readings, then the planned route. Your plan is not changed.'))+'</p>');
+  },(said?'<p class="field full">'+esc(said)+'</p>':'')
+    +(missed.length?'<fieldset class="field full finish-stops"><legend class="label">'+esc(tl('Not marked visited'))+'</legend>'+missed.map(({entry:{stop}})=>'<label><input type="checkbox" name="went-'+esc(stop.id)+'"><span><strong>'+esc(stop.name)+'</strong><small class="muted">'+esc(tl('Tick it if you did go'))+'</small></span></label>').join('')+'</fieldset>':''));
+  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full"><span class="label">'+esc(tl('Photos'))+'</span><div class="finish-photos"><span id="finish-photos">'+finishPhotos()+'</span>'+photoPicker()+'</div></div><p class="field full muted">'+esc(tl('You can add photos, notes and costs later too.'))+'</p>');
+  $('editor-submit').textContent=tl('✓ Mark trip done');$('editor-cancel').textContent=tl('Not yet');$('editor').classList.add('sheet');
 }
-async function reopenTrip(){if(!(await askConfirm('Reopen this trip?',tl('It goes back to planned so you can change it. The record of the finished drive is kept in its history.'),tl('Reopen'),false)))return;await api(lifecycleUrl('reopen'),json('POST',{}));await loadTrips();toast('Trip reopened.');}
+async function loadLifecycle(){const id=state.trip.id,life=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);if(life&&state.trip?.id===id)state.lifecycle=life;}
+async function reopenTrip(){
+  const text=state.lifecycle?.startedAt?tl('It leaves the Journal and goes back to the trip menu as under way, so you can carry on driving. Its visits, photos, notes and costs stay.'):tl('It leaves the Journal and goes back to the trip menu as planned, since it was never started. Its visits, photos, notes and costs stay.');
+  if(!(await askConfirm('Reopen this trip?',text+'\n\n'+tl('You don’t need to reopen it to add photos, notes or costs.'),'Reopen trip',false)))return;
+  await api(lifecycleUrl('reopen'),json('POST',{}));await loadTrips();toast('Trip reopened.');
+}
 function renderFilters(){const html=['<button class="day-filter '+(state.filter==='all'?'active':'')+'" data-day="all">'+esc(tl('All days'))+'</button>'];state.days.forEach((d,i)=>html.push('<button class="day-filter '+(state.filter===d.id?'active':'')+'" data-day="'+esc(d.id)+'">'+esc(tl('Day {n}',{n:i+1}))+'</button>'));$('day-filters').innerHTML=html.join('');$('day-filters').querySelectorAll('[data-day]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.day;state.selected=null;render();fitRoute();}));}
 // The vehicle picked for this trip in the fuel estimate, else the first one.
 // A vehicle's road needs set the least a trip using it may ask for: a car that needs sealed roads makes its trips avoid unsealed ones.
@@ -433,7 +452,7 @@ async function readPhotoQueue(){
   try{photoQueue=(await photoStore(s=>s.getAll(),'readonly')).filter(p=>p.user===(me.user?.id||'')).sort((a,b)=>a.at-b.at);}catch{/* this browser keeps none */}
   renderUnsent();
 }
-const uploadPhoto=p=>api('/api/trips/'+encodeURIComponent(p.trip)+'/photos',{method:'POST',headers:{'content-type':p.file.type,'x-photo-id':p.id},body:p.file,signal:AbortSignal.timeout(300000)})
+const uploadPhoto=p=>api('/api/trips/'+encodeURIComponent(p.trip)+'/photos',{method:'POST',headers:{'content-type':p.file.type,'x-photo-id':p.id,...(p.day?{'x-trip-day-id':p.day}:{})},body:p.file,signal:AbortSignal.timeout(300000)})
   .then(saved=>{if(saved?.id!==p.id)throw new Error('Not an answer from Trip');}); // such as a Wi-Fi sign-in page: try again later
 const dropPhoto=async id=>{await photoStore(s=>{s.delete(id);});photoQueue=photoQueue.filter(p=>p.id!==id);renderUnsent();};
 /** Uploads what is waiting, one at a time. A photo Trip refuses stays with the reason until it is discarded. */
@@ -452,25 +471,26 @@ function pushPhotos(progress=()=>{}){
     if(trips.has(state.trip?.id))await loadPhotos().catch(()=>{});
   })().finally(()=>{photoPush=null;clearTimeout(photoTimer);if(photoQueue.some(p=>!p.problem))photoTimer=setTimeout(pushPhotos,30000);});
 }
-/** Keeps the chosen photos on this device, then uploads them. Resolves to what each refused one was refused for. */
-async function addPhotos(files){
-  const trip=state.trip.id,said=n=>n===1?tl('1 photo added.'):tl('{n} photos added.',{n}),failed=[],mine=[];
+/** Keeps the chosen photos on this device, then uploads them, to one day if day is given. Resolves to the ids of the ones on the trip now, and what each refused one was refused for. */
+async function addPhotos(files,day=''){
+  const trip=state.trip.id,said=n=>n===1?tl('1 photo added.'):tl('{n} photos added.',{n}),failed=[],mine=[],added=[];
   const working=n=>toast(tl('Uploading {n} of {total}…',{n:Math.min(n,files.length),total:files.length}));
   for(const file of files){
-    const p={id:newId(),user:me.user?.id||'',trip,name:file.name,at:Date.now(),file};
+    const p={id:newId(),user:me.user?.id||'',trip,name:file.name,at:Date.now(),file,...(day?{day}:{})};
     try{if(window.tripDemo)throw new Error();await photoStore(s=>{s.put(p);});photoQueue.push(p);mine.push(p);}
     catch{ // no room on this device, or a browser that keeps nothing: straight to the server
       working(files.indexOf(file)+1);
-      try{await uploadPhoto(p);}catch(err){failed.push(tl('{file}: {error}',{file:file.name,error:err.message}));}
+      try{await uploadPhoto(p);added.push(p.id);}catch(err){failed.push(tl('{file}: {error}',{file:file.name,error:err.message}));}
     }
   }
   renderUnsent();
   await photoPush;await pushPhotos(working);
   for(const p of mine.filter(p=>p.problem)){failed.push(tl('{file}: {error}',{file:p.name,error:p.problem}));await dropPhoto(p.id).catch(()=>{});}
+  added.push(...mine.filter(p=>!p.problem&&!photoQueue.includes(p)).map(p=>p.id));
   const waiting=mine.filter(p=>photoQueue.includes(p)).length,done=said(files.length-failed.length-waiting);
   toast(waiting?KEPT_PHOTOS:failed.length?tl('{done} Not added: {failed}.',{done,failed:failed.length}):done);
   await loadPhotos().catch(()=>{});
-  return failed;
+  return {added,failed};
 }
 // A button that picks photos. The file field is inside it, so the whole button opens the picker.
 const PHOTO_TYPES='image/jpeg,image/png,image/webp';
@@ -478,7 +498,11 @@ const photoPicker=(kind='secondary-button')=>'<label class="'+kind+' photo-picke
 document.addEventListener('change',e=>{
   if(!e.target.matches?.('[data-add-photos]')||!e.target.files.length)return;
   const files=[...e.target.files];e.target.value='';
-  addPhotos(files).then(failed=>{if(failed.length)openPhotos(failed);else if(!$('drawer').classList.contains('hidden')&&$('photo-list'))openPhotos();}).catch(err=>toast(err.message));
+  addPhotos(files,e.target.dataset.addPhotos).then(({added,failed})=>{
+    if($('finish-photos')&&$('editor').open){$('finish-photos').innerHTML=finishPhotos();$('editor-error').textContent=failed.join(' ');}
+    else if(added.length&&storyOpen())showPlaced(added,failed);
+    else if(failed.length)openPhotos(failed);else if(!$('drawer').classList.contains('hidden')&&$('photo-list'))openPhotos();
+  }).catch(err=>toast(err.message));
 });
 const waitingPhotos=()=>photoQueue.filter(p=>!p.problem);
 function renderUnsent(){
@@ -509,6 +533,7 @@ function openUnsent(){
   }));
 }
 $('unsent').addEventListener('click',openUnsent);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.photoPin){state.placing=null;pickForPhoto(null);renderStory();}});
 window.addEventListener('online',()=>{pushUnsent();pushPhotos();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pushUnsent();pushPhotos();}});
 // Toll roads a leg uses, from the router's step classes; unknown (no tollMetres) shows nothing.
@@ -844,7 +869,7 @@ const photoAlt=p=>p.takenAt?tl('Photo taken {date}',{date:new Date(p.takenAt).to
 // The day a photo belongs to: the one it was added to, else the day driven on the date it was taken (the planned date until the trip is done).
 function dayDates(){return state.days.map((d,i)=>drivenDate(d,i,state.stops.get(d.id)||[],state.lifecycle));}
 function photoDay(p,dates){return p.dayId||(p.takenAt?state.days[dates.indexOf(p.takenAt.slice(0,10))]?.id:undefined);}
-async function loadPhotos(){if(!state.trip)return;const id=state.trip.id,list=await api(photoBase());if(state.trip?.id!==id)return;state.photos=Array.isArray(list)?list:[];renderSidebar();renderMap();}
+async function loadPhotos(){if(!state.trip)return;const id=state.trip.id,list=await api(photoBase());if(state.trip?.id!==id)return;state.photos=Array.isArray(list)?list:[];renderSidebar();renderMap();renderStory();}
 // The first photos of a stop: those placed on it, or taken within 200 m.
 function stopPhotos(stop){
   const list=state.photos.filter(p=>p.stopId?p.stopId===stop.id:Number.isFinite(p.latitude)&&metresBetween(p,stop.location)<200);
@@ -857,10 +882,12 @@ function dayPhotos(day){
 }
 // url: the photo the next click on the map is for; none when there isn't one any more.
 function pickForPhoto(url){state.photoPin=url;$('map').classList.toggle('picking',!!url);}
+function pinOnMap(url){state.addPin=false;pickForPhoto(url);renderStory();$('drawer').classList.add('hidden');showMap();toast(tl('Click the map where this photo was taken.'));}
 async function pinPhoto(at){
   const url=state.photoPin;pickForPhoto(null);
   try{await api(url,json('PATCH',{latitude:at.lat,longitude:at.lng}));toast(tl('Photo pinned.'));await loadPhotos();}
   catch(err){toast(err.message);}
+  renderStory();const next=state.placing;state.placing=null;next?.(); // on to the other photos just added
 }
 // failed: what went wrong with each photo of an upload that didn't get through.
 async function openPhotos(failed=[]){
@@ -871,8 +898,7 @@ async function openPhotos(failed=[]){
     +(state.photos.length?'<div class="photo-grid">'+state.photos.map(p=>'<figure><a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'" loading="lazy"></a><figcaption>'+esc(status(p))+(viewOnly()?'':'<span><button class="mini-button" data-pin-photo="'+esc(p.id)+'">'+esc(Number.isFinite(p.latitude)?tl('Move pin'):tl('Pin on map'))+'</button><button class="mini-button danger" data-remove-photo="'+esc(p.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</figcaption></figure>').join('')+'</div>'
       :'<div class="empty-state">'+esc(tl('No photos on this trip yet.'))+'</div>'));
   $('drawer-content').querySelectorAll('[data-pin-photo]').forEach(b=>b.addEventListener('click',()=>{
-    state.addPin=false;pickForPhoto(photoBase()+'/'+encodeURIComponent(b.dataset.pinPhoto));
-    $('drawer').classList.add('hidden');showMap();toast(tl('Click the map where this photo was taken.'));
+    state.placing=null;pinOnMap(photoBase()+'/'+encodeURIComponent(b.dataset.pinPhoto));
   }));
   $('drawer-content').querySelectorAll('[data-remove-photo]').forEach(b=>b.addEventListener('click',async()=>{
     if(!await askConfirm('Remove this photo?',tl('The photo is deleted from the trip. It can\'t be undone.')))return;
@@ -1344,7 +1370,7 @@ function fitRoute(){if(!state.map)return;const points=[];for(const d of activeDa
   state.map.fit(points,{padding:mapPadding(),maxZoom:10});}
 function fields(items){return items.map(f=>f.type==='checks'?'<fieldset class="field full checks"><legend>'+esc(tl(f.label))+'</legend>'+f.options.map(o=>'<label><input type="checkbox" name="'+f.name+'-'+o.value+'"'+(f.value.includes(o.value)?' checked':'')+'> '+esc(tl(o.label))+'</label>').join('')+'</fieldset>':'<div class="field '+(f.full?'full':'')+'"><label for="f-'+f.name+'">'+esc(tl(f.label))+(f.required?' *':'')+'</label>'+ (f.type==='select'?'<select id="f-'+f.name+'" name="'+f.name+'">'+f.options.map(o=>'<option value="'+esc(o.value)+'" '+(o.value===f.value?'selected':'')+'>'+esc(tl(o.label))+'</option>').join('')+'</select>':f.type==='textarea'?'<textarea id="f-'+f.name+'" name="'+f.name+'">'+esc(f.value||'')+'</textarea>':'<input id="f-'+f.name+'" name="'+f.name+'" '+(f.type==='hours'?HOURS_INPUT:'type="'+(f.type||'text')+'"')+' '+(f.step?'step="'+f.step+'"':'')+' '+(f.required?'required':'')+' value="'+esc(f.value??'')+'" placeholder="'+esc(f.placeholder||'')+'">')+'</div>').join('');}
 // One save at a time: pressing Save again while the first is on its way does nothing, and a slow save never touches a form opened since.
-function openEditor(title,items,onSave,extraHtml=''){const form=$('editor-form'),button=$('editor-submit');let saving=false;button.disabled=false;button.textContent=tl('Save');$('editor-title').textContent=tl(title);$('stop-with-ai')?.remove();$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();const submit=form.onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;button.disabled=true;const values=Object.fromEntries(new FormData(form).entries());let problem='';try{await onSave(values);}catch(error){problem=error.message;}saving=false;if(form.onsubmit!==submit)return;button.disabled=false;if(problem)$('editor-error').textContent=problem;else $('editor').close();};}
+function openEditor(title,items,onSave,extraHtml=''){const form=$('editor-form'),button=$('editor-submit');let saving=false;button.disabled=false;button.textContent=tl('Save');$('editor-cancel').textContent=tl('Cancel');$('editor').classList.remove('sheet');$('editor-title').textContent=tl(title);$('stop-with-ai')?.remove();$('editor-fields').innerHTML=extraHtml+fields(items);$('editor-error').textContent='';$('editor').showModal();const submit=form.onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;button.disabled=true;const values=Object.fromEntries(new FormData(form).entries());let problem='';try{await onSave(values);}catch(error){problem=error.message;}saving=false;if(form.onsubmit!==submit)return;button.disabled=false;if(problem)$('editor-error').textContent=problem;else $('editor').close();};}
 // accept is the confirm button's label; danger styles it red with the warning icon (DESIGN.md: Removing data).
 function askConfirm(title,message,accept='Remove',danger=true,refuse='Cancel'){return new Promise(resolve=>{const dialog=$('confirm-dialog'),button=$('confirm-accept');dialog.querySelector('.dialog-actions [data-confirm-cancel]').textContent=tl(refuse);$('confirm-title').textContent=tl(title);$('confirm-message').textContent=message;button.className=danger?'danger-button':'primary-button';button.innerHTML=(danger?'<span aria-label="'+esc(tl('Warning'))+'">⚠</span> ':'')+esc(tl(accept));const finish=value=>{dialog.close();resolve(value);};button.onclick=e=>{e.preventDefault();finish(true);};dialog.querySelectorAll('[data-confirm-cancel]').forEach(b=>b.onclick=()=>finish(false));dialog.oncancel=()=>resolve(false);dialog.showModal();});}
 function newTripPreferences(){const max=Math.round(Number(prefs.maxDrivingHours)*60);return {dailyDrivingMaxMinutes:max,maxLegMinutes:toMinutes(prefs.maxLegHours)||undefined,dailyDrivingTargetMinutes:Math.min(180,max),roadSurface:strictestSurface(prefs.sealed?'sealed_preferred':'any',prefs.vehicles[0]),lunchWindow:{start:prefs.lunchStart,end:prefs.lunchEnd},dinnerWindow:{start:prefs.dinnerStart,end:prefs.dinnerEnd}};}
@@ -1491,31 +1517,22 @@ function tripGroup(t){const now=today(),end=t.endDate||t.startDate;if(t.status==
 const TRIP_GROUPS=[['now','Under way'],['upcoming','Upcoming'],['undated','Not dated yet'],['past','Past']]; // i18n: labels
 const fmtDate=d=>new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
 const shortPlace=l=>(l?.label||'').split(',')[0].trim();
-// life: a finished trip's lifecycle, for its real dates and distance in place of the planned ones.
-function tripCard(t,life){
-  const s=state.summaries?.[t.id]||{days:0,stops:0,visited:0,distanceMetres:0,durationSeconds:0};
-  const actual=actualDates(life),driven=life?.outcome?.distanceMetres,dates=actual?dateRange(actual.start,actual.end):t.startDate?dateRange(t.startDate,t.endDate):tl('No dates yet');
-  const route=t.endLocation?tl('{from} → {to}',{from:shortPlace(t.startLocation),to:shortPlace(t.endLocation)}):tl('Loop from {from}',{from:shortPlace(t.startLocation)});
-  const stats=[tl(s.days===1?'{n} day':'{n} days',{n:s.days}),tl(s.stops===1?'{n} stop':'{n} stops',{n:s.stops})];
-  if(driven!==undefined)stats.push(tl('{distance} driven',{distance:fmtDist(driven,0)}));
-  else if(s.distanceMetres)stats.push(fmtDist(s.distanceMetres,0),fmtMinutes(s.durationSeconds)+' '+tl('driving'));
-  if(s.visited)stats.push(tl('{visited} of {stops} visited',{visited:s.visited,stops:s.stops}));
-  return '<button type="button" class="trip-card'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-card-top"><span class="trip-card-dates">'+esc(dates)+'</span></span><span class="trip-card-name">'+esc(t.name)+'</span><span class="trip-card-route">'+esc(route)+'</span><span class="trip-card-stats">'+stats.map(x=>'<span>'+esc(x)+'</span>').join('')+'</span></button>';
-}
 function tripRow(t){
   const g=tripGroup(t),dates=t.startDate?dateRange(t.startDate,t.endDate):tl('No dates yet');
   return '<button type="button" role="menuitem" class="trip-row'+(t.id===state.trip?.id?' current':'')+'" data-trip="'+esc(t.id)+'"><span class="trip-row-name">'+esc(t.name)+'</span><span class="trip-row-meta">'+esc(dates)+'</span></button>';
 }
 // The trip dropdown: every trip not done yet (those are in the journal), grouped by time, soonest first for what's ahead and most recent first for what's behind.
 function renderTrips(){
-  const groups=new Map(TRIP_GROUPS.map(([k])=>[k,[]]));
+  const groups=new Map(TRIP_GROUPS.map(([k])=>[k,[]])),done=state.trips.filter(isDone).length;
   for(const t of state.trips)groups.get(tripGroup(t))?.push(t);
   const by=(a,b)=>(a.startDate||'').localeCompare(b.startDate||'')||a.name.localeCompare(b.name);
   groups.get('upcoming').sort(by);groups.get('now').sort(by);groups.get('undated').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   groups.get('past').sort((a,b)=>by(b,a));
   $('trip-menu').innerHTML=([...groups.values()].some(list=>list.length)?TRIP_GROUPS.filter(([k])=>groups.get(k).length).map(([k,label])=>'<div class="trip-menu-group"><div class="label">'+esc(tl(label))+'</div>'+groups.get(k).map(tripRow).join('')+'</div>').join(''):'<p class="muted trip-menu-empty">'+esc(state.trips.length?tl('No trips to plan or drive. Finished trips are in the Journal.'):tl('No trips yet.'))+'</p>')
+    +(done?'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-journal"><span>'+icon('journal')+' '+esc(tl(done===1?'{n} finished drive in the Journal':'{n} finished drives in the Journal',{n:done}))+'</span></button>':'')
     +'<button type="button" role="menuitem" class="trip-row trip-menu-new" id="trip-menu-new">'+esc(tl('＋ New trip'))+'</button>'
-    +(state.trip&&!viewOnly()?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+icon('copy')+' '+esc(tl('Duplicate this trip'))+'</button>':'');
+    +(state.trip&&!viewOnly()&&!isDone(state.trip)?'<button type="button" role="menuitem" class="trip-row trip-menu-new phone-only" id="trip-menu-duplicate">'+icon('copy')+' '+esc(tl('Duplicate this trip'))+'</button>':'');
+  $('trip-menu-journal')?.addEventListener('click',()=>{closeTrips();openJournal().catch(err=>toast(err.message));});
   $('trip-menu-duplicate')?.addEventListener('click',()=>{closeTrips();duplicateTrip().catch(err=>toast(err.message));});
   $('trip-menu-new').addEventListener('click',()=>{closeTrips();openNewTrip();});
   $('trip-menu').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',async()=>{closeTrips();try{await selectTrip(b.dataset.trip);}catch(err){toast(err.message);}}));
@@ -1523,40 +1540,58 @@ function renderTrips(){
 // Totals change with every edit, so the list is fetched fresh each time the menu opens.
 async function openTrips(){renderTrips();$('trip-menu').classList.remove('hidden');$('trip-switch').setAttribute('aria-expanded','true');try{const d=await api('/api/trips');state.trips=d.trips||[];state.summaries=d.summaries||{};state.access=d.access||{};state.started=d.started||{};renderTrips();}catch(err){toast(err.message);}}
 function closeTrips(){$('trip-menu').classList.add('hidden');$('trip-switch').setAttribute('aria-expanded','false');}
-// Journal: finished trips, newest first, with the photos taken on them.
-// The selected trip's story, day by day: what was visited and when, the drive, photos and notes written during or after it.
-async function journalTimeline(){
-  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/journal',id=state.trip.id,before=unsent(),last=state.journalOf===id?state:{};
+// The Journal: finished trips on the right, all of them drawn on the map, each opening on a page of its own.
+// The notes and costs of the open trip, with what still waits on this device.
+async function loadEntries(){
+  const base='/api/trips/'+encodeURIComponent(state.trip.id),id=state.trip.id,before=unsent(),last=state.journalOf===id?state:{};
   // With no signal, what was last loaded is shown rather than nothing.
-  const [notes,costs]=await Promise.all([api(base).catch(()=>last.journal),api('/api/trips/'+encodeURIComponent(id)+'/costs').catch(()=>last.costs),loadPhotos().catch(()=>{})]);
+  const [notes,costs]=await Promise.all([api(base+'/journal').catch(()=>last.journal),api(base+'/costs').catch(()=>last.costs)]);
+  if(state.trip?.id!==id)return;
   const waiting=[...before,...unsent()];
   state.journalOf=id;state.journal=withUnsent(id,'journal',Array.isArray(notes)?notes:[],waiting);state.costs=withUnsent(id,'costs',Array.isArray(costs)?costs:[],waiting);
-  const time=iso=>new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-  const note=n=>'<div class="jt-note">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body)+'</p><span class="muted">'+esc(new Date(n.occurredAt).toLocaleString())+'</span>'+unsentMark(n.id)
-    +(viewOnly()?'':'<span class="jt-note-actions"><button class="mini-button" data-note-edit="'+esc(n.id)+'">'+esc(tl('Edit'))+'</button><button class="mini-button danger" data-note-remove="'+esc(n.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</div>';
-  const photoGrid=list=>list.length?'<div class="journal-photos">'+list.map(p=>'<a href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>').join('')+'</div>':'';
+}
+const clockTime=iso=>new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+// date: the day it stands under, so a note from that day needs only its time.
+const noteBlock=(n,date)=>'<div class="jt-note">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body)+'</p><span class="muted">'+esc(date&&localDay(n.occurredAt)===date?clockTime(n.occurredAt):new Date(n.occurredAt).toLocaleString())+'</span>'+unsentMark(n.id)
+  +(viewOnly()?'':'<span class="jt-note-actions"><button class="mini-button" data-note-edit="'+esc(n.id)+'">'+esc(tl('Edit'))+'</button><button class="mini-button danger" data-note-remove="'+esc(n.id)+'">'+esc(tl('Remove'))+'</button></span>')+'</div>';
+// The journal of a trip still being planned or driven, day by day.
+async function openTripJournal(){
+  const id=state.trip.id;
+  await Promise.all([loadEntries(),loadPhotos().catch(()=>{})]);
+  if(state.trip?.id!==id)return;
+  const photoGrid=list=>list.length?'<div class="journal-photos">'+list.map(p=>photoTile(p)).join('')+'</div>':'';
   const add=dayId=>viewOnly()?'':'<button class="text-button" data-note-add="'+esc(dayId||'')+'">'+esc(tl('＋ Write a note'))+'</button>';
-  const life=state.lifecycle,actual=actualDates(life),o=life?.outcome;
-  const driven=o?'<p class="muted">'+esc([actual?tl('On the road {dates}.',{dates:dateRange(actual.start,actual.end)}):'',o.distanceMetres!==undefined&&distanceSources[o.distanceSource]?tl('{distance} driven, {source}.',{distance:fmtDist(o.distanceMetres),source:tl(distanceSources[o.distanceSource])}):''].filter(Boolean).join(' '))+'</p>':'';
   const dates=dayDates();
   const days=state.days.map((day,i)=>{
-    const entries=state.stops.get(day.id)||[],legs=state.legs.get(day.id)||[],photos=state.photos.filter(p=>photoDay(p,dates)===day.id);
-    const date=dates[i];
+    const entries=state.stops.get(day.id)||[],legs=state.legs.get(day.id)||[],date=dates[i];
     const metres=legs.reduce((n,l)=>n+l.distanceMetres,0),seconds=legs.reduce((n,l)=>n+l.durationSeconds,0);
     return '<section class="jt-day"><h3>'+esc(tl('Day {n}',{n:i+1}))+(date?' <span class="muted">'+esc(fmtDate(date))+'</span>':'')+'</h3>'
-      +(legs.length?'<p class="muted">'+esc(life?.outcome?tl('Planned route: {distance}, {time}',{distance:fmtDist(metres),time:fmtMinutes(seconds)}):tl('{distance} driving, {time}',{distance:fmtDist(metres),time:fmtMinutes(seconds)}))+'</p>':'')
-      +(entries.length?'<ol class="jt-stops">'+entries.map(({stop,association})=>'<li class="'+(association.visitedAt?'visited':'')+'">'+esc(stop.name)+(association.visitedAt?' <span class="muted">'+esc(tl('visited {time}',{time:time(association.visitedAt)}))+'</span>':'')+'</li>').join('')+'</ol>':'')
-      +photoGrid(photos)
-      +state.journal.filter(n=>n.dayId===day.id).map(note).join('')+costLines(state.costs.filter(c=>c.dayId===day.id))+add(day.id)+addCost(day.id)+'</section>';
+      +(legs.length?'<p class="muted">'+esc(tl('{distance} driving, {time}',{distance:fmtDist(metres),time:fmtMinutes(seconds)}))+'</p>':'')
+      +(entries.length?'<ol class="jt-stops">'+entries.map(({stop,association})=>'<li class="'+(association.visitedAt?'visited':'')+'">'+esc(stop.name)+(association.visitedAt?' <span class="muted">'+esc(tl('visited {time}',{time:clockTime(association.visitedAt)}))+'</span>':'')+'</li>').join('')+'</ol>':'')
+      +photoGrid(state.photos.filter(p=>photoDay(p,dates)===day.id))
+      +state.journal.filter(n=>n.dayId===day.id).map(n=>noteBlock(n,date)).join('')+costLines(state.costs.filter(c=>c.dayId===day.id))+add(day.id)+addCost(day.id)+'</section>';
   }).join('');
-  const other=state.photos.filter(p=>!state.days.some(d=>d.id===photoDay(p,dates)));
-  const loose=state.journal.filter(n=>!n.dayId||!state.days.some(d=>d.id===n.dayId)),looseCosts=state.costs.filter(c=>!c.dayId||!state.days.some(d=>d.id===c.dayId));
-  // Plain links: the server sends the page as a download, and the demo stops /api/ links itself.
-  const copy='<p class="muted jt-download">'+esc(tl('Keep or send this journal as one page; print it to save a PDF.'))+'<br><a class="export-link" href="'+esc(base)+'/export.html?home=hide">'+esc(tl('Download a copy'))+'</a> '+esc(tl('(leaves out where the trip starts and ends)'))+' · <a class="export-link" href="'+esc(base)+'/export.html">'+esc(tl('Download with them'))+'</a></p>';
-  return '<p class="eyebrow">'+esc(tl('This trip'))+'</p>'+driven+copy+costTotals(state.costs)+(days||'<p class="muted">'+esc(tl('No days planned yet.'))+'</p>')
-    +(other.length?'<section class="jt-day"><h3>'+esc(tl('Other photos'))+'</h3><p class="muted">'+esc(tl('With no date, or taken on a date that isn\'t one of the trip\'s days.'))+'</p>'+photoGrid(other)+'</section>':'')
-    +'<section class="jt-day"><h3>'+esc(tl('Other notes'))+'</h3>'+loose.map(note).join('')+costLines(looseCosts)+add('')+addCost('')+'</section>';
+  const {photos,notes,costs}=dayless(dates);
+  showDrawer('This trip’s journal',(state.trips.some(isDone)?'<button type="button" class="pill-button" id="whole-journal">‹ '+esc(tl('Finished drives'))+'</button>':'')
+    +'<div class="journal-tools"><button id="photos-button" class="pill-button">'+icon('photos')+' '+esc(tl('Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+icon('tracks')+' '+esc(tl('Tracks'))+'</button><button id="history-button" class="pill-button">'+icon('history')+' '+esc(tl('History'))+'</button></div>'
+    +costTotals(state.costs)+(days||'<p class="muted">'+esc(tl('No days planned yet.'))+'</p>')
+    +(photos.length?'<section class="jt-day"><h3>'+esc(tl('Other photos'))+'</h3><p class="muted">'+esc(tl('With no date, or taken on a date that isn\'t one of the trip\'s days.'))+'</p>'+photoGrid(photos)+'</section>':'')
+    +'<section class="jt-day"><h3>'+esc(tl('Other notes'))+'</h3>'+notes.map(n=>noteBlock(n)).join('')+costLines(costs)+add('')+addCost('')+'</section>'
+    +'<p class="muted jt-download">'+esc(tl('Keep or send this journal as one page; print it to save a PDF.'))+'<br>'+copyLinks()+'</p>');
+  $('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
+  $('photos-button').addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));
+  $('track-button').addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));
+  $('history-button').addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));
 }
+// What belongs to the trip but to none of its days.
+function dayless(dates){
+  const loose=x=>!x.dayId||!state.days.some(d=>d.id===x.dayId);
+  return {photos:state.photos.filter(p=>!state.days.some(d=>d.id===photoDay(p,dates))),notes:state.journal.filter(loose),costs:state.costs.filter(loose)};
+}
+// Plain links: the server sends the page as a download, and the demo stops /api/ links itself.
+const copyUrl=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/journal/export.html';
+const copyLinks=()=>'<a class="export-link" href="'+esc(copyUrl())+'?home=hide">'+esc(tl('Download a copy'))+'</a> '+esc(tl('(leaves out where the trip starts and ends)'))+' · <a class="export-link" href="'+esc(copyUrl())+'">'+esc(tl('Download with them'))+'</a>';
+const photoTile=(p,cls='')=>'<a'+(cls?' class="'+cls+'"':'')+' href="'+esc(photoUrl(p,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"></a>';
 // Trip costs: money spent, by day, totalled for the trip. Amounts are in the person's currency, shown with their symbol.
 const COST_LABELS={fuel:'Fuel',food:'Food',accommodation:'Accommodation',entry:'Entry fees',other:'Other'}; // i18n: labels
 const money=n=>prefs.currency+Number(n).toFixed(2);
@@ -1574,22 +1609,26 @@ const volumeName=unit=>unit==='L'?tl('L'):tl('gal');
 const fillText=(volume,odometer,volumeUnit,distanceUnit)=>tl('{volume} at {odometer}',{volume:Number(volume).toLocaleString()+' '+volumeName(volumeUnit),odometer:Number(odometer).toLocaleString()+' '+distanceUnit});
 const costName=c=>tl(COST_LABELS[c.category])+' '+money(c.amount);
 // The form closes as soon as the note or cost is safe, without waiting for the journal to load.
-function showKept(saved){if(!saved)toast(KEPT);openJournal().catch(err=>toast(err.message));}
+function showKept(saved){if(!saved)toast(KEPT);(isDone(state.trip)?loadEntries().then(renderStory):openTripJournal()).catch(err=>toast(err.message));}
 // With a Garage car on the trip, a fuel cost can also be logged as a fill-up, to send to Garage when the trip is done.
 function costEditor(dayId,existing){
   // A fill-up already logged keeps the units it was read in, whatever car the trip has now.
   const was=existing?.fillUp,[distanceUnit,volumeUnit]=was?.units.split(':')||[];
   const car=was?{distanceUnit,volumeUnit}:state.car?.linked&&state.car.volumeUnit?state.car:null,planned=state.days.find(d=>d.id===dayId)?.date,now=localToday(),trip=state.trip.id,id=existing?.id||newId();
   const fill=car?[{name:'volume',label:tl('Fuel added, {unit} (optional)',{unit:volumeName(car.volumeUnit)}),type:'number',step:'any',value:was?.volume},{name:'odometer',label:tl('Odometer at the pump, {unit}',{unit:car.distanceUnit}),type:'number',step:'1',value:was?.odometer},{name:'fillDate',label:'Filled on',type:'date',value:was?.date||(planned&&planned<now?planned:now)},{name:'full',label:'Filled to the top',type:'select',value:was&&!was.full?'no':'yes',options:[{value:'yes',label:'Yes'},{value:'no',label:'No, only part'}]}]:[];
-  openEditor(existing?'Edit cost':'Add a cost',[{name:'category',label:'What for',type:'select',value:existing?.category||'fuel',options:Object.entries(COST_LABELS).map(([value,label])=>({value,label}))},{name:'amount',label:'Amount',type:'number',step:'0.01',required:true,value:existing?.amount},{name:'note',label:'Note (optional)',full:true,placeholder:'Shell, Torquay',value:existing?.note},...fill],async v=>{
+  // The stops of its day, or of the whole trip when it isn't on one yet.
+  const places=state.days.flatMap((d,i)=>dayId&&d.id!==dayId?[]:(state.stops.get(d.id)||[]).map(({stop})=>({day:d.id,stop,name:dayId?stop.name:tl('Day {n}: {stop}',{n:i+1,stop:stop.name})})));
+  openEditor(existing?'Edit cost':'Add a cost',[{name:'category',label:'What for',type:'select',value:existing?.category||'fuel',options:Object.entries(COST_LABELS).map(([value,label])=>({value,label}))},{name:'amount',label:'Amount',type:'number',step:'0.01',required:true,value:existing?.amount},{name:'note',label:'Note (optional)',full:true,placeholder:'Shell, Torquay',value:existing?.note},{name:'stop',label:'Where (optional)',type:'select',full:true,value:existing?.stopId||'',options:[{value:'',label:'No stop'},...places.map(x=>({value:x.stop.id,label:x.name}))]},...fill],async v=>{
     const amount=Number(v.amount);
     if(!(amount>=0))throw new Error(tl('Enter an amount of 0 or more.'));
     const isFill=car&&v.category==='fuel'&&(v.volume!==''||v.odometer!=='');
     if(isFill&&!(Number(v.volume)>0&&Number(v.odometer)>0))throw new Error(tl('Enter both the fuel added and the odometer, or neither.'));
     if(isFill&&(!v.fillDate||v.fillDate>localToday()))throw new Error(tl('Enter the day you filled up, not one in the future.'));
-    const saved=await keepChange({kind:'costs',trip,id,name:costName({category:v.category,amount}),body:{category:v.category,amount,...(isFill?{fillUp:{date:v.fillDate,odometer:Number(v.odometer),volume:Number(v.volume),units:car.distanceUnit+':'+car.volumeUnit,full:v.full==='yes'}}:{}),...(dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}});
+    const at=places.find(x=>x.stop.id===v.stop);
+    const saved=await keepChange({kind:'costs',trip,id,name:costName({category:v.category,amount}),body:{category:v.category,amount,...(isFill?{fillUp:{date:v.fillDate,odometer:Number(v.odometer),volume:Number(v.volume),units:car.distanceUnit+':'+car.volumeUnit,full:v.full==='yes'}}:{}),...(at?{dayId:at.day,stopId:at.stop.id}:dayId?{dayId}:{}),...(v.note?.trim()?{note:v.note.trim()}:{})}});
     showKept(saved);
   },fill.length?'<p class="field full muted">'+esc(existing?.garageCarId?tl('This fill-up is already in Garage. Changes here don\'t reach it, so change it there too.'):tl('Add the fuel and odometer to log a fill-up you can send to Garage when the trip is done.'))+'</p>':'');
+  if(existing){$('editor-fields').insertAdjacentHTML('beforeend','<button type="button" class="text-button danger-text" id="cost-remove">'+esc(tl('Remove cost'))+'</button>');$('cost-remove').addEventListener('click',()=>removeCost(existing.id));}
   const show=()=>fill.forEach(f=>$('f-'+f.name).closest('.field').classList.toggle('hidden',$('f-category').value!=='fuel'));
   $('f-category').addEventListener('change',show);show();
 }
@@ -1602,77 +1641,269 @@ function noteEditor(existing,dayId){
     showKept(await keepChange({kind:'journal',trip,id,name:noteName(body),body}));
   });
 }
-// Everything kept about a finished trip, for looking back: photos, notes, and its days with their stops.
+async function removeCost(id){
+  if(!await askConfirm('Remove this cost?',tl('It comes off the trip total. It can\'t be undone.')))return;
+  const cost=state.costs.find(c=>c.id===id);closeEditor();
+  try{showKept(await keepChange({kind:'costs',trip:state.trip.id,id,name:costName(cost),remove:true}));}catch(err){toast(err.message);}
+}
+async function removeNote(id){
+  if(!await askConfirm('Remove this note?',tl('The note is deleted from the journal. It can\'t be undone.')))return;
+  const note=state.journal.find(n=>n.id===id);
+  try{showKept(await keepChange({kind:'journal',trip:state.trip.id,id,name:noteName(note),remove:true}));}catch(err){toast(err.message);}
+}
+// The buttons on notes and costs, in the drawer and on a finished trip's page.
+function entryClick(e){
+  const b=e.target.closest('button');if(!b)return;
+  const {noteAdd,noteEdit,noteRemove,costAdd,costEdit,costRemove}=b.dataset;
+  if(noteAdd!==undefined)noteEditor(null,noteAdd);
+  else if(costAdd!==undefined)costEditor(costAdd);
+  else if(noteEdit)noteEditor(state.journal.find(n=>n.id===noteEdit));
+  else if(costEdit){const cost=state.costs.find(c=>c.id===costEdit);costEditor(cost.dayId||'',cost);}
+  else if(noteRemove)removeNote(noteRemove);
+  else if(costRemove)removeCost(costRemove);
+}
+// Everything kept about a finished trip, for the list and the map: photos, notes, and its days with their stops.
 async function pastTrip(t){
   const base='/api/trips/'+encodeURIComponent(t.id),[photos,notes,d,costs,life]=await Promise.all([api(base+'/photos').catch(()=>[]),api(base+'/journal').catch(()=>[]),api(base+'/days').catch(()=>({days:[]})),api(base+'/costs').catch(()=>[]),api(base+'/lifecycle').catch(()=>null)]);
-  // shortcut: one request per day of every finished trip; add a summary route if people keep dozens of long trips.
+  // shortcut: two requests per day of every finished trip (its stops here, its road in drawPast); add a summary route if people keep dozens of long trips.
   const days=await Promise.all((d.days||[]).map(async day=>({day,stops:(await api(base+'/days/'+encodeURIComponent(day.id)+'/stops').catch(()=>({stops:[]}))).stops||[]})));
   return {trip:t,photos:Array.isArray(photos)?photos:[],notes:Array.isArray(notes)?notes:[],days,life,costs:Array.isArray(costs)?costs:[]};
 }
 // Where a finished trip went: the stops marked visited, or every stop if none were marked.
 function pastPlaces(p){const all=p.days.flatMap(d=>d.stops),seen=all.filter(x=>x.association.visitedAt);return (seen.length?seen:all).map(x=>x.stop);}
-function lookingBack(past){
-  const s=past.reduce((n,p)=>{const x=state.summaries?.[p.trip.id]||{};return {days:n.days+(x.days||0),stops:n.stops+pastPlaces(p).length,metres:n.metres+(p.life?.outcome?.distanceMetres??x.distanceMetres??0)};},{days:0,stops:0,metres:0});
+const pastMetres=p=>p.life?.outcome?.distanceMetres??state.summaries?.[p.trip.id]?.distanceMetres??0;
+const pastDates=p=>actualDates(p.life)||{start:p.trip.startDate||'',end:p.trip.endDate||p.trip.startDate||''};
+function pastTotals(past){
+  const n=(key,count,more)=>tl(count===1?key:more,{n:count}),sum=of=>past.reduce((total,p)=>total+of(p),0),metres=sum(pastMetres),spent=sum(p=>p.costs.reduce((m,c)=>m+c.amount,0));
+  return '<div class="past-totals">'+[n('{n} drive',past.length,'{n} drives'),metres?fmtDist(metres,0):'',n('{n} day',sum(p=>p.days.length),'{n} days'),n('{n} place',sum(p=>pastPlaces(p).length),'{n} places'),spent?money(spent):''].filter(Boolean).map(x=>'<span class="stat">'+esc(x)+'</span>').join('')+'</div>';
+}
+function onThisDay(past){
   const md=today().slice(5),year=today().slice(0,4);
-  const onThisDay=past.flatMap(p=>p.days.map((d,i)=>({p,d,date:drivenDate(d.day,i,d.stops,p.life)})).filter(({date})=>date.slice(5)===md&&date.slice(0,4)<year));
-  return '<p class="eyebrow jt-others">'+esc(tl('Looking back'))+'</p><p class="muted">'+esc(s.metres?tl('{trips} finished trips, {days} days, {distance} and {stops} places.',{trips:past.length,days:s.days,distance:fmtDist(s.metres,0),stops:s.stops}):tl('{trips} finished trips, {days} days and {stops} places.',{trips:past.length,days:s.days,stops:s.stops}))+'</p>'
-    +costTotals(past.flatMap(p=>p.costs),total=>tl('Spent on finished trips: {total}',{total}))
-    +'<button class="mini-button" id="everywhere">'+esc(state.everywhere?tl('Hide everywhere you\'ve been'):tl('Show everywhere you\'ve been on the map'))+'</button>'
-    +onThisDay.map(({p,d,date})=>{const photos=p.photos.filter(ph=>(ph.dayId||(ph.takenAt?.slice(0,10)===date&&d.day.id))===d.day.id).slice(0,4);
-      return '<div class="jt-note on-this-day"><strong>'+esc(tl('On this day in {year}',{year:date.slice(0,4)}))+'</strong><p>'+esc(tl('Day {n} of {trip}',{n:d.day.dayNumber,trip:p.trip.name}))+'</p>'
-        +(photos.length?'<div class="journal-photos">'+photos.map(ph=>'<img loading="lazy" src="'+esc(photoUrl(ph))+'" alt="'+esc(photoAlt(ph))+'">').join('')+'</div>':'')+'</div>';}).join('')
-    +'<div class="search-row jt-search"><input id="journal-search" type="search" placeholder="'+esc(tl('Search notes from finished trips'))+'" aria-label="'+esc(tl('Search notes from finished trips'))+'"></div><div id="journal-results"></div>';
+  return past.flatMap(p=>p.days.map((d,i)=>({p,d,date:drivenDate(d.day,i,d.stops,p.life)})).filter(({date})=>date.slice(5)===md&&date.slice(0,4)<year)).map(({p,d,date})=>
+    '<button type="button" class="jt-note jt-hit" data-trip="'+esc(p.trip.id)+'"><strong>'+esc(tl('On this day in {year}',{year:date.slice(0,4)}))+'</strong><p>'+esc(tl('Day {n} of {trip}',{n:d.day.dayNumber,trip:p.trip.name}))+'</p></button>').join('');
 }
-function toggleEverywhere(past){
-  if(state.everywhere){state.everywhere.remove();state.everywhere=null;return;}
-  const places=past.flatMap(pastPlaces).filter(s=>Number.isFinite(s.location?.latitude));
-  if(!places.length||!state.map){toast(tl('No places from finished trips yet.'));return;}
-  state.everywhere=state.map.group();
-  for(const s of places)state.everywhere.pin([s.location.latitude,s.location.longitude],'<div class="everywhere-pin"></div>',{title:s.name,size:[14,14]});
-  state.map.fit(state.everywhere.points,{padding:mapPadding(),maxZoom:10});
+const thumbOrIcon=p=>p?'<img loading="lazy" src="'+esc(photoUrl(p))+'" alt="">':'<span class="past-blank">'+icon('scenic')+'</span>';
+function pastRow(p){
+  const {start,end}=pastDates(p),metres=pastMetres(p),stops=pastPlaces(p).length,photos=p.photos.length;
+  const facts=[metres?fmtDist(metres,0):'',tl(stops===1?'{n} stop':'{n} stops',{n:stops}),photos?tl(photos===1?'{n} photo':'{n} photos',{n:photos}):''].filter(Boolean).join(' · ');
+  return '<button type="button" class="past-row'+(p.trip.id===state.trip?.id?' current':'')+'" data-trip="'+esc(p.trip.id)+'">'+thumbOrIcon(p.photos[0])+'<span><span class="past-dates">'+esc(start?dateRange(start,end):tl('No dates yet'))+'</span><strong>'+esc(p.trip.name)+'</strong><span class="muted">'+esc(facts)+'</span><span class="past-hit muted"></span></span></button>';
 }
-const wholeJournal=()=>'<button type="button" class="mini-button" id="whole-journal">'+esc(tl('Show the whole journal'))+'</button>';
-const bindWholeJournal=()=>$('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
-// The journal closes so the trip can be seen: what it shows belongs to the trip that was open before.
-function openPastTrip(id){$('drawer').classList.add('hidden');selectTrip(id).catch(err=>toast(err.message));}
+// The last month's drives come first with no heading, then the rest of the year, then a heading for each year.
+function pastGroups(past){
+  const recent=new Date(Date.now()-31*864e5).toLocaleDateString('en-CA'),year=today().slice(0,4),groups=new Map();
+  for(const p of past){
+    const {end}=pastDates(p),name=end>=recent?'':!end?tl('No dates yet'):end.slice(0,4)===year?tl('Earlier in {year}',{year}):end.slice(0,4);
+    groups.set(name,[...(groups.get(name)||[]),p]);
+  }
+  return [...groups].map(([name,list])=>'<section class="past-group">'+(name?'<h3 class="eyebrow">'+esc(name)+'</h3>':'')+list.map(pastRow).join('')+'</section>').join('');
+}
+// Shows the drives whose name or notes hold every word, with the note that matched.
+function searchPast(past,query){
+  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean),has=text=>words.every(w=>text.toLowerCase().includes(w));let found=0;
+  for(const p of past){
+    const row=$('drawer-content').querySelector('.past-row[data-trip="'+CSS.escape(p.trip.id)+'"]'),note=words.length&&p.notes.find(n=>has((n.title||'')+' '+n.body)),on=has(p.trip.name)||Boolean(note);
+    const text=note?(has(note.title||'')?note.title:note.body):'';
+    row.classList.toggle('hidden',!on);row.querySelector('.past-hit').textContent=text.length>120?text.slice(0,120)+'…':text;found+=on;
+  }
+  $('drawer-content').querySelectorAll('.past-group').forEach(g=>g.classList.toggle('hidden',!g.querySelector('.past-row:not(.hidden)')));
+  $('journal-none').classList.toggle('hidden',found>0);
+}
+// The Journal closes, so the finished trip can be seen.
+function openPastTrip(id){
+  $('drawer').classList.add('hidden');state.story=true;
+  if(state.trip?.id===id&&state.loaded===id){leavePast();return;}
+  selectTrip(id).catch(err=>toast(err.message));
+}
 // carId: only the finished trips made with that Garage car, as opened from the car's page in Garage.
 async function openJournal(carId=''){
-  const done=state.trips.filter(t=>tripGroup(t)==='done'&&(carId?state.garageCars?.[t.id]?.id===carId:t.id!==state.trip?.id)).sort((a,b)=>(b.endDate||b.startDate||b.updatedAt).localeCompare(a.endDate||a.startDate||a.updatedAt));
-  const current=carId?'':state.trip?await journalTimeline():'';
-  if(carId&&!done.length){showDrawer('Journal','<div class="empty-state">'+esc(tl('No finished trips with this car yet. Choose it under Get ready › Car on a trip, and mark the trip done when you get home.'))+'</div>'+wholeJournal());bindWholeJournal();return;}
-  // This trip's photos, recorded tracks and saved versions live with its journal.
-  const tools=carId?'<p class="eyebrow">'+esc(tl('Trips with {car}',{car:state.garageCars[done[0].id].label}))+'</p>'+wholeJournal():state.trip?'<div class="journal-tools"><button id="photos-button" class="pill-button">'+icon('photos')+' '+esc(tl('Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+icon('tracks')+' '+esc(tl('Tracks'))+'</button><button id="history-button" class="pill-button">'+icon('history')+' '+esc(tl('History'))+'</button></div>':'';
-  const bindTools=()=>{bindWholeJournal();$('photos-button')?.addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));$('track-button')?.addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));$('history-button')?.addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));};
-  if(!done.length&&!current){showDrawer('Journal','<div class="empty-state">'+esc(tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>',tools);bindTools();return;}
-  const past=await Promise.all(done.map(pastTrip));
-  showDrawer('Journal',current+(past.length?lookingBack(past):'')+past.map(({trip:t,photos:list,life})=>{
-    const [cover,...rest]=list,shown=rest.slice(0,11),one=ph=>'<a href="'+esc(photoUrl(ph,true))+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(photoUrl(ph))+'" alt="'+esc(photoAlt(ph))+'"></a>';
-    const grid=cover?(shown.length?'<div class="journal-photos">'+shown.map(one).join('')+'</div>':'')+(rest.length>shown.length?'<p class="muted">'+esc(tl('{n} more photos',{n:rest.length-shown.length}))+'</p>':'')
-      :'<p class="muted">'+esc(tl('No photos from this trip yet.'))+'</p>';
-    return '<div class="journal-entry">'+(cover?'<img class="journal-cover" loading="lazy" src="'+esc(photoUrl(cover))+'" alt="'+esc(photoAlt(cover))+'">':'')+tripCard(t,life)+grid+'</div>';
-  }).join(''),tools);bindTools();
-  $('everywhere')?.addEventListener('click',e=>{toggleEverywhere(past);e.target.textContent=state.everywhere?tl('Hide everywhere you\'ve been'):tl('Show everywhere you\'ve been on the map');});
-  $('journal-search')?.addEventListener('input',e=>{
-    const q=e.target.value.trim().toLowerCase(),hits=q?past.flatMap(p=>p.notes.filter(n=>((n.title||'')+' '+n.body).toLowerCase().includes(q)).map(n=>({p,n}))).slice(0,20):[];
-    $('journal-results').innerHTML=q&&!hits.length?'<p class="muted">'+esc(tl('No notes match.'))+'</p>':hits.map(({p,n})=>'<button class="jt-note jt-hit" data-trip="'+esc(p.trip.id)+'">'+(n.title?'<strong>'+esc(n.title)+'</strong>':'')+'<p>'+esc(n.body.length>160?n.body.slice(0,160)+'…':n.body)+'</p><span class="muted">'+esc(tl('{trip}, {date}',{trip:p.trip.name,date:new Date(n.occurredAt).toLocaleDateString()}))+'</span></button>').join('');
-    $('journal-results').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>openPastTrip(b.dataset.trip)));
+  const newest=p=>{const {start,end}=pastDates(p);return end||start||p.trip.updatedAt;};
+  const done=state.trips.filter(t=>isDone(t)&&(!carId||state.garageCars?.[t.id]?.id===carId));
+  if(!done.length&&!carId&&state.trip)return openTripJournal();
+  const turn=state.journalTurn=(state.journalTurn||0)+1,past=(await Promise.all(done.map(pastTrip))).sort((a,b)=>newest(b).localeCompare(newest(a)));
+  if(turn!==state.journalTurn)return;
+  const whole=carId?'<p class="eyebrow">'+esc(done.length?tl('Trips with {car}',{car:state.garageCars[done[0].id].label}):tl('Trips with this car'))+'</p><button type="button" class="mini-button" id="whole-journal">'+esc(tl('Show the whole journal'))+'</button>':'';
+  // The open trip's own notes, photos and costs, while it isn't finished.
+  const own=!carId&&state.trip&&!isDone(state.trip)?'<button type="button" class="past-own" id="own-journal"><span>'+esc(tl('Notes, photos and costs for {trip}',{trip:state.trip.name}))+'</span><span aria-hidden="true">›</span></button>':'';
+  showDrawer('Journal',whole+(done.length?pastTotals(past)+'<div class="search-row jt-search"><input id="journal-search" type="search" placeholder="'+esc(tl('Search names and notes'))+'" aria-label="'+esc(tl('Search names and notes'))+'"></div>'+own+onThisDay(past)+pastGroups(past)+'<p class="muted hidden" id="journal-none">'+esc(tl('No drives match.'))+'</p>'
+    :'<div class="empty-state">'+esc(carId?tl('No finished trips with this car yet. Choose it under Get ready › Car on a trip, and mark the trip done when you get home.'):tl('Finished trips show here, with their photos. Mark a trip done when you get home.'))+'</div>'));
+  $('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
+  $('own-journal')?.addEventListener('click',()=>openTripJournal().catch(err=>toast(err.message)));
+  $('journal-search')?.addEventListener('input',e=>searchPast(past,e.target.value));
+  $('drawer-content').querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>openPastTrip(b.dataset.trip)));
+  if(done.length)drawPast(past);
+}
+// Every finished drive on the map while the list is open, in place of the open trip; the plan on the left folds away.
+function drawPast(past){
+  state.past?.group?.remove();
+  const folded=state.past?state.past.folded:!phone.matches&&!$('itinerary').classList.contains('hidden');
+  if(folded&&!state.past)foldPlan(true);
+  const group=state.map?.group(),shown=state.past={group,folded};
+  document.querySelector('.app-shell').classList.add('past');renderStory();
+  if(!group)return;
+  state.layers.show(false);state.photoLayer.show(false);closeRoad();
+  const from=l=>[l.latitude,l.longitude];
+  for(const p of past){
+    const places=pastPlaces(p).filter(s=>Number.isFinite(s.location?.latitude)),home=p.trip.startLocation;
+    // The name stands at the stop furthest from home, where drives from one home are apart.
+    const far=places.reduce((best,s)=>{const away=home?metresBetween(s.location,home):0;return !best||away>best.away?{at:from(s.location),away}:best;},null);
+    const current=p.trip.id===state.trip?.id,open=()=>openPastTrip(p.trip.id);
+    if(far)group.pin(far.at,'<span class="past-name'+(current?' current':'')+'">'+esc(p.trip.name)+'</span>',{title:p.trip.name,size:[0,0],click:open,order:current?3:2});
+    for(const {day} of p.days)api('/api/trips/'+encodeURIComponent(p.trip.id)+'/days/'+encodeURIComponent(day.id)+'/route-legs').then(({routeLegs=[]})=>{
+      if(state.past!==shown)return;
+      for(const leg of routeLegs){
+        const road=leg.geometry&&window.decodeTripPolyline?window.decodeTripPolyline(leg.geometry):[];
+        const line=road.length>1?road:leg.fromLocation&&leg.toLocation?[from(leg.fromLocation),from(leg.toLocation)]:[];
+        if(line.length>1)group.line(line,{colour:'--accent',width:current?5:3,opacity:current?1:.55,click:open,...(road.length>1?{}:{dash:[2,2]})});
+      }
+    }).catch(()=>{});
+  }
+  state.map.fit(past.flatMap(p=>[...pastPlaces(p).map(s=>s.location),p.trip.startLocation]).filter(l=>Number.isFinite(l?.latitude)).map(from),{padding:mapPadding(),maxZoom:10});
+}
+function foldPlan(on){$('itinerary').classList.toggle('hidden',on);$('show-panel').classList.toggle('hidden',!on);}
+function leavePast(){
+  const past=state.past;state.journalTurn=(state.journalTurn||0)+1;
+  if(past){
+    state.past=null;past.group?.remove();document.querySelector('.app-shell').classList.remove('past');
+    state.layers?.show(true);state.photoLayer?.show(true);if(past.folded)foldPlan(false);fitRoute();
+  }
+  renderStory();
+}
+// A finished trip's own page, over the map. state.story: it is wanted; the Journal's map and choosing where a photo was taken go before it.
+const isDone=t=>Boolean(t)&&tripGroup(t)==='done';
+const storyOpen=()=>Boolean(state.story&&!window.tripShared&&isDone(state.trip)&&state.loaded===state.trip.id&&!state.past&&!state.photoPin);
+// How far a day was driven and between which times, from the tracks recorded that day; where two cover the same time the longer one counts.
+function dayDrive(date){
+  const at=Date.parse,kept=[];
+  for(const t of state.tracks.filter(t=>t.startedAt&&t.endedAt&&localDay(t.startedAt)===date).sort((a,b)=>b.distanceMetres-a.distanceMetres))
+    if(!kept.some(k=>at(t.startedAt)<at(k.endedAt)&&at(k.startedAt)<at(t.endedAt)))kept.push(t);
+  kept.sort((a,b)=>at(a.startedAt)-at(b.startedAt));
+  return kept.length?{metres:kept.reduce((n,t)=>n+t.distanceMetres,0),start:kept[0].startedAt,end:kept.at(-1).endedAt}:null;
+}
+// A stop ticked when the trip was finished has the time of the stop beside it plus a moment (tickedAt), so its own time isn't known.
+const visitTimeKnown=(entry,entries)=>!entries.some(o=>{const after=Date.parse(entry.association.visitedAt)-Date.parse(o.association.visitedAt||'');return o!==entry&&after>0&&after<1000;});
+// A day shows five photos, or four on a phone, with the number left on the last one, until all are asked for.
+function storyPhotos(list,dayId){
+  if(!list.length)return '';
+  const all=state.storyAll===dayId,rest=(p,shown,cls)=>'<button type="button" class="'+cls+'" data-story-photos="'+esc(dayId)+'" aria-label="'+esc(tl('Show all {n} photos',{n:list.length}))+'"><img loading="lazy" src="'+esc(photoUrl(p))+'" alt=""><span>+'+(list.length-shown+1)+'</span></button>';
+  return '<div class="story-photos" data-n="'+(all?'all':Math.min(5,list.length))+'">'+(all?list.map(p=>photoTile(p)):list.slice(0,5).map((p,i)=>i===3&&list.length>4?photoTile(p,'t3 wide-only')+rest(p,4,'t3 phone-tile'):i===4?(list.length>5?rest(p,5,'t4 wide-only'):photoTile(p,'t4 wide-only')):photoTile(p,'t'+i))).join('')+'</div>';
+}
+function storyDay(day,i,date,dates){
+  const entries=state.stops.get(day.id)||[],legs=state.legs.get(day.id)||[],drive=date&&dayDrive(date),n=state.journalOf===state.trip.id;
+  const metres=legs.reduce((m,l)=>m+l.distanceMetres,0),seconds=legs.reduce((m,l)=>m+l.durationSeconds,0),costs=n?state.costs:[],here=entries.map(e=>e.stop.id);
+  const cost=c=>viewOnly()?'<span>'+esc(costName(c))+'</span>':'<button type="button" class="stop-cost" data-cost-edit="'+esc(c.id)+'">'+esc(costName(c))+'</button>';
+  return '<section class="story-day"><header><h2><span class="day-dot" style="--day:'+colour(day)+'"></span>'+esc(tl('Day {n}',{n:i+1}))+'</h2>'+(date?'<span class="muted">'+esc(new Date(date+'T00:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}))+'</span>':'')+'</header>'
+    +(drive?'<p class="muted">'+esc(tl('{distance} driven, {from} to {to}',{distance:fmtDist(drive.metres,0),from:clockTime(drive.start),to:clockTime(drive.end)}))+'</p>':metres?'<p class="muted">'+esc(tl('Planned route: {distance}, {time}',{distance:fmtDist(metres,0),time:fmtMinutes(seconds)}))+'</p>':'')
+    +storyPhotos(state.photos.filter(p=>photoDay(p,dates)===day.id).sort((a,b)=>(a.takenAt||'~').localeCompare(b.takenAt||'~')),day.id)
+    +(n?state.journal.filter(x=>x.dayId===day.id).map(x=>noteBlock(x,date)).join(''):'')
+    +(entries.length?'<ol class="story-stops">'+entries.map((entry,k)=>{
+      const {stop,association}=entry,spent=costs.filter(c=>c.stopId===stop.id);
+      return '<li class="'+(association.visitedAt?'':'missed')+'"><span class="story-pin" style="--day:'+colour(day)+'">'+(k+1)+'</span><div><strong>'+esc(stop.name)+'</strong>'+(spent.length?'<div class="stop-costs">'+spent.map(cost).join(' · ')+'</div>':'')+'</div><span class="muted">'+esc(!association.visitedAt?tl('Not visited'):visitTimeKnown(entry,entries)?clockTime(association.visitedAt):tl('Visited'))+'</span></li>';
+    }).join('')+'</ol>':'')
+    +costLines(costs.filter(c=>c.dayId===day.id&&!here.includes(c.stopId)))
+    +(viewOnly()?'':'<div class="story-adds">'+storyAdds(day.id)+'</div>')+'</section>';
+}
+const storyAdds=dayId=>'<button type="button" class="text-button" data-note-add="'+esc(dayId)+'">'+esc(tl('＋ Note'))+'</button><button type="button" class="text-button" data-cost-add="'+esc(dayId)+'">'+esc(tl('＋ Cost'))+'</button><label class="text-button photo-picker">'+esc(tl('＋ Photos'))+'<input type="file" accept="'+PHOTO_TYPES+'" multiple data-add-photos="'+esc(dayId)+'"></label>';
+// Where the distance came from, and the plan's beside it.
+const STORY_DISTANCE={recorded_track:'Distance from the road Trip recorded.',odometer:'Distance from the odometer readings.',planned_route:'Nothing was recorded, so the distance is the planned one.'}; // i18n: labels
+function storyHtml(){
+  const trip=state.trip,life=state.lifecycle,o=life?.outcome,dates=dayDates(),{start,end}=pastDates({trip,life}),ro=viewOnly(),mine=state.journalOf===trip.id,costs=mine?state.costs:[];
+  const entries=state.days.flatMap(d=>state.stops.get(d.id)||[]),visited=entries.filter(e=>e.association.visitedAt).length,plan=totalStats(state.days).metres,spent=costs.reduce((n,c)=>n+c.amount,0);
+  const loose=mine?dayless(dates):{photos:[],notes:[],costs:[]},cover=state.photos[0];
+  const facts=[o?.distanceMetres!==undefined&&[fmtDist(o.distanceMetres,0),o.distanceSource==='planned_route'?tl('planned'):tl('driven')],[state.days.length,state.days.length===1?tl('day'):tl('days')],entries.length&&[visited===entries.length?visited:tl('{visited} of {total}',{visited,total:entries.length}),entries.length===1?tl('stop'):tl('stops')],state.photos.length&&[state.photos.length,state.photos.length===1?tl('photo'):tl('photos')],spent&&[money(spent),tl('spent')]].filter(Boolean);
+  const by=Object.keys(COST_LABELS).map(k=>[COST_LABELS[k],costs.filter(c=>c.category===k).reduce((n,c)=>n+c.amount,0)]).filter(([,n])=>n>0);
+  return '<header class="story-cover'+(cover?'':' plain')+'"'+(cover?' style="background-image:'+esc((phone.matches?'':'url("'+photoUrl(cover,true)+'"),')+'url("'+photoUrl(cover)+'")')+'"':'')+'><div class="story-wrap"><button type="button" class="pill-button story-back" id="story-back">‹ '+esc(tl('Journal'))+'</button><button type="button" class="pill-button story-more phone-only" data-story-more aria-label="'+esc(tl('More'))+'">⋯</button>'
+    +(start?'<p class="story-dates">'+esc(dateRange(start,end))+'</p>':'')+'<h1 id="story-title">'+esc(trip.name)+'</h1></div></header>'
+    +'<div class="story-wrap"><div class="story-top"><dl class="story-facts">'+facts.map(([n,label])=>'<div><dd>'+esc(n)+'</dd><dt>'+esc(label)+'</dt></div>').join('')+'</dl><div class="story-actions">'
+    +(ro?'':photoPicker('primary-button')+'<button type="button" class="secondary-button" data-note-add="">'+icon('note')+' '+esc(tl('Note'))+'</button><button type="button" class="secondary-button" data-cost-add="">'+icon('cost')+' '+esc(tl('Cost'))+'</button>')
+    +'<button type="button" class="secondary-button story-more" data-story-more aria-label="'+esc(tl('More'))+'">⋯</button></div></div>'
+    +'<div class="story-grid"><aside class="story-side-map"><div id="story-map" class="story-map" role="img" aria-label="'+esc(tl('Map of the drive'))+'"></div>'+(STORY_DISTANCE[o?.distanceSource]?'<p class="muted">'+esc(tl(STORY_DISTANCE[o.distanceSource])+(o.distanceSource!=='planned_route'&&plan?' '+tl('The plan was {distance}.',{distance:fmtDist(plan,0)}):''))+'</p>':'')+'</aside>'
+    +'<div class="story-days">'+state.days.map((day,i)=>storyDay(day,i,dates[i],dates)).join('')
+    +(loose.photos.length||loose.notes.length||loose.costs.length?'<section class="story-day"><header><h2>'+esc(tl('Not on a day'))+'</h2></header>'+storyPhotos(loose.photos,'none')+loose.notes.map(n=>noteBlock(n)).join('')+costLines(loose.costs)+'</section>':'')+'</div>'
+    +'<aside class="story-side">'+(by.length?'<div class="story-spent"><h2>'+esc(tl('Spent'))+'</h2>'+by.map(([label,n])=>'<p><span class="muted">'+esc(tl(label))+'</span><span>'+esc(money(n))+'</span></p>').join('')+'<p class="story-total"><strong>'+esc(tl('Total'))+'</strong><strong>'+esc(money(spent))+'</strong></p></div>':'')
+    +'<a class="secondary-button story-copy" href="'+esc(copyUrl())+'?home=hide">'+icon('download')+' '+esc(tl('Download a copy'))+'</a><p class="muted">'+esc(tl('One page to keep, print or send. It leaves out where the trip starts and ends.'))+' <a class="export-link" href="'+esc(copyUrl())+'">'+esc(tl('Download with them'))+'</a></p></aside></div></div>';
+}
+let storyDrawn='',storyMap=null,storyFit='';
+function renderStory(){
+  if(window.tripShared)return;
+  const on=storyOpen(),shell=document.querySelector('.app-shell'),opened=on&&!shell.classList.contains('story');
+  $('story-view').classList.toggle('hidden',!on);shell.classList.toggle('story',on);
+  if(state.trip)$('trip-switch-name').textContent=on||state.past&&isDone(state.trip)?tl('Trips'):state.trip.name;
+  if(!on)return;
+  const html=storyHtml(),box=storyMap?.gl.getContainer();
+  if(html!==storyDrawn){$('story-view').innerHTML=storyDrawn=html;if(box)$('story-map').append(box);}
+  if(opened)$('story-view').scrollTop=0;
+  drawStoryMap();
+}
+// The small map: the road recorded in the colour of its day with the plan dashed beside it, or the plan alone. A press opens the plan on the big map.
+function drawStoryMap(){
+  if(!storyMap){const box=document.createElement('div');$('story-map').append(box);storyMap=window.tripMap?.(box,{interactive:false,center:[-25,134],zoom:3});if(!storyMap){box.remove();return;}storyMap.lines=storyMap.group();}
+  const group=storyMap.lines,dates=dayDates(),at=l=>[l.latitude,l.longitude],tracks=state.tracks.filter(t=>t.points.length>1);
+  group.clear();
+  for(const day of state.days)for(const leg of state.legs.get(day.id)||[]){
+    const road=leg.geometry&&window.decodeTripPolyline?window.decodeTripPolyline(leg.geometry):[],line=road.length>1?road:leg.fromLocation&&leg.toLocation?[at(leg.fromLocation),at(leg.toLocation)]:[];
+    if(line.length>1)group.line(line,tracks.length?{colour:'#808080',width:2,dash:[1.5,1.5]}:{colour:colour(day),width:4});
+  }
+  for(const t of tracks){const i=t.startedAt?dates.indexOf(localDay(t.startedAt)):-1;group.line(t.points,{colour:i<0?'--track':colour(state.days[i]),width:4});}
+  for(const day of state.days)(state.stops.get(day.id)||[]).forEach(({stop,association},i)=>group.pin(at(stop.location),'<div class="map-pin'+(association.visitedAt?'':' missed')+'" style="background:'+colour(day)+'">'+(i+1)+'</div>',{title:stop.name,order:association.visitedAt?2:1}));
+  const key=state.trip.id+':'+tracks.length+':'+state.days.length;
+  if(key!==storyFit&&group.points.length){storyFit=key;storyMap.gl.resize();storyMap.fit(group.points,{padding:{top:30,bottom:30,left:30,right:30},maxZoom:13});}
+}
+// The rest of what a finished trip can do, behind ⋯. Each row: its id, icon, name and what it does.
+function openStoryMore(){
+  const ro=viewOnly(),rows=[
+    ['again','copy',tl('Drive it again'),tl('Copies the plan into a new trip'),()=>driveAgain()],
+    !ro&&['reopen','undo',tl('Reopen trip'),tl('Not finished after all? Carry on driving'),()=>reopenTrip()],
+    ['photos','photos',tl('All photos'),ro?tl('Everything taken on this trip'):tl('Move one on the map, or remove it'),()=>openPhotos()],
+    !ro&&['tracks','tracks',tl('Recorded tracks'),tl('The road you drove, from Trip or a GPX file'),()=>openTracks()],
+    ['plan','scenic',tl('Plan on the map'),tl('Every day, stop and drive as planned'),()=>showStoryPlan()],
+    !ro&&state.car?.linked&&['garage','car',tl('Send to Garage'),tl('Fill-ups and the odometer'),()=>openGarageReturn()],
+    ['copy','download',tl('Download a copy'),tl('One page to keep, print or send'),()=>{document.querySelector('.story-copy').click();}],
+    !ro&&['settings','settings',tl('Trip settings'),tl('Name, dates and time zone'),()=>openTripSettings()],
+    !ro&&['delete','delete',tl('Delete trip'),tl('With its photos, notes and costs'),()=>deleteTrip()],
+  ].filter(Boolean);
+  openSheet(state.trip.name,'<div class="more-list">'+rows.map(([id,mark,name,about])=>'<button type="button" class="more-row'+(id==='delete'?' danger-text':'')+'" data-more="'+id+'">'+icon(mark)+'<span><strong>'+(id==='delete'?'⚠ ':'')+esc(name)+'</strong><span class="muted">'+esc(about)+'</span></span></button>').join('')+'</div>');
+  $('sheet-body').querySelectorAll('[data-more]').forEach(b=>b.addEventListener('click',()=>{$('sheet-dialog').close();Promise.resolve(rows.find(([id])=>id===b.dataset.more)[4]()).catch(err=>toast(err.message));}));
+}
+function openSheet(title,html){$('sheet-title').textContent=title;$('sheet-body').innerHTML=html;if(!$('sheet-dialog').open)$('sheet-dialog').showModal();}
+function showStoryPlan(){state.story=false;renderStory();foldPlan(false);if(phone.matches)tripSheet.snap('half');fitRoute();}
+// The copy has no dates, as the ones it was driven on have passed.
+async function driveAgain(){
+  const from=state.trip,{trip}=await api('/api/trips/'+encodeURIComponent(from.id)+'/duplicate',json('POST',{}));
+  await api('/api/trips/'+encodeURIComponent(trip.id),json('PATCH',{name:from.name,startDate:null,endDate:null}));
+  state.trip=trip;await loadTrips();toast(tl('The plan is copied into a new trip. Set its dates in Trip settings.'));
+}
+$('story-view').addEventListener('click',e=>{
+  const b=e.target.closest('button,#story-map');
+  if(b?.id==='story-back')openJournal().catch(err=>toast(err.message));
+  else if(b?.id==='story-map')showStoryPlan();
+  else if(b?.dataset.storyMore!==undefined)openStoryMore();
+  else if(b?.dataset.storyPhotos){state.storyAll=b.dataset.storyPhotos;renderStory();}
+  else entryClick(e);
+});
+$('drawer-content').addEventListener('click',entryClick);
+$('sheet-dialog').addEventListener('click',e=>{if(e.target===$('sheet-dialog')||e.target.closest('[data-sheet-close]'))$('sheet-dialog').close();});
+// Where the photos just added went, asking about the ones Trip can't place. leave: the ones left off the map.
+function showPlaced(ids,failed=[],leave=[]){
+  const list=state.photos.filter(p=>ids.includes(p.id)),dates=dayDates(),onMap=p=>Number.isFinite(p.latitude);
+  const atStop=list.filter(p=>p.stopId),road=list.filter(p=>!p.stopId&&onMap(p)),byDay=list.filter(p=>!p.stopId&&!onMap(p)&&photoDay(p,dates)),lost=list.filter(p=>!p.stopId&&!onMap(p)&&!photoDay(p,dates)&&!leave.includes(p.id));
+  const placed=list.length-lost.length-leave.length,again=(more=[])=>showPlaced(ids,failed,[...leave,...more]),close=()=>$('sheet-dialog').close();
+  const group=(name,about,of)=>of.length?'<h3>'+esc(name)+' <span class="muted">'+esc(about)+'</span></h3><div class="placed-photos">'+of.slice(0,6).map((p,i)=>'<span><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'">'+(i===5&&of.length>6?'<b>+'+(of.length-5)+'</b>':'')+'</span>').join('')+'</div>':'';
+  const stops=state.days.map((d,i)=>'<optgroup label="'+esc(tl('Day {n}',{n:i+1}))+'">'+(state.stops.get(d.id)||[]).map(({stop})=>'<option value="'+esc(d.id+' '+stop.id)+'">'+esc(stop.name)+'</option>').join('')+'</optgroup>').join('');
+  openSheet(list.length===1?tl('1 photo added'):tl('{n} photos added',{n:list.length}),
+    (failed.length?'<p class="form-error" role="alert">'+failed.map(esc).join('<br>')+'</p>':'')
+    +(lost.length?'<p>'+esc(tl('{placed} of {n} found their place by themselves.',{placed,n:list.length}))+'</p>':'')
+    +group(tl('Added to stops'),tl('By where they were taken'),atStop)+group(tl('Along the road'),tl('By their location, or the time on the recorded drive'),road)+group(tl('On their day'),tl('With no spot on the map'),byDay)
+    +lost.map(p=>'<div class="placed-ask" data-photo="'+esc(p.id)+'"><img src="'+esc(photoUrl(p))+'" alt="'+esc(photoAlt(p))+'"><div><p>'+esc(p.takenAt?tl('Trip can’t tell where this one was taken. Where was it?'):tl('No location or time in this one. Where was it?'))+'</p><div class="stop-actions"><select aria-label="'+esc(tl('Choose a stop'))+'"><option value="">'+esc(tl('Choose a stop'))+'</option>'+stops+'</select><button type="button" class="secondary-button" data-place="pin">'+esc(tl('Pin on map'))+'</button><button type="button" class="secondary-button" data-place="leave">'+esc(tl('Leave it off the map'))+'</button></div></div></div>').join('')
+    +'<div class="dialog-actions">'+photoPicker()+'<button type="button" class="primary-button" data-sheet-close>'+esc(tl('Done'))+'</button></div>');
+  $('sheet-body').querySelectorAll('[data-photo]').forEach(row=>{
+    const id=row.dataset.photo,url=photoBase()+'/'+encodeURIComponent(id);
+    row.querySelector('select').addEventListener('change',async e=>{
+      const [dayId,stopId]=e.target.value.split(' '),at=(state.stops.get(dayId)||[]).find(x=>x.stop.id===stopId)?.stop.location;if(!at)return;
+      try{await api(url,json('PATCH',{latitude:at.latitude,longitude:at.longitude,dayId,stopId}));await loadPhotos();again();}catch(err){toast(err.message);}
+    });
+    row.querySelector('[data-place=leave]').addEventListener('click',()=>again([id]));
+    row.querySelector('[data-place=pin]').addEventListener('click',()=>{close();state.placing=again;pinOnMap(url);});
   });
-  const content=$('drawer-content');
-  content.querySelectorAll('[data-trip]').forEach(b=>b.addEventListener('click',()=>openPastTrip(b.dataset.trip)));
-  content.querySelectorAll('[data-note-add]').forEach(b=>b.addEventListener('click',()=>noteEditor(null,b.dataset.noteAdd)));
-  content.querySelectorAll('[data-cost-add]').forEach(b=>b.addEventListener('click',()=>costEditor(b.dataset.costAdd)));
-  content.querySelectorAll('[data-cost-edit]').forEach(b=>b.addEventListener('click',()=>{const cost=state.costs.find(c=>c.id===b.dataset.costEdit);costEditor(cost.dayId||'',cost);}));
-  content.querySelectorAll('[data-cost-remove]').forEach(b=>b.addEventListener('click',async()=>{
-    if(!await askConfirm('Remove this cost?',tl('It comes off the trip total. It can\'t be undone.')))return;
-    const cost=state.costs.find(c=>c.id===b.dataset.costRemove);
-    try{showKept(await keepChange({kind:'costs',trip:state.trip.id,id:cost.id,name:costName(cost),remove:true}));}catch(err){toast(err.message);}
-  }));
-  content.querySelectorAll('[data-note-edit]').forEach(b=>b.addEventListener('click',()=>noteEditor(state.journal.find(n=>n.id===b.dataset.noteEdit))));
-  content.querySelectorAll('[data-note-remove]').forEach(b=>b.addEventListener('click',async()=>{
-    if(!await askConfirm('Remove this note?',tl('The note is deleted from the journal. It can\'t be undone.')))return;
-    const note=state.journal.find(n=>n.id===b.dataset.noteRemove);
-    try{showKept(await keepChange({kind:'journal',trip:state.trip.id,id:note.id,name:noteName(note),remove:true}));}catch(err){toast(err.message);}
-  }));
 }
 // A read-only or co-driver link: nobody signs in, and the page already holds the trip (web/shared.js).
 async function bootShared(){$('trip-switch').disabled=true;$('save-status').textContent=tripShared.note;document.body.classList.toggle('co-driver',!!tripShared.drive);document.body.classList.remove('signed-out');renderUnsent();pushUnsent();readPhotoQueue().then(()=>pushPhotos());await loadTrips();}
@@ -2932,7 +3163,7 @@ async function openHistory(){
     try{await api(base+'/'+encodeURIComponent(r.id)+'/restore',{method:'POST'});await loadTrips();await openHistory();toast(tl('Version {n} restored.',{n:r.revisionNumber}));}catch(err){toast(err.message);}
   }));
 }
-function showDrawer(title,content,extra='',into=$('drawer-content')){closeAlternatives();state.drawer=title;$('drawer-title').textContent=tl(title);into.innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
+function showDrawer(title,content,extra='',into=$('drawer-content')){closeAlternatives();if(state.past&&title!=='Journal')leavePast();state.drawer=title;$('drawer-title').textContent=tl(title);into.innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}
 // Example requests, offered as one-tap chips. i18n: labels
 const AI_EXAMPLES=['Plan my lunch and dinner for each day','Add a lookout or beach to every day','Find somewhere to stay each night','Keep each day under 3 hours of driving']; // i18n: labels
 // Trip knows the drives, so it finds the longest itself; anything typed after this is what to look for there.
@@ -3717,7 +3948,7 @@ const trackBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/track';
 async function loadTracks(){
   const id=state.trip?.id,list=await api(trackBase());
   const tracks=await Promise.all((list||[]).map(async t=>({...t,points:gpxPoints(await (await api(trackBase()+'/'+encodeURIComponent(t.id)+'/original')).text())})));
-  if(state.trip?.id!==id)return;state.tracks=tracks;renderMap();
+  if(state.trip?.id!==id)return;state.tracks=tracks;renderMap();renderStory();
 }
 async function openTracks(){
   if(!state.trip){showDrawer(tl('Track'),'<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
@@ -3828,7 +4059,7 @@ function closeToolMenus(except){document.querySelectorAll('.menu-toggle').forEac
 document.querySelectorAll('.menu-toggle').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();closeTrips();closeToolMenus(b);const open=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',String(open));$(b.getAttribute('aria-controls')).classList.toggle('hidden',!open);if(open)$(b.getAttribute('aria-controls')).querySelector('.menu-item')?.focus();}));
 document.addEventListener('click',()=>closeToolMenus());
 window.addEventListener('keydown',e=>{if(e.key==='Escape')closeToolMenus();});
-document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();closeTrips();$('drawer').classList.add('hidden');fitRoute();});
+document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();closeTrips();$('drawer').classList.add('hidden');if(isDone(state.trip)){state.story=true;state.placing=null;pickForPhoto(null);renderStory();}fitRoute();});
 $('journal-button').addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
 $('duplicate-trip').addEventListener('click',()=>duplicateTrip().catch(err=>toast(err.message)));
 $('stop-search').addEventListener('input',renderSidebar);
@@ -3840,10 +4071,10 @@ $('export-button').addEventListener('click',exportTrip);
 $('fuel-button').addEventListener('click',()=>openFuelEstimate().catch(err=>toast(err.message)));
 $('car-button').addEventListener('click',()=>openCar().catch(err=>toast(err.message)));$('checklist-button').addEventListener('click',()=>openChecklist().catch(err=>toast(err.message)));
 // The panel is closed from many places, so a drive's other routes leave the map whenever it is hidden.
-new MutationObserver(()=>{if($('drawer').classList.contains('hidden')){closeAlternatives();checkIdeas();}}).observe($('drawer'),{attributes:true,attributeFilter:['class']});
+new MutationObserver(()=>{if($('drawer').classList.contains('hidden')){closeAlternatives();checkIdeas();if(state.past)leavePast();}}).observe($('drawer'),{attributes:true,attributeFilter:['class']});
 $('close-drawer').addEventListener('click',()=>{$('drawer').classList.add('hidden');closeAlternatives();});
-$('collapse-panel').addEventListener('click',()=>{$('itinerary').classList.add('hidden');$('show-panel').classList.remove('hidden');});
-$('show-panel').addEventListener('click',()=>{$('itinerary').classList.remove('hidden');$('show-panel').classList.add('hidden');});
+$('collapse-panel').addEventListener('click',()=>foldPlan(true));
+$('show-panel').addEventListener('click',()=>{foldPlan(false);if(state.past){state.past.folded=false;state.layers?.show(true);}});
 $('theme-button').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
 $('settings-button').addEventListener('click',openSettings);
 $('settings-back').addEventListener('click',closeSettings);
@@ -4363,6 +4594,6 @@ $('drive-photos').innerHTML=icon('photos')+' '+esc(tl('Add photos'))+'<input typ
 $('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
 $('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(!t)return;const {id,name}=t.entry.stop,skip=on=>{on?drive.skipped.add(id):drive.skipped.delete(id);drive.roadsKey='';renderDrive();renderPhoneView();};skip(true);toast(tl('{name} skipped',{name}),()=>skip(false));});
 $('drive-roads-retry').addEventListener('click',()=>{drive.roadsKey='';renderDrive();});
-$('drive-complete').addEventListener('click',()=>{closeDrive();openCompleteTrip();});
+$('drive-complete').addEventListener('click',()=>{closeDrive();openCompleteTrip().catch(err=>toast(err.message));});
 
 document.querySelectorAll('[data-drive-mode]').forEach(b=>b.addEventListener('click',()=>{savePref('driveMode',b.dataset.driveMode);renderDrive();}));

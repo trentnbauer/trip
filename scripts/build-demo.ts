@@ -56,12 +56,13 @@ try {
     { name: 'Mineral springs picnic', category: 'lunch', minutes: 60, lat: -37.3270, lng: 144.1500 },
   ]], ['Melbourne VIC', -37.8136, 144.9631]);
   for (const d of (await call(`/api/trips/${lakes.id}/days`)).days)
-    for (const { stop } of (await call(`/api/trips/${lakes.id}/days/${d.id}/stops`)).stops.slice(0, 2))
-      await call(`/api/trips/${lakes.id}/days/${d.id}/stops/${stop.id}/visited`, 'PATCH', { visited: true });
-  await call(`/api/trips/${lakes.id}/start`, 'POST', { actualStartedAt: `${day(-21)}T08:00:00.000Z`, startOdometer: 41200, odometerUnit: 'km' });
-  await call(`/api/trips/${lakes.id}/complete`, 'POST', { completedAt: `${day(-21)}T18:00:00.000Z`, endOdometer: 41452 });
+    for (const [i, { stop }] of (await call(`/api/trips/${lakes.id}/days/${d.id}/stops`)).stops.slice(0, 2).entries())
+      await call(`/api/trips/${lakes.id}/days/${d.id}/stops/${stop.id}/visited`, 'PATCH', { visited: true, visitedAt: `${day(-21)}T0${i}:15:00.000Z` });
+  await call(`/api/trips/${lakes.id}/start`, 'POST', { actualStartedAt: `${day(-22)}T22:00:00.000Z`, startOdometer: 41200, odometerUnit: 'km' });
+  await call(`/api/trips/${lakes.id}/complete`, 'POST', { completedAt: `${day(-21)}T07:00:00.000Z`, endOdometer: 41452 });
+  const [lakesDay] = (await call(`/api/trips/${lakes.id}/days`)).days;
   for (const [category, amount, note] of [['fuel', 92.4, 'Ballarat'], ['food', 38, 'Lunch by the lake'], ['entry', 12, 'Gardens']])
-    await call(`/api/trips/${lakes.id}/costs`, 'POST', { category, amount, note });
+    await call(`/api/trips/${lakes.id}/costs`, 'POST', { category, amount, note, dayId: lakesDay.id });
 
   const coast = await trip('Coast and hills weekend', day(14), [
     [

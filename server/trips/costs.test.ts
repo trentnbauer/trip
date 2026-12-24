@@ -37,6 +37,12 @@ test('adds, lists and removes a trip cost over HTTP, only on days of that trip',
   const cost = await added.json() as { id: string; dayId: string; amount: number };
   assert.deepEqual([cost.dayId, cost.amount], [day.id, 140]);
   assert.equal((await post({ category: 'food', amount: 12, dayId: otherDay.id })).status, 400, 'a day of another trip');
+  const stop = trips.createStop({ name: 'Lunch', category: 'lunch', location: { label: 'L', latitude: 0, longitude: 0 }, durationMinutes: 30, origin: 'manual' });
+  trips.addStopToDay(day.id, stop.id, 1);
+  const lunch = await (await post({ category: 'food', amount: 12, dayId: day.id, stopId: stop.id })).json() as { id: string; stopId: string };
+  assert.equal(lunch.stopId, stop.id);
+  assert.deepEqual([(await post({ category: 'food', amount: 12, dayId: day.id, stopId: 'x' })).status, (await post({ category: 'food', amount: 12, stopId: stop.id })).status], [400, 400], 'only at a stop of that day');
+  costs.delete(trip.id, lunch.id);
   assert.equal((await post({ category: 'food' })).status, 400);
   assert.equal((await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{nope' })).status, 400);
   assert.equal((await post({ category: 'food', amount: 1, note: 'x'.repeat(5000) })).status, 413);

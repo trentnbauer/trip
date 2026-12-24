@@ -61,6 +61,17 @@
 .stop-order{position:absolute;right:0;top:50%;transform:translateY(-50%);gap:0}.stop-order .mini-button{width:44px;height:44px;font-size:var(--text-lg)}
 .view-only .stop-main{padding-right:8px}
 
+/* A finished trip's page in one column, the map first. Its photos show four to a day. */
+.story-wrap{padding:0 16px}.story-cover{min-height:300px}.story-cover.plain{min-height:220px}.story-cover h1{font-size:var(--title-lg)}.story-cover>.story-wrap{padding-top:76px;padding-bottom:16px}.story-cover .pill-button{top:72px;height:44px}
+.story-actions .story-more{display:none}.story-facts{gap:12px 24px}.story-top{padding:16px 0}.story-actions>*{height:44px}
+.story-grid{display:flex;flex-direction:column;padding-top:16px}.story-days{padding-top:16px}.story-map{height:220px}
+.wide-only{display:none!important}.phone-tile{display:block}
+.story-photos[data-n]>.t0{grid-column:span 6;aspect-ratio:9/5}.story-photos:is([data-n="4"],[data-n="5"])>:is(.t1,.t2,.t3){grid-column:span 2;aspect-ratio:1}
+.story-adds .text-button{min-height:44px}
+/* Dialogs that belong to the trip come up from the bottom. */
+dialog.sheet{width:100%!important;max-width:none;margin:auto 0 0;max-height:calc(100% - 60px);border-width:1px 0 0;border-radius:var(--r-lg) var(--r-lg) 0 0}
+#editor.sheet .dialog-actions{display:grid;grid-template-columns:auto 1fr}.placed-photos{grid-template-columns:repeat(3,1fr)}
+
 /* The map's own controls and credit ride on the sheet, and the bar for AI ideas is under the top bar. */
 .ideas-bar{flex-wrap:wrap;left:8px;right:8px;top:68px;width:auto;max-width:none;padding:8px 12px}
 .ideas-bar>div{flex:1 0 calc(100% - 48px)} /* beside the 36px mark */.ideas-bar button{flex:1}
