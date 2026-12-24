@@ -11,6 +11,7 @@ test('the bundled OSRM service is wired into every compose file, .env.example an
   const osrm = base.slice(base.indexOf('\n  osrm:'), base.indexOf('\nvolumes:'));
   assert.match(osrm, /healthcheck:/, 'every service has a health check');
   assert.match(osrm, /OSRM_REGION: \$\{OSRM_REGION:-australia-oceania\/australia\}/);
+  assert.doesNotMatch(base.slice(base.indexOf('\n  osrm-fetch:')), /env_file:/, 'Trip’s secrets in .env are not handed to the routing containers');
   assert.doesNotMatch(osrm, /ports:/, 'routing is reachable inside the stack only');
   assert.match(read('.env.example'), /^OSRM_REGION=australia-oceania\/australia$/m);
   assert.ok(ENV_ONLY.some(v => v.key === 'OSRM_REGION'));
@@ -23,7 +24,7 @@ test('the CrowdSec and Fail2Ban compose files repeat compose.yaml exactly, addin
   for (const f of ['compose-crowdsec.yaml', 'compose-fail2ban.yaml']) {
     const text = read(f);
     assert.doesNotMatch(text, /extends:/, f);
-    for (const name of ['osrm']) assert.ok(text.includes(block(base, name)), `${f}: ${name} matches compose.yaml`);
+    for (const name of ['osrm-fetch', 'osrm']) assert.ok(text.includes(block(base, name)), `${f}: ${name} matches compose.yaml`);
     const app = block(text, 'app');
     for (const line of block(base, 'app').split('\n')) assert.ok(app.includes(line), `${f}: app keeps "${line.trim()}"`);
     for (const volume of ['data', 'backups', 'osrm']) assert.match(text, new RegExp(`^  ${volume}:$`, 'm'), `${f}: volume ${volume}`);

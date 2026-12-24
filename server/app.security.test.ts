@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { test } from 'node:test';
 import { createHandler } from './app.ts';
 
@@ -59,4 +59,29 @@ test('answers 429 past the request limit, but never for /healthz or a signed-in 
   const auth = { userFor: () => ({ id: 'admin', name: 'Admin', role: 'admin', hasPassword: true }), handle: async () => false };
   const adminOrigin = await start({ auth: auth as never, security, rateLimit: rateLimiter(1) });
   for (let i = 0; i < 3; i++) assert.notEqual((await fetch(adminOrigin + '/api/trips')).status, 429);
+});
+
+test('another website can not make changes, while Trip\'s own pages, scripts and API keys can', async (t) => {
+  const server = createServer(createHandler());
+  server.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const { port } = server.address() as { port: number };
+  // node:http, as fetch sets Sec-Fetch-* and a content type by itself.
+  const send = (method: string, headers: Record<string, string>, body = '') => new Promise<number>((resolve, reject) => {
+    const req = request({ port, method, path: '/api/none', headers }, res => { res.resume(); resolve(res.statusCode!); });
+    req.on('error', reject); req.end(body);
+  });
+  const json = { 'content-type': 'application/json' };
+  for (const site of ['cross-site', 'same-site']) {
+    assert.equal(await send('POST', { ...json, 'sec-fetch-site': site }, '{}'), 403, site);
+    assert.equal(await send('DELETE', { 'sec-fetch-site': site }), 403, site);
+    assert.equal(await send('GET', { 'sec-fetch-site': site }), 404, 'reading is left to the sign-in cookie');
+  }
+  for (const site of ['same-origin', 'none']) assert.equal(await send('POST', { ...json, 'sec-fetch-site': site }, '{}'), 404, site);
+  assert.equal(await send('POST', json, '{}'), 404, 'not a browser, or plain HTTP');
+  assert.equal(await send('POST', {}), 404, 'no body needs no type');
+  for (const type of ['text/plain;charset=UTF-8', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) assert.equal(await send('POST', { 'content-type': type }, '{}'), 415, type);
+  assert.equal(await send('POST', { 'content-length': '2' }, '{}'), 415, 'a page can leave the type out too');
+  assert.equal(await send('POST', { authorization: 'Bearer x', 'content-type': 'text/plain' }, '{}'), 404, 'a browser never adds an API key by itself');
 });

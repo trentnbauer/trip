@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,6 +113,20 @@ test('cloudflared runner tracks connections, stops cleanly and reports a missing
   for (let i = 0; i < 100 && missing.state().status !== 'error'; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.match(missing.state().error || '', /missing from this image/);
   missing.stop();
+});
+
+test('cloudflared is started with its token and the proxy settings, and none of Trip\'s other secrets', t => {
+  const keys = ['APP_SECRET_KEY', 'SMTP_PASSWORD', 'CLOUDFLARE_API_TOKEN', 'BOUNCER_KEY_trip'], before = { ...process.env };
+  t.after(() => { for (const key of [...keys, 'HTTPS_PROXY']) if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]; });
+  for (const key of keys) process.env[key] = 'private';
+  process.env.HTTPS_PROXY = 'http://proxy:3128';
+  let env: NodeJS.ProcessEnv = {};
+  const client = runner('cloudflared', { spawnProcess: ((_bin: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => { env = options.env; return Object.assign(new EventEmitter(), { kill() {} }); }) as never });
+  client.start('run-token');
+  client.stop();
+  assert.equal(env.TUNNEL_TOKEN, 'run-token');
+  assert.equal(env.HTTPS_PROXY, 'http://proxy:3128');
+  assert.deepEqual(keys.filter(key => key in env), []);
 });
 
 test('removes only the previous Trip-managed DNS record after the new hostname is live', async () => {

@@ -39,7 +39,7 @@ test('creates, lists, searches, updates and deletes journal entries over HTTP', 
   assert.equal((await fetch(endpoint + '/' + entry.id, { method: 'DELETE' })).status, 200);
   assert.equal((await fetch(endpoint + '/' + entry.id, { method: 'DELETE' })).status, 404);
   const id = '3f0c7a52-6d1e-4b7a-9c55-0a1b2c3d4e5f', other = trips.create(tripInput());
-  const post = (body: object, at = endpoint) => fetch(at, { method: 'POST', body: JSON.stringify(body) }).then(res => res.status);
+  const post = (body: object, at = endpoint) => fetch(at, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(res => res.status);
   assert.deepEqual([await post({ id, body: 'Lunch' }), await post({ id, body: 'Long lunch' })], [201, 200], 'sent again, it is not added twice');
   assert.deepEqual(journal.list(trip.id).map(n => [n.id, n.body]), [[id, 'Long lunch']]);
   assert.deepEqual([await post({ id, body: 'Mine' }, endpoint.replace(trip.id, other.id)), await post({ id: 'x', body: 'Lunch' })], [400, 400]);

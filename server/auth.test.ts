@@ -430,6 +430,8 @@ test('the cookie is Secure through Trip\'s own tunnel, and not on a plain visit 
     const post = async (path: string, headers = {}) => (await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https', ...headers }, body: JSON.stringify(body) })).headers.get('set-cookie');
     assert.doesNotMatch((await post('/api/auth/setup'))!, /Secure/);
     assert.match((await post('/api/auth/login', { 'cf-connecting-ip': '203.0.113.5' }))!, /Secure/);
+    assert.match((await post('/api/auth/login', { origin: 'https://trip.example.com' }))!, /Secure/, 'the browser opened Trip over HTTPS');
+    assert.doesNotMatch((await post('/api/auth/login', { origin: 'http://192.0.2.4:3000' }))!, /Secure/, 'a Secure cookie would not come back over plain HTTP');
   } finally { done(); }
 });
 

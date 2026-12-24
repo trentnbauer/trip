@@ -38,7 +38,7 @@ test('adds, lists and removes a trip cost over HTTP, only on days of that trip',
   assert.deepEqual([cost.dayId, cost.amount], [day.id, 140]);
   assert.equal((await post({ category: 'food', amount: 12, dayId: otherDay.id })).status, 400, 'a day of another trip');
   assert.equal((await post({ category: 'food' })).status, 400);
-  assert.equal((await fetch(url, { method: 'POST', body: '{nope' })).status, 400);
+  assert.equal((await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{nope' })).status, 400);
   assert.equal((await post({ category: 'food', amount: 1, note: 'x'.repeat(5000) })).status, 413);
   assert.equal(((await (await fetch(url)).json()) as unknown[]).length, 1);
   assert.equal(((await (await fetch(url.replace(trip.id, other.id))).json()) as unknown[]).length, 0, 'costs stay on their own trip');
@@ -58,7 +58,7 @@ test('adds, lists and removes a trip cost over HTTP, only on days of that trip',
   const id = '3f0c7a52-6d1e-4b7a-9c55-0a1b2c3d4e5f', named = { id, category: 'food', amount: 20, dayId: day.id };
   assert.deepEqual([(await post(named)).status, (await post({ ...named, amount: 25 })).status], [201, 200], 'sent again, it is not added twice');
   assert.deepEqual(costs.list(trip.id).map(c => [c.id, c.amount]), [[id, 25]]);
-  assert.equal((await fetch(url.replace(trip.id, other.id), { method: 'POST', body: JSON.stringify({ id, category: 'food', amount: 1 }) })).status, 409, 'an id another trip has');
+  assert.equal((await fetch(url.replace(trip.id, other.id), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, category: 'food', amount: 1 }) })).status, 409, 'an id another trip has');
   assert.equal(costs.list(trip.id)[0].amount, 25);
   assert.equal((await post({ ...named, id: 'x' })).status, 400);
   trips.delete(trip.id);

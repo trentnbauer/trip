@@ -47,9 +47,10 @@ Otherwise, ask an admin for a new setup code. It ends the old password, signs th
 | Message | What it means |
 |---|---|
 | That email address and password don't match. | Trip gives the same answer for a wrong password and an unknown address. |
-| Too many tries. Wait 15 minutes and try again. | Five failures in 15 minutes from one network address, or for one account. Passwords, setup codes and requests for a reset email are counted separately. |
+| Too many tries. Wait 15 minutes and try again. | Five failures in 15 minutes from one network address (for IPv6, one connection's block of addresses, a `/64`), or for one account. Passwords, setup codes and requests for a reset email are counted separately. |
 | This address is temporarily blocked. | [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) has banned the network address. |
 | That didn't check out. Try again. | The [Turnstile](Turnstile) challenge wasn't completed. |
+| Changes can only be made from Trip’s own pages. | The request came from another website, even one on the same domain. Open Trip at its own address and try there. |
 
 ## Not supported yet
 

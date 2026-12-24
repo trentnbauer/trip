@@ -4,7 +4,7 @@ import { tl, tlog, tx } from '../lib/i18n.ts';
 import type { ApiKey, ApiKeyScope, AppUser, TripStore, UserRole } from './trips/store.ts';
 import { codeEmail, testEmail } from './emails.ts';
 import { codeLink, MailError, type Mailer } from './mailer.ts';
-import { rateLimiter } from './rate-limit.ts';
+import { addressKey, rateLimiter } from './rate-limit.ts';
 import type { Access } from './access.ts';
 import { landing, OidcError, type Oidc } from './oidc.ts';
 import { TURNSTILE_UNAVAILABLE, verifyTurnstile } from './turnstile.ts';
@@ -103,13 +103,15 @@ export class Auth {
   private secure(req: IncomingMessage): boolean {
     // Trip's own Cloudflare tunnel arrives from this machine and names the visitor.
     const tunnel = /^(::1|(::ffff:)?127\.0\.0\.1)$/.test(req.socket.remoteAddress ?? '') && !!req.headers['cf-connecting-ip'];
-    return 'encrypted' in req.socket || ((this.trustProxy || tunnel) && req.headers['x-forwarded-proto'] === 'https');
+    return 'encrypted' in req.socket || ((this.trustProxy || tunnel) && req.headers['x-forwarded-proto'] === 'https')
+      // Behind another HTTPS proxy only the browser knows; a false claim costs only the visitor who makes it.
+      || String(req.headers.origin ?? '').startsWith('https://');
   }
 
-  private startSession(req: IncomingMessage, res: ServerResponse, user: AppUser): void {
+  private startSession(req: IncomingMessage, res: ServerResponse, user: AppUser, secure = this.secure(req)): void {
     const token = randomBytes(32).toString('base64url');
     this.store.createSession(sha(token), user.id, new Date(Date.now() + SESSION_DAYS * 864e5).toISOString());
-    res.setHeader('set-cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${this.secure(req) ? '; Secure' : ''}`);
+    res.setHeader('set-cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}`);
   }
 
   /** Too many failures from this address or for this name in 15 minutes. Code run later never throws. */
@@ -237,7 +239,7 @@ export class Auth {
     const me = path === '/api/auth/password' ? this.userFor(req) : undefined;
     const name = me?.name ?? field(body, 'name', 254), address = this.clientAddress(req);
     // Counted apart, so someone who forgot their password can still ask for a code, and use it, after wrong guesses.
-    const kind = path === '/api/auth/claim' ? 'claim:' : path === '/api/auth/forgot' ? 'forgot:' : '', keys = [`${kind}a:${address}`, `${kind}n:${name.toLowerCase()}`];
+    const kind = path === '/api/auth/claim' ? 'claim:' : path === '/api/auth/forgot' ? 'forgot:' : '', keys = [`${kind}a:${addressKey(address)}`, `${kind}n:${name.toLowerCase()}`];
     if (!me && this.turnstile?.siteKey && this.turnstile.secret && await this.turnstile.required()) {
       const error = await (this.turnstile.verify || verifyTurnstile)(fetch, this.turnstile.secret, address, body.turnstileToken);
       if (error === TURNSTILE_UNAVAILABLE && !this.turnstile.blockWhenUnavailable) console.warn('Trip: Cloudflare Turnstile could not be reached; letting sign-in through (TURNSTILE_FAILURE_ACTION=pass).');
@@ -378,7 +380,7 @@ export class Auth {
       to = account.to;
       const user = this.store.listUsers().find(u => u.email?.toLowerCase() === account.email);
       if (!user) throw new OidcError('unknown', 'signed in someone no Trip account has the email of.', to);
-      this.startSession(req, res, user);
+      this.startSession(req, res, user, account.secure || undefined);
       this.oidc!.lastOkAt = new Date().toISOString();
       this.onAuthenticated?.(user, this.clientAddress(req), 'sign_in');
       go(to);

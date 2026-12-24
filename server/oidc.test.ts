@@ -49,7 +49,7 @@ async function setup() {
   };
   const back = async (query: string, cookie = '') => {
     const response = await fetch(base + '/api/auth/sso/callback?' + query, { redirect: 'manual', headers: { cookie: cookie.split(';')[0] } });
-    return { status: response.status, location: response.headers.get('location'), session: response.headers.getSetCookie().find(c => c.startsWith('trip_session='))?.split(';')[0] };
+    return { status: response.status, location: response.headers.get('location'), secure: response.headers.getSetCookie().some(c => c.startsWith('trip_session=') && c.endsWith('; Secure')), session: response.headers.getSetCookie().find(c => c.startsWith('trip_session='))?.split(';')[0] };
   };
   const signIn = async (to?: unknown) => { const { sent, cookie } = await start(to); return back('code=c&state=' + sent.searchParams.get('state'), cookie); };
   return { provider, env, store, oidc, events, base, post, start, back, signIn, done: () => { console.log = log; console.warn = warn; app.close(); idp.close(); store.close(); rmSync(dir, { recursive: true, force: true }); } };
@@ -74,6 +74,7 @@ test('signs in the person whose email the provider vouches for, and returns them
     const state = sent.searchParams.get('state')!;
     const result = await t.back('code=abc&state=' + state, cookie);
     assert.deepEqual([result.status, result.location], [302, '/journal?car=v1']);
+    assert.equal(result.secure, true, 'the sign-in started on an https address');
     assert.equal((await me(result.session)).user?.email, 'sam@example.com');
     assert.equal(t.provider.exchanged[0].get('code'), 'abc');
     assert.ok(t.events.includes('sam@example.com sign_in'));

@@ -12,7 +12,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `APP_SECRET_KEY` | empty | Encrypts every API key, secret and token the app stores. Generate one with `openssl rand -hex 32` and keep it here, **outside the data volume**, so a copy of the data alone cannot read the secrets. Empty: a random key is made on first start and kept as `secret.key` in the data volume, with a warning in the log. Never in the env export, a backup or a log. |
 | `AUTH_DISABLE` | `false` | `true` turns sign-in off, so **everyone who can reach Trip is an admin**. Only for getting back in; see [Signing in](Signing-in). |
 | `ALLOW_ENV_EXPORT` | `true` | `false` locks off the env file download in Admin settings. |
-| `TRUST_PROXY` | `false` | Trusts `X-Forwarded-Proto` for secure-cookie handling behind a proxy. For client IPs, use the exact `CROWDSEC_TRUSTED_PROXIES` list. |
+| `TRUST_PROXY` | `false` | Trusts `X-Forwarded-Proto` for secure-cookie handling behind a proxy. Browsers that open Trip over HTTPS get a secure cookie either way. For client IPs, use the exact `CROWDSEC_TRUSTED_PROXIES` list. |
 | `PROVIDER_USER_AGENT` | empty | Descriptive application User-Agent required when Nominatim or Overpass is configured. Setting it also turns on place photos. |
 | `NOMINATIM_BASE_URL` | empty | Explicit Nominatim-compatible geocoding endpoint; empty disables geocoding. |
 | `OVERPASS_ENDPOINT` | empty | Explicit Overpass interpreter endpoint; empty disables place search. |
@@ -49,7 +49,7 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `CROWDSEC_LOG_FILE` | empty | Shared JSONL auth-event file for the CrowdSec acquisition container. |
 | `CROWDSEC_MACHINE_FILE` | empty | Stack-generated machine credentials file, readable by Trip only. |
 | `CROWDSEC_MACHINE_ID` / `CROWDSEC_MACHINE_PASSWORD` | empty | Optional existing CrowdSec machine login. |
-| `RATE_LIMIT_PER_MINUTE` | `600` | Requests one address may make a minute before it gets HTTP 429 "Too many requests". Signed-in admins, the server itself and `/healthz` are never limited. `0` turns it off. Works with or without CrowdSec or Fail2Ban. |
+| `RATE_LIMIT_PER_MINUTE` | `600` | Requests one address (for IPv6, one `/64` block) may make a minute before it gets HTTP 429 "Too many requests". Signed-in admins, the server itself and `/healthz` are never limited. `0` turns it off. Works with or without CrowdSec or Fail2Ban. |
 | `FAIL2BAN_DISABLE` | `false` | `true` turns off Fail2Ban enforcement and event logging in the app. |
 | `FAIL2BAN_DIR` | empty | Shared volume path used for Fail2Ban auth.log and ban markers. CrowdSec takes precedence if both are configured. |
 | `OAUTH_ISSUER` | empty | Address of your OpenID Connect provider, for [single sign-on](Single-sign-on). It must be https. |
