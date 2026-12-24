@@ -44,9 +44,6 @@ services:
     # OSRM's own image has no downloader. Nothing is downloaded once the region is ready, or with OSRM_REGION=off.
     image: curlimages/curl:8.24.0
     user: "0:0"
-    env_file:
-      - path: .env
-        required: false
     restart: "no"
     read_only: true
     cap_drop: [ALL]
@@ -87,9 +84,6 @@ services:
       osrm-fetch:
         condition: service_completed_successfully
     init: true
-    env_file:
-      - path: .env
-        required: false
     restart: unless-stopped
     stop_grace_period: 15s
     read_only: true

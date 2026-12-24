@@ -86,7 +86,7 @@ export class Oidc {
   }
 
   /** After the provider sends the browser back: the verified email, and where the person was going. */
-  async finish(query: URLSearchParams, cookieState: string | undefined): Promise<{ email: string; to: string }> {
+  async finish(query: URLSearchParams, cookieState: string | undefined): Promise<{ email: string; to: string; secure: boolean }> {
     const state = query.get('state') ?? '', pending = this.states.get(state), config = this.config();
     // The cookie ties the answer to the browser that asked, so nobody can be signed in as someone else by a link.
     if (!state || state !== cookieState || !pending) throw new OidcError('expired', 'answered a sign-in that expired or began in another browser.');
@@ -106,7 +106,7 @@ export class Oidc {
       // An address nobody checked could be anyone's, so it can't open that person's account.
       const verified = account.email_verified === true || account.email_verified === 'true';
       if (!verified && !(config.trustEmail && account.email_verified === undefined)) throw new OidcError('unverified', 'does not say the email address is verified.');
-      return { email: account.email.trim().toLowerCase(), to };
+      return { email: account.email.trim().toLowerCase(), to, secure: pending.redirect.startsWith('https:') };
     } catch (error) {
       if (error instanceof OidcError) throw new OidcError(error.code, error.message, to);
       throw error;

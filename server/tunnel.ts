@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { ENV_ONLY } from './env-export.ts';
+import { SECRET_SETTING_KEYS } from './settings.ts';
 import { SHARE_LINK_PREFIX } from './trips/share-link.ts';
 import type { ChildProcess } from 'node:child_process';
 
@@ -138,6 +140,12 @@ export async function applyTunnel(
   return { id: tunnel.id, runToken, log, aud: typeof accessApp?.aud === 'string' ? accessApp.aud : null };
 }
 
+/** cloudflared needs the proxy settings and its own TUNNEL_* options, not Trip's passwords and keys. */
+function withoutSecrets(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const secrets = new Set(['APP_SECRET_KEY', ...SECRET_SETTING_KEYS, ...ENV_ONLY.filter(v => v.secret).map(v => v.key)]);
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !secrets.has(key)));
+}
+
 /** Keeps cloudflared alive and retains a bounded diagnostic log. */
 export function runner(
   bin = process.env.CLOUDFLARED || 'cloudflared',
@@ -155,7 +163,7 @@ export function runner(
     wanted = token;
     Object.assign(state, { status: 'starting', since: null, error: null });
     const child = proc = spawnProcess(bin, ['tunnel', '--no-autoupdate', 'run'], {
-      env: { ...process.env, APP_SECRET_KEY: undefined, TUNNEL_TOKEN: token }, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...withoutSecrets(process.env), TUNNEL_TOKEN: token }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let buffer = '';
     const onData = (chunk: Buffer) => {

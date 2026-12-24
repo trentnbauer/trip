@@ -124,6 +124,22 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'x-frame-options': 'DENY',
 };
 
+/**
+ * Another website must not make changes with a visitor's sign-in, or on a server with sign-in off. SameSite=Lax cookies alone
+ * don't stop a page on a sibling subdomain. Browsers let any page send the body types refused here without asking Trip first.
+ * shortcut: over plain http browsers don't send Sec-Fetch-Site, so a POST without a body still gets through there; compare
+ * Origin with the public address if that matters (not with Host, which some proxies replace).
+ */
+function refuseOtherSites(req: IncomingMessage): { status: number; error: string } | undefined {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.headers.authorization) return undefined; // a browser never adds an API key by itself
+  const site = req.headers['sec-fetch-site'];
+  if (site === 'cross-site' || site === 'same-site') return { status: 403, error: tl('Changes can only be made from Trip’s own pages.') };
+  const sent = req.headers['content-type'], type = sent?.split(';', 1)[0].trim().toLowerCase();
+  const hasBody = Number(req.headers['content-length']) > 0 || !!req.headers['transfer-encoding'];
+  if (hasBody && (type === undefined || ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data'].includes(type))) return { status: 415, error: tl('Content-Type must be application/json') };
+  return undefined;
+}
+
 export function createHandler(options: AppOptions = {}) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
@@ -211,6 +227,12 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   }
   if (path === '/healthz') {
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+    return;
+  }
+
+  const refused = path.startsWith('/api/') && refuseOtherSites(req);
+  if (refused) {
+    res.writeHead(refused.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: refused.error }));
     return;
   }
 

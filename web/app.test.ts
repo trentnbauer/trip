@@ -1031,7 +1031,7 @@ test('Mark trip done is a button, and the main one once nothing is left to drive
   const box: any = { classList: { toggle() {} } }, other: any = { classList: { toggle() {} } };
   const stop = (visitedAt?: string) => ({ stop: {}, association: { visitedAt } });
   const state: any = { trip: { id: 't' }, days: [{ id: 'd1', date: '2027-01-10' }, { id: 'd2', date: '2027-01-11' }], stops: new Map(), lifecycle: { phase: 'underway', startedAt: '2027-01-10T00:00:00Z' } };
-  const ctx: any = { state, ro: false, today: '2027-01-11', $: (id: string) => id === 'trip-lifecycle' ? box : id === 'trip-actions' || id === 'get-ready' ? other : null };
+  const ctx: any = { window: {}, state, ro: false, today: '2027-01-11', $: (id: string) => id === 'trip-lifecycle' ? box : id === 'trip-actions' || id === 'get-ready' ? other : null };
   runInNewContext('const esc=x=>x,tl=x=>x,viewOnly=()=>ro,localToday=()=>today,renderPhoneView=()=>{},garageList=()=>null;'
     + source.slice(source.indexOf('function tripFinished('), source.indexOf('// Get ready: the car')) + ';this.renderLifecycle=renderLifecycle;', ctx);
   // The id of each full-width button in order, with its kind.

@@ -201,6 +201,7 @@
  "Change your own password in Settings.": "Change your own password in Settings.",
  "Changed who can see {trip}": "Changed who can see {trip}",
  "Changed {trip}, which belongs to someone else": "Changed {trip}, which belongs to someone else",
+ "Changes can only be made from Trip’s own pages.": "Changes can only be made from Trip’s own pages.",
  "Changes not saved yet": "Changes not saved yet",
  "Changes not saved yet: {n}. Signing out removes them from this device. It can't be undone.": "Changes not saved yet: {n}. Signing out removes them from this device. It can't be undone.",
  "Changes waiting for signal: {n}": "Changes waiting for signal: {n}",

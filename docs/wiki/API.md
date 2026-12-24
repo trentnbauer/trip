@@ -15,7 +15,7 @@ Scripts and other apps use `/api/v1/...` with an API key. It is the same API as 
 - A session cookie does not work on `/api/v1`, and a key does not work anywhere else.
 - Behind Cloudflare Access, an app also needs an Access service token to reach Trip at all.
 
-The browser app uses `/api` with its sign-in cookie. All endpoints below are under `/api`. Requests with a body must use `Content-Type: application/json`; request bodies are limited to 1 MiB. Responses are JSON unless the status is `204 No Content`. API responses are sent with `Cache-Control: no-store`.
+The browser app uses `/api` with its sign-in cookie. All endpoints below are under `/api`. A browser can only make changes from Trip's own pages: a request another website makes gets `403`. Requests with a body must use `Content-Type: application/json`; request bodies are limited to 1 MiB. Responses are JSON unless the status is `204 No Content`. API responses are sent with `Cache-Control: no-store`.
 
 ## Trips
 
