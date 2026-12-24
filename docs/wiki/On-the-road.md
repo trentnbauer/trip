@@ -28,7 +28,7 @@ Press **▶ Start trip**. In Victoria it shows any [fires, floods and closed roa
 
 ## Today's plan
 
-**Today's plan** lists one day's stops with the time you should reach each one. The next stop shows when to leave, a button to navigate there in Google Maps, and **Mark visited**. If you're running late, the later stops show their new times next to the planned ones. A stop with a time you [must be there by](Planning-a-trip#days-and-stops) says when to leave to make it, and warns when you would get there too late.
+**Today's plan** lists one day's stops with the time you should reach each one. The next stop shows when to leave and when that gets you there, a button to navigate there in Google Maps, and **Mark visited**. If you're running late, the later stops show their new times next to the planned ones. A stop with a time you [must be there by](Planning-a-trip#days-and-stops) says when to leave to make it, and warns when you would get there too late.
 
 [Fires, floods and closed roads](Planning-a-trip#fires-floods-and-closed-roads) near the day's route show at the top. Driving mode doesn't show them.
 
@@ -40,11 +40,13 @@ It opens the day dated today. If no day has that date, it opens the next day wit
 
 **▲ Drive** follows your phone's GPS to the next stop. Allow location when the browser asks; Trip must be open over HTTPS.
 
-- **Navigation** tilts the map and turns it to face the way you're going, with the next turn and the time left. Place names stay readable as it turns. The route is in the day's colour. **N** keeps north at the top and the map flat, and the arrow turns instead. Your choice is remembered.
+- **Navigation** tilts the map and turns it to face the way you're going, with the next turn and the time left. Place names stay readable as it turns. The route is in the day's colour.
 - It shows 3D buildings when **3D** is on in the [planner](Planning-a-trip#the-map).
-- **Compass** points along the road to the stop, not straight at it, and shows a rough map. Unsealed roads nearby are marked.
+- **Compass** has an arrow to drive towards: up is straight ahead. It points along the road to the stop, not straight at it. The rough map under it turns with you too, and marks unsealed roads nearby. Until Trip knows which way you're facing, north is up.
+- Both show the time left. Navigation follows the route, so it gives a time of arrival. Compass doesn't know which road you'll take, so it gives a rough range and a rough time instead.
 - The route from where you are follows the trip's road setting and **Avoid tolls** in [Settings](Settings), as the plan does. If the routing server can't leave out unsealed or toll roads, you get the nearest route it can give.
-- **✓ Visited** marks the stop and moves to the next. **Skip** passes over it until you reload the page, without changing the plan.
+- **Trip marks a stop visited by itself** once you've stopped within about 150 m of it for 2 minutes, and moves to the next. **Undo** takes it back. This needs driving mode open with the screen on: a web page gets no position while the phone is locked. You can always mark a stop by hand in the **Drive** view.
+- **Skip this stop** passes over it until you reload the page, without changing the plan. **Undo** brings it back.
 - **What’s ahead** shows how far it is to the next fuel, toilets, food and rest area on the road to your next stop and through the rest of the day, and marks them on the map. See [below](#whats-ahead).
 - **Navigation** also shows your speed and the road's speed limit. See [below](#speed-and-speed-limits).
 - Switch between **Navigation** and **Compass** at the top of the screen. **Exit** leaves driving mode from either one.

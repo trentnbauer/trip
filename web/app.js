@@ -36,7 +36,13 @@ if(!Array.isArray(prefs.vehicles)){prefs.vehicles=Number(prefs.consumption)>0?[{
 for(const v of prefs.vehicles){const tank=tankFromRange(v);if(tank){v.tankLitres=tank;delete v.rangeKm;}}
 const vehicleLitres=v=>Number(v?.economy)>0?toLitres(Number(v.economy),v.unit):null;
 const fmtDist = (metres, digits=1) => prefs.distance==='mi' ? tl('{n} mi',{n:(metres/1609.344).toFixed(digits)}) : tl('{n} km',{n:(metres/1000).toFixed(digits)});
-function toast(message){ $('toast').textContent=tl(message); $('toast').classList.remove('hidden'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>$('toast').classList.add('hidden'),2600); }
+// undo: what an Undo button on the message does; it stays longer then.
+function toast(message,undo){
+  $('toast').textContent=tl(message);$('toast').classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.add('hidden'),undo?15000:2600);
+  if(!undo)return;
+  const button=document.createElement('button');button.type='button';button.textContent=tl('Undo');
+  button.addEventListener('click',()=>{$('toast').classList.add('hidden');undo();});$('toast').append(button);
+}
 function activeDays(){ return state.filter==='all' ? state.days : state.days.filter(d=>d.id===state.filter); }
 function colour(day){ return colours[Math.max(0,state.days.findIndex(d=>d.id===day.id))%colours.length]; }
 // Lengths are typed in hours and saved in whole minutes. Two decimals are enough to bring every whole minute back unchanged.
@@ -644,7 +650,7 @@ function googleMapsRouteUrls(day,fromHere=false){
   }
   return urls;
 }
-// Shown at once; sending it can take a while on a weak signal.
+// Shown at once; sending it can take a while on a weak signal. said: null when the message has been shown already.
 async function toggleStopVisited(dayId,stopId,said='Stop marked visited'){
   const entry=(state.stops.get(dayId)||[]).find(item=>item.stop.id===stopId);
   if(!entry||!state.trip)return;
@@ -652,7 +658,7 @@ async function toggleStopVisited(dayId,stopId,said='Stop marked visited'){
   const show=association=>{entry.association=association;renderSidebar();renderMap();};
   show({...before,visitedAt:visitedAt||undefined});
   keepChange({kind:'visit',trip:state.trip.id,day:dayId,id:stopId,visitedAt,name:entry.stop.name})
-    .then(saved=>toast(!saved?KEPT:visitedAt?said:'Visit status cleared'),err=>{show(before);toast(err.message);});
+    .then(saved=>{if(said)toast(!saved?KEPT:visitedAt?said:'Visit status cleared');},err=>{show(before);toast(err.message);});
 }
 // A place marked visited on another trip, on a stop that isn't marked visited on this one.
 const visitedBeforeText=v=>tl('Visited on {date}, on the trip {trip}',{date:new Date(v.visitedAt).toLocaleDateString(),trip:v.tripName});
@@ -3806,7 +3812,7 @@ function openGoogleMaps(){
     +(window.tripShared?'':'<p class="muted">'+esc(tl('To see the whole trip on one Google map, use Share › Export files › Google My Maps CSV and import it at mymaps.google.com.'))+'</p>'));
 }
 // Driving mode: a compass to the next stop from your GPS, and a rough map that marks unsealed roads.
-const drive={watch:null,pos:null,heading:null,map:null,layers:null,roads:null,roadsKey:'',skipped:new Set(),wake:null,orient:null,light:null,lux:null,sensor:null,themeBefore:null};
+const drive={watch:null,pos:null,heading:null,map:null,layers:null,roads:null,roadsKey:'',skipped:new Set(),wake:null,orient:null,light:null,lux:null,sensor:null,themeBefore:null,undone:new Set()};
 // The sun's height above the horizon in degrees, at a time (ms) and place. Same low-precision formulas as sunCrossing.
 function sunAltitude(time,lat,lon){
   const r=Math.PI/180,d=time/864e5-10957.5,M=(357.5291+0.98560028*d)*r,e=23.4397*r;
@@ -3875,6 +3881,11 @@ function todayTimes(entries,legs,startMin,nowMin){
     return {stopId:stop.id,planned,arrive,leaveBy:Math.min(arrive,hm(stop.mustArriveBy)??arrive)-drive,late:arrive-planned>=5};
   });
 }
+// The next stop's times: when to leave and when that gets you there, with the planned time when it is late.
+function leaveText(x,nowMin){
+  const arrive=x.late?tl('{time}, planned {planned}',{time:fmtHm(x.arrive),planned:fmtHm(x.planned)}):fmtHm(x.arrive);
+  return nowMin!=null&&x.leaveBy<=nowMin?tl('Leave now to arrive at {arrive}',{arrive}):tl('Leave by {time} to arrive at {arrive}',{time:fmtHm(x.leaveBy),arrive});
+}
 // The day dated today, else the next one with stops left.
 const dayNow=()=>state.days.find(d=>d.date===localToday())||driveTarget()?.day||state.days[0];
 // The day to drive now: its stops with their times, and the next one with Navigate and Mark visited. Used by the Today drawer and the phone's Drive view.
@@ -3882,14 +3893,14 @@ function todayPlan(){
   const t=localToday(),day=dayNow();
   if(!day)return null;
   const isToday=day.date===t,now=new Date(),nowMin=isToday?now.getHours()*60+now.getMinutes():null;
-  const entries=state.stops.get(day.id)||[],times=todayTimes(entries,state.legs.get(day.id)||[],dayStartMin(day),nowMin),next=times.find(x=>!x.visited);
+  const entries=state.stops.get(day.id)||[],times=todayTimes(entries,state.legs.get(day.id)||[],dayStartMin(day),nowMin),skipped=x=>!x.visited&&drive.skipped.has(x.stopId),next=times.find(x=>!x.visited&&!skipped(x));
   const rows=entries.map((e,i)=>{
-    const x=times[i],when=x.visited?tl('Visited'):x.late?tl('{time}, planned {planned}',{time:fmtHm(x.arrive),planned:fmtHm(x.planned)}):fmtHm(x.arrive);
-    const nextHtml=x!==next?'':'<div class="today-next"><strong>'+esc(nowMin!=null&&x.leaveBy<=nowMin?tl('Leave now'):tl('Leave by {time}',{time:fmtHm(x.leaveBy)}))+'</strong><div class="today-actions"><a class="primary-button" href="'+esc(googleNavUrl(e.stop.location))+'" target="_blank" rel="noopener noreferrer">↗ '+esc(tl('Navigate'))+'</a><button class="secondary-button" data-today-visited="'+esc(e.stop.id)+'" data-day-id="'+esc(day.id)+'">✓ '+esc(tl('Mark visited'))+'</button></div></div>';
-    return '<li class="today-stop'+(x.visited?' visited':'')+(x===next?' next':'')+'"><span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span><span class="today-name">'+esc(e.stop.name)+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+closedNote(e,day,x.arrive)+'</span>'+nextHtml+'</li>';
+    const x=times[i],when=x.visited?tl('Visited'):skipped(x)?tl('Skipped'):x.late?tl('{time}, planned {planned}',{time:fmtHm(x.arrive),planned:fmtHm(x.planned)}):fmtHm(x.arrive);
+    const nextHtml=x!==next?'':'<div class="today-next"><div class="today-actions"><a class="primary-button" href="'+esc(googleNavUrl(e.stop.location))+'" target="_blank" rel="noopener noreferrer">↗ '+esc(tl('Navigate'))+'</a><button class="secondary-button" data-today-visited="'+esc(e.stop.id)+'" data-day-id="'+esc(day.id)+'">✓ '+esc(tl('Mark visited'))+'</button></div></div>';
+    return '<li class="today-stop'+(x.visited||skipped(x)?' visited':'')+(x===next?' next':'')+'">'+(x===next?'':'<span class="today-time'+(x.late?' late':'')+'">'+esc(when)+'</span>')+'<span class="today-name">'+esc(e.stop.name)+(x===next?'<small class="today-booking'+(x.late?' late':'')+'">'+esc(leaveText(x,nowMin))+'</small>':'')+(bookingText(e.stop)?'<small class="today-booking">'+esc(bookingText(e.stop))+'</small>':'')+lateNote(e,x.arrive)+closedNote(e,day,x.arrive)+'</span>'+nextHtml+'</li>';
   }).join('');
   const note=isToday?'':'<p class="muted">'+esc(tl('No day of this trip is today, so this is the next day with stops left.'))+'</p>';
-  return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+roadNote(day)+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(tl('Every stop is visited.'))+'</p>':'')};
+  return {title:isToday?tl('Today'):tl('Day {n}',{n:state.days.indexOf(day)+1}),html:note+roadNote(day)+(entries.length?'<ol class="today-list">'+rows+'</ol>':'<p class="muted">'+esc(tl('No stops on this day yet.'))+'</p>')+(entries.length&&!next?'<p class="muted">'+esc(times.some(skipped)?tl('Every stop is visited or skipped.'):tl('Every stop is visited.'))+'</p>':'')};
 }
 function bindTodayVisited(box,after){box.querySelector('[data-today-visited]')?.addEventListener('click',e=>toggleStopVisited(e.currentTarget.dataset.dayId,e.currentTarget.dataset.todayVisited).then(after).catch(err=>toast(err.message)));}
 function openToday(){
@@ -3906,6 +3917,30 @@ function driveTarget(){
     for(const entry of state.stops.get(day.id)||[])if(!entry.association.visitedAt&&!drive.skipped.has(entry.stop.id))return {day,entry};
   return null;
 }
+// Driving mode marks the next stop visited once you have stopped near it for two minutes. Undo leaves it for you to mark, until you drive off.
+const STOP_NEAR=150,STOP_MS=120000;
+const canVisit=()=>!viewOnly()||Boolean(window.tripShared?.drive);
+// was: {id, since} while stopped at a stop. A rough fix changes nothing, and walking around still counts as stopped.
+function stoppedAt(was,stop,pos,now){
+  const here=was?.id===stop.id?was:null;
+  if(!(pos.accuracy<=100))return here;
+  if(pos.speed>2.5||metresBetween(pos,stop.location)>=STOP_NEAR)return null;
+  return here||{id:stop.id,since:now};
+}
+function checkStopped(){
+  clearTimeout(drive.stopTimer);
+  const target=driveTarget(),pos=drive.pos;
+  if(!target||!pos||!canVisit()){drive.stopped=null;return;}
+  const {day,entry:{stop}}=target;
+  if(metresBetween(pos,stop.location)>=STOP_NEAR)drive.undone.delete(stop.id);
+  drive.stopped=drive.undone.has(stop.id)?null:stoppedAt(drive.stopped,stop,pos,Date.now());
+  if(!drive.stopped)return;
+  // A phone that isn't moving may send no more fixes, so the clock is watched too.
+  const wait=drive.stopped.since+STOP_MS-Date.now();
+  if(wait>0){drive.stopTimer=setTimeout(()=>{checkStopped();renderDrive();},wait);return;}
+  drive.stopped=null;toggleStopVisited(day.id,stop.id,null);
+  toast(tl('✓ {name} visited',{name:stop.name}),()=>{drive.undone.add(stop.id);toggleStopVisited(day.id,stop.id,null);renderDrive();});
+}
 async function openDrive(){
   if(!state.trip){toast('Create a trip first.');return;}
   if(!navigator.geolocation){toast(tl('This browser can\'t share your location, so driving mode can\'t work here.'));return;}
@@ -3916,11 +3951,11 @@ async function openDrive(){
   try{if('AmbientLightSensor' in window){drive.sensor=new AmbientLightSensor({frequency:1});drive.sensor.addEventListener('reading',()=>{drive.lux=drive.sensor.illuminance;applyDriveLight();});drive.sensor.start();}}catch{drive.sensor=null;}
   // iPhone asks before sharing the compass, and only from a tap.
   try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission();}catch{}
-  drive.orient=e=>{const h=typeof e.webkitCompassHeading==='number'?e.webkitCompassHeading:e.absolute&&typeof e.alpha==='number'?(360-e.alpha)%360:null;if(h!==null){drive.heading=h;turnCompass();}};
+  drive.orient=e=>{const h=typeof e.webkitCompassHeading==='number'?e.webkitCompassHeading:e.absolute&&typeof e.alpha==='number'?(360-e.alpha)%360:null;if(h!==null){drive.heading=h;turnCompass();turnDriveMap();}};
   window.addEventListener('deviceorientationabsolute',drive.orient);window.addEventListener('deviceorientation',drive.orient);
   try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}
   $('drive-gps').textContent=tl('Finding you…');drive.blocked=false;
-  drive.watch=navigator.geolocation.watchPosition(p=>{clearTimeout(drive.quiet);drive.quiet=setTimeout(()=>{drive.pos.speed=null;renderSpeed();},10000);drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);applyDriveLight();renderDrive();},
+  drive.watch=navigator.geolocation.watchPosition(p=>{clearTimeout(drive.quiet);drive.quiet=setTimeout(()=>{drive.pos.speed=null;renderSpeed();},10000);drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};drive.course=drive.pos.course??drive.course;$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);checkStopped();applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();ahead.layer=drive.map?.group();}
   drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;if(!window.tripShared)startRec(recChoice()==='yes');
@@ -3929,7 +3964,7 @@ async function openDrive(){
 }
 function closeDrive(){
   clearInterval(drive.recTimer);if(drive.rec?.on){pauseRec();flushRec().then(()=>loadTracks().catch(()=>{}));}
-  if(drive.watch!==null)navigator.geolocation.clearWatch(drive.watch);drive.watch=null;clearTimeout(drive.quiet);speeds.course=speeds.road=null;
+  if(drive.watch!==null)navigator.geolocation.clearWatch(drive.watch);drive.watch=null;clearTimeout(drive.quiet);clearTimeout(drive.stopTimer);drive.stopped=null;speeds.course=speeds.road=null;
   window.removeEventListener('deviceorientationabsolute',drive.orient);window.removeEventListener('deviceorientation',drive.orient);
   drive.wake?.release?.().catch(()=>{});drive.wake=null;
   $('drive-view').classList.add('hidden');showAhead(false);
@@ -3951,8 +3986,19 @@ async function ensureDriveRoute(pos,stop,day){
   }catch{/* no routing server: keep the planned shape or a straight line */}
   renderDrive();
 }
+// The way you are facing: the way the car is moving, else the phone's compass, else the way it last moved. Null when none is known.
+const facing=()=>drive.pos?.course??drive.heading??drive.course??null;
+const WAYS=['Straight ahead','Ahead to the right','To the right','Behind you, to the right','Behind you','Behind you, to the left','To the left','Ahead to the left']; // i18n: labels
+const STOP_WAYS=['The stop is straight ahead.','The stop is ahead to the right.','The stop is to the right.','The stop is behind you, to the right.','The stop is behind you.','The stop is behind you, to the left.','The stop is to the left.','The stop is ahead to the left.']; // i18n: labels
+const eighth=(bearing,turn=0)=>Math.round((bearing-turn+720)%360/45)%8;
+// The Compass map turns with you too, but only for a real change: a phone's compass never sits still.
+function turnDriveMap(){
+  if($('drive-view').dataset.mode!=='compass'||!drive.fitted||Math.abs(((facing()??0)-drive.fitted.turn+540)%360-180)<10)return;
+  fitCompass(drive.fitted.points);
+}
+function fitCompass(points){drive.fitted={points,turn:facing()??0};drive.map.fit(points,{padding:{top:40,bottom:40,left:40,right:40},maxZoom:14,bearing:drive.fitted.turn});}
 // Called for every compass reading, so it only turns the dial.
-function turnCompass(){const turn=drive.heading??0;if(drive.aim!==undefined)$('drive-arrow').setAttribute('transform','rotate('+((drive.aim-turn+360)%360)+' 100 100)');$('drive-north').setAttribute('transform','rotate('+((360-turn)%360)+' 100 100)');}
+function turnCompass(){const turn=facing()??0;if(drive.aim!==undefined)$('drive-arrow').setAttribute('transform','rotate('+((drive.aim-turn+360)%360)+' 100 100)');$('drive-north').setAttribute('transform','rotate('+((360-turn)%360)+' 100 100)');}
 function guide(pos,points,to){
   if(points.length<2)return {carrot:to,remaining:metresBetween(pos,to),byRoad:false};
   let best=0,bestD=Infinity;points.forEach((p,i)=>{const d=metresBetween(pos,{latitude:p[0],longitude:p[1]});if(d<bestD){bestD=d;best=i;}});
@@ -4038,10 +4084,8 @@ function renderNav(pos,points,g,stop,eta,here){
   const next=steps.find(st=>st.idx>g.idx||(st.idx===g.idx&&st.type==='arrive')),after=next?steps[steps.indexOf(next)+1]:null;
   const ahead=points.length>1?points[Math.min(points.length-1,g.idx+3)]:null;
   const course=pos.course??(ahead&&g.idx<points.length-1?bearingTo(pos,{latitude:ahead[0],longitude:ahead[1]}):drive.heading??0);
-  // North up keeps the map's own labels upright, so the arrow turns instead of the map.
-  $('drive-car').style.transform=prefs.driveNorthUp?'rotate('+course+'deg)':'';
-  // The padding puts you where the arrow is drawn (.drive-car in styles.css): 70% down the screen, or 55% with north up.
-  drive.map.gl.easeTo({center:[pos.longitude,pos.latitude],zoom:16,bearing:prefs.driveNorthUp?0:course,pitch:prefs.driveNorthUp?0:60,padding:{top:$('drive-map').clientHeight*(prefs.driveNorthUp?.1:.4),bottom:0,left:0,right:0},duration:800});
+  // The padding puts you where the arrow is drawn (.drive-car in styles.css): 70% down the screen.
+  drive.map.gl.easeTo({center:[pos.longitude,pos.latitude],zoom:16,bearing:course,pitch:60,padding:{top:$('drive-map').clientHeight*.4,bottom:0,left:0,right:0},duration:800});
   $('drive-turn').classList.toggle('hidden',here||!next);
   if(next&&!here){
     const d=g.off+along(points,g.idx,next.idx),text=turnText(next,stop.name);
@@ -4055,16 +4099,26 @@ function renderNav(pos,points,g,stop,eta,here){
   $('drive-time').textContent=here?tl('You\'re here'):eta?(eta<3600?tl('{n} min',{n:Math.max(1,Math.round(eta/60))}):fmtMinutes(eta)):fmtDist(g.remaining,g.remaining<10000?1:0);
   $('drive-sub').textContent=here?stop.name:[eta?fmtDist(g.remaining,g.remaining<10000?1:0):null,arrive,stop.name,stop.mustArriveBy&&tl('Be there by {time}',{time:fmtHm(hm(stop.mustArriveBy))})].filter(Boolean).join(' · ');
 }
+// Compass can't know the road you'll take, so its time is a range, up to 40% over the route's own, and the clock time is to the quarter hour.
+function roughTime(seconds,now=Date.now()){
+  const min=seconds/60,step=min<60?10:30,low=Math.floor(min/step)*step,high=Math.max(low+step,Math.ceil(min*1.4/step)*step);
+  return {text:!low?tl('Under {n} min',{n:high}):high<60?tl('{low}–{high} min',{low,high}):fmtMinutes(low*60)+' – '+fmtMinutes(high*60),there:new Date(Math.round((now+(low+high)*30000)/900000)*900000)};
+}
+function renderRough(stop,eta,here,left){
+  const rough=eta&&!here?roughTime(eta):null;
+  $('drive-time').textContent=here?tl('You\'re here'):rough?rough.text:fmtDist(left,left<10000?1:0);
+  $('drive-sub').textContent=[here||!rough?stop.name:tl('Rough guess · there around {time}',{time:rough.there.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}),!here&&stop.mustArriveBy&&tl('Be there by {time}',{time:fmtHm(hm(stop.mustArriveBy))})].filter(Boolean).join(' · ');
+}
 function renderDrive(){
   if($('drive-view').classList.contains('hidden'))return;
   lookAhead();
   const mode=prefs.driveMode==='nav'?'nav':'compass';
-  $('drive-view').dataset.mode=mode;$('drive-view').dataset.north=String(!!prefs.driveNorthUp);$('drive-north-up').setAttribute('aria-pressed',String(!!prefs.driveNorthUp));
+  $('drive-view').dataset.mode=mode;
   document.querySelectorAll('[data-drive-mode]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.driveMode===mode)));
   if(mode==='nav')renderSpeed();
   const target=driveTarget(),pos=drive.pos;
-  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));['drive-skip','drive-visited'].forEach(id=>$(id).classList.add('hidden'));$('drive-complete').classList.toggle('hidden',viewOnly()||state.lifecycle?.phase!=='underway');return;}
-  ['drive-skip','drive-visited'].forEach(id=>$(id).classList.remove('hidden'));$('drive-complete').classList.add('hidden');
+  if(!target){$('drive-day').textContent='';$('drive-stop').textContent=tl('No more stops');$('drive-meta').textContent=tl('Every stop is visited or skipped. Mark the trip done when you get home.');$('drive-distance').textContent='✓';$('drive-bearing').textContent='';$('drive-time').textContent=tl('No more stops');$('drive-sub').textContent='';['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));$('drive-skip').classList.add('hidden');$('drive-complete').classList.toggle('hidden',viewOnly()||state.lifecycle?.phase!=='underway');return;}
+  $('drive-skip').classList.remove('hidden');$('drive-complete').classList.add('hidden');
   const {day,entry}=target,stop=entry.stop,to=stop.location;
   $('drive-day').textContent=tl('Next stop · Day {n}',{n:state.days.indexOf(day)+1});
   $('drive-stop').textContent=stop.name;
@@ -4072,24 +4126,24 @@ function renderDrive(){
   if(!pos){$('drive-distance').textContent='—';$('drive-bearing').textContent=tl('Waiting for GPS');$('drive-time').textContent=tl('Waiting for GPS');$('drive-sub').textContent=stop.name;['drive-turn','drive-then'].forEach(id=>$(id).classList.add('hidden'));return;}
   if(drive.route?.stopId!==stop.id)ensureDriveRoute(pos,stop,day);
   const points=drive.route?.stopId===stop.id?drive.route.points:[];
-  const g=guide(pos,points,to),straight=metresBetween(pos,to),here=straight<150;
+  const g=guide(pos,points,to),straight=metresBetween(pos,to),here=straight<STOP_NEAR;
   const heading=bearingTo(pos,g.carrot);drive.aim=heading;turnCompass();
   if(mode==='nav')loadSpeeds(day,stop,points,g.idx??0);
-  $('drive-visited').classList.toggle('arrived',here);
   const left=g.remaining,eta=drive.route?.source==='live'&&drive.route.metres?Math.round(drive.route.seconds*left/drive.route.metres):null;
   $('drive-distance').textContent=here?tl('You\'re here'):fmtDist(left,left<10000?1:0);
-  $('drive-bearing').textContent=here?tl('Mark it visited to move on.')
-    :mode==='nav'?(g.byRoad?tl('by road'):tl('in a straight line'))+(eta?' · '+tl('about {time}',{time:fmtMinutes(eta)}):'')
-    :(g.byRoad?tl('Head {dir} for now · by road. The stop is {stopDir}.',{dir:COMPASS[Math.round(heading/45)%8],stopDir:COMPASS[Math.round(bearingTo(pos,to)/45)%8]}):tl('{dir} · in a straight line',{dir:COMPASS[Math.round(heading/45)%8]}))+(drive.heading===null?' · '+tl('north is up'):'');
+  $('drive-bearing').textContent=here?(canVisit()&&!drive.undone.has(stop.id)?tl('Trip marks it visited once you have stopped here for 2 minutes.'):tl('Skip this stop to move on.'))
+    :facing()!==null?(g.byRoad?tl('{way} for now · by road. {stop}',{way:tl(WAYS[eighth(heading,facing())]),stop:tl(STOP_WAYS[eighth(bearingTo(pos,to),facing())])}):tl('{dir} · in a straight line',{dir:tl(WAYS[eighth(heading,facing())])}))
+    :(g.byRoad?tl('Head {dir} for now · by road. The stop is {stopDir}.',{dir:COMPASS[eighth(heading)],stopDir:COMPASS[eighth(bearingTo(pos,to))]}):tl('{dir} · in a straight line',{dir:COMPASS[eighth(heading)]}))+' · '+tl('north is up');
+  if(mode==='compass')renderRough(stop,eta,here,left);
   if(drive.map){
     drive.layers.clear();
     // Navigation shows the road route; compass mode keeps it rough on purpose.
     const line=points.length>1?(mode==='nav'?points:points.filter((_,i)=>i%Math.ceil(points.length/12)===0).concat([points[points.length-1]])):[[pos.latitude,pos.longitude],[to.latitude,to.longitude]];
     drive.layers.line(line,mode==='nav'?{colour:colour(day),width:12,edge:true,grow:1}:{colour:'--accent',width:5,opacity:.85,dash:[.4,2],grow:1});
-    if(mode!=='nav')drive.layers.pin([pos.latitude,pos.longitude],'<div class="drive-me"></div>',{title:tl('You'),size:[20,20],order:2});
+    if(mode!=='nav')drive.layers.pin([pos.latitude,pos.longitude],facing()===null?'<div class="drive-me"></div>':'<svg class="drive-me-arrow" viewBox="0 0 40 40"><path d="M20 3 L34 35 L20 28 L6 35 Z"/></svg>',{title:tl('You'),size:facing()===null?[20,20]:[36,36],order:2});
     drive.layers.pin([to.latitude,to.longitude],'<div class="map-pin" style="background:'+(mode==='nav'?colour(day):'var(--accent)')+'">'+esc(iconFor[stop.category]||'•')+'</div>',{title:stop.name});
     if(mode==='nav')renderNav(pos,points,g,stop,eta,here);
-    else{drive.map.gl.setPadding({top:0,bottom:0,left:0,right:0});drive.map.fit([[pos.latitude,pos.longitude],[to.latitude,to.longitude]],{padding:{top:40,bottom:40,left:40,right:40},maxZoom:14});}
+    else{drive.map.gl.setPadding({top:0,bottom:0,left:0,right:0});fitCompass([[pos.latitude,pos.longitude],[to.latitude,to.longitude]]);}
     if(!window.tripShared)loadUnsealed(pos,to);
   }
 }
@@ -4236,16 +4290,13 @@ function renderSpeed(){
   $('drive-limit').textContent=limit;$('drive-limit').setAttribute('aria-label',limit==='-'?tl('Speed limit not known'):tl('Speed limit {n} {unit}',{n:limit,unit}));
   $('drive-pace-number').textContent=pace;$('drive-pace-unit').textContent=unit;$('drive-pace').setAttribute('aria-label',pace==='-'?tl('Your speed isn’t known'):tl('Your speed {n} {unit}',{n:pace,unit}));
 }
-async function driveVisited(){const t=driveTarget();if(!t)return;await toggleStopVisited(t.day.id,t.entry.stop.id,tl('{name} visited',{name:t.entry.stop.name}));renderDrive();}
 $('share-button').addEventListener('click',()=>openShare().catch(err=>toast(err.message)));
 $('drive-exit').addEventListener('click',closeDrive);// The browser drops the screen lock when the app is left; take it back on return while driving mode is open.
-document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});$('drive-exit-nav').addEventListener('click',closeDrive);
-$('drive-north-up').addEventListener('click',()=>{savePref('driveNorthUp',!prefs.driveNorthUp);renderDrive();});
+document.addEventListener('visibilitychange',async()=>{if(document.hidden){flushRec();return;}if(drive.watch!=null&&(!drive.wake||drive.wake.released)){try{drive.wake=await navigator.wakeLock?.request('screen');}catch{}}});
 $('drive-ahead-button').addEventListener('click',()=>showAhead(!ahead.open));
 $('drive-record').addEventListener('click',()=>setRecording(!drive.rec?.on));
-$('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(t){drive.skipped.add(t.entry.stop.id);drive.roadsKey='';renderDrive();}});
+$('drive-skip').addEventListener('click',()=>{const t=driveTarget();if(!t)return;const {id,name}=t.entry.stop,skip=on=>{on?drive.skipped.add(id):drive.skipped.delete(id);drive.roadsKey='';renderDrive();renderPhoneView();};skip(true);toast(tl('{name} skipped',{name}),()=>skip(false));});
 $('drive-roads-retry').addEventListener('click',()=>{drive.roadsKey='';renderDrive();});
-$('drive-visited').addEventListener('click',driveVisited);
 $('drive-complete').addEventListener('click',()=>{closeDrive();openCompleteTrip();});
 
 document.querySelectorAll('[data-drive-mode]').forEach(b=>b.addEventListener('click',()=>{savePref('driveMode',b.dataset.driveMode);renderDrive();}));

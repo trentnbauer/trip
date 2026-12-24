@@ -922,7 +922,7 @@ test('What’s ahead gives the next place of each kind along the road, asks once
   const el = { innerHTML: '', dataset: {} as Record<string, string>, classList: { toggle() {} }, setAttribute() {} };
   const drive: any = { pos: pt(road[0]), route: { stopId: 'a', points: road.slice(0, 361) } }, asked: number[][][] = [];
   let answer = async (): Promise<unknown> => ({ data: [] });
-  const app = await inApp('// What\'s ahead:', 'async function driveVisited(', ['lookAhead', 'showAhead', 'passes', 'ahead'], {
+  const app = await inApp('// What\'s ahead:', "$('share-button').addEventListener('click',()=>openShare", ['lookAhead', 'showAhead', 'passes', 'ahead'], {
     metresToSegment: geo.metresToSegment, metresBetween, samplePath, pt, guide, drive, window: { decodeTripPolyline: true }, decodeTripPolyline: (g: unknown) => g, document: {},
     state: { legs: new Map([['d', [{ toStopId: 'a', geometry: road.slice(0, 361) }, { toStopId: 'b', geometry: road.slice(360) }]]]) },
     driveTarget: () => ({ day: { id: 'd' }, entry: { stop: { id: 'a', location: pt(road[360]) } } }), tripVehicle: () => null, isElectric: () => false,
@@ -968,7 +968,7 @@ test('Navigation shows your speed and the limit of the road you are on, with - f
   // North for 100 km, then the day's next drive goes on for 50 km more.
   const road = Array.from({ length: 1351 }, (_, i) => [-38 + i * .001, 144]), first = road.slice(0, 901), legs = [{ toStopId: 'a', geometry: first }, { toStopId: 'b', geometry: road.slice(900) }];
   let answer = async (): Promise<unknown> => ({ data: [] }), shared = false;
-  const app = await inApp('// What\'s ahead:', 'async function driveVisited(', ['loadSpeeds', 'renderSpeed', 'speedRoad', 'speeds'], {
+  const app = await inApp('// What\'s ahead:', "$('share-button').addEventListener('click',()=>openShare", ['loadSpeeds', 'renderSpeed', 'speedRoad', 'speeds'], {
     metresToSegment, metresBetween, bearingTo, samplePath, pt, drive, prefs, $, document: {}, state: { legs: new Map([['d', legs]]) },
     window: { decodeTripPolyline: true, get tripShared() { return shared; } }, decodeTripPolyline: (g: unknown) => g,
     tl: (s: string, v: Record<string, string> = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]), featureOff: (e: any) => !!e.notConfigured,
@@ -1008,15 +1008,61 @@ test('Navigation shows your speed and the limit of the road you are on, with - f
   assert.equal(app.speedRoad(pos, 180, [side(1, 144, 100, { oneway: true }), side(3, 144.0002, 60)], null).limit, 60, 'not the other side of a divided road');
 });
 
-test('driving mode shows the mode switch and an Exit button in both Navigation and Compass', () => {
+test('Navigation and Compass share the mode switch, the time left, and Exit beside Skip this stop', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   const view = html.slice(html.indexOf('id="drive-view"'), html.indexOf('id="drawer"'));
-  // Navigation hides the rest of the header, but not the switch; its Exit is in the sheet, Compass's is with the other buttons.
   assert.match(css, /\[data-mode=nav\] \.drive-head>:not\(\.drive-record,\.drive-modes,\.drive-ahead\)\{display:none\}/);
-  assert.match(view, /class="drive-sheet">.*<button id="drive-exit-nav" class="drive-exit">Exit<\/button>/);
-  assert.match(view, /class="drive-actions"><button id="drive-exit" class="drive-exit">Exit<\/button>/);
-  for (const id of ['drive-exit', 'drive-exit-nav']) assert.ok(source.includes(`$('${id}').addEventListener('click',closeDrive)`), id);
-  assert.doesNotMatch(view, /Navigate</);
+  assert.match(view, /id="drive-time".*id="drive-sub".*class="drive-actions"><button id="drive-exit" class="drive-exit">Exit<\/button><button id="drive-skip" class="secondary-button">Skip this stop</);
+  assert.ok(source.includes("$('drive-exit').addEventListener('click',closeDrive)"));
+  assert.doesNotMatch(css, /\[data-mode=nav\] \.drive-(?:bottom|sheet|actions)[^{]*\{[^}]*display:none/);
+  assert.doesNotMatch(view, /Navigate<|drive-visited|drive-north-up/);
+});
+
+test('driving mode marks a stop visited after two minutes there, and Undo holds until you leave', async () => {
+  const { metresBetween } = await inApp('const toRad=', 'function bearingTo(', ['metresBetween']);
+  const stops = [{ id: 'a', name: 'Lookout', location: { latitude: -38, longitude: 144 } }, { id: 'b', name: 'Lake', location: { latitude: -39, longitude: 144 } }];
+  const run = async (view = false, shared: unknown = undefined) => {
+    let now = 1e6, timer: (() => void) | null = null; const visited = new Set<string>(), said: any[] = [];
+    const drive: any = { undone: new Set(), skipped: new Set() };
+    const { checkStopped } = await inApp('// Driving mode marks the next stop visited', 'async function openDrive(', ['checkStopped'], {
+      drive, metresBetween, window: { tripShared: shared }, viewOnly: () => view, renderDrive() {}, Date: { now: () => now }, tl: (s: string, v: any) => s.replace('{name}', v.name),
+      driveTarget: () => { const stop = stops.find(s => !visited.has(s.id)); return stop ? { day: { id: 'd' }, entry: { stop } } : null; },
+      toggleStopVisited: (_: string, id: string) => { visited.has(id) ? visited.delete(id) : visited.add(id); }, toast: (text: string, undo: () => void) => said.push({ text, undo }),
+      setTimeout: (f: () => void) => { timer = f; return 1; }, clearTimeout: () => { timer = null; },
+    });
+    const fix = (seconds: number, latitude: number, more = {}) => { now += seconds * 1000; drive.pos = { latitude, longitude: 144, accuracy: 10, speed: 0, ...more }; checkStopped(); return [...visited].join(); };
+    return { fix, said, quiet: (seconds: number) => { now += seconds * 1000; timer?.(); return [...visited].join(); } };
+  };
+  const a = await run();
+  assert.equal(a.fix(0, -38), ''); assert.equal(a.fix(100, -38.0005, { speed: 1.2 }), '', 'walking around is still there');
+  assert.equal(a.fix(10, -38.0005, { accuracy: 900 }), '', 'a rough fix changes nothing');
+  assert.equal(a.fix(10, -38), 'a'); assert.equal(a.said[0].text, '✓ Lookout visited');
+  a.said[0].undo(); assert.equal(a.fix(300, -38), '', 'not marked again while still there');
+  a.fix(60, -38.1, { speed: 20 }); a.fix(60, -38); assert.equal(a.fix(121, -38), 'a', 'back later');
+  const b = await run(); b.fix(0, -38); b.fix(60, -38, { speed: 9 }); b.fix(1, -38); assert.equal(b.fix(100, -38), '', 'driving past starts again');
+  const c = await run(); c.fix(0, -38); assert.equal(c.quiet(121), 'a', 'a still phone may send no more positions');
+  const d = await run(true); d.fix(0, -38); assert.equal(d.fix(121, -38), '', 'someone who can only look');
+  const e = await run(true, { drive: 'x' }); e.fix(0, -38); assert.equal(e.fix(121, -38), 'a', 'a co-driver');
+});
+
+test('Compass turns with you, and its time is only a rough one', async () => {
+  const drive: any = { pos: null, heading: null, map: { fit: (points: unknown, o: any) => fits.push(o.bearing) } }, fits: number[] = [], view = { dataset: { mode: 'compass' } };
+  const { facing, eighth, fitCompass, turnDriveMap, WAYS } = await inApp('// The way you are facing', '// Called for every compass reading', ['facing', 'eighth', 'fitCompass', 'turnDriveMap', 'WAYS'], { drive, $: () => view });
+  assert.equal(facing(), null); drive.course = 90; assert.equal(facing(), 90, 'stopped, the way it last moved');
+  drive.heading = 200; assert.equal(facing(), 200); drive.pos = { course: 234 }; assert.equal(facing(), 234, 'moving, the way the car goes');
+  assert.deepEqual([234, 280, 54, 190].map(to => WAYS[eighth(to, 234)]), ['Straight ahead', 'Ahead to the right', 'Behind you', 'Ahead to the left']);
+  fitCompass([]); drive.pos.course = 238; turnDriveMap(); drive.pos.course = 250; turnDriveMap();
+  assert.deepEqual(fits, [234, 250], 'a small wobble leaves the map alone');
+  view.dataset.mode = 'nav'; drive.pos.course = 0; turnDriveMap(); assert.equal(fits.length, 2);
+  const { roughTime } = await inApp('function roughTime(', 'function renderRough(', ['roughTime'], { Date, fmtMinutes: (s: number) => s / 60 + 'm', tl: (s: string, v: any) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]) });
+  const at = Date.parse('2026-12-13T12:01:00Z'), rough = (min: number) => { const { text, there } = roughTime(min * 60, at); return [text, there.toISOString().slice(11, 16)]; };
+  assert.deepEqual([rough(21), rough(4), rough(50), rough(100)], [['20–30 min', '12:30'], ['Under 10 min', '12:00'], ['50m – 70m', '13:00'], ['90m – 150m', '14:00']]);
+});
+
+test('the next stop says when to leave and when that gets you there', async () => {
+  const { leaveText } = await inApp('function leaveText(', '// The day dated today', ['leaveText'], { fmtHm: String, tl: (s: string, v: any) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]) });
+  assert.equal(leaveText({ leaveBy: 5, arrive: 20 }, null), 'Leave by 5 to arrive at 20');
+  assert.equal(leaveText({ leaveBy: 5, arrive: 20, planned: 10, late: true }, 5), 'Leave now to arrive at 20, planned 10');
 });
 
 test('driving mode takes the screen lock back when the app is shown again', async () => {

@@ -43,7 +43,9 @@
 .history-item{border-radius:var(--r-md)}.history-item strong{font-size:var(--text-md)}.history-item p{font-size:var(--text-sm)}.export-link{color:var(--accent);font-size:var(--text-sm)}
 .map-note{border-radius:var(--r-full);font-family:var(--mono);font-size:var(--text-xs);letter-spacing:.04em}
 dialog{border-radius:var(--r-lg)}.dialog-heading h2{font:600 var(--title-md) var(--serif)}
-.toast{border-radius:var(--r-full)}
+.toast{border-radius:var(--r-full)}.toast button{min-height:44px;margin:-10px -10px -10px 8px;padding:0 10px;border:0;background:none;color:inherit;font:700 var(--text-md) var(--font);text-decoration:underline;cursor:pointer}
+/* Driving mode covers the page; the message sits above its buttons. */
+.driving .toast{z-index:950;top:auto;bottom:calc(166px + env(safe-area-inset-bottom));font-size:var(--text-md);max-width:calc(100% - 32px)}
 .stop-actions{flex-wrap:wrap;gap:4px 12px}.mini-button{white-space:nowrap;text-decoration:none}
 
 /* Settings screen (DESIGN.md: Garage's Settings layout). */
@@ -131,25 +133,23 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 .drive-view{--drive-top:max(12px,env(safe-area-inset-top));position:fixed;inset:0;z-index:900;overflow-y:auto;background:var(--page);color:var(--text);display:grid;grid-template-rows:auto auto auto minmax(160px,1fr) auto auto;gap:10px;padding:max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom))}
 .drive-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.drive-title{font:600 18px var(--serif);margin:0}.drive-gps{margin-left:auto;font:11px var(--mono);color:var(--muted);white-space:nowrap}
 .drive-next h2{font:600 clamp(24px,6vw,34px)/1.1 var(--serif);margin:2px 0 4px}.drive-next .muted{font-size:13px}
-.drive-compass{display:flex;align-items:center;justify-content:center;gap:20px}
-.compass{width:min(42vw,190px);height:auto}.compass-ring{fill:var(--surface-solid);stroke:var(--line);stroke-width:3}
+.drive-compass{display:flex;align-items:center;gap:20px}
+.compass{flex:none;width:110px;height:auto}.compass-ring{fill:var(--surface-solid);stroke:var(--line);stroke-width:3}
 .compass-north text{font:700 18px var(--mono);fill:var(--muted)}.compass-arrow path{fill:var(--accent);stroke:var(--surface-solid);stroke-width:3;stroke-linejoin:round}
 .compass-arrow,.compass-north{transition:transform .4s ease}
-.drive-distance{display:flex;flex-direction:column;gap:4px}.drive-distance strong{font:700 clamp(34px,10vw,56px)/1 var(--mono);letter-spacing:-.02em}.drive-distance .muted{font-size:13px}
+.drive-distance{display:flex;flex-direction:column;gap:4px}.drive-distance strong{font:700 39px/1 var(--mono);letter-spacing:-.02em}.drive-distance .muted{font-size:13px}
 .drive-map{isolation:isolate;border-radius:18px;overflow:hidden;border:1px solid var(--line);min-height:160px}
 .drive-legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0;flex-wrap:wrap}.drive-legend.off .unsealed,.drive-legend.off .unsealed+span{opacity:.35}
 .legend-line{display:inline-block;width:22px;height:0;border-top:4px dotted var(--accent)}.legend-line.unsealed{border-top:4px solid var(--unsealed);margin-left:10px}
 :root{--unsealed:#b7791f;--track:#d9480f}:root[data-theme=dark]{--track:#ff8a4c}.drive-me{width:100%;height:100%;box-sizing:border-box;border:3px solid #fff;border-radius:50%;background:#2563eb;box-shadow:0 1px 4px #0006}
-/* Stays in reach when a short screen has to scroll. */
-.drive-actions{position:sticky;bottom:0;z-index:1;background:var(--page);display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}.drive-actions>*{min-height:54px;font-size:15px;display:flex;align-items:center;justify-content:center;text-decoration:none;border-radius:14px}
-.drive-actions>#drive-complete{grid-column:span 2}
-.drive-actions .arrived{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 35%,transparent)}
+/* The time left and the buttons, the same in both modes. Stays in reach when a short screen has to scroll. */
+.drive-bottom{position:sticky;bottom:calc(-1*max(14px,env(safe-area-inset-bottom)));z-index:3;margin:0 -16px calc(-1*max(14px,env(safe-area-inset-bottom)));padding:14px 16px max(14px,env(safe-area-inset-bottom));background:var(--surface-solid);border-radius:22px 22px 0 0;box-shadow:var(--shadow)}
+.drive-actions{display:grid;grid-template-columns:1fr 2.1fr;gap:8px;margin-top:12px}.drive-actions>*{min-height:54px;font-size:15px;display:flex;align-items:center;justify-content:center;text-decoration:none;border-radius:14px}
 .gmaps-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gmaps-links a{text-decoration:none}
 .drive-modes{margin-left:12px}.drive-modes button{min-height:44px}.drive-modes [aria-checked=true]{background:var(--text);color:var(--surface-solid)}
-.drive-view[data-mode=nav] .drive-compass .compass{display:none}.drive-view[data-mode=nav] .drive-compass{justify-content:flex-start}
 .drive-view[data-mode=nav]{grid-template-rows:auto auto auto minmax(260px,1fr) auto auto}
 /* Navigation mode: a tilted, heading-up map filling the screen. renderNav keeps your position under .drive-car, so its two heights here and there go together. */
-.drive-turn,.drive-then,.drive-car,.drive-fab,.drive-sheet{display:none}
+.drive-turn,.drive-then,.drive-car{display:none}
 .drive-view[data-mode=nav]{display:block;padding:0;overflow:hidden}
 .drive-view[data-mode=nav] :is(.drive-next,.drive-compass,.drive-legend),.drive-view[data-mode=nav] .drive-head>:not(.drive-record,.drive-modes,.drive-ahead){display:none}.drive-view[data-mode=nav] .drive-head{display:contents}
 .drive-record{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface-solid);color:var(--text);font:600 13px var(--font);cursor:pointer;white-space:nowrap}.drive-record{display:inline-flex;align-items:center}
@@ -171,24 +171,17 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 .drive-view[data-mode=nav] .drive-then:not(.hidden){display:block;position:absolute;z-index:2;top:calc(var(--drive-top) + 146px);left:24px;right:24px;margin:0;padding:16px 16px 8px;border-radius:0 0 16px 16px;background:#0a4a3b;color:#d7f2ea;font-size:14px}
 .drive-view[data-mode=nav] .drive-turn:not(.hidden)+.drive-then:not(.hidden){top:calc(var(--drive-top) + 134px)}
 .drive-view[data-mode=nav] .drive-car{display:block;position:absolute;z-index:2;left:50%;top:70%;width:40px;height:var(--control);margin:-20px 0 0 -20px;filter:drop-shadow(0 3px 4px rgba(0,0,0,.4))}
-.drive-car path{fill:var(--accent);stroke:#fff;stroke-width:3;stroke-linejoin:round}
-.drive-view[data-mode=nav] .drive-fab{display:grid;place-items:center;position:absolute;z-index:2;right:14px;top:52%;width:54px;height:54px;border-radius:50%;border:1px solid var(--line);background:var(--surface-solid);color:var(--text);font-size:22px;box-shadow:var(--shadow);cursor:pointer}
-.drive-view[data-mode=nav] .drive-north-up{right:auto;left:14px;font-weight:700}.drive-view[data-mode=nav] .drive-north-up[aria-pressed=true]{background:var(--text);color:var(--surface-solid)}
+:is(.drive-car,.drive-me-arrow) path{fill:var(--accent);stroke:#fff;stroke-width:3;stroke-linejoin:round}
 /* Your speed under the road's limit, which looks like the sign in both themes. */
-.drive-speed{display:none}.drive-view[data-mode=nav] .drive-speed{display:grid;gap:8px;position:absolute;z-index:2;left:14px;top:calc(52% + 62px)}
+.drive-speed{display:none}.drive-view[data-mode=nav] .drive-speed{display:grid;gap:8px;position:absolute;z-index:2;left:14px;top:52%}
 .drive-limit,.drive-pace{box-sizing:border-box;width:54px;height:54px;display:grid;place-content:center;justify-items:center;box-shadow:var(--shadow)}
 .drive-limit{border:5px solid #c8102e;border-radius:50%;background:#fff;color:#111;font-size:20px;font-weight:700}
 .drive-pace{border:1px solid var(--line);border-radius:14px;background:var(--surface-solid);color:var(--text)}.drive-pace strong{font-size:20px;line-height:1.1}.drive-pace small{font-size:11px;color:var(--muted)}
-/* North up: flat and centred lower than the turn card, because the way ahead can be any direction. */
-.drive-view[data-mode=nav][data-north=true] .drive-car{top:55%}
-.drive-view[data-mode=nav] .drive-sheet{display:flex;position:absolute;z-index:2;left:0;right:0;bottom:0;align-items:center;gap:12px;padding:16px 18px 84px;padding-bottom:calc(84px + env(safe-area-inset-bottom));background:var(--surface-solid);border-radius:22px 22px 0 0;box-shadow:var(--shadow)}
-.drive-sheet>div{display:flex;flex-direction:column;flex:1;min-width:0;align-items:center}.drive-sheet strong{font-size:28px;line-height:1.1;font-weight:700;color:#1a9e6b}.drive-sheet .muted{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.drive-view[data-mode=nav] .drive-bottom{position:absolute;left:0;right:0;bottom:0;margin:0}
+.drive-sheet{display:flex;flex-direction:column;align-items:center}.drive-sheet strong{font-size:28px;line-height:1.1;font-weight:700;color:#1a9e6b}.drive-sheet .muted{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .drive-actions>.drive-exit{border-radius:14px}.drive-exit{min-width:72px;min-height:54px;border-radius:999px;border:0;background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger);font-size:16px;font-weight:600;font-family:inherit;cursor:pointer}
-.drive-view[data-mode=nav] .drive-actions>.drive-exit{display:none}
-.drive-view[data-mode=nav] .drive-actions{grid-template-columns:1fr 1.4fr;background:none;position:absolute;z-index:3;left:16px;right:16px;bottom:max(14px,env(safe-area-inset-bottom))}
-.drive-view[data-mode=nav] .drive-actions>*{min-height:54px}
 /* A phone on its side: the mode switch sits beside the turn card, so both clear the buttons under them. */
-@media(max-height:480px) and (min-width:560px){.drive-view[data-mode=nav] .drive-modes{left:12px;transform:none}.drive-view[data-mode=nav] .drive-turn:not(.hidden){top:var(--drive-top);left:260px}.drive-view[data-mode=nav] .drive-turn:not(.hidden)+.drive-then:not(.hidden){top:calc(var(--drive-top) + 74px);left:272px}.drive-view[data-mode=nav] :is(.drive-record,.drive-fab){top:calc(52% - 64px)}.drive-view[data-mode=nav] .drive-ahead-button{top:calc(var(--drive-top) + 60px);right:auto;left:14px}.drive-view[data-mode=nav] .drive-ahead:not(.hidden){top:calc(var(--drive-top) + 124px)}.drive-view[data-mode=nav] .drive-speed{grid-auto-flow:column;left:80px;top:calc(52% - 64px)}}
+@media(max-height:480px) and (min-width:560px){.drive-view[data-mode=nav] .drive-modes{left:12px;transform:none}.drive-view[data-mode=nav] .drive-turn:not(.hidden){top:var(--drive-top);left:260px}.drive-view[data-mode=nav] .drive-turn:not(.hidden)+.drive-then:not(.hidden){top:calc(var(--drive-top) + 74px);left:272px}.drive-view[data-mode=nav] .drive-record{top:calc(52% - 64px)}.drive-view[data-mode=nav] .drive-ahead-button{top:calc(var(--drive-top) + 60px);right:auto;left:14px}.drive-view[data-mode=nav] .drive-ahead:not(.hidden){top:calc(var(--drive-top) + 124px)}.drive-view[data-mode=nav] .drive-speed{grid-auto-flow:column;top:calc(52% - 64px)}.drive-bottom{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:12px;padding-top:10px}.drive-actions{margin:0}.drive-view[data-mode=nav] .drive-attrib{bottom:calc(84px + env(safe-area-inset-bottom))}}
 /* A short phone has no room for the turn after next as well as what's ahead. */
 @media(max-height:740px) and (orientation:portrait){.drive-view[data-mode=nav] .drive-ahead:not(.hidden){top:calc(var(--drive-top) + 144px)}.drive-view[data-mode=nav] .drive-speed{grid-auto-flow:column}}
 .leg-warn,.leg-note{display:block;margin-top:3px;color:var(--warn);text-transform:none;letter-spacing:0;font-family:inherit;font-size:var(--text-sm)}.leg-note{color:var(--muted)}.route-tag{display:inline-block;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-full);color:var(--muted);text-transform:none;letter-spacing:0;font:500 var(--text-xs) var(--font);line-height:20px;white-space:nowrap}.route-tag.is-faster{border-color:currentColor;color:var(--accent)}
@@ -197,7 +190,7 @@ a.primary-button,a.secondary-button{text-decoration:none;display:inline-flex;ali
 .day-weather{margin:0 5px 6px 21px;font-size:var(--text-sm);color:var(--muted)}.day-weather-warn{margin:-2px 5px 6px 21px}.road-alerts .day-weather{margin-bottom:4px}.road-alert{margin:0 5px 8px 21px}.road-alerts a{color:var(--accent)}.day-count{margin:8px 5px}
 #import-link-form{margin-bottom:20px}label:is([for=import-link],[for=import-file]){display:block;margin-bottom:8px;font-size:var(--text-sm);font-weight:650}#import-link-hint{margin:8px 0 0}.import-file{display:block;margin:12px 0;font-size:var(--text-sm);color:var(--text)}.import-options{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.import-options select{flex:1 1 200px;min-width:0;height:var(--control);padding:0 11px;background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--r-md);color:var(--text);font-size:var(--text-md)}
 /* Today view: big targets for a phone in a car mount. */
-.today-list{list-style:none;margin:0;padding:0}.today-stop{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:baseline;padding:10px 4px;border-top:1px solid var(--line)}.today-stop:first-child{border-top:0}.today-time{font-size:var(--text-sm);font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}.today-time.late{color:var(--warn)}.today-booking{display:block;color:var(--muted);font-size:var(--text-sm);font-weight:400}.today-name .leg-warn{font-weight:400}.today-name{font-size:var(--text-md);font-weight:600}.today-stop.visited .today-name{color:var(--muted);text-decoration:line-through}.today-stop.next{background:var(--accent-soft);border-radius:var(--r-md);padding:12px;border-top-color:transparent}.today-stop.next+.today-stop{border-top-color:transparent}.today-next{grid-column:1/-1;margin-top:6px}.today-next strong{font-size:var(--text-lg)}.today-actions{display:flex;gap:8px;margin-top:10px}.today-actions>*{flex:1;min-height:44px;display:grid;place-items:center;text-decoration:none;font-size:var(--text-md)}
+.today-list{list-style:none;margin:0;padding:0}.today-stop{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:baseline;padding:10px 4px;border-top:1px solid var(--line)}.today-stop:first-child{border-top:0}.today-time{font-size:var(--text-sm);font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}.today-time.late,.today-booking.late{color:var(--warn)}.today-booking{display:block;color:var(--muted);font-size:var(--text-sm);font-weight:400}.today-name .leg-warn{font-weight:400}.today-name{font-size:var(--text-md);font-weight:600}.today-stop.visited .today-name{color:var(--muted);text-decoration:line-through}.today-stop.next .today-name{grid-column:1/-1}.today-stop.next{background:var(--accent-soft);border-radius:var(--r-md);padding:12px;border-top-color:transparent}.today-stop.next+.today-stop{border-top-color:transparent}.today-next{grid-column:1/-1;margin-top:6px}.today-actions{display:flex;gap:8px;margin-top:10px}.today-actions>*{flex:1;min-height:44px;display:grid;place-items:center;text-decoration:none;font-size:var(--text-md)}
 .offline-status{font-size:var(--text-sm);margin:10px 0 0}
 .stay-row{margin:4px 0 8px 20px;padding:6px 8px;font-size:var(--text-sm);color:var(--muted);border-left:2px dashed var(--line)}
 .day-unsealed:not(.leg-warn){font-size:var(--text-sm);color:var(--muted)}

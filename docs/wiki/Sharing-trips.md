@@ -33,7 +33,7 @@ While a link is on, **Share** shows it with a **Copy** button, to the trip's own
 For someone in the car. **Share › Co-driver link › Make a link** gives a second address, separate from the read-only one. Without an account, whoever has it sees what a read-only link shows, and can also:
 
 - press **Drive** for driving mode, with turn-by-turn directions or the compass, from where their own phone is to the trip's next stop;
-- mark stops visited, and undo it. You see it the next time you open the trip.
+- mark stops visited, and undo it. Driving mode also marks a stop [by itself](On-the-road#driving-mode) when their phone has stopped there. You see it the next time you open the trip.
 
 They can't change anything else. Notes, booking references, the journal, costs and photos stay hidden, nothing they drive is recorded, and What's ahead, speed limits and the unsealed road check aren't there.
 
