@@ -308,7 +308,8 @@ test('POST /api/providers/photos needs a named place and answers its photos', as
     assert.equal(ok.status, 200);
     assert.deepEqual((await ok.json() as { data: unknown }).data, [photo]);
     assert.deepEqual(asked, [['Hanging Rock', -37.33]]);
-    for (const bad of [{ ...place, label: ' ' }, { ...place, latitude: 95 }, []]) assert.equal((await post(base, bad)).status, 400);
+    assert.equal((await post(base, { ...place, label: 'x'.repeat(300) })).status, 200, 'as long as a stop can have');
+    for (const bad of [{ ...place, label: ' ' }, { ...place, latitude: 95 }, { ...place, label: 'x'.repeat(301) }, []]) assert.equal((await post(base, bad)).status, 400);
   } finally { await new Promise<void>(resolve => withPhotos.close(() => resolve())); }
 });
 

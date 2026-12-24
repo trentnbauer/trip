@@ -219,6 +219,12 @@ export async function handleTripStopApi(
         return true;
       }
       const body = await readJsonBody(req);
+      // Read again: another change may have been saved while this one was arriving.
+      const current = store.listDayStops(dayId).find(item => item.stop.id === stopId);
+      if (!current) {
+        sendJson(res, 404, { error: tl('Not found') });
+        return true;
+      }
       // dayId moves the stop to the end of another day; everything else in the body is the stop itself.
       const { dayId: toDayId = dayId, ...changes } = isRecord(body) ? body : {};
       if (toDayId !== dayId) {
@@ -231,13 +237,13 @@ export async function handleTripStopApi(
           return true;
         }
       }
-      const parsed = parseStopUpdate(isRecord(body) ? changes : body, entry.stop);
+      const parsed = parseStopUpdate(isRecord(body) ? changes : body, current.stop);
       if (!parsed.ok) {
         sendJson(res, 400, { error: tl('Validation failed'), issues: parsed.issues });
         return true;
       }
       // A stop someone edits is theirs now: redoing its day with AI ideas keeps it.
-      if (!store.updateStop({ ...entry.stop, ...parsed.value, origin: 'manual' })) {
+      if (!store.updateStop({ ...current.stop, ...parsed.value, origin: 'manual' })) {
         sendJson(res, 404, { error: tl('Not found') });
         return true;
       }

@@ -38,6 +38,9 @@ export function accessList(mode: string | undefined, emails: (string | undefined
   return mode === 'users' ? [...new Set(emails.filter(Boolean).map(e => e!.toLowerCase()))].join('\n') : '';
 }
 
+/** Cloudflare can't be reached or isn't working just now, so the same request may succeed later. */
+class CloudflareUnavailable extends Error {}
+
 export function cf(token: string, doFetch: typeof fetch = fetch) {
   return async (method: string, path: string, body?: unknown) => {
     let response: Response, data: any;
@@ -51,7 +54,7 @@ export function cf(token: string, doFetch: typeof fetch = fetch) {
       });
       data = await response.json();
     } catch (error) {
-      throw new Error(error instanceof Error && error.name === 'TimeoutError'
+      throw new CloudflareUnavailable(error instanceof Error && error.name === 'TimeoutError'
         ? 'Cloudflare did not answer within 10 seconds.'
         : 'Could not reach the Cloudflare API. Check this server’s internet connection.');
     }
@@ -60,7 +63,7 @@ export function cf(token: string, doFetch: typeof fetch = fetch) {
       if (response.status === 401 || response.status === 403) {
         throw new Error(`Cloudflare refused the API token (${message}). Check the account ID and token permissions.`);
       }
-      throw new Error(`Cloudflare said: ${message}`);
+      throw new (response.status >= 500 || response.status === 429 ? CloudflareUnavailable : Error)(`Cloudflare said: ${message}`);
     }
     return data.result;
   };
@@ -210,11 +213,13 @@ export class TunnelManager {
   private lastConfigLog: string[] = [];
   private writePrevious?: (host: string) => void;
   private busy: Promise<void> | null = null;
+  private retry?: ReturnType<typeof setTimeout>;
   constructor(read: () => TunnelSettings, writePrevious?: (host: string) => void) { this.read = read; this.writePrevious = writePrevious; }
   enabled() { return /^(1|true|yes|on)$/i.test(this.read().TUNNEL_ENABLED || ''); }
   running() { return this.run.state().status === 'connected' || this.run.state().status === 'starting'; }
   async sync(): Promise<void> {
     const apply = async () => {
+      clearTimeout(this.retry);
       const c = this.read();
       if (!/^(1|true|yes|on)$/i.test(c.TUNNEL_ENABLED || '')) { this.run.stop(); this.error = null; this.accessAud = null; return; }
       try {
@@ -240,6 +245,8 @@ export class TunnelManager {
       } catch (error) {
         this.error = error instanceof Error ? error.message : String(error);
         this.run.stop();
+        // Such as a server that starts before its internet connection is up.
+        if (error instanceof CloudflareUnavailable) this.retry = setTimeout(() => void this.sync(), 60_000).unref();
       }
     };
     const previous = this.busy || Promise.resolve();
@@ -265,5 +272,5 @@ export class TunnelManager {
       status: r.status, since: r.since, runError: r.error, logs: r.logs,
     };
   }
-  stop() { this.run.stop(); }
+  stop() { clearTimeout(this.retry); this.run.stop(); }
 }

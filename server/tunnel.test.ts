@@ -120,3 +120,24 @@ test('removes only the previous Trip-managed DNS record after the new hostname i
   assert.deepEqual(cf.account.records.map(x => x.name), ['trip.example.com']);
   assert.ok(result.log.some(x => x.includes('removed previous Trip-managed hostname')));
 });
+
+test('a tunnel that could not be set up for want of a connection is tried again, and one that is refused is not', async t => {
+  const real = globalThis.fetch;
+  let calls = 0, answer = async (): Promise<Response> => { throw new TypeError('fetch failed'); };
+  globalThis.fetch = (async () => { calls++; return answer(); }) as typeof fetch;
+  t.after(() => { globalThis.fetch = real; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = new TunnelManager(() => ({ TUNNEL_ENABLED: 'true', CLOUDFLARE_API_TOKEN: 'x', CLOUDFLARE_ACCOUNT_ID: 'account-1', APP_HOSTNAME: 'trip.example.com' }));
+  t.after(() => manager.stop());
+  const later = async () => { t.mock.timers.tick(60_000); for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+  await manager.sync();
+  assert.match(manager.status().setupError ?? '', /Could not reach/);
+  await later();
+  assert.equal(calls, 2);
+  answer = async () => new Response(JSON.stringify({ success: false, errors: [{ message: 'Authentication error' }] }), { status: 403 });
+  await later();
+  assert.equal(calls, 3);
+  assert.match(manager.status().setupError ?? '', /refused/);
+  await later();
+  assert.equal(calls, 3, 'the same settings would only be refused again');
+});

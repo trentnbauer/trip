@@ -129,3 +129,20 @@ test('tolls stay avoided when only the road-surface preference is refused, and c
     assert.deepEqual(asked, [{ avoidTolls: false, roadSurface: 'sealed_preferred' }, { avoidTolls: false, roadSurface: 'any' }]);
   } finally { done(); }
 });
+
+test('stops changed while the routing service answers are routed as they are now, and a removed day saves nothing', async () => {
+  const { store, trip, day1, stop, done } = setup();
+  try {
+    const a = stop('A', -37.7, 144.8), b = stop('B', -37.6, 144.7);
+    store.addStopToDay(day1.id, a.id, 1); store.addStopToDay(day1.id, b.id, 2);
+    let meanwhile: (() => void) | undefined = () => { store.removeStopFromDay(day1.id, a.id); };
+    const routing = { route: async () => {
+      meanwhile?.(); meanwhile = undefined;
+      const now = new Date().toISOString();
+      return { data: { distanceMetres: 5, durationSeconds: 6, provider: 'test', calculatedAt: now }, metadata: { provider: 'test', retrievedAt: now } };
+    } } as unknown as RoutingProvider;
+    assert.deepEqual((await refreshDayRouteLegs(store, trip.id, day1.id, routing)).routeLegs.map(l => [l.fromLocation.label, l.toStopId]), [['Home', b.id]]);
+    meanwhile = () => { store.deleteDay(trip.id, day1.id); };
+    await assert.rejects(refreshDayRouteLegs(store, trip.id, day1.id, routing), /does not exist/);
+  } finally { done(); }
+});

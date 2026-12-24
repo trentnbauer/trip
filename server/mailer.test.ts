@@ -203,8 +203,10 @@ test('admins hear about a new version once, at most once a day, and a failed sen
     list = [release('v1.2.0', 'Another'), ...list];
     await check(5); assert.equal(mailer.sent.length, 1, 'not within a day');
     await check(25); assert.equal(mailer.sent.length, 2);
+    list = [release('Trip v1.3.0', 'Named'), ...list];
+    await check(50); await check(75); assert.equal(mailer.sent.length, 3, 'nor one whose name has a space');
     console.warn = () => {};
-    await emailUpdate({ version: '1.0.0', releases: async () => { throw new Error('offline'); }, mailer, store, on: () => true }, start + 90 * hour);
+    await emailUpdate({ version: '1.0.0', releases: async () => { throw new Error('offline'); }, mailer, store, on: () => true }, start + 120 * hour);
   } finally { console.warn = warn; done(); }
   assert.deepEqual([isNewer('v1.10.0', '1.9.9'), isNewer('v1.0.0', '1.0.0'), isNewer('v1.0.0', '2.0.0'), isNewer('v1.0.0', 'dev')], [true, false, false, false]);
 });

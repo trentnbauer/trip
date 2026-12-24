@@ -164,7 +164,7 @@ function parsePlaces(response: ResponseData, limit: number, requested: StopCateg
       || !['node', 'way', 'relation'].includes(String(raw.type))
       || (typeof raw.id !== 'string' && typeof raw.id !== 'number')) continue;
     const tags = raw.tags && typeof raw.tags === 'object' ? raw.tags : {};
-    const name = typeof tags.name === 'string' ? tags.name.trim() : '';
+    const name = typeof tags.name === 'string' ? tags.name.trim().slice(0, 120) : '';
     const category = categoryFor(tags, requested, interests);
     const rawLatitude = raw.lat ?? raw.center?.lat;
     const rawLongitude = raw.lon ?? raw.center?.lon;

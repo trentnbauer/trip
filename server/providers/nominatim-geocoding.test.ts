@@ -125,3 +125,9 @@ test('caches geocoding results and refreshes them after the configured TTL', asy
   await provider.search({ query: 'Melbourne' });
   assert.equal(calls, 2);
 });
+
+test('a long address is cut to the length a stop can have', async () => {
+  const provider = new NominatimGeocodingProvider({ baseUrl: 'https://geo.example', userAgent: 'TripPlanner/1.0',
+    request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify([{ ...result, display_name: 'x'.repeat(400) }])) } });
+  assert.equal((await provider.search({ query: 'museum' })).data[0].label.length, 300);
+});

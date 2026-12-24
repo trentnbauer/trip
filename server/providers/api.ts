@@ -82,7 +82,7 @@ function parseCoordinates(value: unknown, field: string): Coordinates {
 }
 function parseLocation(value: unknown, field: string): Location {
   const coordinates = parseCoordinates(value, field);
-  if (!isRecord(value) || typeof value.label !== 'string' || !value.label.trim() || value.label.length > 200) {
+  if (!isRecord(value) || typeof value.label !== 'string' || !value.label.trim() || value.label.length > 300) {
     throw new RequestError(400, tl('Validation failed: {field}', { field: field + '.label' }));
   }
   if (value.providerPlaceId !== undefined && (typeof value.providerPlaceId !== 'string' || value.providerPlaceId.length > 256)) {

@@ -369,7 +369,7 @@ test('what anyone can write on the map is trimmed to what a stop accepts, and on
   const websites = ['www.example.test/menu', 'javascript:alert(1)', 'https://example.test/', 'call us'];
   const provider = new OverpassPlacesProvider({
     endpoint: 'https://overpass.example/api/interpreter', userAgent: 'TripPlanner/1.0',
-    request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify({ elements: websites.map((website, id) => ({ type: 'node', id, lat: -37.8, lon: 144.9, tags: { name: 'Cafe', amenity: 'cafe', website, opening_hours: 'x'.repeat(400), description: 'x'.repeat(3000), 'addr:full': 'x'.repeat(600) } })) })) },
+    request: { maxRetries: 0, fetchImpl: async () => new Response(JSON.stringify({ elements: websites.map((website, id) => ({ type: 'node', id, lat: -37.8, lon: 144.9, tags: { name: 'Cafe'.repeat(50), amenity: 'cafe', website, opening_hours: 'x'.repeat(400), description: 'x'.repeat(3000), 'addr:full': 'x'.repeat(600) } })) })) },
   });
   const { data } = await provider.search({ query: '', near: { latitude: -37.8, longitude: 144.9 }, categories: ['cafe'], limit: 5 });
   assert.deepEqual(data.map(p => p.website), ['https://www.example.test/menu', undefined, 'https://example.test/', undefined]);
@@ -377,6 +377,7 @@ test('what anyone can write on the map is trimmed to what a stop accepts, and on
     const issues: ValidationIssue[] = [];
     parseStopDetails({ address: place.address, ...(place.website ? { website: place.website } : {}), openingHours: place.openingHours, source: place.source }, issues);
     assert.deepEqual(issues, []);
+    assert.equal(place.name.length, 120);
     assert.equal(place.description?.length, 2000);
   }
 });
