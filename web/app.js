@@ -605,8 +605,9 @@ function dayStart(idx){
   for(let i=idx-1;i>=0&&!from;i--)from=state.days[i].endLocation||state.stops.get(state.days[i].id)?.at(-1)?.stop.location;
   return from||state.trip.startLocation;
 }
-function googleMapsRouteUrls(day){
-  const entries=state.stops.get(day.id)||[];
+// fromHere: no origin, so Google sets off from where the phone is, to the stops still to visit.
+function googleMapsRouteUrls(day,fromHere=false){
+  const entries=(state.stops.get(day.id)||[]).filter(e=>!fromHere||!e.association.visitedAt);
   if(!state.trip)return[];
   const dayIndex=state.days.findIndex(item=>item.id===day.id);
   // Unknown on a read-only link that leaves it out: directions then begin at the first stop.
@@ -614,8 +615,9 @@ function googleMapsRouteUrls(day){
   const lastStop=entries.length?entries[entries.length-1].stop:undefined;
   const end=day.endLocation||(dayIndex===state.days.length-1&&state.trip.endLocation?state.trip.endLocation:lastStop?.location);
   if(!start||!end)return[];
-  const allPoints=[start,...entries.map(entry=>entry.stop.location),end];
+  const allPoints=[...(fromHere?[]:[start]),...entries.map(entry=>entry.stop.location),end];
   const points=allPoints.filter((point,index)=>index===0||point.latitude!==allPoints[index-1].latitude||point.longitude!==allPoints[index-1].longitude);
+  if(fromHere)points.unshift(null);
   if(points.length<2)return from||!entries.length?[]:[googleMapsStopUrl(entries[0].stop)];
   const urls=[];
   const maxPoints=5; // origin + up to three mobile-safe waypoints + destination
@@ -624,7 +626,7 @@ function googleMapsRouteUrls(day){
     const segment=points.slice(first,last+1);
     const url=new URL('https://www.google.com/maps/dir/');
     url.searchParams.set('api','1');
-    url.searchParams.set('origin',segment[0].latitude+','+segment[0].longitude);
+    if(segment[0])url.searchParams.set('origin',segment[0].latitude+','+segment[0].longitude);
     url.searchParams.set('destination',segment[segment.length-1].latitude+','+segment[segment.length-1].longitude);
     url.searchParams.set('travelmode','driving');
     if(prefs.avoidTolls)url.searchParams.set('avoid','tolls');
@@ -3780,7 +3782,8 @@ $('auth-sso').addEventListener('click',startSso);$('auth-access').addEventListen
 document.addEventListener('DOMContentLoaded',async()=>{initMap();try{await (window.tripShared?bootShared():boot());}catch(error){document.body.classList.remove('signed-out');$('stop-list').innerHTML='<div class="empty-state">'+esc(tl('Could not load trips: {error}',{error:error.message}))+'</div>';}});// Google Maps: each day as driving directions. Google takes a handful of stops per link, so long days come in parts.
 function openGoogleMaps(){
   if(!state.trip){showDrawer('Google Maps','<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
-  const days=state.days.map((day,i)=>{const urls=googleMapsRouteUrls(day);return '<div class="history-item"><strong>'+esc(tl('Day {n}',{n:i+1}))+(day.date?' · '+esc(fmtDate(day.date)):'')+'</strong>'+(urls.length?'<div class="gmaps-links">'+urls.map((u,j)=>'<a class="secondary-button" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(urls.length>1?tl('Part {n} ↗',{n:j+1}):tl('Open day ↗'))+'</a>').join('')+'</div>':'<p>'+esc(tl('No stops on this day yet.'))+'</p>')+'</div>';}).join('');
+  const now=state.lifecycle?.outcome?null:dayNow();
+  const days=state.days.map((day,i)=>{const urls=googleMapsRouteUrls(day),here=day===now?googleMapsRouteUrls(day,true):[];return '<div class="history-item"><strong>'+esc(tl('Day {n}',{n:i+1}))+(day.date?' · '+esc(fmtDate(day.date)):'')+'</strong>'+(here.length?'<div class="gmaps-links">'+here.map((u,j)=>'<a class="primary-button" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(j?tl('Then part {n} ↗',{n:j+1}):tl('From where I am ↗'))+'</a>').join('')+'</div>':'')+(urls.length?'<div class="gmaps-links">'+urls.map((u,j)=>'<a class="secondary-button" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">'+esc(urls.length>1?tl('Part {n} ↗',{n:j+1}):tl('Open day ↗'))+'</a>').join('')+'</div>':'<p>'+esc(tl('No stops on this day yet.'))+'</p>')+'</div>';}).join('');
   showDrawer('Google Maps','<p class="muted">'+esc(tl('Each day opens as driving directions in Google Maps, on your phone or computer. Google takes a few stops per link, so long days open in parts.'))+(prefs.avoidTolls&&!window.tripShared?' '+esc(tl('Toll roads are avoided, as in your settings.')):'')+'</p>'+days
     +(window.tripShared?'':'<p class="muted">'+esc(tl('To see the whole trip on one Google map, use Share › Export files › Google My Maps CSV and import it at mymaps.google.com.'))+'</p>'));
 }
@@ -3854,9 +3857,11 @@ function todayTimes(entries,legs,startMin,nowMin){
     return {stopId:stop.id,planned,arrive,leaveBy:Math.min(arrive,hm(stop.mustArriveBy)??arrive)-drive,late:arrive-planned>=5};
   });
 }
+// The day dated today, else the next one with stops left.
+const dayNow=()=>state.days.find(d=>d.date===localToday())||driveTarget()?.day||state.days[0];
 // The day to drive now: its stops with their times, and the next one with Navigate and Mark visited. Used by the Today drawer and the phone's Drive view.
 function todayPlan(){
-  const t=localToday(),day=state.days.find(d=>d.date===t)||driveTarget()?.day||state.days[0];
+  const t=localToday(),day=dayNow();
   if(!day)return null;
   const isToday=day.date===t,now=new Date(),nowMin=isToday?now.getHours()*60+now.getMinutes():null;
   const entries=state.stops.get(day.id)||[],times=todayTimes(entries,state.legs.get(day.id)||[],dayStartMin(day),nowMin),next=times.find(x=>!x.visited);
