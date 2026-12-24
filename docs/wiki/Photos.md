@@ -1,6 +1,6 @@
 # Photos
 
-Open **Journal › Photos** and choose **＋ Add photos**. Trip takes JPEG, PNG and WebP, up to 20 MB each. HEIC isn't supported, so set an iPhone to share or save as JPEG. A trip can hold 2,000 photos, and the server 20 GiB in all.
+Open **Journal › Photos** and choose **Add photos**. During a trip, **Add photos** is also in the phone's **Drive** view, and in driving mode while you're stopped. With no signal, photos [wait on your phone](On-the-road#with-no-signal). Trip takes JPEG, PNG and WebP, up to 20 MB each. HEIC isn't supported, so set an iPhone to share or save as JPEG. A trip can hold 2,000 photos, and the server 20 GiB in all.
 
 ## Where photos go on the map
 
@@ -27,7 +27,7 @@ These need a sign-in session, or an [API key](API) under `/api/v1`. Send the ima
 | Method | Route | What it does |
 |---|---|---|
 | GET | `/api/trips/:id/photos` | Lists the photos' details. |
-| POST | `/api/trips/:id/photos` | Uploads one image. Optional `x-trip-day-id` and `x-trip-stop-id` headers attach it to a day and stop. |
+| POST | `/api/trips/:id/photos` | Uploads one image. Optional `x-trip-day-id` and `x-trip-stop-id` headers attach it to a day and stop. An optional `x-photo-id` header, a UUID in lower case, names the photo, so one sent twice is kept once. |
 | GET | `/api/trips/:id/photos/:photoId` | One photo's details. |
 | PATCH | `/api/trips/:id/photos/:photoId` | Pins it: `{ "latitude": …, "longitude": … }`. |
 | GET | `/api/trips/:id/photos/:photoId/original` | The original image. |

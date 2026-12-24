@@ -7,6 +7,7 @@ import { validatePhotoUpload } from './photo-upload.ts';
 import type { TripPhotoStore, PhotoPlacementMethod } from './photo-store.ts';
 import type { TripStore } from './store.ts';
 import type { TripTrackStore } from './track-store.ts';
+import { takeClientId } from './client-id.ts';
 import { gpxSegments } from './gpx.ts';
 import { photoInstant, trackPositionAt } from './photo-track.ts';
 import { tripTimeZone } from './trip-zone.ts';
@@ -96,6 +97,10 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
       send(res, 200, photos.list(tripId)); return true;
     }
     if (!photoId && req.method === 'POST') {
+      // The app names its photos, so one sent again because the answer never came back is kept once.
+      const sentId = header(req, 'x-photo-id'), newId = sentId === undefined ? undefined : takeClientId({ id: sentId });
+      const sent = newId && photos.list(tripId).find(photo => photo.id === newId);
+      if (sent) { req.resume(); send(res, 200, sent); return true; }
       const usage = photos.usage(tripId);
       if (usage.tripPhotos >= MAX_PHOTOS_PER_TRIP) { send(res, 413, { error: tl('This trip already has {n} photos, the most one trip can hold.', { n: MAX_PHOTOS_PER_TRIP }) }); return true; }
       if (usage.totalBytes >= MAX_PHOTO_STORAGE_BYTES) { send(res, 413, { error: tl('Photo storage on this server is full. Remove some photos first.') }); return true; }
@@ -113,7 +118,7 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
         if (placement.kind === 'stop') { dayId = placement.tripDayId; stopId = placement.stopId; placementMethod = 'gps'; }
       }
       const thumbnail = await createPhotoThumbnail(data);
-      const photo = photos.create({ tripId, dayId, stopId, upload, metadata, data, thumbnail, placementMethod });
+      const photo = photos.create({ tripId, dayId, stopId, upload, metadata, data, thumbnail, placementMethod }, newId);
       send(res, 201, photo); return true;
     }
     if (photoId && match[3] === '/thumbnail' && req.method === 'GET') {

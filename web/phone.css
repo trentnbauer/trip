@@ -42,7 +42,7 @@
 .itinerary-panel>.panel-footer{padding:8px 16px}.save-status,.itinerary-panel>.panel-footer:has(#ai-button.hidden){display:none}
 .view-only .itinerary-panel :is([data-alt-leg],[data-stay]){display:none}
 .shared .itinerary-panel>.panel-footer,.shared .save-status{display:block}.co-driver .stop-card .stop-actions{display:none}
-.phone-drive{padding:14px 16px 20px}.phone-drive h2{font:600 var(--title-sm) var(--serif);margin-bottom:6px}
+.phone-drive{padding:14px 16px 20px}.phone-drive h2{font:600 var(--title-sm) var(--serif)}.phone-drive-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}.photo-picker{min-height:44px}
 .phone-drive .today-actions>*{min-height:52px;font-size:var(--text-lg);justify-content:center}.phone-drive .today-name{font-size:var(--text-lg)}.phone-drive .today-time{font-size:var(--text-md)}
 .lifecycle{font-size:var(--text-md)}.lifecycle .drive-wide{height:56px;font-size:18px}
 
