@@ -4,6 +4,9 @@ Trip has two kinds of Google Maps links:
 
 - **Individual stops:** **Open in Maps** in a stop's details opens the stop's saved position. **Navigate**, in Today's plan, starts directions to the next stop.
 - **Day routes:** the trip's **↗ Google Maps** button lists every day. Each one opens driving directions through that day's stops, and a long day opens in parts.
+- **From where I am:** the day you are driving now also has this link. It leaves out the day's start and the stops you have already visited, so Google Maps sets off from your phone's position. Use it when you leave from home and the trip starts in the middle of town.
+
+**Navigate** and [driving mode](On-the-road#driving-mode) always go from where you are to the next stop, so they never send you to the trip's start first. The Google Maps link doesn't hold your position; Google works it out on your phone. The planned times still count from the trip's start, so allow for the extra drive.
 
 The links use Google's public Maps URL format and do not require a Google Maps API key. They are navigation hand-offs only: Google Maps calculates its own route, which may differ from the route estimate shown in Trip.
 
