@@ -163,6 +163,7 @@ export interface AiItineraryRequest {
   destinations?: string[];
   /** Where a round trip turns back to the start, and the day it stays the night there when it has several. */
   turnsBackAt?: { label: string; afterDay?: number };
+  heading?: Heading;
   /** The one day being redone; the others stay as they are. */
   flexibleDay?: number;
   /** How many days the trip has, for trips without dates. */
@@ -170,6 +171,11 @@ export interface AiItineraryRequest {
   /** What the traveller asked for in their own words, e.g. "plan my lunch and dinner for each day". */
   request?: string;
 }
+
+export const DIRECTIONS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] as const;
+export type Direction = typeof DIRECTIONS[number];
+/** The way the traveller asked to go from the start without naming a place, and about how far out in a straight line. */
+export interface Heading { direction: Direction; aboutKm: number }
 
 /** A whole trip described in one sentence, turned into what Trip needs to set it up. */
 export interface TripBrief {
@@ -197,6 +203,8 @@ export interface TripBrief {
   where: '' | 'there' | 'back' | 'both' | 'at';
   /** When the user says they set off, as HH:mm; absent when not said. */
   startTime?: string;
+  /** The way to go, when the user gives a direction and no place to go to. */
+  heading?: Direction;
 }
 
 /** What the AI is told when asked for places it knows itself. */
@@ -211,6 +219,7 @@ export interface AiPlaceIdeasRequest {
   near: Array<{ latitude: number; longitude: number; place?: string }>;
   /** For one drive: only places on the way, and not in the towns it starts and ends in. */
   onTheWay?: true;
+  heading?: Heading;
   /** There is no drive: only places this close to the point in near. */
   withinKm?: number;
   /** Earlier answers that couldn't be used, and why. */

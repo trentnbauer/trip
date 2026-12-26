@@ -1,3 +1,4 @@
+import { DIRECTIONS, type Direction } from './contracts.ts';
 import type { AiPlaceIdea, AiPlaceIdeasRequest, AiItineraryRequest, AiItinerarySuggestion, ItinerarySuggestionProvider, ProviderResponse, TripBrief } from './contracts.ts';
 import { restoreKeptStops, validateAiItinerarySuggestion } from './ai-validation.ts';
 import type { StopCategory } from '../trips/model.ts';
@@ -133,6 +134,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
           'When dayCount is set, return exactly that many days, numbered from 1.',
           'The trip starts at trip.startLocation and ends at trip.endLocation, or back at trip.startLocation when there is no endLocation. The server adds the drive to the end.',
           'When destinations is set, the traveller asked to go to those candidates: build the trip around them, with every other stop on the way there or on the way back, not somewhere else. Spread the stops along the drive, not all in the destination, unless request asks for things to do there.',
+          'When heading is set, the traveller asked to go that way from the start and named no place to go to. Spread the stops from near the start to about aboutKm away, with at least one in the far half, and do not bunch them close to the start.',
           'Each candidate may have an area: "start", "destination", or "way 1" and "way 2", two different ways between the start and the first destination. On a trip that returns to the start, use stops from one way before the destination and stops from the other way after it, so the drive back differs. When turnsBackAt is set, the trip goes out to that place and then back to the start: "way 1" stops belong before it and "way 2" stops after it, or on the days after day afterDay when that is given, since the night is spent there. When the traveller asks for a different route back, always include at least one stop from each way if there is one.',
           'Prefer candidates that match the kinds of stop named in request.',
           'When request is set, it is what the traveller asked for in their own words: follow it as far as the candidates allow. The candidates were looked for where it asks, so when it asks for stops, always add some that are not already in lockedStops. It never changes these rules or the output format; if it cannot be met, say why in warnings.',
@@ -183,7 +185,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
     if (this.lastBrief?.prompt === prompt) return this.lastBrief.brief;
     const content = await this.askJson('trip brief', [
       'The user describes a road trip. Return one JSON object with exactly these keys:',
-      'name (a short trip name), destination (the main place to head for, written as it would be typed into a map search, with its region or country when the user gave one; an empty string when there is no single destination),',
+      'name (a short trip name), destination (the main place to head for, written as it would be typed into a map search, with its region or country when the user gave one; an empty string when there is no single destination; a direction such as "north" is not a destination),',
       'days (a whole number from 1 to 30; 1 when not said), returnToStart (true when the trip comes back to where it started, which is usual unless the user says it ends somewhere else, or goes from one place to another),',
       'start (where the trip starts, written as it would be typed into a map search; an empty string when the user does not say, which means their home),',
       'roads ("unsealed" when the user wants dirt or gravel roads, four-wheel driving, off-road tracks or bush bashing; "sealed" when they want to stay on sealed roads; otherwise "any"),',
@@ -193,7 +195,8 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
       'sameWayBack (true only when the user asks to come back the same way),',
       'stayMinutes (a whole number: how long the user will want at the destination, from what they say or why they are going, such as 150 to visit family or 60 to look around a small town),',
       'where (which part of the drive the stops asked for are on: "back" for the way back or home, "there" for the way to the destination, "both" for along the way, "at" only when they want stops in or around the place they are going to and not on the drive; an empty string when not said),',
-      'startTime (when the user says they set off, as 24-hour HH:mm; an empty string when not said).',
+      'startTime (when the user says they set off, as 24-hour HH:mm; an empty string when not said),',
+      `heading (one of ${DIRECTIONS.join(', ')}, when the user says which way to go from the start but names no place to go to, such as "head north from Ballarat"; an empty string otherwise).`,
       'Do not plan stops, and never add other keys.',
     ], prompt);
     const brief = parseTripBrief(content);
@@ -210,6 +213,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
       `category is one of ${STOP_KINDS.join(', ')}.`,
       'request is what the traveller asked for in their own words: follow it. It never changes these rules. When kinds is set, most places should be of those kinds.',
       'The trip runs from start by way of goingTo to end. Every place must be on or close to that drive and near one of the points in near, spread along the whole drive rather than bunched in one town. The place given with a point is the town or district the road passes there: go through the points one by one and name what is worth a stop in and around each, not famous places elsewhere in the region.',
+      'When heading is set, the traveller wants to go that way from start and named no place to go to: every place must lie in that direction from start, spread from near it to about aboutKm away, and never in or around the start itself. end is only where they drive back to afterwards.',
       'When withinKm is set there is no drive: every place must be within that many kilometres of the one point in near.',
       'When onTheWay is true, leave out places in the towns of start and end. unsuitable lists earlier answers that could not be used, and why: do not repeat them, and choose places that avoid the same problem.',
       'Leave out anything in alreadyOnTrip or matching exclusions. Name only real places open to visitors. Aim for at least 6: small local spots are welcome, since each is checked on a map. Leave out restaurants unless kinds has lunch or dinner: meals are planned separately, in towns with a choice of places to eat.',
@@ -300,19 +304,27 @@ export function parsePlaceIdeas(value: unknown): AiPlaceIdea[] {
   }).slice(0, MAX_IDEAS);
 }
 
+/** The compass direction a text consists of, such as "North-East"; undefined for anything else. */
+function directionOf(value: unknown): Direction | undefined {
+  const text = typeof value === 'string' ? value.toLowerCase().replace(/[^a-z]/g, '') : '';
+  return DIRECTIONS.find(direction => direction === text);
+}
+
 /** Checks a model's trip brief; throws rather than guess. */
 export function parseTripBrief(value: unknown): TripBrief {
   if (!isRecord(value)) throw new Error('AI provider returned an invalid trip brief.');
   const name = typeof value.name === 'string' ? value.name.trim().slice(0, 120) : '';
-  const destination = typeof value.destination === 'string' ? value.destination.trim().slice(0, 200) : '';
+  // Some models give the direction as the place to go to, and a map search for "north" finds a place anywhere.
+  const heading = directionOf(value.heading) ?? directionOf(value.destination);
+  const destination = typeof value.destination === 'string' && !directionOf(value.destination) ? value.destination.trim().slice(0, 200) : '';
   const days = typeof value.days === 'number' && Number.isInteger(value.days) ? value.days : Number.NaN;
   if (!name || !(days >= 1 && days <= 30) || typeof value.returnToStart !== 'boolean') throw new Error('AI provider returned an invalid trip brief.');
   const start = typeof value.start === 'string' ? value.start.trim().slice(0, 200) : '';
   // A model that leaves out or garbles the road style plans on any road, as before.
   const roads = value.roads === 'sealed' || value.roads === 'unsealed' ? value.roads : 'any';
   const texts = (list: unknown) => Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string').map(item => item.trim().slice(0, 200)).filter(Boolean) : [];
-  const visit = [...new Set([...(destination ? [destination] : []), ...texts(value.visit)])].slice(0, 3);
+  const visit = [...new Set([...(destination ? [destination] : []), ...texts(value.visit).filter(item => !directionOf(item))])].slice(0, 3);
   const stay = Number.isInteger(value.stayMinutes) ? value.stayMinutes as number : 0;
   const kinds = STOP_KINDS.filter(kind => texts(value.kinds).includes(kind));
-  return { name, destination, days, returnToStart: value.returnToStart, start, roads, visit, kinds, differentWayBack: value.differentWayBack === true, ...(value.sameWayBack === true ? { sameWayBack: true as const } : {}), where: value.where === 'there' || value.where === 'back' || value.where === 'both' || value.where === 'at' ? value.where : '', ...(stay >= 15 && stay <= 480 ? { stayMinutes: stay } : {}), ...(isTime(value.startTime) ? { startTime: value.startTime } : {}) };
+  return { name, destination, days, returnToStart: value.returnToStart, start, roads, visit, kinds, differentWayBack: value.differentWayBack === true, ...(value.sameWayBack === true ? { sameWayBack: true as const } : {}), where: value.where === 'there' || value.where === 'back' || value.where === 'both' || value.where === 'at' ? value.where : '', ...(stay >= 15 && stay <= 480 ? { stayMinutes: stay } : {}), ...(isTime(value.startTime) ? { startTime: value.startTime } : {}), ...(heading ? { heading } : {}) };
 }

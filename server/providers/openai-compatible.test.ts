@@ -243,6 +243,11 @@ test('a trip brief is checked before it is used', async () => {
   assert.deepEqual([asked.visit, asked.kinds, asked.differentWayBack, asked.stayMinutes, asked.where], [['Bendigo', 'Maldon', 'Castlemaine'], ['photography'], true, 150, 'back']);
   assert.equal('stayMinutes' in parseTripBrief({ name: 'a', destination: 'b', days: 1, returnToStart: true, stayMinutes: 5000 }), false);
   assert.equal(parseTripBrief({ name: 'a', destination: '', days: 1, returnToStart: true, roads: 'mud' }).roads, 'any');
+  const north = { name: 'North', days: 1, returnToStart: true };
+  assert.equal(parseTripBrief({ ...north, destination: '', heading: 'North-East' }).heading, 'northeast');
+  assert.equal('heading' in parseTripBrief({ ...north, destination: '', heading: 'up' }), false);
+  const misplaced = parseTripBrief({ ...north, destination: 'North', visit: ['north'] });
+  assert.deepEqual([misplaced.heading, misplaced.destination, misplaced.visit], ['north', '', []], 'a direction is never looked up as a place');
   for (const bad of [null, { name: '', destination: '', days: 1, returnToStart: true }, { name: 'a', destination: '', days: 0, returnToStart: true }, { name: 'a', destination: '', days: 31, returnToStart: true }, { name: 'a', destination: '', days: 1.5, returnToStart: true }, { name: 'a', destination: '', days: 2, returnToStart: 'yes' }])
     assert.throws(() => parseTripBrief(bad));
 });
