@@ -1925,6 +1925,22 @@ test('an idea says when it is, and moves earlier once one before it is dismissed
   assert.match(app.ideaWhen(2), /After y/);
 });
 
+test('the map is fitted again when a pin is under the ideas bar or the phone’s sheet', async () => {
+  const fits = async (pinTop: number, isPhone = true) => {
+    let fitted = 0;
+    const rect = (top: number, bottom: number) => ({ getBoundingClientRect: () => ({ left: 0, right: 40, top, bottom }) });
+    const { keepIdeasInView } = await inApp('// Fits the map again when', '// The points of a circle', ['keepIdeasInView'], {
+      $: (id: string) => id === 'map' ? rect(0, 800) : rect(60, 300), phone: { matches: isPhone }, tripSheet: { height: () => 120 }, fitIdeas: () => { fitted++; },
+    });
+    keepIdeasInView({ left: new Set([0]), stops: [{}], pins: [{ marker: { getElement: () => rect(pinTop, pinTop + 36) } }] });
+    return fitted;
+  };
+  assert.equal(await fits(400), 0);
+  assert.equal(await fits(100), 1, 'under the bar');
+  assert.equal(await fits(700), 1, 'under the sheet');
+  assert.equal(await fits(700, false), 0);
+});
+
 test('an idea pin shows the kind of place, beside the AI mark', async () => {
   const app = await ideasApp({ tripId: 't', stops: [], days: [] });
   const { categories } = await inApp('const categories =', 'const iconFor', ['categories']);

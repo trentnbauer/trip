@@ -4,7 +4,7 @@ import { tl, tx } from '../../lib/i18n.ts';
 import type { AiLogEntry } from '../providers/ai-log.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayStop } from './model.ts';
 import type { ApplyItineraryDayInput, AppUser, TripStore } from './store.ts';
-import { isProviderResponse, type AiItineraryRequest, type AiPlaceIdea, type AiPlaceIdeasRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodedLocation, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
+import { DIRECTIONS, isProviderResponse, type Direction, type Heading, type AiItineraryRequest, type AiPlaceIdea, type AiPlaceIdeasRequest, type AiItinerarySuggestion, type AiStopCandidate, type GeocodedLocation, type GeocodingProvider, type ItinerarySuggestionProvider, type PlacesProvider, type ProviderMetadata, type RoutingProvider, type TripBrief } from '../providers/contracts.ts';
 import { logProviderFailure, searchPlaces } from '../providers/api.ts';
 import { ProviderHttpError } from '../providers/openai-compatible.ts';
 import { restoreKeptStops, validateAiItinerarySuggestion } from '../providers/ai-validation.ts';
@@ -228,6 +228,8 @@ async function readRequest(prompt: string, providers: ItinerarySuggestionProvide
     const near = (other: Location) => straightLineMetres(other, location) < 1000;
     const saved = savedStops.find(stop => near(stop.location));
     if (saved) { alreadyOnTrip.push(saved); continue; }
+    // "Head north from Ballarat" names the town the trip starts in, which can be a few kilometres from home.
+    if (brief.heading && ends[0] && straightLineMetres(ends[0], location) < 10_000) continue;
     if ([...ends, ...destinations.map(place => place.location)].some(near)) continue;
     const id = 'geocoded:' + (location.providerPlaceId ?? location.latitude + ',' + location.longitude);
     destinations.push({ id, name: (location.label.split(',')[0].trim() || query).slice(0, 120), category: 'attraction', location, ...(openingHours ? { openingHours } : {}), source: { provider: 'geocoding' } });
@@ -307,6 +309,20 @@ function waysBetween(from: Point, to: Point): Point[] {
   const north = to.latitude - from.latitude, east = (to.longitude - from.longitude) * shrink;
   return [0.2, -0.2].map(side => ({ latitude: from.latitude + north / 2 - east * side, longitude: from.longitude + (east / 2 + north * side) / shrink }))
     .filter(isPoint);
+}
+/** Whether a place lies in a direction from the start, give or take 45 degrees. */
+function liesTo(direction: Direction, start: Point, place: Point): boolean {
+  const turn = DIRECTIONS.indexOf(direction) * Math.PI / 4;
+  const north = place.latitude - start.latitude, east = (place.longitude - start.longitude) * Math.cos(start.latitude * Math.PI / 180);
+  return north * Math.cos(turn) + east * Math.sin(turn) >= Math.hypot(north, east) * Math.SQRT1_2;
+}
+/** Up to 5 points in a direction from the start, the last one at the full distance, to search around. */
+function pointsAhead({ direction, aboutKm }: Heading, start: Point): Point[] {
+  const turn = DIRECTIONS.indexOf(direction) * Math.PI / 4, count = Math.min(5, Math.ceil(aboutKm / 35));
+  return Array.from({ length: count }, (_, n) => {
+    const degrees = aboutKm / 111.195 * (n + 1) / count;
+    return { latitude: start.latitude + degrees * Math.cos(turn), longitude: start.longitude + degrees * Math.sin(turn) / Math.cos(start.latitude * Math.PI / 180) };
+  }).filter(isPoint);
 }
 /** Points spread along the trip's own roads, or along the part before or after one stop. Drives not worked out yet count as straight. */
 function alongTrip(store: TripStore, trip: Trip, days: TripDay[], { redoDay, kept, turn, side }: { redoDay?: number; kept: (stop: Stop) => boolean; turn?: string; side?: 'there' | 'back' }): Point[] {
@@ -689,15 +705,21 @@ export async function handleItinerarySuggestionApi(
     // A round trip of several days spends one night at the place it goes to (see addTripDays in web/app.js).
     const nights = loop && redoDay === undefined && !onePart ? days.slice(0, -1).filter(day => day.endLocation) : [];
     const night = nights.length === 1 && brief?.where !== 'there' && brief?.where !== 'back' ? nights[0] : undefined;
+    const farAs = (location?: Location) => location ? straightLineMetres(trip.startLocation, location) : 0;
+    // A trip that already goes somewhere that way is followed along its own roads instead.
+    const goesThere = !!brief?.heading && !!farthest && farAs(farthest.location) > 40_000 && liesTo(brief.heading, trip.startLocation, farthest.location);
+    // As far out as half the trip's usual driving takes, on roads a third longer than the straight line at 70 km/h.
+    const heading: Heading | undefined = brief?.heading && loop && redoDay === undefined && !onePart && !nights.length && !destinations.length && !goesThere
+      ? { direction: brief.heading, aboutKm: Math.round(Math.min(400, Math.max(40, trip.preferences.dailyDrivingTargetMinutes * Math.max(1, days.length, trip.startDate || savedStops.length ? 0 : brief.days) / 2 / 60 * 70 / 1.3))) } : undefined;
+    const offCourse = (place: Place) => !!heading && (farAs(place.location) < 10_000 || !liesTo(heading.direction, trip.startLocation, place.location));
     // The first plan of a round trip comes back another way, unless the request says otherwise or is about something else.
-    const byDefault = loop && redoDay === undefined && !onePart && savedStops.length <= (night ? 0 : 1) && !brief?.sameWayBack
+    const byDefault = !heading && loop && redoDay === undefined && !onePart && savedStops.length <= (night ? 0 : 1) && !brief?.sameWayBack
       && (!brief?.where || brief.where === 'both') && (!brief?.kinds.length || brief.kinds.some(kind => SIGHTS.includes(kind)));
     const turnDay = byDefault || brief?.differentWayBack ? night : undefined;
     const onlyStop = byDefault && !turnDay ? savedStops[0] : undefined;
-    const farAs = (location?: Location) => location ? straightLineMetres(trip.startLocation, location) : 0;
     // A place named for a stop on the way isn't where a round trip turns back.
     const turningStop = onlyStop && farAs(onlyStop.location) > farAs(destinations[0]?.location) ? onlyStop
-      : destinations.length || turnDay ? undefined : alreadyOnTrip[0] ?? (brief?.where || brief?.differentWayBack ? farthest : undefined);
+      : destinations.length || turnDay || heading ? undefined : alreadyOnTrip[0] ?? (brief?.where || brief?.differentWayBack ? farthest : undefined);
     const turningPlace = turnDay ? undefined : turningStop ? savedStopCandidate(turningStop).placeId : destinations[0]?.id;
     const turningPoint = turnDay?.endLocation ?? turningStop?.location ?? destinations[0]?.location;
     const ways = turningPoint ? waysBetween(trip.startLocation, turningPoint) : [];
@@ -712,7 +734,8 @@ export async function handleItinerarySuggestionApi(
     };
     if ((destinations.length || (byDefault && differentWayBack)) && !side) addCenter(trip.startLocation, 'start');
     for (const place of destinations) addCenter(place.location, 'destination');
-    if (turningPoint && (destinations.length || differentWayBack)) {
+    if (heading) for (const point of pointsAhead(heading, trip.startLocation)) addCenter(point);
+    else if (turningPoint && (destinations.length || differentWayBack)) {
       ways.forEach((point, i) => addCenter(point, i ? 'way 2' : 'way 1'));
       if (byDefault) addCenter(turningPoint, 'destination');
     }
@@ -721,7 +744,7 @@ export async function handleItinerarySuggestionApi(
       if (!side) addCenter(trip.startLocation);
       for (const point of alongTrip(store, trip, days, { redoDay, kept: item => savedStops.some(stop => stop.id === item.id), turn: turningStop?.id, side })) addCenter(point);
     }
-    if (!side) for (const location of [...days.flatMap(day => [day.startLocation, day.endLocation]), trip.endLocation]) addCenter(location);
+    if (!side && !heading) for (const location of [...days.flatMap(day => [day.startLocation, day.endLocation]), trip.endLocation]) addCenter(location);
     for (const point of near) addCenter(point);
     // Stops along one drive or near one spot have their own search, in findAlong.
     const searchCenters = onePart ? [] : [...centers.values()].slice(0, 6);
@@ -747,17 +770,24 @@ export async function handleItinerarySuggestionApi(
     // The place asked for is certain; the AI's own are good by themselves, and the plan then says when. Meals and beds depend on the plan.
     for (const place of destinations) showEarly(place, brief?.stayMinutes);
     const showOwn = (place: Place) => {
-      if (isValidPlace(place) && !excluded(place, exclusions) && !MEAL_MINUTES[place.category] && ofKinds(place, kinds) && (kinds.length || place.category !== 'accommodation')
+      if (isValidPlace(place) && !excluded(place, exclusions) && !offCourse(place) && !MEAL_MINUTES[place.category] && ofKinds(place, kinds) && (kinds.length || place.category !== 'accommodation')
         && searchCenters.some(center => straightLineMetres({ label: '', ...center }, place.location) < 30_000)) showEarly(place);
     };
-    const ownPlaces = onePart ? { places: [], notFound: [], trouble: undefined } : aiPlaces(providers, {
+    const askOwn = (unsuitable?: AiPlaceIdeasRequest['unsuitable']) => aiPlaces(providers, {
       ...(prompt ? { request: prompt } : {}),
       start: trip.startLocation, end: trip.endLocation ?? trip.startLocation,
       goingTo: [...new Set([...(differentWayBack ? [turningStop?.name ?? turningPoint!.label] : []), ...destinations.map(place => place.name), ...alreadyOnTrip.map(stop => stop.name)])], alreadyOnTrip: [...savedStops, ...shown].map(stop => stop.name),
       near: searchCenters.map(({ latitude, longitude }) => ({ latitude, longitude })),
       kinds, interests: trip.preferences.interests, exclusions,
       days: Math.max(1, dayCount, days.length),
+      ...(heading ? { heading } : {}), ...(unsuitable ? { unsuitable } : {}),
     }, showOwn);
+    const ownPlaces = onePart ? { places: [], notFound: [], trouble: undefined } : askOwn().then(async own => {
+      // All of them the wrong way: the AI is told so, and tries once more.
+      if (!own.places.length || !own.places.every(offCourse) || stream?.closed) return own;
+      const again = await askOwn(own.places.map(place => ({ name: place.name, why: `not ${heading!.direction} of the start, or too close to it` })));
+      return { ...again, places: [...own.places, ...again.places], notFound: [...own.notFound, ...again.notFound] };
+    });
     let searchError: unknown;
     const found = await Promise.all(searchCenters.map(async ({ area, ...near }) => {
       try {
@@ -779,7 +809,7 @@ export async function handleItinerarySuggestionApi(
     for (const item of found) {
       if (!item) continue;
       candidateSources.push(item.response.metadata);
-      const eligible = item.response.data.filter(place => isValidPlace(place) && !excluded(place, exclusions) && !candidates.has(place.id) && !shownBefore(place))
+      const eligible = item.response.data.filter(place => isValidPlace(place) && !excluded(place, exclusions) && !offCourse(place) && !candidates.has(place.id) && !shownBefore(place))
         // Somewhere new first, so that places already visited are the ones left off a full list.
         .sort((a, b) => Number(!!earlierVisit(a)) - Number(!!earlierVisit(b)));
       // A few towns to eat in come on top, since they are what a meal is planned in first.
@@ -789,7 +819,7 @@ export async function handleItinerarySuggestionApi(
 
     for (const place of known) {
       const unfit = !isValidPlace(place) ? tx('Not shown: not a usable place') : excluded(place, exclusions) ? tx('Not shown: on the trip’s list of things to avoid')
-        : shownBefore(place) ? tx('Not shown: already shown before') : !addMeals && !isSight(place.category) ? tx('Not shown: not the kind of stop asked for') : undefined;
+        : offCourse(place) ? tx('Not shown: not in the direction you asked for, or too close to the start') : shownBefore(place) ? tx('Not shown: already shown before') : !addMeals && !isSight(place.category) ? tx('Not shown: not the kind of stop asked for') : undefined;
       if (unfit) { dropped.set(place, unfit); continue; }
       const near = (other: Location) => straightLineMetres(other, place.location);
       const sameName = (name: string) => name.trim().toLocaleLowerCase() === place.name.toLocaleLowerCase();
@@ -1041,6 +1071,7 @@ export async function handleItinerarySuggestionApi(
       ...(redoDay !== undefined ? { flexibleDay: redoDay } : {}),
       ...(dayCount ? { dayCount } : {}),
       ...(destinations.length ? { destinations: destinations.map(place => place.id) } : {}),
+      ...(heading ? { heading } : {}),
       ...(differentWayBack ? { turnsBackAt: { label: turningStop?.name ?? turningPoint!.label, ...(turnDay ? { afterDay: turnDay.dayNumber } : {}) } } : {}),
       ...(prompt ? { request: prompt } : {}),
     };

@@ -705,6 +705,62 @@ test('a plan goes to the place named in the request, looks along two ways there,
   assert.equal(asked()?.destinations, undefined, 'a place the trip already goes to is not added twice');
 });
 
+test('asked to head north with no place named, ideas go north, spread along the way', async t => {
+  const briefNorth = async () => ({ ...await briefFor(['Ballarat'])() as object, destination: '', heading: 'north' }) as never;
+  // Named in the request, but only as where the trip starts: the middle of town, 3 km from home.
+  const town: GeocodingProvider = { search: async () => ({ data: [{ label: 'Ballarat', latitude: -37.59, longitude: 143.86, providerPlaceId: 'b' }], metadata: providerMetadata }) };
+  const api = await startBallaratTrip(t, briefNorth, town);
+  assert.equal((await api.ask('I want to head north from Ballarat')).status, 200);
+  const out = api.searches.map(search => Math.round((search.near!.latitude + 37.5623) * 111.195));
+  assert.deepEqual(out, [27, 54, 81], 'nothing is looked for around the start');
+  assert.ok(api.searches.every(search => Math.abs(search.near!.longitude - 143.8605) < 0.001));
+  assert.deepEqual(api.asked()?.heading, { direction: 'north', aboutKm: 81 });
+  assert.equal(api.asked()?.destinations, undefined);
+
+  // More days go further.
+  for (const dayNumber of [1, 2, 3]) api.store.createDay(api.tripId, { dayNumber, notes: '' });
+  await api.ask('north');
+  assert.equal(api.asked()?.heading?.aboutKm, 242);
+
+  // A trip that already goes north is followed along its own roads.
+  const saved = await startBallaratTrip(t, briefNorth, town);
+  const day = saved.store.createDay(saved.tripId, { dayNumber: 1, notes: '' });
+  saved.store.addStopToDay(day.id, saved.store.createStop({ name: 'Bendigo', category: 'attraction', location: bendigo, durationMinutes: 45, origin: 'manual' }).id, 1);
+  await saved.ask('more to the north');
+  assert.equal(saved.asked()?.heading, undefined);
+
+  // One that ends somewhere else has its own way to go.
+  const oneWay = await startBallaratTrip(t, briefNorth, town);
+  const parsed = parseTripCreate({ name: 'One way', startLocation: { label: 'Ballarat', latitude: -37.5623, longitude: 143.8605 }, endLocation: bendigo });
+  if (!parsed.ok) throw new Error('Test trip input was invalid.');
+  const { id } = oneWay.store.create(parsed.value);
+  await fetch(oneWay.origin + '/api/trips/' + id + '/suggest-itinerary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"prompt":"north"}' });
+  assert.ok(oneWay.asked());
+  assert.equal(oneWay.asked()?.heading, undefined);
+});
+
+test('the AI’s own places the wrong way are not shown, and it is told why and asked again', async t => {
+  const asks: AiPlaceIdeasRequest[] = [];
+  const spots: Record<string, number> = { 'In Town': -37.81, South: -38.2, Near: -37.5, Far: -37.2 };
+  const logged: AiLogEntry[] = [];
+  const { origin, tripId } = await startSuggestionApi(t, {
+    requiredStops: [], includeSavedStop: false, places: down, aiLog: async entry => { logged.push(entry); },
+    geocoding: geocoder(Object.fromEntries(Object.entries(spots).map(([name, latitude]) => [name, found(name, latitude)]))),
+    itinerary: {
+      brief: async () => ({ ...await briefFor([])() as object, heading: 'north' }) as never,
+      ideas: async input => { asks.push(input); return (asks.length === 1 ? ['In Town', 'South'] : ['Near', 'Far', 'South']).map(name => ({ name, town: '', category: 'attraction' as const })); },
+      suggest: async input => ({ data: { days: [{ dayNumber: 1, placeIds: input.candidates.map(item => item.placeId) }, { dayNumber: 2, placeIds: [] }], warnings: [] }, metadata: providerMetadata }),
+    },
+  });
+  const events = await askStream(origin + '/api/trips/' + tripId + '/suggest-itinerary?as=ideas', { prompt: 'head north' });
+  assert.deepEqual(events.slice(0, -1).map(event => event.idea.place.name).sort(), ['Far', 'Near']);
+  assert.deepEqual(events.at(-1).ideas.map((idea: any) => idea.place.name).sort(), ['Far', 'Near']);
+  assert.equal(asks.length, 2);
+  assert.equal(asks[0].heading?.direction, 'north');
+  assert.deepEqual(asks[1].unsuitable?.map(item => item.name), ['In Town', 'South']);
+  assert.match(JSON.stringify(logged), /South[^}]*not in the direction you asked for/);
+});
+
 test('a round trip comes back a different way without being asked to', async t => {
   type Ideas = { ideas: Array<{ dayNumber: number; place: { location: { longitude: number } } }>; days: Array<{ dayNumber: number; stops: Array<{ stopId?: string; idea?: number }> }> };
   const start = async (brief: object = {}, geocoding: GeocodingProvider = { search: async () => ({ data: [], metadata: providerMetadata }) }) =>

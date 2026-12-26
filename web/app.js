@@ -3485,6 +3485,7 @@ async function lookForIdeas(ideas){
   }catch(err){if(here())ideas.problem=err.message;}
   if(!here())return;
   ideas.looking=null;countIdeas();loadPlacePhotos(ideas.stops.map(x=>x.place),ideas.note);
+  if(state.map&&!ideas.touched)keepIdeasInView(ideas); // the bar is taller now that it has its buttons
 }
 const ideaDay=stop=>stop.toDay||stop.dayNumber;
 const dayStops=day=>(day?.id&&state.stops.get(day.id))||[];
@@ -3629,8 +3630,9 @@ function ideasToAdd(ideas){
   const planned=[...ideas.left].filter(i=>ideas.days.some(d=>d.stops.some(x=>x.idea===i)));
   return planned.length?planned:[...ideas.left];
 }
+// Fits the map again when a new pin is off it, or under the bar at the top or a phone's sheet.
 function keepIdeasInView(ideas){
-  const box=$('map').getBoundingClientRect();
+  const {left,right,top,bottom}=$('map').getBoundingClientRect(),box={left,right,top:Math.max(top,$('ideas-bar').getBoundingClientRect().bottom),bottom:phone.matches?bottom-tripSheet.height('peek'):bottom};
   if([...ideas.left].some(n=>{if(ideas.stops[n].kept)return false;const r=ideas.pins[n].marker.getElement().getBoundingClientRect();return r.left<box.left||r.right>box.right||r.top<box.top||r.bottom>box.bottom;}))fitIdeas();
 }
 // The points of a circle on the map.
