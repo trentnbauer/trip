@@ -246,6 +246,11 @@ test('a trip brief is checked before it is used', async () => {
   const north = { name: 'North', days: 1, returnToStart: true };
   assert.equal(parseTripBrief({ ...north, destination: '', heading: 'North-East' }).heading, 'northeast');
   assert.equal('heading' in parseTripBrief({ ...north, destination: '', heading: 'up' }), false);
+  const timed = (more: object) => parseTripBrief({ ...north, destination: '', heading: 'north', ...more }).driving;
+  assert.deepEqual(timed({ driveMinutes: 180, drivePer: 'out' }), { minutes: 180, per: 'out' });
+  assert.deepEqual(timed({ driveMinutes: 240, drivePer: 'day' }), { minutes: 240, per: 'day' });
+  assert.deepEqual(timed({ driveMinutes: 90, drivePer: 'week' }), { minutes: 90, per: 'out' });
+  for (const driveMinutes of [0, 5000, '3 hours', undefined]) assert.equal(timed({ driveMinutes }), undefined);
   const misplaced = parseTripBrief({ ...north, destination: 'North', visit: ['north'] });
   assert.deepEqual([misplaced.heading, misplaced.destination, misplaced.visit], ['north', '', []], 'a direction is never looked up as a place');
   for (const bad of [null, { name: '', destination: '', days: 1, returnToStart: true }, { name: 'a', destination: '', days: 0, returnToStart: true }, { name: 'a', destination: '', days: 31, returnToStart: true }, { name: 'a', destination: '', days: 1.5, returnToStart: true }, { name: 'a', destination: '', days: 2, returnToStart: 'yes' }])
