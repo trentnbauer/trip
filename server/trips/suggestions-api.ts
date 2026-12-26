@@ -708,9 +708,20 @@ export async function handleItinerarySuggestionApi(
     const farAs = (location?: Location) => location ? straightLineMetres(trip.startLocation, location) : 0;
     // A trip that already goes somewhere that way is followed along its own roads instead.
     const goesThere = !!brief?.heading && !!farthest && farAs(farthest.location) > 40_000 && liesTo(brief.heading, trip.startLocation, farthest.location);
-    // As far out as half the trip's usual driving takes, on roads a third longer than the straight line at 70 km/h.
-    const heading: Heading | undefined = brief?.heading && loop && redoDay === undefined && !onePart && !nights.length && !destinations.length && !goesThere
-      ? { direction: brief.heading, aboutKm: Math.round(Math.min(400, Math.max(40, trip.preferences.dailyDrivingTargetMinutes * Math.max(1, days.length, trip.startDate || savedStops.length ? 0 : brief.days) / 2 / 60 * 70 / 1.3))) } : undefined;
+    let heading: Heading | undefined;
+    if (brief?.heading && loop && redoDay === undefined && !onePart && !nights.length && !destinations.length && !goesThere) {
+      const tripDays = Math.max(1, days.length, trip.startDate || savedStops.length ? 0 : brief.days), { driving } = brief;
+      // As far out as the time asked for takes, or half the trip's usual driving, on roads a third longer than the straight line at 70 km/h.
+      const minutes = !driving ? trip.preferences.dailyDrivingTargetMinutes * tripDays / 2 : driving.per === 'out' ? driving.minutes : driving.minutes * (driving.per === 'day' ? tripDays : 1) / 2;
+      const within = (km: number) => Math.round(Math.min(400, Math.max(driving ? 20 : 40, km)));
+      heading = { direction: brief.heading, aboutKm: within(minutes / 60 * 70 / 1.3) };
+      // A time asked for is held against the real road there. An extra: without an answer the guess stands.
+      if (driving && providers.routing) try {
+        const drive = await estimateSegment(trip, providers.routing, trip.startLocation, { label: '', ...pointsAhead(heading, trip.startLocation).at(-1)! });
+        // Within limits, since a point in the sea is routed to the nearest road, which can be far from it.
+        if (drive) heading.aboutKm = within(heading.aboutKm * Math.min(1.5, Math.max(0.5, minutes * 60 / drive.durationSeconds)));
+      } catch (error) { logProviderFailure('AI ideas, how far the time asked for goes', error); }
+    }
     const offCourse = (place: Place) => !!heading && (farAs(place.location) < 10_000 || !liesTo(heading.direction, trip.startLocation, place.location));
     // The first plan of a round trip comes back another way, unless the request says otherwise or is about something else.
     const byDefault = !heading && loop && redoDay === undefined && !onePart && savedStops.length <= (night ? 0 : 1) && !brief?.sameWayBack
@@ -1098,8 +1109,22 @@ export async function handleItinerarySuggestionApi(
     // A day the AI gave nothing for still has its drive, and stops can be moved to it.
     const planned = [...validation.value.days, ...days.filter(day => !validation.value.days.some(item => item.dayNumber === day.dayNumber)).map(day => ({ dayNumber: day.dayNumber, placeIds: [] }))]
       .sort((a, b) => a.dayNumber - b.dayNumber);
+    // Models pick what is near, and a full day loses its longest detour first, so going that way needs one far stop that stays.
+    let farStop: string | undefined;
+    if (heading) {
+      const far = (id: string) => farAs(candidates.get(id)!.place.location), isFar = (id: string) => far(id) >= heading!.aboutKm * 500;
+      const wanted = (id: string) => { const { place } = candidates.get(id)!; return isFar(id) && !savedStopDurations.has(id) && (kinds.length ? ofKinds(place, kinds) : isSight(place.category)) && !MEAL_MINUTES[place.category]; };
+      const furthest = (ids: string[]) => ids.filter(wanted).sort((a, b) => far(b) - far(a))[0];
+      farStop = furthest(planned.flatMap(day => day.placeIds));
+      if (!farStop) {
+        const ids = [...candidates.keys()].filter(id => !lessLikely(id));
+        farStop = furthest(ids.filter(id => candidates.get(id)!.yourIdea)) ?? furthest(ids);
+        const middle = planned[Math.floor((planned.length - 1) / 2)];
+        if (farStop) planned[planned.indexOf(middle)] = { ...middle, placeIds: [...middle.placeIds, farStop] };
+      }
+    }
     const fit = await fitDays({ ...validation.value, days: planned }, {
-      trip, tripDays: days, candidates, requiredPlaceIds, lockedStops, redoDay, startTime: startOf, kinds,
+      trip, tripDays: days, candidates, requiredPlaceIds: farStop ? [...requiredPlaceIds, farStop] : requiredPlaceIds, lockedStops, redoDay, startTime: startOf, kinds,
       ...(differentWayBack && turningPlace ? { differentWayBackFrom: turningPlace } : {}),
       ...(turnDay ? { turnAfterDay: turnDay.dayNumber } : {}),
       ...(side ? { newStops: { place: turningPlace!, side } } : {}),

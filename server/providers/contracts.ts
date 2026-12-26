@@ -205,6 +205,8 @@ export interface TripBrief {
   startTime?: string;
   /** The way to go, when the user gives a direction and no place to go to. */
   heading?: Direction;
+  /** With a heading, how long the user wants to drive: 'out' to the furthest point, for the whole 'trip' out and back, or each 'day'. */
+  driving?: { minutes: number; per: 'out' | 'trip' | 'day' };
 }
 
 /** What the AI is told when asked for places it knows itself. */

@@ -739,6 +739,38 @@ test('asked to head north with no place named, ideas go north, spread along the 
   assert.equal(oneWay.asked()?.heading, undefined);
 });
 
+test('a driving time in the request sets how far north ideas are looked for, by the real road, and one stays far out', async t => {
+  const start = async (driving: object, seconds: number | Error, pick?: (input: AiItineraryRequest) => string[]) => {
+    const api = await startSuggestionApi(t, {
+      requiredStops: [], includeSavedStop: false,
+      places: { search: async ({ near }) => ({ data: [0, 1].map(i => { const n = near!.latitude.toFixed(3) + ':' + i; return { ...place(n, 'Spot ' + n), location: { label: n, latitude: near!.latitude, longitude: near!.longitude + i * 0.05 } }; }), metadata: providerMetadata }) },
+      routing: { route: async (from, to) => {
+        if (seconds instanceof Error) throw seconds;
+        const km = straightLineMetres(from, to) / 1000;
+        return { data: { distanceMetres: Math.round(km * 1000), durationSeconds: Math.round(km * seconds), provider: 'test-router', calculatedAt: '2026-12-20T00:00:00.000Z' }, metadata: providerMetadata };
+      } },
+      itinerary: { brief: async () => ({ ...await briefFor([])() as object, heading: 'north', driving }) as never, suggest: async input => { asked = input; return { data: { days: [{ dayNumber: 1, placeIds: pick ? pick(input) : [input.candidates[0].placeId] }], warnings: [] }, metadata: providerMetadata }; } },
+    });
+    let asked: AiItineraryRequest | undefined;
+    const parsed = parseTripCreate({ name: 'North', startLocation: { label: 'Ballarat', latitude: -37.5623, longitude: 143.8605 } });
+    if (!parsed.ok) throw new Error('Test trip input was invalid.');
+    const { id } = api.store.create(parsed.value);
+    const response = await fetch(api.origin + '/api/trips/' + id + '/suggest-itinerary?as=ideas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"prompt":"3 hours north"}' });
+    assert.equal(response.status, 200);
+    const body = await response.json() as { ideas: Array<{ place: Place }>; warnings: string[] };
+    return { km: asked!.heading!.aboutKm, furthest: Math.max(...body.ideas.map(idea => (idea.place.location.latitude + 37.5623) * 111.195)), warnings: body.warnings.join(' ') };
+  };
+  // 54 km an hour in a straight line is the guess, and this router's roads are a quarter faster.
+  const out = await start({ minutes: 180, per: 'out' }, 53.5);
+  assert.ok(Math.abs(out.km - 202) <= 2, String(out.km));
+  assert.ok(out.furthest > out.km / 2, 'the AI picked only the nearest place, so a far one is added: ' + out.furthest);
+  assert.match(out.warnings, /exceeds the configured daily maximum/, 'six hours there and back is said to be long, not cut short');
+  assert.equal((await start({ minutes: 180, per: 'out' }, new Error('down'))).km, 162, 'without a router the guess stands');
+  assert.equal((await start({ minutes: 180, per: 'trip' }, new Error('down'))).km, 81);
+  assert.equal((await start({ minutes: 240, per: 'day' }, new Error('down'))).km, 108);
+  assert.equal((await start({ minutes: 180, per: 'out' }, 1)).km, 243, 'a road that seems impossibly fast is not believed');
+});
+
 test('the AI’s own places the wrong way are not shown, and it is told why and asked again', async t => {
   const asks: AiPlaceIdeasRequest[] = [];
   const spots: Record<string, number> = { 'In Town': -37.81, South: -38.2, Near: -37.5, Far: -37.2 };
