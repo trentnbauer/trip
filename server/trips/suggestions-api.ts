@@ -161,8 +161,8 @@ const SIGHTS: StopCategory[] = ['attraction', 'scenic_lookout', 'beach', 'photog
 /** Whether a place is of a kind asked for. Things to see count as one kind, and none asked for means any. */
 const ofKinds = (place: Place, kinds: StopCategory[]) => !kinds.length || kinds.includes(place.category) || (SIGHTS.includes(place.category) && kinds.some(kind => SIGHTS.includes(kind)));
 const MAX_PROMPT = 500;
-/** The most stops found along one drive of the saved trip at a time. */
-const MAX_ALONG_DRIVE = 10;
+/** The most stops found along one drive of the saved trip at a time, and when two AI services are asked at once. */
+const MAX_ALONG_DRIVE = 10, MAX_ALONG_DRIVE_BOTH = 20;
 type Point = { latitude: number; longitude: number };
 /** A place the traveller was already shown, not to be suggested again. */
 type Shown = Point & { name: string };
@@ -248,7 +248,6 @@ function aiTrouble(error: unknown): string | undefined {
 async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceIdeasRequest, onFound: (place: Place) => void = () => {}): Promise<{ places: Place[]; notFound: string[]; trouble?: string }> {
   const { itinerary, geocoding } = providers;
   if (!itinerary?.ideas || !geocoding) return { places: [], notFound: [] };
-  let ideas: AiPlaceIdea[] = [];
   // Models are poor at reading positions, and then name famous places far from the road, so each point gets its town's name.
   const near = await Promise.all(input.near.map(async point => {
     try {
@@ -256,11 +255,15 @@ async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceI
       return label ? { ...point, place: label.split(',').slice(0, 3).join(',') } : point;
     } catch (error) { logProviderFailure('AI ideas, towns along the drive', error); return point; }
   }));
+  const notFound: string[] = [];
+  const looking = new Map<AiPlaceIdea, Promise<Place[]>>();
+  /** Looks up the ones not looked up yet, so that one AI's places don't wait for another's. */
+  const lookUp = (ideas: AiPlaceIdea[]) => { for (const idea of ideas) if (!looking.has(idea)) looking.set(idea, locate(idea, looking.size)); };
   // Asked twice at most: with the places service down this is all there is, and one bad answer is common.
   let trouble: string | undefined;
-  for (let tries = 0; tries < 2 && !ideas.length; tries++) {
+  for (let tries = 0; tries < 2 && !looking.size; tries++) {
     trouble = undefined;
-    try { ideas = await itinerary.ideas({ ...input, near }); }
+    try { lookUp(await itinerary.ideas({ ...input, near }, lookUp)); }
     catch (error) {
       logProviderFailure('AI ideas, places the AI knows', error);
       trouble = aiTrouble(error);
@@ -269,8 +272,7 @@ async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceI
       if (trouble && !tries) await new Promise(resolve => setTimeout(resolve, 2000));
     }
   }
-  const notFound: string[] = [];
-  const places = await Promise.all(ideas.map(async ({ name, town, category }, i): Promise<Place[]> => {
+  async function locate({ name, town, category }: AiPlaceIdea, i: number): Promise<Place[]> {
     // Further away than this it is another place of the same name.
     const nearby = (found: Location) => input.near.some(point => straightLineMetres({ label: '', ...point }, found) < 100_000);
     let located: GeocodedLocation | undefined, approximate = false;
@@ -285,7 +287,7 @@ async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceI
       if (near) {
         approximate = true;
         // Half a kilometre off, each its own way, so that several near one town don't hide each other.
-        const turn = i / 12 * 2 * Math.PI;
+        const turn = i / 24 * 2 * Math.PI;
         located = { label: near.label, latitude: near.latitude + Math.cos(turn) * 0.0045, longitude: near.longitude + Math.sin(turn) * 0.0045 / Math.cos(near.latitude * Math.PI / 180) };
       }
     } catch (error) { logProviderFailure('AI ideas, finding a place the AI knows', error); }
@@ -295,8 +297,8 @@ async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceI
     const place: Place = { id, name, category, location, ...(openingHours ? { openingHours } : {}), source: { provider: 'geocoding' }, ...(approximate ? { approximate } : {}) };
     onFound(place);
     return [place];
-  }));
-  return { places: places.flat(), notFound, ...(trouble ? { trouble } : {}) };
+  }
+  return { places: (await Promise.all(looking.values())).flat(), notFound, ...(trouble ? { trouble } : {}) };
 }
 /**
  * A point on each side of the straight line between two places, so that stops can be found along two different ways.
@@ -631,6 +633,7 @@ export async function handleItinerarySuggestionApi(
   }
 
   const { places, itinerary } = providers;
+  const mostAlongDrive = itinerary.asksBoth ? MAX_ALONG_DRIVE_BOTH : MAX_ALONG_DRIVE;
   let asking: 'places' | 'AI' = 'places';
   let stream: EventStream | undefined;
   let asked = '';
@@ -1041,7 +1044,7 @@ export async function handleItinerarySuggestionApi(
     })), warnings: requestWarnings });
     if (around) {
       const spot = { ...around, label: around.latitude.toFixed(4) + ', ' + around.longitude.toFixed(4) };
-      answerStops(await findAlong(savedStops.map(stop => savedStopCandidate(stop).place), { from: spot, to: spot, path: [spot], durationSeconds: 0 }, prompt, MAX_ALONG_DRIVE));
+      answerStops(await findAlong(savedStops.map(stop => savedStopCandidate(stop).place), { from: spot, to: spot, path: [spot], durationSeconds: 0 }, prompt, mostAlongDrive));
       return true;
     }
     if (between) {
@@ -1060,7 +1063,7 @@ export async function handleItinerarySuggestionApi(
         from: drives[0].fromLocation, to: drives.at(-1)!.toLocation, path,
         // A drive that has stops in it already isn't broken up at its middle.
         durationSeconds: drives.length === 1 ? drives[0].durationSeconds : 0,
-      }, prompt, MAX_ALONG_DRIVE);
+      }, prompt, mostAlongDrive);
       // In the order the drive reaches them, which is the order they are added in.
       answerStops(found.sort((a, b) => onPath(path, a.place.location).at - onPath(path, b.place.location).at));
       return true;

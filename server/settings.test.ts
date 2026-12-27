@@ -77,6 +77,12 @@ test('the AI key is stored sealed, never returned, and dropped when the AI addre
     service.save({ AI_BACKUP_BASE_URL: 'https://backup.example.org/v1', AI_BACKUP_API_KEY: other });
     assert.ok(service.providers.itinerary);
     assert.ok(!JSON.stringify([store.listAppSettings(), service.views()]).includes(other));
+    // Asked only when the first doesn't answer, until the admin says always.
+    service.save({ AI_BACKUP_MODEL: 'model-c' });
+    assert.equal(service.providers.itinerary!.asksBoth, false);
+    service.save({ AI_BACKUP_MODE: 'always' });
+    assert.equal(service.providers.itinerary!.asksBoth, true);
+    assert.throws(() => service.save({ AI_BACKUP_MODE: 'sometimes' }), /must be one of: backup, always/);
     service.save({ AI_BACKUP_BASE_URL: 'https://elsewhere.example.org/v1' });
     assert.deepEqual(['AI_BACKUP_API_KEY', 'AI_API_KEY'].map(key => service.views().find(v => v.key === key)!.set), [false, true]);
     service.save({ AI_BASE_URL: 'https://elsewhere.example.org/v1' });

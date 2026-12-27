@@ -69,7 +69,16 @@ This has been tested against copies of the two services, not yet the live ones f
 3. Paste the **API key** (not needed for Ollama). If you paste the key first, the provider's address and model are filled in for you.
 4. Press **Test**. The switch comes on once the address and model are set. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip*, and places the AI knows itself, need **Location search**.
 
-**When the AI is busy.** Trip asks the models in order: first those under **Model**, then those of the **Backup AI service**, which has its own address and key and is sent the same requests and trip places. It moves on when a model is overloaded, out of free allowance, gone, or silent for 30 seconds, and when a service refuses its key. A model that failed is asked last for the next 5 minutes. The last one gets a full minute. The [AI log](AI-Suggestions#the-ai-log) shows which model gave each answer.
+**When the AI is busy.** Trip asks the models in order: first those under **Model**, then those of the **Second AI service**, which has its own address and key and is sent the same requests and trip places. It moves on when a model is overloaded, out of free allowance, gone, or silent for 30 seconds, and when a service refuses its key. A model that failed is asked last for the next 5 minutes. The last one gets a full minute, or 2 minutes when it belongs to the second service, which may be a slow local one. The [AI log](AI-Suggestions#the-ai-log) shows which model gave each answer.
+
+**Asking both every time.** Under **Second AI service**, **When to ask it** is *Backup* unless you change it. *Always* asks both services for places at the same time, in every search:
+
+- Each one's places appear as soon as it answers, so a slow one doesn't hold up the other's. The search ends when both are done, so times for a whole trip can come later. **Stop looking** ends it sooner.
+- A place both name is shown once. A search along one drive or around a spot shows up to 20 places instead of 10.
+- Reading your request and planning the days need one answer, so those are still asked of the first service, with the second as its backup.
+- Every search uses the allowance of both. If one doesn't answer, you get the other's places.
+
+**A local AI, such as Ollama, as the second service.** Use an address like `http://192.168.1.20:11434/v1` and leave the key empty. Ollama has to listen on your network, not only on its own machine (`OLLAMA_HOST=0.0.0.0`). Put the faster service first: it also plans the days, and Trip turns to the second one when it is silent for 30 seconds. A small model on an older graphics card can need most of the 2 minutes, and one that thinks before it answers can run past them, so pick one that doesn't or turn that off. This has been tested with stand-in services, not with a real Ollama.
 
 ## Filling in Security
 

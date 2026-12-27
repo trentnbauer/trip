@@ -348,9 +348,9 @@ Answers like the suggestion endpoint, with a new `draftId` and new times. It ret
 { "draftId": "the-draft-id", "dayNumber": 1, "beforePlaceId": "osm:node:1", "prompt": "a café" }
 ```
 
-Finds one stop along the drive to `beforePlaceId`, or along the day's last drive without it. `prompt` is optional. It returns `422` when nothing suits. For the saved trip, send `{ "between": { "dayNumber": 1, "beforeStopId": "stop-id" }, "prompt": "a café" }` to the suggestion endpoint. Add `afterStopId` to look along several drives in a row, from that stop (`null` for the start of the day). It answers `{ "stops": [{ "place", "durationMinutes", "visitedBefore" }], "warnings": [] }` with up to 10 stops in driving order, and saves nothing.
+Finds one stop along the drive to `beforePlaceId`, or along the day's last drive without it. `prompt` is optional. It returns `422` when nothing suits. For the saved trip, send `{ "between": { "dayNumber": 1, "beforeStopId": "stop-id" }, "prompt": "a café" }` to the suggestion endpoint. Add `afterStopId` to look along several drives in a row, from that stop (`null` for the start of the day). It answers `{ "stops": [{ "place", "durationMinutes", "visitedBefore" }], "warnings": [] }` with up to 10 stops (20 with `AI_BACKUP_MODE=always`) in driving order, and saves nothing.
 
-Send `{ "around": { "latitude": -37.35, "longitude": 144.53 }, "prompt": "a café" }` instead to find up to 10 places near one spot, within `radiusMetres` (default 20,000). It answers the same way, best first. `around` can't be combined with `between`, `as=ideas` or `redoDay`.
+Send `{ "around": { "latitude": -37.35, "longitude": 144.53 }, "prompt": "a café" }` instead to find up to 10 places (20 with `AI_BACKUP_MODE=always`) near one spot, within `radiusMetres` (default 20,000). It answers the same way, best first. `around` can't be combined with `between`, `as=ideas` or `redoDay`.
 
 ### Apply an AI itinerary suggestion
 

@@ -13,6 +13,8 @@ const MAX_IDEAS = 12;
 const MAX_RESPONSE_CHARS = 1_000_000;
 /** With another model to ask, one gets this long to answer, and is asked last for a while when it fails. */
 const NEXT_MODEL_MS = 30_000, REST_MS = 5 * 60_000;
+/** The second service may be a slow one at home, so its last model gets longer. */
+const SECOND_SERVICE_MS = 120_000;
 
 export interface OpenAICompatibleProviderOptions {
   /** Base URL, for example an OpenAI-compatible API root ending in /v1. */
@@ -21,8 +23,8 @@ export interface OpenAICompatibleProviderOptions {
   model: string;
   /** Optional for local providers that do not require authentication. */
   apiKey?: string;
-  /** Another service, asked when no model of the first one answers. Its key is only ever sent there. */
-  backup?: { baseUrl: string; model: string; apiKey?: string };
+  /** Another service, asked when no model of the first one answers, or for places always. Its key is only ever sent there. */
+  backup?: { baseUrl: string; model: string; apiKey?: string; always?: boolean };
   providerName?: string;
   fetchImpl?: typeof fetch;
   /** Optional bounded cache for validated suggestions. The caller chooses the provider-appropriate TTL. */
@@ -74,6 +76,7 @@ function modelsOf({ baseUrl: address, model, apiKey }: { baseUrl: string; model:
  */
 export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionProvider {
   private readonly models: AiModel[];
+  readonly asksBoth: boolean;
   private readonly providerName: string;
   private readonly fetchImpl: typeof fetch;
   private readonly cache?: MemoryProviderCache<ProviderResponse<AiItinerarySuggestion>>;
@@ -84,6 +87,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
 
   constructor(options: OpenAICompatibleProviderOptions) {
     this.models = [...modelsOf(options), ...(options.backup ? modelsOf(options.backup) : [])];
+    this.asksBoth = !!options.backup?.always;
     const providerName = options.providerName ?? 'openai-compatible';
     if (!providerName.trim()) throw new TypeError('AI provider name cannot be empty.');
     this.providerName = providerName.trim();
@@ -207,7 +211,29 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
   }
 
   /** Asks for places the model knows itself: all there is to suggest when the places service is down. */
-  async ideas(input: AiPlaceIdeasRequest): Promise<AiPlaceIdea[]> {
+  async ideas(input: AiPlaceIdeasRequest, onSome: (ideas: AiPlaceIdea[]) => void = () => {}): Promise<AiPlaceIdea[]> {
+    if (!this.asksBoth) return this.askIdeas(input);
+    const all = new Map<string, AiPlaceIdea>(), first = this.models[0].service;
+    const answers = await Promise.allSettled([true, false].map(async isFirst => {
+      const models = this.models.filter(one => (one.service === first) === isFirst);
+      try {
+        const added: AiPlaceIdea[] = [];
+        for (const idea of await this.askIdeas(input, models)) {
+          // The town as well, since many towns have a place called Lookout. They write its state in their own ways.
+          const key = [idea.name, idea.town.split(',')[0]].join('|').toLocaleLowerCase();
+          if (!all.has(key)) { all.set(key, idea); added.push(idea); }
+        }
+        onSome(added);
+      } catch (error) {
+        console.warn(`Trip AI service: ${models.map(one => one.model).join(', ')} gave no places (${failureReason(error)}).`);
+        throw error;
+      }
+    }));
+    if (answers.every(answer => answer.status === 'rejected')) throw (answers[0] as PromiseRejectedResult).reason;
+    return [...all.values()];
+  }
+
+  private async askIdeas(input: AiPlaceIdeasRequest, models?: AiModel[]): Promise<AiPlaceIdea[]> {
     return parsePlaceIdeas(await this.askJson('list of places', [
       'You know the world well and help plan a road trip. Name the best real places to stop at, from your own knowledge: well-known sights, local favourites and hidden gems.',
       `Return one JSON object with exactly one key: places, an array of up to ${MAX_IDEAS} objects, best first, each with name, town and category.`,
@@ -219,10 +245,10 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
       'When withinKm is set there is no drive: every place must be within that many kilometres of the one point in near.',
       'When onTheWay is true, leave out places in the towns of start and end. unsuitable lists earlier answers that could not be used, and why: do not repeat them, and choose places that avoid the same problem.',
       'Leave out anything in alreadyOnTrip or matching exclusions. Name only real places open to visitors. Aim for at least 6: small local spots are welcome, since each is checked on a map. Leave out restaurants unless kinds has lunch or dinner: meals are planned separately, in towns with a choice of places to eat.',
-    ], JSON.stringify(input), 0.2));
+    ], JSON.stringify(input), 0.2, models));
   }
 
-  private async post(temperature: number, messages: Array<{ role: string; content: string }>): Promise<Response> {
+  private async post(temperature: number, messages: Array<{ role: string; content: string }>, models = this.models): Promise<Response> {
     const askModel = async (one: AiModel, timeoutMs: number) => {
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (one.service.apiKey) headers.authorization = `Bearer ${one.service.apiKey}`;
@@ -238,14 +264,16 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
       return plain;
     };
     const timeoutMs = this.requestOptions.timeoutMs!, now = Date.now();
-    let left = [...this.models.filter(one => one.restsUntil <= now), ...this.models.filter(one => one.restsUntil > now)];
+    let left = [...models.filter(one => one.restsUntil <= now), ...models.filter(one => one.restsUntil > now)];
     for (;;) {
       const [one, ...others] = left;
-      if (!others.length) return askModel(one, timeoutMs);
+      const patience = one.service !== this.models[0].service && !others.some(other => other.service === one.service) ? SECOND_SERVICE_MS
+        : others.length ? Math.min(timeoutMs, NEXT_MODEL_MS) : timeoutMs;
+      if (!others.length) return askModel(one, patience);
       let why: string;
       left = others;
       try {
-        const response = await askModel(one, Math.min(timeoutMs, NEXT_MODEL_MS));
+        const response = await askModel(one, patience);
         if (response.ok) return response;
         // Gone, out of allowance or overloaded: another model may still answer. Anything else is about the key or the service itself.
         if (response.status !== 404 && response.status !== 429 && response.status < 500) left = others.filter(other => other.service !== one.service);
@@ -258,8 +286,8 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
     }
   }
 
-  private async askJson(what: string, rules: string[], question: string, temperature = 0): Promise<unknown> {
-    const response = await this.post(temperature, [{ role: 'system', content: rules.join(' ') }, { role: 'user', content: question }]);
+  private async askJson(what: string, rules: string[], question: string, temperature = 0, models?: AiModel[]): Promise<unknown> {
+    const response = await this.post(temperature, [{ role: 'system', content: rules.join(' ') }, { role: 'user', content: question }], models);
     if (!response.ok) throw new ProviderHttpError(response.status);
     const raw = await response.text();
     if (raw.length > MAX_RESPONSE_CHARS) throw new Error('AI provider response is too large.');

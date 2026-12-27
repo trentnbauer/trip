@@ -1299,3 +1299,29 @@ test('when none of the AI’s places suit the drive it is told why and asked aga
   assert.match(ends.warnings.join(), /near the start or end/);
   assert.match((await run([['Far'], ['Far']])).events[0].error, /none of the AI’s own suggestions suit this drive: Far/);
 });
+
+test('with two AI services asked at once, the first one’s places are on the map before the other answers, and a drive gets up to 20', async t => {
+  const names = Array.from({ length: 24 }, (_, i) => 'Bridge ' + i), spots = Object.fromEntries(names.map((name, i) => [name + ', Town', found(name, -37.5 + i * 0.02, 144)]));
+  const idea = (name: string) => ({ name, town: 'Town', category: 'attraction' as const });
+  let slowAnswers!: () => void;
+  const slow = new Promise<void>(resolve => { slowAnswers = resolve; });
+  const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
+    requiredStops: [], places: down, geocoding: geocoder(spots),
+    itinerary: { suggest: async () => { throw new Error('not needed'); }, asksBoth: true, ideas: async (_, onSome) => {
+      const first = names.slice(0, 12).map(idea), second = names.slice(12).map(idea);
+      onSome!(first); await slow; onSome!(second);
+      return [...first, ...second];
+    } },
+  });
+  const [{ stop }] = store.listDayStops(dayId!);
+  store.replaceRouteLegs(dayId!, [{ order: 1, toStopId: stop.id, fromLocation: { label: 'A', latitude: -37.6, longitude: 144 }, toLocation: { label: 'B', latitude: -36.9, longitude: 144 }, distanceMetres: 90_000, durationSeconds: 4000, provider: 'test', calculatedAt: '2026-12-20T00:00:00.000Z' }]);
+  const response = await fetch(origin + '/api/trips/' + tripId + '/suggest-itinerary', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'text/event-stream' }, body: JSON.stringify({ between: { dayNumber: 1, beforeStopId: stop.id } }) });
+  let text = '';
+  for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
+    text += chunk;
+    if (text.includes('"Bridge 11"')) slowAnswers();
+  }
+  const events = text.split('\n\n').filter(part => part.startsWith('data: ')).map(part => JSON.parse(part.slice(6)));
+  assert.equal(events.at(-1).stops.length, 20);
+  assert.equal(new Set(events.slice(0, -1).map(event => event.idea.place.name)).size, 20);
+});
