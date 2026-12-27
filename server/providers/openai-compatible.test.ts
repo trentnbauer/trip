@@ -330,3 +330,64 @@ test('the next model is asked when one is busy or silent, and goes first for a w
   assert.deepEqual(sent, ['ai.example one 0', 'other.example three 1']);
   assert.throws(() => new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: ' , ' }), /model is required/);
 });
+
+test('two services asked at once each hand over their places as they answer, the same place once, and one can fail', async () => {
+  const here = { label: 'Here', latitude: -37, longitude: 144 }, places = (...items: Array<[string, string]>) => completion(JSON.stringify({ places: items.map(([name, town]) => ({ name, town, category: 'attraction' })) }));
+  const input = { start: here, end: here, goingTo: [], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 };
+  const asked: string[] = [];
+  const make = (cloud: () => Response | Promise<Response>, local: () => Response | Promise<Response>, always = true) => new OpenAICompatibleItineraryProvider({
+    baseUrl: 'https://ai.example/v1', model: 'cloud', apiKey: randomUUID(), backup: { baseUrl: 'http://192.168.1.20:11434/v1', model: 'local', always },
+    fetchImpl: async (url, init) => {
+      const atHome = String(url) === 'http://192.168.1.20:11434/v1/chat/completions';
+      asked.push(atHome ? 'local' : 'cloud');
+      if (atHome) assert.equal(new Headers(init?.headers).has('authorization'), false, 'no key is sent to a service without one');
+      return atHome ? local() : cloud();
+    },
+  });
+  let answer!: (response: Response) => void;
+  const slow = new Promise<Response>(resolve => { answer = resolve; }), some: string[][] = [];
+  const all = make(() => places(['Mill', 'Town, Victoria'], ['Lookout', 'Town']), () => slow).ideas(input, ideas => {
+    some.push(ideas.map(idea => idea.name + ' ' + idea.town));
+    // The local one only answers once the first one's places have been handed over.
+    if (some.length === 1) answer(places(['mill', 'Town, VIC'], ['Lookout', 'Elsewhere'], ['Cave', 'Town']));
+  });
+  assert.deepEqual((await all).map(idea => idea.name), ['Mill', 'Lookout', 'Lookout', 'Cave']);
+  assert.deepEqual(some, [['Mill Town, Victoria', 'Lookout Town'], ['Lookout Elsewhere', 'Cave Town']]);
+
+  const busy = () => new Response('busy', { status: 503 }), mill = () => places(['Mill', 'Town']);
+  assert.equal((await make(busy, mill).ideas(input)).length, 1);
+  assert.equal((await make(mill, () => { throw new TypeError('fetch failed'); }).ideas(input)).length, 1);
+  await assert.rejects(make(busy, () => { throw new TypeError('fetch failed'); }).ideas(input), ProviderHttpError);
+  // As a backup it is left alone while the first one answers.
+  asked.length = 0;
+  await make(mill, mill, false).ideas(input);
+  assert.deepEqual(asked, ['cloud']);
+});
+
+test('the second of two services asked at once gets longer to answer than the first', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const here = { label: 'Here', latitude: -37, longitude: 144 }, cut: string[] = [];
+  const provider = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'cloud', backup: { baseUrl: 'http://192.168.1.20:11434/v1', model: 'local', always: true }, fetchImpl: (_, init) => new Promise((_, reject) => {
+    init!.signal!.addEventListener('abort', () => { cut.push(JSON.parse(String(init!.body)).model); reject(init!.signal!.reason); });
+  }) });
+  const ideas = assert.rejects(provider.ideas({ start: here, end: here, goingTo: [], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 }), { name: 'TimeoutError' });
+  t.mock.timers.tick(60_000); assert.deepEqual(cut, ['cloud']);
+  t.mock.timers.tick(59_000); assert.deepEqual(cut, ['cloud']);
+  t.mock.timers.tick(1_000); assert.deepEqual(cut, ['cloud', 'local']);
+  await ideas;
+  // As a backup too, also while the first one is asked last because it was busy.
+  const asked: string[] = [], backup = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'cloud', backup: { baseUrl: 'http://192.168.1.20:11434/v1', model: 'local' }, fetchImpl: (_, init) => {
+    const { model } = JSON.parse(String(init!.body)); asked.push(model);
+    return model === 'cloud' ? Promise.resolve(new Response('busy', { status: 503 })) : new Promise((resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+      setTimeout(() => resolve(completion('{"places":[]}')), 100_000);
+    });
+  } });
+  for (let i = 1; i <= 2; i++) {
+    const answer = backup.ideas({ start: here, end: here, goingTo: [], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 });
+    while (asked.length < 1 + i) await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(100_000);
+    assert.deepEqual(await answer, []);
+  }
+  assert.deepEqual(asked, ['cloud', 'local', 'local']);
+});

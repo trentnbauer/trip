@@ -24,9 +24,10 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. Several, with commas between them, are asked in turn when one is busy or doesn't answer, such as `gemini-3.8-flash, gemini-3.5-flash-lite`. |
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |
 | `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. |
-| `AI_BACKUP_BASE_URL` | empty | Another OpenAI-compatible service, asked when no model in `AI_MODEL` answers. Used once `AI_BACKUP_MODEL` is set too. |
+| `AI_BACKUP_BASE_URL` | empty | Another OpenAI-compatible service, such as a local one. `AI_BACKUP_MODE` says when it is asked. Used once `AI_BACKUP_MODEL` is set too. |
 | `AI_BACKUP_MODEL` | empty | Its model, or several with commas between them. |
 | `AI_BACKUP_API_KEY` | empty | Its key, only ever sent to `AI_BACKUP_BASE_URL`. Keep it in `.env`; never commit or log it. |
+| `AI_BACKUP_MODE` | `backup` | `backup` asks the second service only when no model in `AI_MODEL` answers. `always` asks both for places in every search. See [Admin settings](Admin-settings#filling-in-ai-ideas). |
 | `GARAGE_BASE_URL` | empty | Your [Garage](Garage) address, such as `https://garage.example.com`. |
 | `GARAGE_API_KEY` | empty | An API key made in Garage. Keep it in `.env`; never commit or log it. |
 | `BACKUP_DISABLE` | `false` | `true` turns scheduled backups off, including the one made when Trip starts. Backups you have are kept, and an admin can still make one. |

@@ -80,7 +80,7 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env, s
         baseUrl: aiBaseUrl,
         model: aiModel,
         ...(aiApiKey ? { apiKey: aiApiKey } : {}),
-        ...(backupUrl && backupModel ? { backup: { baseUrl: backupUrl, model: backupModel, ...(backupKey ? { apiKey: backupKey } : {}) } } : {}),
+        ...(backupUrl && backupModel ? { backup: { baseUrl: backupUrl, model: backupModel, ...(backupKey ? { apiKey: backupKey } : {}), always: value(env, 'AI_BACKUP_MODE')?.toLowerCase() === 'always' } } : {}),
         ...(aiProviderName ? { providerName: aiProviderName } : {}),
         ...(envBool(env.AI_LOG) ? { fetchImpl: aiLogFetch(aiLogFile(env)) } : {}),
       }),
