@@ -48,6 +48,7 @@ Good to know:
 - Times are the clock where the trip was, wherever the page is opened.
 - A trip has one read-only link. Making this one replaces a link to the plan, which stops working. A link made for the plan keeps showing only the plan after the trip is finished.
 - **Reopen the trip** and the link shows the plan until you finish it again.
+- So that a link can't slow Trip down, it opens the page up to 60 times and whole photos up to 120 times a minute, and draws those one after the other. The small photos on the page don't count towards that.
 - A photo already opened can stay in that browser for up to 5 minutes after you turn the link off.
 
 ## Co-driver link

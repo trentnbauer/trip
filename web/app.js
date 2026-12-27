@@ -1977,7 +1977,7 @@ function openStoryMore(){
     !ro&&['tracks','tracks',tl('Recorded tracks'),tl('The road you drove, from Trip or a GPX file'),()=>openTracks()],
     ['plan','scenic',tl('Plan on the map'),tl('Every day, stop and drive as planned'),()=>showStoryPlan()],
     !ro&&state.car?.linked&&['garage','car',tl('Send to Garage'),tl('Fill-ups and the odometer'),()=>openGarageReturn()],
-    ['copy','download',tl('Download a copy'),tl('One page to keep, print or send'),()=>{document.querySelector('.story-copy').click();}],
+    ['copy','download',tl('Download a copy'),tl('One page to keep, print or send'),()=>{const a=document.createElement('a');a.href=copyUrl()+'?home=hide';a.download='';/* not a page to open: this panel closing goes back in the history, which would cancel that */document.body.append(a);a.click();a.remove();}],
     !ro&&['settings','settings',tl('Trip settings'),tl('Name, dates and time zone'),()=>openTripSettings()],
     !ro&&['delete','delete',tl('Delete trip'),tl('With its photos, notes and costs'),()=>deleteTrip()],
   ].filter(Boolean);

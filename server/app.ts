@@ -163,6 +163,16 @@ export function createHandler(options: AppOptions = {}) {
 /** Default handler retained for health checks and tests that do not need a trip database. */
 export const handle = createHandler();
 
+/** The address asked for, or undefined when it can't be read, or would be read differently a second time. */
+function readAddress(raw = '/'): URL | undefined {
+  if (/^[/\\]{2}/.test(raw)) return undefined; // '//x/api' names another host
+  try {
+    const url = new URL(raw, 'http://localhost');
+    decodeURIComponent(url.pathname);
+    return url.pathname.startsWith('//') ? undefined : url;
+  } catch { return undefined; }
+}
+
 async function route(req: IncomingMessage, res: ServerResponse, options: AppOptions): Promise<void> {
   const tripStore = options.tripStore;
   const logActivity = (request: IncomingMessage, event: Pick<ActivityEventInput, 'type' | 'summary' | 'metadata'>): void => {
@@ -176,7 +186,8 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
       });
     } catch (error) { console.warn('Could not write activity event:', error); }
   };
-  const path = (req.url ?? '/').split('?')[0];
+  // One reading of the address for every check and handler: '//x/api/trips' and '/./api/trips' would otherwise look different to each.
+  const sent = (req.url ?? '/').split('?')[0], url = readAddress(req.url), path = url?.pathname ?? '/';
   if (path !== '/healthz' && options.security) {
     const ip = options.security.ipOf(req);
     const admin = !!options.auth && !options.auth.disabled && options.auth.userFor(req)?.role === 'admin';
@@ -190,17 +201,17 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     }
     if (!admin && ip && options.securitySignals && options.security.signal) {
       res.once('finish', () => {
-        const events = options.securitySignals?.observe({ ip, method: req.method || 'GET', path, statusCode: res.statusCode,
+        const events = options.securitySignals?.observe({ ip, method: req.method || 'GET', path: sent, statusCode: res.statusCode,
           signedIn: !!options.auth && !options.auth.disabled && !!options.auth.userFor(req) }) ?? [];
         for (const event of events) options.security?.signal?.(ip, event);
       });
     }
   }
-  try { decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname); }
-  catch {
+  if (!url) {
     res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify({ error: tl('This address isn’t valid.') }));
     return;
   }
+  req.url = url.pathname + url.search;
   if (req.method === 'GET' || req.method === 'HEAD') {
     const assets: Record<string, { file: string; type: string }> = {
       '/': { file: '../web/index.html', type: 'text/html; charset=utf-8' },

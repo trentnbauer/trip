@@ -442,6 +442,22 @@ test('a link to a finished drive shows the drive, and nothing that leads home', 
   assert.deepEqual([await get(path), await get(`${path}/photos/${photos[0].id}/original`)], [404, 404]);
 });
 
+test('one link can’t keep the server busy with whole photos or the page of a drive', async t => {
+  const { url, track, photo, finish, call, bob, open, base } = await finishedTrip(t);
+  track([[-38.54, 143.97, '10:31:00'], [-38.75, 143.67, '12:05:00']]);
+  await photo(1, { latitude: -38.6, longitude: 143.9 });
+  await finish();
+  const path = (await call('POST', url + '/share-link', bob.cookie, { drive: ['photos'] })).body.path;
+  const name = (await open(path)).answers['/api/trips/shared/photos'][0].id;
+  const tally = async (address: string, n: number) => {
+    const all = (await Promise.all(Array.from({ length: n }, () => fetch(base + address, { method: 'HEAD' })))).map(r => r.status);
+    return [200, 429].map(status => all.filter(s => s === status).length);
+  };
+  assert.deepEqual(await tally(path, 60), [59, 1], 'opened once above');
+  assert.deepEqual(await tally(`${path}/photos/${name}/original`, 121), [120, 1]);
+  assert.deepEqual(await tally(`${path}/photos/${name}/thumbnail`, 121), [121, 0], 'the small ones cost nothing');
+});
+
 test('a link made for the plan never turns into the finished drive, and the recorded road is left out where it passes home', async t => {
   const { call, bob, cat, url, track, photo, finish, open, at, stores, id } = await finishedTrip(t);
   // Home for lunch between the two stops.

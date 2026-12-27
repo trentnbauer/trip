@@ -2604,3 +2604,16 @@ test('a finished drive goes to its Map tab and back to its Timeline', async () =
   const tab = (storyTab: string) => { press({ target: { closest: () => ({ dataset: { storyTab } }) } }); return state.storyTab; };
   assert.deepEqual([tab('map'), tab('')], ['map', null]);
 });
+
+test('⋯ › Download a copy works on both views of a finished trip', async () => {
+  const pressed: string[] = [], rows = new Map<string, () => void>();
+  const body = { innerHTML: '', querySelectorAll: () => [...body.innerHTML.matchAll(/data-more="(\w+)"/g)].map(([, more]) => ({ dataset: { more }, addEventListener: (_: string, run: () => void) => rows.set(more, run) })) };
+  const { openStoryMore } = await inApp('function openStoryMore(', 'function showStoryPlan(', ['openStoryMore'], {
+    state: { trip: { id: 't', name: 'Coast' }, storyTab: 'map' }, viewOnly: () => false, copyUrl: () => '/copy', toast: (text: string) => assert.fail(text),
+    $: (id: string) => id === 'sheet-body' ? body : { open: true, close() {} }, tl: (s: string) => s, esc: (s: string) => s, icon: () => '',
+    // On the Map view there is no other download link to press.
+    document: { querySelector: () => null, body: { append() {} }, createElement: () => ({ href: '', click() { assert.equal((this as any).download, '', 'closing the panel would cancel opening a page'); pressed.push(this.href); }, remove() {} }) },
+  });
+  openStoryMore(); rows.get('copy')!();
+  assert.deepEqual(pressed, ['/copy?home=hide']);
+});
