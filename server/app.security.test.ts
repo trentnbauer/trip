@@ -68,8 +68,8 @@ test('another website can not make changes, while Trip\'s own pages, scripts and
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const { port } = server.address() as { port: number };
   // node:http, as fetch sets Sec-Fetch-* and a content type by itself.
-  const send = (method: string, headers: Record<string, string>, body = '') => new Promise<number>((resolve, reject) => {
-    const req = request({ port, method, path: '/api/none', headers }, res => { res.resume(); resolve(res.statusCode!); });
+  const send = (method: string, headers: Record<string, string>, body = '', path = '/api/none') => new Promise<number>((resolve, reject) => {
+    const req = request({ port, method, path, headers }, res => { res.resume(); resolve(res.statusCode!); });
     req.on('error', reject); req.end(body);
   });
   const json = { 'content-type': 'application/json' };
@@ -84,4 +84,7 @@ test('another website can not make changes, while Trip\'s own pages, scripts and
   for (const type of ['text/plain;charset=UTF-8', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) assert.equal(await send('POST', { 'content-type': type }, '{}'), 415, type);
   assert.equal(await send('POST', { 'content-length': '2' }, '{}'), 415, 'a page can leave the type out too');
   assert.equal(await send('POST', { authorization: 'Bearer x', 'content-type': 'text/plain' }, '{}'), 404, 'a browser never adds an API key by itself');
+  // Written another way, the address must not reach the API past that check.
+  for (const path of ['/./api/none', '/x/../api/none', '/x/%2e%2e/api/none']) assert.equal(await send('POST', { 'content-type': 'text/plain', 'sec-fetch-site': 'cross-site' }, '{}', path), 403, path);
+  for (const path of ['//x/api/none', '/\\x/api/none', '//wp-login.php', '/.//x/api/none', '//x//y/api/none', '//', '/%zz']) assert.equal(await send('GET', {}, '', path), 400, path);
 });

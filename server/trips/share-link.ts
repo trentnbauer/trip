@@ -103,6 +103,8 @@ const shownStops = (store: TripStore, trip: Trip, showHome: boolean) => store.li
 
 // Per link. Every visit also saves a version of the trip, so these are kept to more than a day out needs and no more.
 const visitLimit = rateLimiter(100, 1000, 3_600_000), routeLimit = rateLimiter(30, 1000), photoLimit = rateLimiter(600, 1000);
+// These take the server real work each time: a photo is drawn again, and a drive's page reads every recorded track.
+const wholePhotoLimit = rateLimiter(120, 1000), driveLimit = rateLimiter(60, 1000);
 
 /** PATCH /shared/:token/visited and POST /shared/:token/route: all that a co-driver link may do. */
 async function handleCoDriver(req: IncomingMessage, res: ServerResponse, token: string, action: string, store: TripStore | undefined, providers: ProviderApiOptions): Promise<true> {
@@ -150,7 +152,7 @@ const finishedDrive = (trip: Trip, store: TripStore, kept: DriveStores) => !canD
 /** GET /shared/:token/photos/:name/original and /thumbnail: a photo on the page of a finished drive. */
 async function handleSharedPhoto(req: IncomingMessage, res: ServerResponse, token: string, [name, size, ...more]: string[], store: TripStore | undefined, kept: DriveStores): Promise<true> {
   const hash = hashShareToken(token), tripId = store?.tripIdForShareLink(hash), trip = tripId ? store!.get(tripId) : undefined;
-  if (trip && photoLimit.over(hash)) { res.setHeader('retry-after', '60'); return sendJson(res, 429, { error: tl('Too many requests. Try again shortly.') }); }
+  if (trip && (photoLimit.over(hash) || (size !== 'thumbnail' && wholePhotoLimit.over(hash)))) { res.setHeader('retry-after', '60'); return sendJson(res, 429, { error: tl('Too many requests. Try again shortly.') }); }
   const photo = trip && !more.length && (size === 'original' || size === 'thumbnail') && finishedDrive(trip, store!, kept)?.includes('photos')
     ? await sharedPhoto(token, name, size === 'thumbnail', store!, trip, kept) : undefined;
   if (!photo) return sendJson(res, 404, { error: tl('Not found') });
@@ -184,6 +186,11 @@ export async function handleSharedTripPage(req: IncomingMessage, res: ServerResp
   if (!trip) { notFound(); return true; }
   const showing = finishedDrive(trip, store!, kept);
   if (viewed && showing) {
+    if (driveLimit.over(hash!)) {
+      res.setHeader('retry-after', '60');
+      send(res, 429, page(trip.name, `<h1>${esc(tl('Too many requests. Try again shortly.'))}</h1>`));
+      return true;
+    }
     const { distance, currency } = store!.getUserPreferences(store!.listTripSharing().get(trip.id)?.ownerId ?? '');
     sendPlanner(res, trip, { answers: await sharedDrive(token, trip, showing, store!, providers, kept), note: '', finished: true, units: { distance, currency } });
     return true;

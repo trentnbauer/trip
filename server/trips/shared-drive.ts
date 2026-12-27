@@ -78,8 +78,7 @@ export async function sharedPhoto(token: string, name: string, thumbnail: boolea
   const found = shownPhotos(token, trip, privatePlaces(store, trip, kept.trackStore), store, kept.photoStore).find(p => p.name === name)?.photo;
   // Trip makes the small copies itself, without any of it.
   const small = found && thumbnail ? kept.photoStore!.getThumbnail(trip.id, found.id) : undefined;
-  const whole = found && !small ? kept.photoStore!.get(trip.id, found.id) : undefined;
-  return small ?? (whole && publicPhoto(whole.data));
+  return small ?? (found && publicPhoto(() => kept.photoStore!.get(trip.id, found.id)?.data));
 }
 
 /** The longest of the tracks recorded on each date, where two cover the same time, added up. */

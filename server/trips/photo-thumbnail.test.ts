@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { createPhotoThumbnail, PHOTO_THUMBNAIL_MAX_BYTES, PHOTO_THUMBNAIL_MAX_EDGE, PHOTO_THUMBNAIL_MIME_TYPE } from './photo-thumbnail.ts';
+import { createPhotoThumbnail, publicPhoto, PHOTO_THUMBNAIL_MAX_BYTES, PHOTO_THUMBNAIL_MAX_EDGE, PHOTO_THUMBNAIL_MIME_TYPE } from './photo-thumbnail.ts';
 
 test('creates a bounded WebP thumbnail within the configured dimensions', async () => {
   const original = await sharp({
@@ -22,4 +22,14 @@ test('rejects data that is not a decodable image', async () => {
     name: 'TypeError',
     message: 'Photo could not be decoded as a supported image.',
   });
+});
+
+test('photos for a link are read and drawn one at a time, and a broken one does not stop the next', async () => {
+  const data = await sharp({ create: { width: 3000, height: 1500, channels: 3, background: '#357' } }).jpeg().toBuffer();
+  let open = 0, most = 0;
+  const ask = (input?: Uint8Array) => publicPhoto(() => { most = Math.max(most, ++open); return input; }).finally(() => { open--; });
+  const [first, broken, gone, last] = await Promise.allSettled([ask(data), ask(Buffer.from('no photo')), ask(), ask(data)]);
+  assert.equal(most, 1);
+  assert.deepEqual([first.status, broken.status, last.status], ['fulfilled', 'rejected', 'fulfilled']);
+  assert.equal(gone.status === 'fulfilled' && gone.value, undefined);
 });
