@@ -37,7 +37,7 @@ jobs:
       - run: node scripts/build-demo.ts
       - name: Stamp the deployed demo commit
         run: printf '%s' "$GITHUB_SHA" > dist-demo/build-sha.txt
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist-demo
