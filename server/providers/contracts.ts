@@ -252,10 +252,10 @@ export interface AiItinerarySuggestion {
 export interface ItinerarySuggestionProvider {
   suggest(input: AiItineraryRequest): Promise<ProviderResponse<AiItinerarySuggestion>>;
   brief?(prompt: string): Promise<TripBrief>;
-  /** Real places the model knows, for the server to look up. With two services asked at once, onSome gets the new ones of each as it answers. */
+  /** Real places the model knows, for the server to look up. With several services asked at once, onSome gets the new ones of each as it answers. */
   ideas?(input: AiPlaceIdeasRequest, onSome?: (ideas: AiPlaceIdea[]) => void): Promise<AiPlaceIdea[]>;
-  /** Two services are asked for places at once, so there are more to show. */
-  readonly asksBoth?: boolean;
+  /** How many services are asked for places at once. More of them have more to show. */
+  readonly asksAtOnce?: number;
 }
 
 /** Minimal runtime check for provider envelopes before their metadata is persisted or exposed. */

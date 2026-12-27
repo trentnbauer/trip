@@ -79,9 +79,16 @@ test('the AI key is stored sealed, never returned, and dropped when the AI addre
     assert.ok(!JSON.stringify([store.listAppSettings(), service.views()]).includes(other));
     // Asked only when the first doesn't answer, until the admin says always.
     service.save({ AI_BACKUP_MODEL: 'model-c' });
-    assert.equal(service.providers.itinerary!.asksBoth, false);
+    assert.equal(service.providers.itinerary!.asksAtOnce, 1);
     service.save({ AI_BACKUP_MODE: 'always' });
-    assert.equal(service.providers.itinerary!.asksBoth, true);
+    assert.equal(service.providers.itinerary!.asksAtOnce, 2);
+    // Any number of them, each with its own key, and half of one leaves the rest on.
+    const third = fakeKey();
+    service.save({ AI_4_BASE_URL: 'https://fourth.example.org/v1', AI_4_MODEL: 'model-d', AI_4_API_KEY: third, AI_4_MODE: 'always', AI_5_MODEL: 'model-e', AI_5_MODE: 'always' });
+    assert.equal(service.providers.itinerary!.asksAtOnce, 3);
+    assert.ok(!JSON.stringify([store.listAppSettings(), service.views()]).includes(third));
+    service.save({ AI_4_BASE_URL: 'https://moved.example.org/v1' });
+    assert.equal(service.views().find(v => v.key === 'AI_4_API_KEY')!.set, false);
     assert.throws(() => service.save({ AI_BACKUP_MODE: 'sometimes' }), /must be one of: backup, always/);
     service.save({ AI_BACKUP_BASE_URL: 'https://elsewhere.example.org/v1' });
     assert.deepEqual(['AI_BACKUP_API_KEY', 'AI_API_KEY'].map(key => service.views().find(v => v.key === key)!.set), [false, true]);

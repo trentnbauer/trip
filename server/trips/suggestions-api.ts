@@ -161,8 +161,8 @@ const SIGHTS: StopCategory[] = ['attraction', 'scenic_lookout', 'beach', 'photog
 /** Whether a place is of a kind asked for. Things to see count as one kind, and none asked for means any. */
 const ofKinds = (place: Place, kinds: StopCategory[]) => !kinds.length || kinds.includes(place.category) || (SIGHTS.includes(place.category) && kinds.some(kind => SIGHTS.includes(kind)));
 const MAX_PROMPT = 500;
-/** The most stops found along one drive of the saved trip at a time, and when two AI services are asked at once. */
-const MAX_ALONG_DRIVE = 10, MAX_ALONG_DRIVE_BOTH = 20;
+/** The most stops found along one drive of the saved trip at a time: for each AI service asked at once, and in all. */
+const MAX_ALONG_DRIVE = 10, MAX_ALONG_DRIVE_ALL = 30;
 type Point = { latitude: number; longitude: number };
 /** A place the traveller was already shown, not to be suggested again. */
 type Shown = Point & { name: string };
@@ -287,8 +287,8 @@ async function aiPlaces(providers: ItinerarySuggestionProviders, input: AiPlaceI
       if (near) {
         approximate = true;
         // Half a kilometre off, each its own way, so that several near one town don't hide each other.
-        const turn = i / 24 * 2 * Math.PI;
-        located = { label: near.label, latitude: near.latitude + Math.cos(turn) * 0.0045, longitude: near.longitude + Math.sin(turn) * 0.0045 / Math.cos(near.latitude * Math.PI / 180) };
+        const turn = i / 24 * 2 * Math.PI, off = 0.0045 * (1 + Math.floor(i / 24) / 2);
+        located = { label: near.label, latitude: near.latitude + Math.cos(turn) * off, longitude: near.longitude + Math.sin(turn) * off / Math.cos(near.latitude * Math.PI / 180) };
       }
     } catch (error) { logProviderFailure('AI ideas, finding a place the AI knows', error); }
     if (!located) { notFound.push(name); return []; }
@@ -633,7 +633,7 @@ export async function handleItinerarySuggestionApi(
   }
 
   const { places, itinerary } = providers;
-  const mostAlongDrive = itinerary.asksBoth ? MAX_ALONG_DRIVE_BOTH : MAX_ALONG_DRIVE;
+  const mostAlongDrive = Math.min(MAX_ALONG_DRIVE_ALL, MAX_ALONG_DRIVE * (itinerary.asksAtOnce ?? 1));
   let asking: 'places' | 'AI' = 'places';
   let stream: EventStream | undefined;
   let asked = '';

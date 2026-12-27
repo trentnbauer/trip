@@ -321,7 +321,7 @@ test('the next model is asked when one is busy or silent, and goes first for a w
   assert.deepEqual(asked, ['one']);
   // Another service may still answer then, and each gets only its own key.
   const sent: string[] = [], keys = [randomUUID(), randomUUID()];
-  const both = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'one, two', apiKey: keys[0], backup: { baseUrl: 'https://other.example/v1', model: 'three', apiKey: keys[1] }, fetchImpl: async (url, init) => {
+  const both = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'one, two', apiKey: keys[0], others: [{ baseUrl: 'https://other.example/v1', model: 'three', apiKey: keys[1] }], fetchImpl: async (url, init) => {
     const key = new Headers(init?.headers).get('authorization')!.slice(7);
     sent.push(new URL(String(url)).host + ' ' + JSON.parse(String(init?.body)).model + ' ' + keys.indexOf(key));
     return key === keys[0] ? new Response('no', { status: 401 }) : completion('{"places":[{"name":"Mill","town":"Town","category":"attraction"}]}');
@@ -336,7 +336,7 @@ test('two services asked at once each hand over their places as they answer, the
   const input = { start: here, end: here, goingTo: [], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 };
   const asked: string[] = [];
   const make = (cloud: () => Response | Promise<Response>, local: () => Response | Promise<Response>, always = true) => new OpenAICompatibleItineraryProvider({
-    baseUrl: 'https://ai.example/v1', model: 'cloud', apiKey: randomUUID(), backup: { baseUrl: 'http://192.168.1.20:11434/v1', model: 'local', always },
+    baseUrl: 'https://ai.example/v1', model: 'cloud', apiKey: randomUUID(), others: [{ baseUrl: 'http://192.168.1.20:11434/v1', model: 'local', always }],
     fetchImpl: async (url, init) => {
       const atHome = String(url) === 'http://192.168.1.20:11434/v1/chat/completions';
       asked.push(atHome ? 'local' : 'cloud');
@@ -367,7 +367,7 @@ test('two services asked at once each hand over their places as they answer, the
 test('the second of two services asked at once gets longer to answer than the first', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const here = { label: 'Here', latitude: -37, longitude: 144 }, cut: string[] = [];
-  const provider = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'cloud', backup: { baseUrl: 'http://192.168.1.20:11434/v1', model: 'local', always: true }, fetchImpl: (_, init) => new Promise((_, reject) => {
+  const provider = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'cloud', others: [{ baseUrl: 'http://192.168.1.20:11434/v1', model: 'local', always: true }], fetchImpl: (_, init) => new Promise((_, reject) => {
     init!.signal!.addEventListener('abort', () => { cut.push(JSON.parse(String(init!.body)).model); reject(init!.signal!.reason); });
   }) });
   const ideas = assert.rejects(provider.ideas({ start: here, end: here, goingTo: [], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 }), { name: 'TimeoutError' });
@@ -376,7 +376,7 @@ test('the second of two services asked at once gets longer to answer than the fi
   t.mock.timers.tick(1_000); assert.deepEqual(cut, ['cloud', 'local']);
   await ideas;
   // As a backup too, also while the first one is asked last because it was busy.
-  const asked: string[] = [], backup = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'cloud', backup: { baseUrl: 'http://192.168.1.20:11434/v1', model: 'local' }, fetchImpl: (_, init) => {
+  const asked: string[] = [], backup = new OpenAICompatibleItineraryProvider({ baseUrl: 'https://ai.example/v1', model: 'cloud', others: [{ baseUrl: 'http://192.168.1.20:11434/v1', model: 'local' }], fetchImpl: (_, init) => {
     const { model } = JSON.parse(String(init!.body)); asked.push(model);
     return model === 'cloud' ? Promise.resolve(new Response('busy', { status: 503 })) : new Promise((resolve, reject) => {
       init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
@@ -390,4 +390,18 @@ test('the second of two services asked at once gets longer to answer than the fi
     assert.deepEqual(await answer, []);
   }
   assert.deepEqual(asked, ['cloud', 'local', 'local']);
+});
+
+test('of several services, backups follow the first one in turn and the ones always asked are asked beside it', async () => {
+  const here = { label: 'Here', latitude: -37, longitude: 144 }, asked: string[] = [];
+  const at = (model: string, always?: boolean) => ({ baseUrl: 'https://' + model + '.example/v1', model, always });
+  const provider = new OpenAICompatibleItineraryProvider({ ...at('one'), others: [at('two'), at('three', true), at('four')], fetchImpl: async url => {
+    const model = new URL(String(url)).hostname.split('.')[0]; asked.push(model);
+    return model === 'one' || model === 'two' ? new Response('busy', { status: 503 }) : completion(JSON.stringify({ places: [{ name: model, town: 'Town', category: 'attraction' }] }));
+  } });
+  assert.equal(provider.asksAtOnce, 2);
+  const ideas = await provider.ideas({ start: here, end: here, goingTo: [], alreadyOnTrip: [], near: [], kinds: [], interests: [], exclusions: [], days: 1 });
+  assert.deepEqual(ideas.map(idea => idea.name).sort(), ['four', 'three']);
+  assert.deepEqual(asked.filter(model => model !== 'three'), ['one', 'two', 'four']);
+  assert.equal(asked.length, 4);
 });

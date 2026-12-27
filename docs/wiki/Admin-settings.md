@@ -9,7 +9,7 @@ Only admins can open them. Keep sign-in on when Trip can be reached from beyond 
 - **People & roles:** add people with a one-time setup code, change their role, name or email address, give them a new code, or remove them. You can't remove yourself or the last admin. See [Signing in](Signing-in).
 - **Sign-in:** [single sign-on](Single-sign-on) with your identity provider and [Cloudflare sign-in](Cloudflare-Tunnel#cloudflare-sign-in), each with its last sign-in and last problem.
 - **Maps & places:** the location search (Nominatim), places (Overpass), routing (Valhalla and OSRM) and weather (Open-Meteo) servers, place photos (Wikimedia Commons), [Google Maps details](Google-Maps-Details), and the User-Agent that Nominatim, Overpass and Wikimedia require.
-- **AI ideas:** the OpenAI-compatible server address, model, display name and API key. Also the [AI log](AI-Suggestions#the-ai-log), to read what the AI answered.
+- **AI ideas:** one or more AIs, each with its provider, address, model and API key. Also the [AI log](AI-Suggestions#the-ai-log), to read what the AI answered.
 - **Email:** your mail server, a test email, and the switch for update emails. See [Email](Email).
 - **Security:** [CrowdSec](CrowdSec) or [Fail2Ban](Fail2Ban) status and blocklists, [Turnstile](Turnstile), and the request limit.
 - **Cloudflare Tunnel:** reach Trip from outside your network with no open ports. See [Cloudflare Tunnel](Cloudflare-Tunnel).
@@ -64,21 +64,23 @@ This has been tested against copies of the two services, not yet the live ones f
 
 ## Filling in AI ideas
 
-1. Pick a **Provider**. *OpenAI-compatible* fills in `https://api.openai.com/v1` and model `gpt-6.2-sol`; change the address for OpenRouter, Groq, LM Studio and similar. Small models name fewer places that are really along your road. OpenAI switches `gpt-4o-mini`, the earlier default, off on 14 January 2027. *Ollama (local)* fills in `http://localhost:11434/v1` and `llama3.1`. In Docker, use the address of the machine running Ollama instead of `localhost`.
-2. Check the **Model** is one your service offers. You can list several with commas between them, such as `gemini-3.8-flash, gemini-3.5-flash-lite` for Google's Gemini API: the next one is asked when one is busy or doesn't answer within 30 seconds. **Shown as** is only the name Trip shows.
-3. Paste the **API key** (not needed for Ollama). If you paste the key first, the provider's address and model are filled in for you.
-4. Press **Test**. The switch comes on once the address and model are set. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip*, and places the AI knows itself, need **Location search**.
+Each AI has its own box, with its own provider, address, model and key. Select a box to open or close it. **＋ Add another AI** adds one, up to 5 in all, and **Remove this AI** in a box deletes it. The first one is always asked first and can't be removed.
 
-**When the AI is busy.** Trip asks the models in order: first those under **Model**, then those of the **Second AI service**, which has its own address and key and is sent the same requests and trip places. It moves on when a model is overloaded, out of free allowance, gone, or silent for 30 seconds, and when a service refuses its key. A model that failed is asked last for the next 5 minutes. The last one gets a full minute, or 2 minutes when it belongs to the second service, which may be a slow local one. The [AI log](AI-Suggestions#the-ai-log) shows which model gave each answer.
+1. Pick a **Provider**. It fills in the address, and a model for OpenAI, Google Gemini and Ollama. *Other* takes any other OpenAI-compatible service. For Ollama or LM Studio with Trip in Docker, use the address of the machine it runs on instead of `localhost`. Changing the provider or address removes the box's saved key.
+2. Check the **Model** is one the provider offers. You can list several with commas between them, such as `gemini-3.8-flash, gemini-3.5-flash-lite`: the next one is asked when one is busy or doesn't answer within 30 seconds. Small models name fewer places that are really along your road. OpenAI switches `gpt-4o-mini`, an earlier default, off on 14 January 2027.
+3. Paste the **API key** (not needed for a local AI).
+4. Press **Test connection**. The switch comes on once the first AI has an address and a model. Another AI is left out until it has both. AI ideas also needs **Places** in Maps & places, and *Plan a whole trip*, and places the AI knows itself, need **Location search**.
 
-**Asking both every time.** Under **Second AI service**, **When to ask it** is *Backup* unless you change it. *Always* asks both services for places at the same time, in every search:
+**When to ask it**, for each AI after the first:
 
-- Each one's places appear as soon as it answers, so a slow one doesn't hold up the other's. The search ends when both are done, so times for a whole trip can come later. **Stop looking** ends it sooner.
-- A place both name is shown once. A search along one drive or around a spot shows up to 20 places instead of 10.
-- Reading your request and planning the days need one answer, so those are still asked of the first service, with the second as its backup.
-- Every search uses the allowance of both. If one doesn't answer, you get the other's places.
+- *Backup* (the default): only when the first AI doesn't answer. Several backups are asked in turn, from the top.
+- *Always*: for places in every search, at the same time as the first AI. Each one's places appear as soon as it answers, so a slow one doesn't hold up the others, but the search ends when all are done, so times for a whole trip can come later. **Stop looking** ends it sooner. A place that several name is shown once. A search along one drive or around a spot shows up to 10 places for each AI asked at once, at most 30. Every search uses the allowance of each. If one doesn't answer, you get the others' places.
 
-**A local AI, such as Ollama, as the second service.** Use an address like `http://192.168.1.20:11434/v1` and leave the key empty. Ollama has to listen on your network, not only on its own machine (`OLLAMA_HOST=0.0.0.0`). Put the faster service first: it also plans the days, and Trip turns to the second one when it is silent for 30 seconds. A small model on an older graphics card can need most of the 2 minutes, and one that thinks before it answers can run past them, so pick one that doesn't or turn that off. This has been tested with stand-in services, not with a real Ollama.
+Reading your request and planning the days need one answer, so those are asked of the first AI, and of the others in turn, from the top, only when it doesn't answer.
+
+**When an AI is busy.** Trip moves on to the next model, or the next AI, when a model is overloaded, out of free allowance, gone, or silent for 30 seconds, and when a service refuses its key. A model that failed is asked last for the next 5 minutes. The last one asked gets a full minute. The last model of an AI after the first gets 2 minutes, since it may be a slow local one. The [AI log](AI-Suggestions#the-ai-log) shows which model gave each answer.
+
+**A local AI, such as Ollama.** Use an address like `http://192.168.1.20:11434/v1` and leave the key empty. Ollama has to listen on your network, not only on its own machine (`OLLAMA_HOST=0.0.0.0`). Put the fastest AI first, since it also plans the days. A small model on an older graphics card can need most of the 2 minutes, and one that thinks before it answers can run past them, so pick one that doesn't or turn that off. This has been tested with stand-in services, not with a real Ollama.
 
 ## Filling in Security
 

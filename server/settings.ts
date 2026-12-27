@@ -9,7 +9,7 @@ import { audienceTag, teamDomain } from './access.ts';
 import { safeIssuer } from './oidc.ts';
 import type { SavedChecks } from './providers/saved-checks.ts';
 import { replyExcerpt } from './providers/request.ts';
-import { createProvidersFromEnv, splitServers, type ProviderEnvironment } from './providers/config.ts';
+import { createProvidersFromEnv, OTHER_AIS, splitServers, type ProviderEnvironment } from './providers/config.ts';
 import type { ProviderApiOptions } from './providers/api.ts';
 import { CommonsPhotosProvider } from './providers/commons-photos.ts';
 import { VictoriaAlerts } from './providers/victoria-alerts.ts';
@@ -30,6 +30,18 @@ export const SETTINGS = [
   { key: 'AI_BACKUP_MODEL', section: 'ai', url: false, secret: false },
   { key: 'AI_BACKUP_API_KEY', section: 'ai', url: false, secret: true },
   { key: 'AI_BACKUP_MODE', section: 'ai', url: false, secret: false },
+  { key: 'AI_3_BASE_URL', section: 'ai', url: true, secret: false },
+  { key: 'AI_3_MODEL', section: 'ai', url: false, secret: false },
+  { key: 'AI_3_API_KEY', section: 'ai', url: false, secret: true },
+  { key: 'AI_3_MODE', section: 'ai', url: false, secret: false },
+  { key: 'AI_4_BASE_URL', section: 'ai', url: true, secret: false },
+  { key: 'AI_4_MODEL', section: 'ai', url: false, secret: false },
+  { key: 'AI_4_API_KEY', section: 'ai', url: false, secret: true },
+  { key: 'AI_4_MODE', section: 'ai', url: false, secret: false },
+  { key: 'AI_5_BASE_URL', section: 'ai', url: true, secret: false },
+  { key: 'AI_5_MODEL', section: 'ai', url: false, secret: false },
+  { key: 'AI_5_API_KEY', section: 'ai', url: false, secret: true },
+  { key: 'AI_5_MODE', section: 'ai', url: false, secret: false },
   { key: 'TUNNEL_ENABLED', section: 'tunnel', url: false, secret: false },
   { key: 'TUNNEL_NAME', section: 'tunnel', url: false, secret: false },
   { key: 'CLOUDFLARE_ACCOUNT_ID', section: 'tunnel', url: false, secret: false },
@@ -87,16 +99,18 @@ export const SETTINGS = [
   { key: 'FAIL2BAN_DISABLE', section: 'security', url: false, secret: false },
   { key: 'RATE_LIMIT_DISABLE', section: 'security', url: false, secret: false },
 ] as const;
+/** The variables of the AI services after the first. */
+const OTHER_AI_KEYS = OTHER_AIS.flatMap(name => [name + '_BASE_URL', name + '_MODEL', name + '_API_KEY', name + '_MODE']);
 /** Each feature's off switch, and the settings the running app doesn't see while it is off. They stay saved. AI_LOG is an on switch, and like the others false in the environment leaves it to the app. */
 const SWITCHES: Record<string, string[]> = {
   NOMINATIM_DISABLE: ['NOMINATIM_BASE_URL'], OVERPASS_DISABLE: ['OVERPASS_ENDPOINT'], VALHALLA_DISABLE: ['VALHALLA_BASE_URL'], OSRM_DISABLE: ['OSRM_BASE_URL'],
-  WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME', 'AI_BACKUP_BASE_URL', 'AI_BACKUP_MODEL', 'AI_BACKUP_API_KEY', 'AI_BACKUP_MODE'], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
+  WEATHER_DISABLE: ['WEATHER_BASE_URL'], AI_DISABLE: ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY', 'AI_PROVIDER_NAME', ...OTHER_AI_KEYS], GARAGE_DISABLE: ['GARAGE_BASE_URL', 'GARAGE_API_KEY'],
   OAUTH_DISABLE: ['OAUTH_ISSUER', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET'], TURNSTILE_DISABLE: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
   SMTP_DISABLE: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM'], UPDATE_EMAIL_DISABLE: [],
   GOOGLE_MAPS_DISABLE: ['GOOGLE_MAPS_API_KEY'], COMMONS_DISABLE: [], ROAD_ALERTS_DISABLE: ['VICTORIA_ROADS_API_KEY'], ACCESS_SIGNIN_DISABLE: [], CROWDSEC_DISABLE: [], FAIL2BAN_DISABLE: [], RATE_LIMIT_DISABLE: [], BACKUP_DISABLE: [], AI_LOG: [],
 };
 /** Settings that take one of a few words, and whole numbers with their limits. */
-const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], AI_BACKUP_MODE: ['backup', 'always'], BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], SMTP_SECURITY: ['starttls', 'ssl', 'none'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
+const CHOICES: Record<string, string[]> = { TURNSTILE_FAILURE_ACTION: ['pass', 'block'], CROWDSEC_FAILURE_ACTION: ['pass', 'ban'], ...Object.fromEntries(OTHER_AIS.map(name => [name + '_MODE', ['backup', 'always']])), BACKUP_RUN_ON_START: ['true', 'false'], ACCESS_ALLOW: ['users', 'public'], OAUTH_TRUST_EMAIL: ['true', 'false'], SMTP_SECURITY: ['starttls', 'ssl', 'none'], ...Object.fromEntries(Object.keys(SWITCHES).map(key => [key, ['true', 'false']])) };
 const NUMBERS: Record<string, [number, number]> = { RATE_LIMIT_PER_MINUTE: [0, 100000], BACKUP_INTERVAL_HOURS: [1, 8760], BACKUP_RETENTION_DAYS: [1, 3650], SMTP_PORT: [1, 65535] };
 /** Settings that take several servers, tried in order. */
 const PROBES: Record<string, string> = {
@@ -221,7 +235,7 @@ export class SettingsService {
     // Each service is built on its own, so one half-filled service never turns the others off.
     const next: ProviderApiOptions = {}, problems: string[] = [];
     const pick = (...keys: string[]) => Object.fromEntries(keys.filter(k => effective[k]).map(k => [k, effective[k]]));
-    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), { ...pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY', 'AI_BACKUP_BASE_URL', 'AI_BACKUP_MODEL', 'AI_BACKUP_API_KEY', 'AI_BACKUP_MODE', 'AI_LOG'), DATA_DIR: this.env.DATA_DIR }]) {
+    for (const part of [pick('PROVIDER_USER_AGENT', 'NOMINATIM_BASE_URL'), pick('PROVIDER_USER_AGENT', 'OVERPASS_ENDPOINT'), pick('VALHALLA_BASE_URL', 'OSRM_BASE_URL'), pick('WEATHER_BASE_URL'), { ...pick('AI_BASE_URL', 'AI_MODEL', 'AI_PROVIDER_NAME', 'AI_API_KEY', ...OTHER_AI_KEYS, 'AI_LOG'), DATA_DIR: this.env.DATA_DIR }]) {
       try { Object.assign(next, createProvidersFromEnv(part, this.savedChecks)); }
       catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
     }
@@ -304,8 +318,8 @@ export class SettingsService {
     }
     // The key is only ever sent to the address it was saved with, so a new address needs the key again.
     // A key saved before any address goes to the first one, which the admin sees filled in beside it.
-    for (const [address, secret] of [['AI_BASE_URL', 'AI_API_KEY'], ['AI_BACKUP_BASE_URL', 'AI_BACKUP_API_KEY']] as const) {
-      const ai = views.get(address);
+    for (const name of ['AI', ...OTHER_AIS] as const) {
+      const address = `${name}_BASE_URL` as const, secret = `${name}_API_KEY` as const, ai = views.get(address);
       if (address in changes && !(secret in changes) && !views.get(secret)!.locked && ai?.value && (changes[address] ?? '') !== ai.value) changes[secret] = null;
     }
     const garageUrl = views.get('GARAGE_BASE_URL');

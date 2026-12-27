@@ -1307,7 +1307,7 @@ test('with two AI services asked at once, the first one’s places are on the ma
   const slow = new Promise<void>(resolve => { slowAnswers = resolve; });
   const { origin, tripId, dayId, store } = await startSuggestionApi(t, {
     requiredStops: [], places: down, geocoding: geocoder(spots),
-    itinerary: { suggest: async () => { throw new Error('not needed'); }, asksBoth: true, ideas: async (_, onSome) => {
+    itinerary: { suggest: async () => { throw new Error('not needed'); }, asksAtOnce: 2, ideas: async (_, onSome) => {
       const first = names.slice(0, 12).map(idea), second = names.slice(12).map(idea);
       onSome!(first); await slow; onSome!(second);
       return [...first, ...second];
