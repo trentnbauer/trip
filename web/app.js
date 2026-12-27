@@ -53,7 +53,9 @@ function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days
 // asked: the trip list, when it was already asked for.
 async function loadTrips(asked=api('/api/trips')){ const data=await asked; state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||tripAt(address())||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; try{await openTrip(id);}catch(err){leaveTrip(id);throw err;} }
-async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),phase=api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await phase;
+// When the trip on screen was opened: undo goes back no further.
+let opened={};
+async function openTrip(id){ if(opened.id!==id)opened={id,at:Date.now()}; $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),phase=api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await phase;
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
   for(const [day,found] of mapped)if(legs.has(day))legs.set(day,found); // worked out since the load began
   showUnsentVisits(id,stops,[...before,...unsent()]);
@@ -3414,14 +3416,35 @@ async function removeDay(id){
 async function openHistory(){
   if(!state.trip)return;
   const trip=state.trip,ro=viewOnly(),base='/api/trips/'+encodeURIComponent(trip.id)+'/revisions',{revisions=[]}=await api(base);
-  showDrawer('History',revisions.map(r=>'<div class="history-item"><strong>'+esc(tl('Version {n}',{n:r.revisionNumber}))+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||tl('Automatic snapshot'))+'</p>'+(ro?'':'<div class="stop-actions"><button class="mini-button" data-restore="'+esc(r.id)+'">'+esc(tl('Restore'))+'</button></div>')+'</div>').join('')||'<div class="empty-state">'+esc(tl('No saved versions yet.'))+'</div>','<p class="muted">'+esc(tl('Trip saves a version before each change and keeps the last 25.'))+'</p>'+(ro?'':'<button id="snapshot-button" class="primary-button">'+esc(tl('＋ Save snapshot'))+'</button>'));
+  showDrawer('History',revisions.map(r=>'<div class="history-item"><strong>'+esc(tl('Version {n}',{n:r.revisionNumber}))+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||tl('Automatic snapshot'))+'</p>'+(ro?'':'<div class="stop-actions"><button class="mini-button" data-restore="'+esc(r.id)+'">'+esc(tl('Restore'))+'</button></div>')+'</div>').join('')||'<div class="empty-state">'+esc(tl('No saved versions yet.'))+'</div>','<p class="muted">'+esc(tl('Trip saves a version before each change and keeps the last 25. Ctrl+Z undoes the last one, and Ctrl+Y brings it back.'))+'</p>'+(ro?'':'<button id="snapshot-button" class="primary-button">'+esc(tl('＋ Save snapshot'))+'</button>'));
   $('snapshot-button')?.addEventListener('click',async()=>{try{await api(base,json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');}catch(err){toast(err.message);}});
   document.querySelectorAll('[data-restore]').forEach(b=>b.addEventListener('click',async()=>{
     const r=revisions.find(x=>x.id===b.dataset.restore);
-    if(!await askConfirm(tl('Restore version {n}?',{n:r.revisionNumber}),tl('The days, stops, visited marks, routes and trip settings go back to how they were on {date}. The trip as it is now is saved in History first, so you can undo this. Your checklist, journal, photos and costs are kept.',{date:new Date(r.createdAt).toLocaleString()}),'Restore',false))return;
+    if(!await askConfirm(tl('Restore version {n}?',{n:r.revisionNumber}),tl('The days, stops, routes and trip settings go back to how they were on {date}. The trip as it is now is saved in History first, so you can undo this. Your visited marks, checklist, journal, photos and costs are kept.',{date:new Date(r.createdAt).toLocaleString()}),'Restore',false))return;
     try{await api(base+'/'+encodeURIComponent(r.id)+'/restore',{method:'POST'});await loadTrips();await openHistory();toast(tl('Version {n} restored.',{n:r.revisionNumber}));}catch(err){toast(err.message);}
   }));
 }
+// Undoes the last change to the plan, or redoes it, one at a time. A key held or pressed again waits its turn.
+let stepping=Promise.resolve();
+function stepChange(step){
+  const id=state.trip.id;
+  return stepping=stepping.then(async()=>{
+    // What was just done may still be saving, or have its drives being worked out.
+    await stopMoves;await mapRun;
+    if(state.trip?.id!==id)return;
+    await api('/api/trips/'+encodeURIComponent(id)+'/revisions/'+step,json('POST',{withinSeconds:(Date.now()-opened.at)/1000}));
+    await loadTrips();
+    if(!$('drawer').classList.contains('hidden')){if(state.drawer==='History')await openHistory();else if(state.drawer==='Removed stops')await openRemovedStops();else if($('details-remove'))$('drawer').classList.add('hidden');}
+    toast(step==='undo'?'Change undone':'Change redone');
+  }).catch(err=>toast(err.message));
+}
+document.addEventListener('keydown',e=>{
+  const key=e.key.toLowerCase(),step=e.altKey||!(e.ctrlKey||e.metaKey)?null:key==='z'?(e.shiftKey?'redo':'undo'):key==='y'&&e.ctrlKey&&!e.shiftKey?'redo':null;
+  // In a text box the keys undo the typing.
+  if(!step||e.target.closest?.('textarea,[contenteditable],input:not([type=checkbox],[type=radio],[type=time],[type=date])'))return;
+  if(!state.trip||viewOnly()||window.tripShared||document.querySelector('dialog[open]')||['drive-view','settings-view','admin-view'].some(shown)||document.body.classList.contains('signed-out'))return;
+  e.preventDefault();if(!e.repeat)stepChange(step);
+});
 // Stops taken off the trip, on a list of their own: it holds no routes, and outlasts the versions in History.
 async function openRemovedStops(){
   if(!state.trip)return;

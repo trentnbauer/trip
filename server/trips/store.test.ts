@@ -97,7 +97,7 @@ test('migrates a version 1 database to the current schema without losing trips',
   assert.equal(store.get('existing-trip')?.name, input.name);
   assert.match(store.get('existing-trip')?.shortId ?? '', /^[a-z2-9]{8}$/, 'a trip from before short ids gets one');
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 27);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 28);
   check.close();
 });
 
@@ -248,7 +248,7 @@ test('migrates a version 2 database to the current schema', (t) => {
   const store = openTripStore(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const check = new DatabaseSync(databasePath);
-  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 27);
+  assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 28);
   check.close();
   assert.deepEqual(store.listRouteLegs('no-day'), []);
 });
@@ -739,7 +739,7 @@ test('duplicates a trip with new IDs while preserving days, stops, route legs an
   assert.equal(store.listRevisions(duplicate.id)[0].reason, 'Trip duplicated');
 });
 
-test('persists visited timestamps in trip snapshots and restores them', t => {
+test('marking a stop visited saves no version, and restoring one keeps the mark', t => {
   const directory = mkdtempSync(join(tmpdir(), 'trip-store-visited-'));
   const databasePath = join(directory, 'trips.sqlite');
   const store = openTripStore(databasePath);
@@ -752,16 +752,18 @@ test('persists visited timestamps in trip snapshots and restores them', t => {
     durationMinutes: 20, origin: 'manual',
   });
   store.addStopToDay(day.id, stop.id, 1);
+  const revision = store.createRevision(trip.id, 'Before the visit');
   const marked = store.setStopVisited(day.id, stop.id, true);
   assert.ok(marked?.visitedAt);
-  const revision = store.createRevision(trip.id, 'Visited stop checkpoint');
-  store.setStopVisited(day.id, stop.id, false);
-  assert.equal(store.listDayStops(day.id)[0].association.visitedAt, undefined);
+  assert.equal(store.listRevisions(trip.id)[0].id, revision.id);
   store.restoreRevision(trip.id, revision.id);
   assert.equal(store.listDayStops(day.id)[0].association.visitedAt, marked?.visitedAt);
+  store.removeStopFromDay(day.id, stop.id);
+  store.restoreRevision(trip.id, store.listRevisions(trip.id)[0].id);
+  assert.equal(store.listDayStops(day.id)[0].association.visitedAt, marked?.visitedAt, 'a stop that comes back has the mark it left with');
 
   const schema = new DatabaseSync(databasePath);
-  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 27);
+  assert.equal((schema.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 28);
   assert.ok((schema.prepare('PRAGMA table_info(trip_day_stops)').all() as Array<{ name: string }>).some(column => column.name === 'visited_at'));
   schema.close();
 });
@@ -980,7 +982,7 @@ test('an update keeps the newest 25 versions and lists the stops only older ones
   const newest = store.createRevision(trip.id);
   // As a version before the limit left it: 60 versions, and no list.
   const db = new DatabaseSync(databasePath);
-  db.exec(`UPDATE trip_revisions SET revision_number = revision_number + 1000; UPDATE trip_revisions SET revision_number = revision_number - 1000 + 60 - ${newest.revisionNumber};
+  db.exec(`ALTER TABLE trip_revisions DROP COLUMN step; UPDATE trip_revisions SET revision_number = revision_number + 1000; UPDATE trip_revisions SET revision_number = revision_number - 1000 + 60 - ${newest.revisionNumber};
     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 59) INSERT INTO trip_revisions SELECT 'extra' || i, trip_id, i, created_at, NULL, snapshot FROM n, trip_revisions r
       WHERE r.id = '${newest.id}' AND i <= 60 - ${newest.revisionNumber};
     DROP TABLE trip_removed_stops; PRAGMA user_version = 26;`);
@@ -990,4 +992,53 @@ test('an update keeps the newest 25 versions and lists the stops only older ones
   assert.deepEqual(updated.listRevisions(trip.id).map(x => x.revisionNumber), Array.from({ length: 25 }, (_, i) => 60 - i));
   assert.deepEqual(updated.listRemovedStops(trip.id).map(x => [x.stop, x.dayNumber]), [[{ ...gone, notes: 'Latest notes' }, 1]]);
   assert.deepEqual(updated.listDayStops(day.id).map(x => x.stop.id), [staying.id]);
+});
+
+test('undoes and redoes changes one at a time, without using up versions', (t) => {
+  const { store, databasePath } = openTestStore(t), db = new DatabaseSync(databasePath);
+  t.after(() => db.close());
+  // As if every change so far was made 5 seconds earlier.
+  const wait = () => { for (const { id, created_at } of db.prepare('SELECT id, created_at FROM trip_revisions').all() as Array<{ id: string; created_at: string }>) db.prepare('UPDATE trip_revisions SET created_at = ? WHERE id = ?').run(new Date(Date.parse(created_at) - 5000).toISOString(), id); };
+  const trip = store.create(validInput()), day = store.createDay(trip.id, { dayNumber: 1, notes: '' }), names = () => store.listDayStops(day.id).map(x => x.stop.name);
+  const add = (name: string) => { wait(); const stop = store.createStop(lookout(name)); store.addStopToDay(day.id, stop.id, names().length + 1); return stop; };
+  const mill = add('Mill');
+  add('Bridge');
+  store.setStopVisited(day.id, mill.id, true);
+  store.createRevision(trip.id, 'Before I forget');
+  const versions = store.listRevisions(trip.id).length;
+
+  assert.ok(store.stepChange(trip.id, 'undo'));
+  assert.deepEqual(names(), ['Mill']);
+  assert.ok(store.listDayStops(day.id)[0].association.visitedAt, 'the visit stays');
+  assert.ok(store.stepChange(trip.id, 'undo'));
+  assert.deepEqual(names(), []);
+  assert.ok(store.listRevisions(trip.id).length < versions, 'undone changes are not listed');
+  store.stepChange(trip.id, 'redo');
+  assert.deepEqual(names(), ['Mill']);
+  store.stepChange(trip.id, 'redo');
+  assert.deepEqual(names(), ['Mill', 'Bridge']);
+  assert.equal(store.stepChange(trip.id, 'redo'), undefined);
+  assert.equal(store.listRevisions(trip.id).length, versions, 'and none are left over');
+
+  // A new change leaves nothing to redo.
+  store.stepChange(trip.id, 'undo');
+  add('Tower');
+  assert.equal(store.stepChange(trip.id, 'redo'), undefined);
+  assert.deepEqual(names(), ['Mill', 'Tower']);
+
+  // Saves that belong to one action go back together, and come back together.
+  wait();
+  store.updateStop({ ...mill, name: 'Old mill' });
+  store.update({ ...store.get(trip.id)!, name: 'Renamed' });
+  store.stepChange(trip.id, 'undo');
+  assert.deepEqual([names(), store.get(trip.id)!.name], [['Mill', 'Tower'], trip.name]);
+  store.stepChange(trip.id, 'redo');
+  assert.deepEqual([names(), store.get(trip.id)!.name], [['Old mill', 'Tower'], 'Renamed']);
+
+  // Finishing a trip is not a change to its plan, and older changes than asked for are left alone.
+  store.update({ ...store.get(trip.id)!, status: 'completed' });
+  wait();
+  assert.equal(store.stepChange(trip.id, 'undo', 2), undefined);
+  assert.ok(store.stepChange(trip.id, 'undo', 60));
+  assert.deepEqual([store.get(trip.id)!.name, store.get(trip.id)!.status], [trip.name, 'completed']);
 });

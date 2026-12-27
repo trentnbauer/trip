@@ -100,6 +100,20 @@ export async function handleTripRevisionApi(
   }
 
   try {
+    if ((revisionId === 'undo' || revisionId === 'redo') && !restoring) {
+      if (req.method !== 'POST') { methodNotAllowed(res, ['POST']); return true; }
+      const body = await readJsonBody(req);
+      const within = body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).every(key => key === 'withinSeconds') ? (body as { withinSeconds?: unknown }).withinSeconds : null;
+      if (within !== undefined && !(typeof within === 'number' && within >= 0)) {
+        sendJson(res, 400, { error: tl('Validation failed'), issues: [{ path: 'withinSeconds', message: 'Expected a number of seconds.' }] });
+        return true;
+      }
+      const trip = store.stepChange(tripId, revisionId, within);
+      if (!trip) { sendJson(res, 409, { error: revisionId === 'undo' ? tl('Nothing to undo.') : tl('Nothing to redo.') }); return true; }
+      if (tripTimeZone(trip) !== tripTimeZone(existing)) photos?.forgetZonedPlacements(tripId);
+      sendJson(res, 200, { trip });
+      return true;
+    }
     if (!revisionId) {
       if (req.method === 'GET') {
         sendJson(res, 200, { revisions: store.listRevisions(tripId) });
