@@ -177,7 +177,9 @@ export async function handleSharedTripPage(req: IncomingMessage, res: ServerResp
   if (TOKEN.test(token) && action === 'photos') return handleSharedPhoto(req, res, token, more, store, kept);
   const file = ASSETS.get(path);
   if (file) {
-    res.writeHead(200, { 'content-type': file.type + '; charset=utf-8', 'cache-control': 'no-cache' }).end(req.method === 'HEAD' ? undefined : file.content);
+    // Asked for by its version, a file never changes, so browsers keep it.
+    const kept = req.url === file.address;
+    res.writeHead(200, { 'content-type': file.type + '; charset=utf-8', 'cache-control': kept ? 'public, max-age=31536000, immutable' : 'no-cache' }).end(req.method === 'HEAD' ? undefined : file.content);
     return true;
   }
   const hash = store && action === undefined && TOKEN.test(token) ? hashShareToken(token) : undefined;

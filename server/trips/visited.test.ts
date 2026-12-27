@@ -53,6 +53,19 @@ test('a place counts as visited elsewhere by its provider record, or by its name
   assert.equal(visitedElsewhere(store, past.id)({ name: 'Pier', location: at('x', -38.5, 144) }), undefined, 'its own trip does not count');
 });
 
+test('the list of visits kept in memory follows changes made here and through another connection', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-visits-')), path = join(dir, 'trips.sqlite'), store = openTripStore(path), other = openTripStore(path);
+  t.after(() => { store.close(); other.close(); rmSync(dir, { recursive: true, force: true }); });
+  const names = () => store.listVisitedStops().map(visit => visit.tripName);
+  const { id } = addTrip(store, 'Trip A', [{ name: 'Pier', location: at('Pier', -38.5, 144), visited: true }]);
+  assert.deepEqual(names(), ['Trip A']);
+  assert.equal(store.listVisitedStops(), store.listVisitedStops(), 'not read again when nothing was saved');
+  store.update({ ...store.get(id)!, name: 'Renamed' });
+  assert.deepEqual(names(), ['Renamed']);
+  other.delete(id);
+  assert.deepEqual(names(), []);
+});
+
 test('a trip’s stops say where they were visited before, only from trips the person can open', async t => {
   const store = open(t), pier = { name: 'Pier', location: at('Pier', -38.5, 144) };
   const person = (name: string, role: 'admin' | 'member') => {

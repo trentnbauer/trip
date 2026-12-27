@@ -31,6 +31,8 @@ import { parseBackupSchedulerConfig, runBackupScheduler, type BackupSchedulerCon
 import { createBackupAdminService } from './backup-admin.ts';
 import { openActivityLogStore } from './activity-log.ts';
 
+// A plain copy: settings are read several times for each request, and every look at process.env itself asks the system.
+const env = { ...process.env };
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
 const databasePath = join(process.env.DATA_DIR || resolve('data'), 'trips.sqlite');
@@ -43,7 +45,7 @@ const photoStore = openTripPhotoStore(databasePath);
 const trackStore = openTripTrackStore(databasePath);
 const garageVehicleStore = openTripGarageVehicleStore(databasePath);
 const secretBox = createSecretBox();
-const settings = new SettingsService(tripStore, process.env, secretBox, openSavedChecks(join(dirname(databasePath), 'route-checks.sqlite')));
+const settings = new SettingsService(tripStore, env, secretBox, openSavedChecks(join(dirname(databasePath), 'route-checks.sqlite')));
 // Not in backups: losing it costs a search per place, and Google's own daily limit still holds.
 const googlePlaces = new GooglePlaces(openSavedChecks(join(dirname(databasePath), 'google-places.sqlite'), Date.now, 5000));
 const backupConfig: BackupSchedulerConfig = { ...parseBackupSchedulerConfig([
@@ -73,7 +75,7 @@ const garageAdmin = {
   test: () => garage.test(),
 };
 // Read each time, so the switches in Admin apply at once.
-const integrations = () => securityIntegrations({ ...process.env, ...settings.effective() });
+const integrations = () => securityIntegrations({ ...env, ...settings.effective() });
 const crowdsecEnabled = () => integrations().crowdsec;
 const fail2banEnabled = () => integrations().fail2ban;
 // What the compose file set up, whether or not it is switched off.

@@ -109,7 +109,7 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
     if (!photoId && req.method === 'POST') {
       // The app names its photos, so one sent again because the answer never came back is kept once.
       const sentId = header(req, 'x-photo-id'), newId = sentId === undefined ? undefined : takeClientId({ id: sentId });
-      const sent = newId && photos.list(tripId).find(photo => photo.id === newId);
+      const sent = newId && photos.about(tripId, newId);
       if (sent) { req.resume(); send(res, 200, sent); return true; }
       const usage = photos.usage(tripId);
       if (usage.tripPhotos >= MAX_PHOTOS_PER_TRIP) { send(res, 413, { error: tl('This trip already has {n} photos, the most one trip can hold.', { n: MAX_PHOTOS_PER_TRIP }) }); return true; }
@@ -133,9 +133,12 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
       send(res, 201, photo); return true;
     }
     if (photoId && match[3] === '/thumbnail' && req.method === 'GET') {
+      // The browser may keep it but asks each time, so it is only shown to someone who can still open the trip. A photo's picture never changes.
+      const kept = { ...IMAGE_HEADERS, 'cache-control': 'private, no-cache', etag: `"${photoId}"` };
+      if (req.headers['if-none-match'] === kept.etag && photos.about(tripId, photoId)) { res.writeHead(304, kept).end(); return true; }
       const thumbnail = photos.getThumbnail(tripId, photoId);
       if (!thumbnail) { send(res, 404, { error: tl('Photo not found.') }); return true; }
-      res.writeHead(200, { 'content-type': PHOTO_THUMBNAIL_MIME_TYPE, 'content-length': thumbnail.byteLength, ...IMAGE_HEADERS });
+      res.writeHead(200, { 'content-type': PHOTO_THUMBNAIL_MIME_TYPE, 'content-length': thumbnail.byteLength, ...kept });
       res.end(Buffer.from(thumbnail)); return true;
     }
     if (photoId && match[3] === '/original' && req.method === 'GET') {
@@ -146,9 +149,9 @@ export async function handleTripPhotoApi(req: IncomingMessage, res: ServerRespon
       res.end(Buffer.from(photo.data)); return true;
     }
     if (photoId && !match[3] && req.method === 'GET') {
-      const photo = photos.get(tripId, photoId);
+      const photo = photos.about(tripId, photoId);
       if (!photo) { send(res, 404, { error: tl('Photo not found.') }); return true; }
-      const { data: _data, ...metadata } = photo; send(res, 200, metadata); return true;
+      send(res, 200, photo); return true;
     }
     if (photoId && !match[3] && req.method === 'PATCH') {
       const body = await readPlacement(req);

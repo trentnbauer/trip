@@ -74,7 +74,10 @@ test('the page asks for each local script and stylesheet by its contents, so an 
     const asset = Buffer.from(await (await fetch(origin + path)).arrayBuffer());
     const version = createHash('sha256').update(asset).digest('hex').slice(0, 12);
     assert.ok(html.includes(`"${path}?v=${version}"`), path);
-    assert.equal((await fetch(`${origin}${path}?v=${version}`)).status, 200);
+    const kept = await fetch(`${origin}${path}?v=${version}`);
+    assert.equal(kept.status, 200);
+    assert.equal(kept.headers.get('cache-control'), 'public, max-age=31536000, immutable', 'a file asked for by its version is not fetched again on the next visit');
+    assert.equal((await fetch(`${origin}${path}?v=000000000000`)).headers.get('cache-control'), 'no-cache', 'another version’s address never keeps this one');
   }
   assert.doesNotMatch(html, /(?:src|href)="\/[^"?]+\.(?:js|css)"/);
 });

@@ -50,9 +50,10 @@ const toHours=minutes=>Math.round(minutes/60*100)/100,toMinutes=hours=>Math.roun
 const HOURS_INPUT='type="number" inputmode="decimal" min="0" max="24" step="any"';
 function fmtMinutes(seconds){ const m=Math.round((seconds||0)/60),h=Math.floor(m/60); return h ? (m%60 ? h+'h '+m%60+'m' : h+'h') : m+'m'; }
 function totalStats(days){ let metres=0,seconds=0,count=0; for(const day of days){count+=(state.stops.get(day.id)||[]).length; for(const leg of state.legs.get(day.id)||[]){metres+=leg.distanceMetres;seconds+=leg.durationSeconds;}} return {metres,seconds,count}; }
-async function loadTrips(){ const data=await api('/api/trips'); state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||tripAt(address())||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
+// asked: the trip list, when it was already asked for.
+async function loadTrips(asked=api('/api/trips')){ const data=await asked; state.trips=data.trips||[]; state.summaries=data.summaries||{}; state.access=data.access||{}; state.garageCars=data.garageCars||{}; state.unowned=data.unowned||[]; state.started=data.started||{}; state.timeZones=data.timeZones||{}; if(!state.trips.length){closeIdeas();state.trip=null;state.days=[];state.stops.clear();state.legs.clear();state.lifecycle=null;state.tracks=[];state.photos=[];state.car=null;$('trip-switch-name').textContent=tl('Trips');render();return;} let last=null;try{last=localStorage.getItem('trip-last');}catch{} const selected=state.trips.find(t=>t.id===state.trip?.id)||tripAt(address())||state.trips.find(t=>t.id===last)||state.trips.find(t=>tripGroup(t)!=='done')||state.trips[0]; await selectTrip(selected.id); if(!$('trip-menu').classList.contains('hidden'))renderTrips(); }
 async function selectTrip(id){ if(state.ideas?.tripId!==id)closeIdeas(); state.trip=state.trips.find(t=>t.id===id)||null; if(!state.trip)return; try{await openTrip(id);}catch(err){leaveTrip(id);throw err;} }
-async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null);
+async function openTrip(id){ $('trip-switch-name').textContent=state.trip.name;if(!window.tripShared)try{localStorage.setItem('trip-last',id);}catch{} state.filter='all'; state.selected=null; state.phoneView=null; mapped.clear(); const before=unsent(),phase=api('/api/trips/'+encodeURIComponent(id)+'/lifecycle').catch(()=>null),data=await api('/api/trips/'+encodeURIComponent(id)+'/days'),days=data.days||[],stops=new Map(),legs=new Map(); await Promise.all(days.map(async day=>{const [s,l]=await Promise.all([api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/stops'),api('/api/trips/'+encodeURIComponent(id)+'/days/'+encodeURIComponent(day.id)+'/route-legs')]);stops.set(day.id,(s.stops||[]).map(x=>({association:x.association,stop:x.stop,visitedBefore:x.visitedBefore})));legs.set(day.id,l.routeLegs||[]);}));const lifecycle=await phase;
   if(state.trip?.id!==id)return; // another trip was opened meanwhile
   for(const [day,found] of mapped)if(legs.has(day))legs.set(day,found); // worked out since the load began
   showUnsentVisits(id,stops,[...before,...unsent()]);
@@ -600,7 +601,7 @@ async function openAlternatives(dayId,legId){
     closeRoad();
     // Only this drive: its choices and its two ends, in place of the trip.
     closeAlternatives();closeIdeas();state.layers.show(false);state.alt=state.map.group();const roads=state.altRoads=state.map.group();
-    const paths=routes.map((r,i)=>{const points=decodeTripPolyline(r.geometry);return {i,points,flat:flatLine(points)};}),cards=[...document.querySelectorAll('[data-alt-route]')];
+    const paths=routes.map((r,i)=>{const points=decodeTripPolyline(r.geometry);return {i,points};}),cards=[...document.querySelectorAll('[data-alt-route]')];
     // on: the choices the mouse is over, on the map or in the list, drawn over the others. Every choice at once stands out from nothing.
     let shown='';
     const show=on=>{
@@ -868,7 +869,7 @@ const photoAlt=p=>p.takenAt?tl('Photo taken {date}',{date:new Date(p.takenAt).to
 // The day a photo belongs to: the one it was added to, else the day driven on the date it was taken (the planned date until the trip is done).
 function dayDates(){return state.days.map((d,i)=>drivenDate(d,i,state.stops.get(d.id)||[],state.lifecycle));}
 function photoDay(p,dates){return p.dayId||(p.takenAt?state.days[dates.indexOf(p.takenAt.slice(0,10))]?.id:undefined);}
-async function loadPhotos(){if(!state.trip)return;const id=state.trip.id,list=await api(photoBase());if(state.trip?.id!==id)return;state.photos=Array.isArray(list)?list:[];renderSidebar();renderMap();renderStory();}
+async function loadPhotos(){if(!state.trip)return;const id=state.trip.id,list=await api(photoBase());if(state.trip?.id!==id)return;const had=state.photos.length;state.photos=Array.isArray(list)?list:[];if(had||state.photos.length){renderSidebar();renderMap();renderStory();}}
 // The first photos of a stop: those placed on it, or taken within 200 m.
 function stopPhotos(stop){
   const list=state.photos.filter(p=>p.stopId?p.stopId===stop.id:Number.isFinite(p.latitude)&&metresBetween(p,stop.location)<200);
@@ -1258,7 +1259,7 @@ function renderMap(){
   for(const t of state.tracks)for(const line of t.points)state.layers.line(line,{colour:'--track',opacity:.9,tip:tl('Driven: {distance}',{distance:fmtDist(t.distanceMetres)})});
   const drawLine=(points,day,dashed,drive)=>{
     if(!points||points.length<2)return;
-    state.drives.push({day,points,flat:flatLine(points),...drive});
+    state.drives.push({day,points,...drive});
     state.layers.line(points,dashed?{...GUESS_LINE,colour:colour(day),opacity:.6}:{...ROAD_LINE,colour:colour(day)});
   };
   const locationPoint=location=>{
@@ -1301,15 +1302,15 @@ function renderMap(){
   if(shows(state.days[0])||(loop&&shows(state.days[state.days.length-1])))endPin(from,loop?'▶⚑':'▶',loop?tl('Start and end: {place}',{place:shortPlace(from)}):tl('Start: {place}',{place:shortPlace(from)}));
   if(!loop&&shows(state.days[state.days.length-1]))endPin(to,'⚑',tl('Destination: {place}',{place:shortPlace(to)}));
 }
-// The drives whose road passes a point on the map: the nearest, and any others on the same road. Their lines are placed once,
-// at zoom 0 (flat), since this runs each time the mouse moves; scale turns distances there into pixels on screen.
+// The drives whose road passes a point on the map: the nearest, and any others on the same road. Their lines are placed once, when first
+// asked about, at zoom 0 (flat), since this runs each time the mouse moves; scale turns distances there into pixels on screen.
 const flatLine=points=>points.map(p=>state.map.flat(p,0));
 function drivesAt(point,drives,reach,scale=1){
   // How far p is from the straight line between a and b.
   const apart=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);};
   const near=drives.map(drive=>{
-    let away=Infinity;
-    for(let i=1;i<drive.flat.length;i++)away=Math.min(away,apart(point,drive.flat[i-1],drive.flat[i])*scale);
+    let away=Infinity;const flat=drive.flat||=flatLine(drive.points);
+    for(let i=1;i<flat.length;i++)away=Math.min(away,apart(point,flat[i-1],flat[i])*scale);
     return {drive,away};
   });
   const nearest=Math.min(...near.map(n=>n.away));
@@ -2035,10 +2036,11 @@ async function boot(){
   try{sessionStorage.removeItem('trip-sso');}catch{}
   document.body.classList.remove('signed-out');
   loadAppInfo();
+  const trips=api('/api/trips');trips.catch(()=>{}); // asked for alongside the settings; loadTrips says what went wrong
   // With no signal, this browser's own copy is used.
   await syncPrefs().catch(()=>{});
   renderUnsent();pushUnsent();readPhotoQueue().then(()=>pushPhotos());
-  await loadTrips();
+  await loadTrips(trips);
   await openAddress();
 }
 // Every page has an address, so a reload returns to it and Back goes to the one before: /trips/<id>, /trips/<id>/drive, /journal
@@ -4207,7 +4209,7 @@ const trackBase=()=>'/api/trips/'+encodeURIComponent(state.trip.id)+'/track';
 async function loadTracks(){
   const id=state.trip?.id,list=await api(trackBase());
   const tracks=await Promise.all((list||[]).map(async t=>({...t,points:gpxPoints(await (await api(trackBase()+'/'+encodeURIComponent(t.id)+'/original')).text())})));
-  if(state.trip?.id!==id)return;state.tracks=tracks;renderMap();renderStory();
+  if(state.trip?.id!==id)return;const had=state.tracks.length;state.tracks=tracks;if(had||tracks.length){renderMap();renderStory();}
 }
 async function openTracks(){
   if(!state.trip){showDrawer(tl('Track'),'<div class="empty-state">'+esc(tl('Create a trip first.'))+'</div>');return;}
@@ -4395,6 +4397,9 @@ const COMPASS=['N','NE','E','SE','S','SW','W','NW'];
 // Recording the drive. A fix is kept after 500 m or a minute, and where the road turns 15° the last fix before the turn
 // is kept as the corner, so straight roads stay light. Two minutes without a fix (the phone asleep, a tunnel) starts a new segment.
 const REC_GAP=120000;
+// The whole day's track is sent each time, so every few minutes: each minute came to tens of megabytes on a long day. Stopping, leaving
+// driving mode and switching away from Trip send it too, and the phone keeps it until then.
+const REC_SEND=300000;
 function addRecPoint(pts,p){
   const a=pts[pts.length-1],q=pts.pending;
   if(!a||p.t-a.t>REC_GAP){if(q&&q!==a)pts.push(q);pts.push(p);pts.pending=null;return true;}
@@ -4411,7 +4416,8 @@ function googleNavUrl(to){const nav=new URL('https://www.google.com/maps/dir/');
 // Today view: one day's stops with times. Times are minutes after midnight. With nowMin (the day is today), stops not yet visited
 // can't be reached before now plus the drive, so a late start moves every later stop; they never move earlier than planned.
 const hm=t=>{const [h,m]=String(t||'').split(':').map(Number);return Number.isInteger(h)&&Number.isInteger(m)?h*60+m:null;};
-const fmtHm=m=>new Date(2000,0,1,0,Math.round(m)).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+// One formatter for all: making it takes far longer than using it, and the itinerary shows hundreds of times.
+const fmtHm=(clock=>m=>Number.isFinite(m)?clock.format(new Date(2000,0,1,0,Math.round(m))):'')(new Intl.DateTimeFormat([],{hour:'numeric',minute:'2-digit'}));
 // When a stop is planned and how long for; a stop with no length has only an arrival time.
 const plannedStop=(planned,minutes)=>Number.isNaN(planned)?(minutes?fmtMinutes(minutes*60):''):fmtHm(planned)+(minutes?' – '+fmtHm(planned+minutes)+' · '+fmtMinutes(minutes*60):'');
 // "Must be there by": what is wrong when a stop is reached after its fixed time, else ''. A visited stop, or a trip that is over, has nothing left to warn about.
@@ -4511,7 +4517,7 @@ async function openDrive(){
   drive.watch=navigator.geolocation.watchPosition(p=>{clearTimeout(drive.quiet);drive.quiet=setTimeout(()=>{drive.pos.speed=null;renderSpeed();},10000);drive.pos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,course:p.coords.speed>3&&Number.isFinite(p.coords.heading)?p.coords.heading:null};drive.course=drive.pos.course??drive.course;drive.moving=p.coords.speed>1.5;$('drive-gps').textContent=tl('GPS ± {m} m',{m:Math.round(p.coords.accuracy)});if(drive.blocked){drive.blocked=false;renderRec();}recordFix(p);const t=driveTarget();if(t)ensureDriveRoute(drive.pos,t.entry.stop,t.day);checkStopped();applyDriveLight();renderDrive();},
     err=>{$('drive-gps').textContent=err.code===1?tl('Location is blocked. Allow it for this site to use driving mode.'):tl('Can\'t find your location yet.');if(err.code===1){drive.blocked=true;renderRec();}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
   if(window.maplibregl&&!drive.map){drive.map=tripMap($('drive-map'),{buildings:!!prefs.buildings3d,center:[drive.pos?.latitude??-37.8,drive.pos?.longitude??144.5],zoom:6,locale:mapWords()});drive.roads=drive.map?.group();drive.layers=drive.map?.group();ahead.layer=drive.map?.group();}
-  drive.recTimer=setInterval(flushRec,60000);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;if(!window.tripShared)startRec(recChoice()==='yes');
+  drive.recTimer=setInterval(flushRec,REC_SEND);if(drive.rec&&drive.rec.tripId!==state.trip.id)drive.rec=null;if(!window.tripShared)startRec(recChoice()==='yes');
   renderDrive();
   if(!recChoice()&&!window.tripDemo&&!window.tripShared)await askRecord();
 }
@@ -4601,7 +4607,7 @@ async function askRecord(){
 function renderRec(){
   const r=drive.rec,km=r?fmtDist(recMetres(r.data.points)):'';
   $('drive-record').classList.toggle('on',!!r?.on);$('drive-record').disabled=!!window.tripDemo||!!drive.blocked;
-  $('drive-record').textContent=window.tripDemo?tl('The demo doesn\'t record drives.'):drive.blocked?tl('Not recording: location is off'):!r?.on?tl('Record this drive'):r.data.points.length>r.data.sent+30?tl('● Stop recording · {distance} · not sent yet',{distance:km}):tl('● Stop recording · {distance}',{distance:km});
+  $('drive-record').textContent=window.tripDemo?tl('The demo doesn\'t record drives.'):drive.blocked?tl('Not recording: location is off'):!r?.on?tl('Record this drive'):r.data.points.length>r.data.sent+150?tl('● Stop recording · {distance} · not sent yet',{distance:km}):tl('● Stop recording · {distance}',{distance:km});
 }
 async function flushRec(){
   const r=drive.rec;if(!r||r.busy||r.data.points.length<2||r.data.points.length===r.data.sent||window.tripDemo)return;
@@ -4691,12 +4697,17 @@ function renderDrive(){
     :(g.byRoad?tl('Head {dir} for now · by road. The stop is {stopDir}.',{dir:COMPASS[eighth(heading)],stopDir:COMPASS[eighth(bearingTo(pos,to))]}):tl('{dir} · in a straight line',{dir:COMPASS[eighth(heading)]}))+' · '+tl('north is up');
   if(mode==='compass')renderRough(stop,eta,here,left);
   if(drive.map){
+    // In Navigation the route and its stop only change with these, not with every GPS fix, and a long route is slow to draw.
+    const drawn=mode==='nav'&&points.length>1?[points,stop,colour(day)]:null;
+    if(!drawn||drawn.some((x,i)=>x!==drive.drawn?.[i])){
     drive.layers.clear();
     // Navigation shows the road route; compass mode keeps it rough on purpose.
     const line=points.length>1?(mode==='nav'?points:points.filter((_,i)=>i%Math.ceil(points.length/12)===0).concat([points[points.length-1]])):[[pos.latitude,pos.longitude],[to.latitude,to.longitude]];
     drive.layers.line(line,mode==='nav'?{colour:colour(day),width:12,edge:true,grow:1}:{colour:'--accent',width:5,opacity:.85,dash:[.4,2],grow:1});
     if(mode!=='nav')drive.layers.pin([pos.latitude,pos.longitude],facing()===null?'<div class="drive-me"></div>':'<svg class="drive-me-arrow" viewBox="0 0 40 40"><path d="M20 3 L34 35 L20 28 L6 35 Z"/></svg>',{title:tl('You'),size:facing()===null?[20,20]:[36,36],order:2});
     drive.layers.pin([to.latitude,to.longitude],'<div class="map-pin" style="background:'+(mode==='nav'?colour(day):'var(--accent)')+'">'+esc(iconFor[stop.category]||'•')+'</div>',{title:stop.name});
+    }
+    drive.drawn=drawn;
     if(mode==='nav')renderNav(pos,points,g,stop,eta,here);
     else{drive.map.gl.setPadding({top:0,bottom:0,left:0,right:0});fitCompass([[pos.latitude,pos.longitude],[to.latitude,to.longitude]]);}
     if(!window.tripShared)loadUnsealed(pos,to);

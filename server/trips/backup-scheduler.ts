@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { backupTripDatabase, resolveBackupPath } from './backup.ts';
 
 export interface BackupSchedulerConfig {
@@ -88,8 +89,22 @@ export function runBackupCycle(config: Pick<BackupSchedulerConfig, 'databasePath
     if (existsSync(partialPath)) unlinkSync(partialPath);
     throw error;
   }
+  // What a backup cut short by a restart left behind. One still being made was written to a moment ago.
+  for (const name of readdirSync(config.backupDirectory)) {
+    if (!/^\.trip-.*\.sqlite\.partial/.test(name)) continue;
+    const path = resolveBackupPath(config.backupDirectory, name), touched = statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity;
+    if (now.getTime() - touched > 3_600_000) rmSync(path, { force: true });
+  }
   const removedBackups = pruneOldTripBackups(config.backupDirectory, config.retentionDays, now.getTime());
   return { backupPath, removedBackups };
+}
+
+/** The same on a thread of its own: copying and checking a database full of photos takes many seconds, in which Trip would answer nobody. */
+export function runBackupInBackground({ databasePath, backupDirectory, retentionDays }: Parameters<typeof runBackupCycle>[0]): Promise<BackupCycleResult> {
+  return new Promise((resolve, reject) => {
+    new Worker(new URL('./backup-worker.ts', import.meta.url), { workerData: { databasePath, backupDirectory, retentionDays } })
+      .once('message', resolve).once('error', reject).once('exit', () => reject(new Error('The backup stopped early.')));
+  });
 }
 
 /** Node fires a timer longer than about 24.8 days straight away, so a long wait is slept in parts. */
@@ -100,10 +115,10 @@ export async function delay(milliseconds: number): Promise<void> {
 
 /** Runs an initial backup (by default), then repeats at the configured interval. */
 export async function runBackupScheduler(config = parseBackupSchedulerConfig(), onBackup?: (backupPath: string) => void): Promise<never> {
-  const run = () => {
+  const run = async () => {
     if (config.enabled && !config.enabled()) return;
     try {
-      const result = runBackupCycle(config);
+      const result = await runBackupInBackground(config);
       console.log('Backup created: ' + result.backupPath);
       try { onBackup?.(result.backupPath); } catch (error) { console.warn('Could not write scheduled backup activity event:', error); }
       if (result.removedBackups.length) console.log('Expired backups removed: ' + result.removedBackups.length);
@@ -111,11 +126,11 @@ export async function runBackupScheduler(config = parseBackupSchedulerConfig(), 
       console.error('Scheduled backup failed: ' + (error instanceof Error ? error.message : 'Unknown error'));
     }
   };
-  if (config.runOnStart) run();
+  if (config.runOnStart) void run();
   while (true) {
     const wait = config.intervalHours * 60 * 60 * 1000;
     config.nextRunAt = Date.now() + wait;
     await delay(wait);
-    run();
+    void run();
   }
 }

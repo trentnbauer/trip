@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tl } from '../lib/i18n.ts';
 import type { Auth } from './auth.ts';
-import { runBackupCycle } from './trips/backup-scheduler.ts';
+import { runBackupInBackground } from './trips/backup-scheduler.ts';
 
 const BACKUP_FILE = /^trip-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite$/;
 export interface BackupAdminStatus {
@@ -17,7 +17,7 @@ export interface BackupAdminStatus {
 }
 export interface BackupAdminService {
   status(): BackupAdminStatus;
-  runNow(): BackupAdminStatus & { createdBackup: string };
+  runNow(): Promise<BackupAdminStatus & { createdBackup: string }>;
 }
 export interface BackupAdminConfig {
   databasePath: string;
@@ -53,8 +53,8 @@ export function createBackupAdminService(config: BackupAdminConfig): BackupAdmin
   };
   return {
     status,
-    runNow() {
-      const result = runBackupCycle(config);
+    async runNow() {
+      const result = await runBackupInBackground(config);
       return { ...status(), createdBackup: result.backupPath.split(/[\\/]/).at(-1) ?? result.backupPath };
     },
   };
@@ -65,7 +65,7 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 }
 
 /** Admin-only status and manual backup routes. */
-export function handleBackupAdminApi(req: IncomingMessage, res: ServerResponse, service?: BackupAdminService, auth?: Auth, onBackup?: (req: IncomingMessage, backupName: string) => void): boolean {
+export async function handleBackupAdminApi(req: IncomingMessage, res: ServerResponse, service?: BackupAdminService, auth?: Auth, onBackup?: (req: IncomingMessage, backupName: string) => void): Promise<boolean> {
   const path = new URL(req.url ?? '/', 'http://localhost').pathname;
   if (path !== '/api/admin/backups' && path !== '/api/admin/backups/run') return false;
   const user = auth?.userFor(req);
@@ -77,7 +77,7 @@ export function handleBackupAdminApi(req: IncomingMessage, res: ServerResponse, 
   if (path === '/api/admin/backups' && req.method === 'GET') { send(res, 200, service.status()); return true; }
   if (path === '/api/admin/backups/run' && req.method === 'POST') {
     try {
-      const result = service.runNow();
+      const result = await service.runNow();
       try { onBackup?.(req, result.createdBackup); } catch (error) { console.warn('Could not write backup activity event:', error); }
       send(res, 201, result);
     } catch (error) { send(res, 500, { error: error instanceof Error ? error.message : tl('Backup could not be created.') }); }
