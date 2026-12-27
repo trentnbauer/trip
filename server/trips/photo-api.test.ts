@@ -40,6 +40,9 @@ test('uploads, lists, downloads and deletes a photo over HTTP', async t => {
   assert.equal(thumbnail.headers.get('content-type'), 'image/webp');
   assert.ok(Number(thumbnail.headers.get('content-length')) <= 512 * 1024);
   assert.ok((await thumbnail.arrayBuffer()).byteLength > 0);
+  assert.equal(thumbnail.headers.get('cache-control'), 'private, no-cache', 'the browser asks each time whether it may still show it');
+  const again = () => fetch(endpoint + '/' + photo.id + '/thumbnail', { headers: { 'if-none-match': thumbnail.headers.get('etag')! } });
+  assert.deepEqual([(await again()).status, original.headers.get('cache-control')], [304, 'private, no-store']);
   const pin = (body: unknown) => fetch(endpoint + '/' + photo.id, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const pinned = await pin({ latitude: -38.5, longitude: 143.9 });
   assert.equal(pinned.status, 200);
@@ -55,6 +58,7 @@ test('uploads, lists, downloads and deletes a photo over HTTP', async t => {
   assert.equal((await pin([1, 2])).status, 400);
   assert.equal((await fetch(endpoint + '/no-such-photo', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ latitude: 1, longitude: 1 }) })).status, 404);
   assert.equal((await fetch(endpoint + '/' + photo.id, { method: 'DELETE' })).status, 200);
+  assert.equal((await again()).status, 404, 'a kept copy of a deleted photo is not confirmed');
   const id = crypto.randomUUID(), send = (name: string) => fetch(endpoint, { method: 'POST', headers: { 'content-type': 'image/png', 'x-photo-id': name }, body: image });
   assert.deepEqual([(await send(id)).status, (await send(id)).status, (await send('mine')).status], [201, 200, 400], 'sent again after a lost answer');
   assert.deepEqual((await (await fetch(endpoint)).json() as { id: string }[]).map(p => p.id), [id]);

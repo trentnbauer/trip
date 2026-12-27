@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { openTripStore } from './store.ts';
 import { openTripPhotoStore } from './photo-store.ts';
 import { validatePhotoUpload } from './photo-upload.ts';
@@ -46,4 +47,21 @@ test('photo originals are included in Trip backups and deleted with the trip', t
   assert.deepEqual(Buffer.from(restoredPhotos.getThumbnail(trip.id, photo.id)!), thumbnail);
   restoredTrips.delete(trip.id);
   assert.equal(restoredPhotos.list(trip.id).length, 0);
+});
+
+test('listing photos never reads the pictures, also in a database from before', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'trip-photo-list-')), path = join(dir, 'trips.sqlite');
+  const trips = openTripStore(path), trip = trips.create(tripInput());
+  openTripPhotoStore(path).close();
+  const db = new DatabaseSync(path);
+  t.after(() => { db.close(); trips.close(); rmSync(dir, { recursive: true, force: true }); });
+  db.exec('DROP INDEX trip_photos_list_idx; CREATE INDEX trip_photos_trip_time_idx ON trip_photos(trip_id, uploaded_at DESC)');
+  const photos = openTripPhotoStore(path);
+  const made = photos.create({ tripId: trip.id, upload: validatePhotoUpload(image, 'image/jpeg'), metadata: {}, data: image, thumbnail, placementMethod: 'unassigned' });
+  assert.deepEqual(photos.list(trip.id), [made]);
+  assert.deepEqual(photos.about(trip.id, made.id), made);
+  photos.close();
+  const plan = (sql: string) => (db.prepare('EXPLAIN QUERY PLAN ' + sql).all() as { detail: string }[]).map(row => row.detail).join();
+  for (const sql of [`SELECT id, thumbnail_byte_length, latitude FROM trip_photos INDEXED BY trip_photos_list_idx WHERE trip_id = 'x' ORDER BY uploaded_at DESC, id ASC`,
+    'SELECT SUM(byte_length + COALESCE(thumbnail_byte_length, 0)) FROM trip_photos']) assert.match(plan(sql), /COVERING INDEX trip_photos_list_idx/);
 });

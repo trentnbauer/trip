@@ -254,7 +254,7 @@ test('the map is the home screen and other trips are in the dropdown under the t
   assert.doesNotMatch(html, /id="trips-view"/);
   assert.match(html, /id="trip-menu"[^>]*role="menu"/);
   for (const group of ['Under way', 'Upcoming', 'Not dated yet', 'Past']) assert.ok(source.includes(`'${group}'`), group);
-  assert.match(source, /await loadTrips\(\);\n  await openAddress\(\);\n\}/);
+  assert.match(source, /await loadTrips\(trips\);\n  await openAddress\(\);\n\}/);
   assert.doesNotMatch(source, /loadTrips\(\);openTrips\(\)/);
 });
 
@@ -938,6 +938,28 @@ test('driving mode asks once per trip before it records, and the button changes 
   assert.deepEqual([recChoice(), drive.rec.on], ['yes', true]);
   assert.match(source, /startRec\(recChoice\(\)==='yes'\)/);
   assert.match(source, /if\(!recChoice\(\)&&!window\.tripDemo&&!window\.tripShared\)await askRecord\(\)/);
+});
+
+test('Navigation draws the route again only when it changes, not at every GPS fix', async () => {
+  const el = { classList: { contains: () => false, toggle() {}, add() {}, remove() {} }, dataset: {}, textContent: '', setAttribute() {} };
+  let cleared = 0, lines = 0, moved = 0;
+  const prefs = { driveMode: 'nav' }, stop = { id: 'a', name: 'Pier', category: 'beach', location: { latitude: -38, longitude: 144 } }, day = { id: 'd' };
+  const drive: any = { pos: { latitude: -37.9, longitude: 144 }, route: { stopId: 'a', points: [[-37.9, 144], [-38, 144]] }, undone: new Set(), map: { gl: { setPadding() {} } },
+    layers: { clear: () => cleared++, line: () => lines++, pin() {} } };
+  const { renderDrive } = await inApp('function renderDrive(){', '// Unsealed roads between you and the stop', ['renderDrive'], {
+    $: () => el, document: { querySelectorAll: () => [] }, window: { tripShared: true }, prefs, drive, state: { days: [day] }, categories: {}, iconFor: {}, STOP_NEAR: 100, WAYS: [], STOP_WAYS: [], COMPASS: [],
+    tl: String, esc: String, lookAhead() {}, renderSpeed() {}, viewOnly: () => true, driveTarget: () => ({ day, entry: { stop } }), ensureDriveRoute() {}, guide: () => ({ carrot: stop.location, remaining: 9000, idx: 0 }),
+    metresBetween: () => 9000, bearingTo: () => 0, turnCompass() {}, loadSpeeds() {}, fmtDist: String, canVisit: () => false, facing: () => 0, eighth: () => 0, colour: () => '#123456',
+    renderNav: () => moved++, renderRough() {}, fitCompass() {},
+  });
+  renderDrive(); drive.pos = { latitude: -37.91, longitude: 144 }; renderDrive();
+  assert.deepEqual([cleared, lines, moved], [1, 1, 2], 'the map still follows the car');
+  drive.route.points = [[-37.91, 144], [-38, 144]]; renderDrive();
+  assert.equal(lines, 2, 'a new route');
+  prefs.driveMode = 'compass'; renderDrive(); renderDrive();
+  assert.equal(lines, 4, 'the compass line starts where you are');
+  prefs.driveMode = 'nav'; renderDrive();
+  assert.equal(lines, 5, 'back from the compass');
 });
 
 test('What’s ahead gives the next place of each kind along the road, asks once for each stretch, and says when it could not look', async () => {

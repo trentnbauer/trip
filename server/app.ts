@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { inLang, lang, langContext, localeFor, resolveLang, tl } from '../lib/i18n.ts';
+import { gzipAnswers } from './compress.ts';
 import { handleTripApi } from './trips/api.ts';
 import { isPage } from './pages.ts';
 import { guardTripRequest } from './trips/sharing.ts';
@@ -101,10 +102,19 @@ const inlineScriptHashes = (() => {
     return [...html.matchAll(/<script>([\s\S]*?)<\/script\s*>/gi)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
   } catch { return ''; }
 })();
-/** Gives each local script and stylesheet in index.html an address that changes with its contents, so a copy cached under last version's address is never run with this page. */
-const versionAssets = (html: string, assets: Record<string, { file: string }>): string =>
-  html.replace(/(src|href)="(\/[\w-]+\.(?:js|css))"/g, (whole, attribute: string, path: string) => assets[path]
-    ? `${attribute}="${path}?v=${createHash('sha256').update(readFileSync(new URL(assets[path].file, import.meta.url))).digest('hex').slice(0, 12)}"` : whole);
+/** The web app's files, read once when the server starts. Each has a version that changes with its contents. */
+const ASSETS = new Map(([
+  ['/app.js', 'app.js', 'text/javascript'], ['/polyline.js', 'polyline.js', 'text/javascript'], ['/hours.js', 'hours.js', 'text/javascript'], ['/map.js', 'map.js', 'text/javascript'],
+  ['/styles.css', 'styles.css', 'text/css'], ['/phone.css', 'phone.css', 'text/css'],
+  ['/admin-panels.js', 'src/admin-panels.js', 'text/javascript'], ['/admin-panels.css', 'src/admin-panels.css', 'text/css'],
+  ['/sw.js', 'sw.js', 'text/javascript'], ['/favicon.svg', 'favicon.svg', 'image/svg+xml'],
+] as const).map(([path, file, type]) => {
+  const content = readFileSync(new URL('../web/' + file, import.meta.url));
+  return [path as string, { type: type.startsWith('text/') ? type + '; charset=utf-8' : type, content, version: createHash('sha256').update(content).digest('hex').slice(0, 12) }];
+}));
+/** The page asks for each local script and stylesheet by its version, so a copy cached under last version's address is never run with it. */
+const PAGE = { type: 'text/html; charset=utf-8', version: undefined, content: Buffer.from(readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
+  .replace(/(src|href)="(\/[\w-]+\.(?:js|css))"/g, (whole, attribute: string, path: string) => ASSETS.has(path) ? `${attribute}="${path}?v=${ASSETS.get(path)!.version}"` : whole)) };
 /** The one package the page loads from unpkg.com, which would otherwise serve anyone's code. */
 const MAPLIBRE = 'https://unpkg.com/maplibre-gl@5.24.1/dist/';
 /** Sent with every answer; a handler's own headers (a stricter CSP on shared pages and photos) replace these. */
@@ -144,6 +154,7 @@ function refuseOtherSites(req: IncomingMessage): { status: number; error: string
 export function createHandler(options: AppOptions = {}) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    gzipAnswers(req, res);
     // shortcut: the browser's languages only; once there are accounts, use the person's saved choice first (langOf in lib/i18n.ts).
     const langs = acceptLangs(req.headers['accept-language']), l = resolveLang(undefined, langs);
     inLang(l, localeFor(l, langs), () => {
@@ -202,26 +213,13 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
     return;
   }
   if (req.method === 'GET' || req.method === 'HEAD') {
-    const assets: Record<string, { file: string; type: string }> = {
-      '/': { file: '../web/index.html', type: 'text/html; charset=utf-8' },
-      '/app.js': { file: '../web/app.js', type: 'text/javascript; charset=utf-8' },
-      '/polyline.js': { file: '../web/polyline.js', type: 'text/javascript; charset=utf-8' },
-      '/hours.js': { file: '../web/hours.js', type: 'text/javascript; charset=utf-8' },
-      '/map.js': { file: '../web/map.js', type: 'text/javascript; charset=utf-8' },
-      '/styles.css': { file: '../web/styles.css', type: 'text/css; charset=utf-8' },
-      '/phone.css': { file: '../web/phone.css', type: 'text/css; charset=utf-8' },
-      '/admin-panels.js': { file: '../web/src/admin-panels.js', type: 'text/javascript; charset=utf-8' },
-      '/admin-panels.css': { file: '../web/src/admin-panels.css', type: 'text/css; charset=utf-8' },
-      '/sw.js': { file: '../web/sw.js', type: 'text/javascript; charset=utf-8' },
-      '/favicon.svg': { file: '../web/favicon.svg', type: 'image/svg+xml' },
-    };
-    const asset = assets[isPage(path) ? '/' : path];
+    const asset = isPage(path) ? PAGE : ASSETS.get(path);
     if (asset) {
-      const file = readFileSync(new URL(asset.file, import.meta.url));
-      const content = asset.type.startsWith('text/html') ? Buffer.from(versionAssets(file.toString('utf8'), assets)) : file;
-      // no-cache: the browser asks every time. A proxy can replace it (Cloudflare does, with 4 hours), so the page also asks for its scripts by content hash.
-      res.writeHead(200, { 'content-type': asset.type, 'cache-control': 'no-cache', 'content-length': content.byteLength });
-      res.end(req.method === 'HEAD' ? undefined : content);
+      // Asked for by its version, a file never changes, so browsers keep it. Anything else is no-cache: the browser asks every time.
+      // A proxy can replace that (Cloudflare does, with 4 hours), which is why the page asks by version.
+      const kept = asset.version && new URL(req.url!, 'http://localhost').searchParams.get('v') === asset.version;
+      res.writeHead(200, { 'content-type': asset.type, 'cache-control': kept ? 'public, max-age=31536000, immutable' : 'no-cache', 'content-length': asset.content.byteLength });
+      res.end(req.method === 'HEAD' ? undefined : asset.content);
       return;
     }
   }
@@ -260,7 +258,7 @@ async function route(req: IncomingMessage, res: ServerResponse, options: AppOpti
   if (await handleGarageAdminApi(req, res, options.garageAdmin)) return;
   if (await handleGarageVehiclesApi(req, res, options.garageAdmin)) return;
   if (await handleEnvExportApi(req, res, options.settings, options.auth)) return;
-  if (handleBackupAdminApi(req, res, options.backupAdmin, options.auth, (request, backupName) => logActivity(request, {
+  if (await handleBackupAdminApi(req, res, options.backupAdmin, options.auth, (request, backupName) => logActivity(request, {
     type: 'backup_created', summary: 'Created backup ' + backupName, metadata: { name: backupName, source: 'manual' },
   }))) return;
   if (handleActivityLogApi(req, res, options.activityLog, options.auth)) return;

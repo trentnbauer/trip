@@ -10,7 +10,7 @@ import { createBackupAdminService } from './backup-admin.ts';
 import { openActivityLogStore } from './activity-log.ts';
 import { openTripStore } from './trips/store.ts';
 
-test('reports backups and creates a manual backup', t => {
+test('reports backups and creates a manual backup', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'trip-backup-admin-'));
   const databasePath = join(directory, 'trips.sqlite');
   const backupDirectory = join(directory, 'backups');
@@ -20,7 +20,7 @@ test('reports backups and creates a manual backup', t => {
 
   assert.deepEqual(service.status().backups, []);
 
-  const created = service.runNow();
+  const created = await service.runNow();
   assert.match(created.createdBackup, /^trip-\d{8}T\d{6}Z-[0-9a-f]{8}\.sqlite$/);
   assert.equal(created.latestBackup?.name, created.createdBackup);
   assert.ok((created.latestBackup?.sizeBytes ?? 0) > 0);

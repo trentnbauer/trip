@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -76,6 +76,19 @@ test('publishes only a verified final backup file after the snapshot is complete
   backupStore.close();
 });
 
+test('removes what a backup cut short by a restart left behind, but not one still being made', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trip-backup-partial-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const databasePath = join(directory, 'trips.sqlite'), backupDirectory = join(directory, 'backups'), now = new Date();
+  openTripStore(databasePath).close();
+  mkdirSync(backupDirectory);
+  const [dead, making] = ['.trip-20261220T080000Z-aaaaaaaa.sqlite.partial', '.trip-20261221T080000Z-bbbbbbbb.sqlite.partial'].map(name => join(backupDirectory, name));
+  for (const path of [dead, making]) writeFileSync(path, 'x');
+  utimesSync(dead, new Date(now.getTime() - 2 * 3_600_000), new Date(now.getTime() - 2 * 3_600_000));
+  runBackupCycle({ databasePath, backupDirectory, retentionDays: 30 }, now);
+  assert.deepEqual([existsSync(dead), existsSync(making)], [false, true]);
+});
+
 test('waits out an interval longer than one Node timer can hold', async t => {
   const real = setTimeout, slept: number[] = [];
   t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms: number) => { slept.push(ms); return real(run, 0); }) as typeof setTimeout);
@@ -95,12 +108,16 @@ test('makes scheduled backups only while they are switched on', async t => {
   const tick = async () => { ticks.shift()!(); for (let i = 0; i < 5; i++) await Promise.resolve(); };
   let on = false;
   const config: BackupSchedulerConfig = { databasePath, backupDirectory, intervalHours: 24, retentionDays: 30, runOnStart: true, enabled: () => on };
-  void runBackupScheduler(config);
+  let done = () => {};
+  void runBackupScheduler(config, () => done());
   assert.equal(existsSync(backupDirectory), false, 'none at start');
   assert.ok(config.nextRunAt! > Date.now());
   await tick();
   assert.equal(existsSync(backupDirectory), false, 'none while off');
   on = true;
+  const made = new Promise<void>(resolve => { done = resolve; });
   await tick();
+  assert.ok(!existsSync(backupDirectory) || !readdirSync(backupDirectory).some(name => name.startsWith('trip-')), 'Trip goes on answering while it is made');
+  await made;
   assert.equal(readdirSync(backupDirectory).length, 1, 'back on without a restart');
 });

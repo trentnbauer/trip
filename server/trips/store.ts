@@ -7,7 +7,7 @@ import type { DriveExtra } from './shared-drive.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 25;
+const SCHEMA_VERSION = 26;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -109,7 +109,7 @@ export interface TripStore {
   setStopVisited(tripDayId: string, stopId: string, visited: boolean, visitedAt?: string): TripDayStop | undefined;
   listDayStops(tripDayId: string): Array<{ association: TripDayStop; stop: Stop }>;
   /** Every stop marked visited, on any trip, latest visit first. */
-  listVisitedStops(): Array<{ tripId: string; tripName: string; visitedAt: string; stop: Stop }>;
+  listVisitedStops(): ReadonlyArray<{ tripId: string; tripName: string; visitedAt: string; stop: Stop }>;
   reorderDayStops(tripDayId: string, orderedStopIds: readonly string[]): TripDayStop[];
   /** Puts the stops of several days of a trip in a new order, which can move them between those days. All or nothing, with one revision. */
   reorderTripStops(tripId: string, days: ReadonlyArray<{ dayId: string; orderedStopIds: readonly string[] }>): void;
@@ -531,6 +531,17 @@ function migrate(db: DatabaseSync): void {
     for (const { id } of db.prepare('SELECT id FROM trips').all() as { id: string }[]) name.run(newShortId(db), id);
     db.exec('PRAGMA user_version = 25; COMMIT;');
   }
+  if (row.user_version < 26) {
+    // Saving a stop looks for its trips, and removing one for the drives to and from it: without these, by reading every stop and drive of every trip.
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE INDEX trip_day_stops_stop_idx ON trip_day_stops(stop_id);
+      CREATE INDEX trip_day_route_legs_from_idx ON trip_day_route_legs(from_stop_id);
+      CREATE INDEX trip_day_route_legs_to_idx ON trip_day_route_legs(to_stop_id);
+      PRAGMA user_version = 26;
+      COMMIT;
+    `);
+  }
 }
 /** How far a leg runs on toll roads, when the router said; anything else is stored as unknown. */
 const tollMetresOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -704,6 +715,14 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const selectTripIdForDay = db.prepare('SELECT trip_id FROM trip_days WHERE id = ?');
   const selectTripIdsForStop = db.prepare('SELECT DISTINCT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.stop_id = ?');
   const selectTripIdForAssociation = db.prepare('SELECT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.trip_day_id = ? AND a.stop_id = ?');
+
+  const selectVisits = db.prepare(`SELECT s.*, t.id AS trip_id, t.name AS trip_name, a.visited_at
+        FROM trip_day_stops a JOIN stops s ON s.id = a.stop_id JOIN trip_days d ON d.id = a.trip_day_id JOIN trips t ON t.id = d.trip_id
+        WHERE a.visited_at IS NOT NULL ORDER BY a.visited_at DESC`);
+  // Every day of a trip asks for all visits as it opens, so they are kept until something is saved, here or on another connection.
+  const dataVersion = db.prepare('PRAGMA data_version'), totalChanges = db.prepare('SELECT total_changes() AS n');
+  let visits: { at: string; list: ReturnType<TripStore['listVisitedStops']> } | undefined;
+  const selectAppSettings = db.prepare('SELECT key, value FROM app_settings ORDER BY key');
 
   const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   const clock = (at: number) => at < 1440 ? String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0') : null;
@@ -1011,10 +1030,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return (selectAssociations.all(toDayId) as TripDayStopRow[]).map(fromAssociationRow).find(item => item.stopId === stopId);
     },
     listVisitedStops() {
-      const rows = db.prepare(`SELECT s.*, t.id AS trip_id, t.name AS trip_name, a.visited_at
-        FROM trip_day_stops a JOIN stops s ON s.id = a.stop_id JOIN trip_days d ON d.id = a.trip_day_id JOIN trips t ON t.id = d.trip_id
-        WHERE a.visited_at IS NOT NULL ORDER BY a.visited_at DESC`).all() as unknown as Array<StopRow & { trip_id: string; trip_name: string; visited_at: string }>;
-      return rows.map(row => ({ tripId: row.trip_id, tripName: row.trip_name, visitedAt: row.visited_at, stop: fromStopRow(row) }));
+      const now = JSON.stringify([dataVersion.get(), totalChanges.get()]);
+      if (visits?.at !== now) visits = { at: now, list: (selectVisits.all() as unknown as Array<StopRow & { trip_id: string; trip_name: string; visited_at: string }>)
+        .map(row => ({ tripId: row.trip_id, tripName: row.trip_name, visitedAt: row.visited_at, stop: fromStopRow(row) })) };
+      return visits.list;
     },
     setStopVisited(tripDayId, stopId, visited, visitedAt) {
       if (typeof visited !== 'boolean') throw new TypeError('Visited state must be a boolean.');
@@ -1491,7 +1510,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       }
     },
     listAppSettings() {
-      const rows = db.prepare('SELECT key, value FROM app_settings ORDER BY key').all() as Array<{ key: string; value: string }>;
+      const rows = selectAppSettings.all() as Array<{ key: string; value: string }>;
       return Object.fromEntries(rows.map(row => [row.key, row.value]));
     },
     saveAppSettings(values) {
