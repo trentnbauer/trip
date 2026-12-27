@@ -23,11 +23,12 @@ Put these in `.env` next to `compose.yaml`. Every variable in `.env` reaches the
 | `AI_BASE_URL` | empty | OpenAI-compatible API base URL. Configure together with `AI_MODEL`. |
 | `AI_MODEL` | empty | Model identifier for the configured OpenAI-compatible API. Several, with commas between them, are asked in turn when one is busy or doesn't answer, such as `gemini-3.8-flash, gemini-3.5-flash-lite`. |
 | `AI_API_KEY` | empty | Optional bearer token for hosted AI providers. Keep it in `.env`; never commit or log it. |
-| `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. |
-| `AI_BACKUP_BASE_URL` | empty | Another OpenAI-compatible service, such as a local one. `AI_BACKUP_MODE` says when it is asked. Used once `AI_BACKUP_MODEL` is set too. |
+| `AI_PROVIDER_NAME` | `openai-compatible` | Optional provider identifier used in response metadata. Only set here. |
+| `AI_BACKUP_BASE_URL` | empty | A second OpenAI-compatible service, such as a local one. `AI_BACKUP_MODE` says when it is asked. Used once `AI_BACKUP_MODEL` is set too. |
 | `AI_BACKUP_MODEL` | empty | Its model, or several with commas between them. |
 | `AI_BACKUP_API_KEY` | empty | Its key, only ever sent to `AI_BACKUP_BASE_URL`. Keep it in `.env`; never commit or log it. |
-| `AI_BACKUP_MODE` | `backup` | `backup` asks the second service only when no model in `AI_MODEL` answers. `always` asks both for places in every search. See [Admin settings](Admin-settings#filling-in-ai-ideas). |
+| `AI_BACKUP_MODE` | `backup` | `backup` asks the second service only when no model in `AI_MODEL` answers. `always` asks it for places in every search too. See [Admin settings](Admin-settings#filling-in-ai-ideas). |
+| `AI_3_BASE_URL`, `AI_3_MODEL`, `AI_3_API_KEY`, `AI_3_MODE` | empty | A third service, with the same four settings as `AI_BACKUP_…`. `AI_4_…` and `AI_5_…` add a fourth and fifth. |
 | `GARAGE_BASE_URL` | empty | Your [Garage](Garage) address, such as `https://garage.example.com`. |
 | `GARAGE_API_KEY` | empty | An API key made in Garage. Keep it in `.env`; never commit or log it. |
 | `BACKUP_DISABLE` | `false` | `true` turns scheduled backups off, including the one made when Trip starts. Backups you have are kept, and an admin can still make one. |

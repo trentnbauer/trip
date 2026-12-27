@@ -13,6 +13,9 @@ import type { RoutingProvider } from './contracts.ts';
 
 export type ProviderEnvironment = Record<string, string | undefined>;
 
+/** What the variables of the AI services after the first begin with, in the order they are asked. */
+export const OTHER_AIS = ['AI_BACKUP', 'AI_3', 'AI_4', 'AI_5'] as const;
+
 /** Map servers can be listed several to a setting, separated by commas or new lines, and are tried in that order. */
 export const splitServers = (value: string | undefined): string[] => (value ?? '').split(/[\s,]+/).filter(Boolean);
 
@@ -51,8 +54,11 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env, s
   const aiModel = value(env, 'AI_MODEL');
   const aiApiKey = value(env, 'AI_API_KEY');
   const aiProviderName = value(env, 'AI_PROVIDER_NAME');
-  // Left out until it has both, so that one being filled in never turns the first service off.
-  const backupUrl = value(env, 'AI_BACKUP_BASE_URL'), backupModel = value(env, 'AI_BACKUP_MODEL'), backupKey = value(env, 'AI_BACKUP_API_KEY');
+  // Each is left out until it has both, so that one being filled in never turns the others off.
+  const otherAis = OTHER_AIS.flatMap(name => {
+    const baseUrl = value(env, name + '_BASE_URL'), model = value(env, name + '_MODEL'), apiKey = value(env, name + '_API_KEY');
+    return baseUrl && model ? [{ baseUrl, model, ...(apiKey ? { apiKey } : {}), always: value(env, name + '_MODE')?.toLowerCase() === 'always' }] : [];
+  });
   const userAgent = value(env, 'PROVIDER_USER_AGENT');
 
   if ((nominatim.length || overpass.length) && !userAgent) {
@@ -80,7 +86,7 @@ export function createProvidersFromEnv(env: ProviderEnvironment = process.env, s
         baseUrl: aiBaseUrl,
         model: aiModel,
         ...(aiApiKey ? { apiKey: aiApiKey } : {}),
-        ...(backupUrl && backupModel ? { backup: { baseUrl: backupUrl, model: backupModel, ...(backupKey ? { apiKey: backupKey } : {}), always: value(env, 'AI_BACKUP_MODE')?.toLowerCase() === 'always' } } : {}),
+        others: otherAis,
         ...(aiProviderName ? { providerName: aiProviderName } : {}),
         ...(envBool(env.AI_LOG) ? { fetchImpl: aiLogFetch(aiLogFile(env)) } : {}),
       }),

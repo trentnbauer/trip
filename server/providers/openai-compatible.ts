@@ -13,8 +13,8 @@ const MAX_IDEAS = 12;
 const MAX_RESPONSE_CHARS = 1_000_000;
 /** With another model to ask, one gets this long to answer, and is asked last for a while when it fails. */
 const NEXT_MODEL_MS = 30_000, REST_MS = 5 * 60_000;
-/** The second service may be a slow one at home, so its last model gets longer. */
-const SECOND_SERVICE_MS = 120_000;
+/** A service after the first may be a slow one at home, so its last model gets longer. */
+const OTHER_SERVICE_MS = 120_000;
 
 export interface OpenAICompatibleProviderOptions {
   /** Base URL, for example an OpenAI-compatible API root ending in /v1. */
@@ -23,8 +23,8 @@ export interface OpenAICompatibleProviderOptions {
   model: string;
   /** Optional for local providers that do not require authentication. */
   apiKey?: string;
-  /** Another service, asked when no model of the first one answers, or for places always. Its key is only ever sent there. */
-  backup?: { baseUrl: string; model: string; apiKey?: string; always?: boolean };
+  /** More services, asked in turn when no model of the first one answers, or for places always. Each key is only ever sent to its own. */
+  others?: Array<{ baseUrl: string; model: string; apiKey?: string; always?: boolean }>;
   providerName?: string;
   fetchImpl?: typeof fetch;
   /** Optional bounded cache for validated suggestions. The caller chooses the provider-appropriate TTL. */
@@ -76,7 +76,9 @@ function modelsOf({ baseUrl: address, model, apiKey }: { baseUrl: string; model:
  */
 export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionProvider {
   private readonly models: AiModel[];
-  readonly asksBoth: boolean;
+  /** The models asked for places at the same time: the first service's with its backups, and those of each one always asked. */
+  private readonly groups: AiModel[][];
+  readonly asksAtOnce: number;
   private readonly providerName: string;
   private readonly fetchImpl: typeof fetch;
   private readonly cache?: MemoryProviderCache<ProviderResponse<AiItinerarySuggestion>>;
@@ -86,8 +88,11 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
   private lastBrief?: { prompt: string; brief: TripBrief };
 
   constructor(options: OpenAICompatibleProviderOptions) {
-    this.models = [...modelsOf(options), ...(options.backup ? modelsOf(options.backup) : [])];
-    this.asksBoth = !!options.backup?.always;
+    const others = (options.others ?? []).map(one => ({ always: one.always, models: modelsOf(one) }));
+    const first = modelsOf(options);
+    this.models = [...first, ...others.flatMap(one => one.models)];
+    this.groups = [[...first, ...others.filter(one => !one.always).flatMap(one => one.models)], ...others.filter(one => one.always).map(one => one.models)];
+    this.asksAtOnce = this.groups.length;
     const providerName = options.providerName ?? 'openai-compatible';
     if (!providerName.trim()) throw new TypeError('AI provider name cannot be empty.');
     this.providerName = providerName.trim();
@@ -212,10 +217,9 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
 
   /** Asks for places the model knows itself: all there is to suggest when the places service is down. */
   async ideas(input: AiPlaceIdeasRequest, onSome: (ideas: AiPlaceIdea[]) => void = () => {}): Promise<AiPlaceIdea[]> {
-    if (!this.asksBoth) return this.askIdeas(input);
-    const all = new Map<string, AiPlaceIdea>(), first = this.models[0].service;
-    const answers = await Promise.allSettled([true, false].map(async isFirst => {
-      const models = this.models.filter(one => (one.service === first) === isFirst);
+    if (this.groups.length === 1) return this.askIdeas(input);
+    const all = new Map<string, AiPlaceIdea>();
+    const answers = await Promise.allSettled(this.groups.map(async models => {
       try {
         const added: AiPlaceIdea[] = [];
         for (const idea of await this.askIdeas(input, models)) {
@@ -267,7 +271,7 @@ export class OpenAICompatibleItineraryProvider implements ItinerarySuggestionPro
     let left = [...models.filter(one => one.restsUntil <= now), ...models.filter(one => one.restsUntil > now)];
     for (;;) {
       const [one, ...others] = left;
-      const patience = one.service !== this.models[0].service && !others.some(other => other.service === one.service) ? SECOND_SERVICE_MS
+      const patience = one.service !== this.models[0].service && !others.some(other => other.service === one.service) ? OTHER_SERVICE_MS
         : others.length ? Math.min(timeoutMs, NEXT_MODEL_MS) : timeoutMs;
       if (!others.length) return askModel(one, patience);
       let why: string;
