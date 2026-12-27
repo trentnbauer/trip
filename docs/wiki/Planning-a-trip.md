@@ -193,9 +193,19 @@ A day given a different date through the [API](API) keeps it when the trip moves
 
 Trip saves a version before each change to a trip, its days or its stops, and keeps the last 25 of each trip. Saving a newer one deletes the oldest for good, including any you saved yourself.
 
-**Trip settings › History** lists them, and **Save snapshot** adds one. **Restore** puts the trip's days, stops, visited marks, routes and settings back to a saved version, and saves the trip as it is now first, so you can undo it. The checklist, journal, photos and costs are kept; ones on a day that the old version doesn't have move to *Other*.
+**Trip settings › History** lists them, and **Save snapshot** adds one. **Restore** puts the trip's days, stops, routes and settings back to a saved version, and saves the trip as it is now first, so you can undo it. Visited marks, the checklist, journal, photos and costs are kept; ones on a day that the old version doesn't have move to *Other*.
 
-Marking a stop visited counts as a change too, so a day of driving can use up many of the 25.
+Marking a stop visited isn't a change to the plan, so it saves no version.
+
+## Undo and redo
+
+On a keyboard, **Ctrl+Z** undoes the last change to the trip's days, stops, routes or settings, and **Ctrl+Y** or **Ctrl+Shift+Z** brings it back. On a Mac, use **⌘Z** and **⇧⌘Z**. Press again to go further.
+
+- It goes back as far as when you opened the trip or loaded the page. For anything older, use **History**.
+- On a shared trip that includes changes someone else made in that time.
+- Changes made less than a second apart are undone together, as one action often saves several.
+- Undoing uses up none of the 25 versions. After a new change, what you undid can't be brought back.
+- Visited marks, the checklist, notes, photos and costs are not undone. In a text box the keys undo your typing instead.
 
 ## Removed stops
 

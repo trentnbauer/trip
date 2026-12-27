@@ -130,3 +130,16 @@ test('lists removed stops and puts one back', async t => {
   await fetch(`${trip}/days/${day.id}`, { method: 'DELETE' });
   assert.equal((await fetch(`${list}/${stop.id}`, { method: 'POST' })).status, 409, 'no day to put it on');
 });
+
+test('undoes and redoes the last change', async t => {
+  const { base, tripId } = await startApi(t), trip = `${base}/api/trips/${tripId}`;
+  const name = async () => ((await (await fetch(trip)).json()) as any).trip.name;
+  await fetch(trip, json({ name: 'Renamed' }, 'PATCH'));
+  assert.equal((await fetch(`${trip}/revisions/redo`, json({}))).status, 409);
+  for (const bad of [{ withinSeconds: -1 }, { withinSeconds: '5' }, { other: 1 }, []]) assert.equal((await fetch(`${trip}/revisions/undo`, json(bad))).status, 400);
+  assert.equal((await fetch(`${trip}/revisions/undo`)).status, 405);
+  assert.equal((await fetch(`${trip}/revisions/undo`, json({ withinSeconds: 60 }))).status, 200);
+  assert.equal(await name(), 'Example weekend');
+  assert.equal((await fetch(`${trip}/revisions/redo`, json({}))).status, 200);
+  assert.equal(await name(), 'Renamed');
+});

@@ -7,9 +7,11 @@ import type { DriveExtra } from './shared-drive.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 27;
+const SCHEMA_VERSION = 28;
 /** Versions kept per trip. Each is a full copy of it, roads included. */
 const KEPT_REVISIONS = 25;
+/** Changes saved closer together than this are one step to undo: many actions take several requests. */
+const ONE_STEP_MS = 1000;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -129,6 +131,11 @@ export interface TripStore {
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
   restoreRevision(tripId: string, revisionId: string): Trip;
+  /**
+   * Undoes the trip's last change, or redoes the last one undone. Uses up no version: the one gone back to makes room for the state left.
+   * withinSeconds: leaves older changes alone. Undefined when there is nothing to step to.
+   */
+  stepChange(tripId: string, step: 'undo' | 'redo', withinSeconds?: number): Trip | undefined;
   /** Stops taken off the trip and not on it now, latest first. Kept apart from the versions, so they outlast them. */
   listRemovedStops(tripId: string): RemovedStop[];
   /** Puts a removed stop at the end of the day it was on, or of the last day when there is no such day now. */
@@ -583,6 +590,10 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 28) {
+    // step: 1 for the trip as it was before a change, which undo goes back to; 2 for one that was undone, which redo goes back to; 0 for the rest.
+    db.exec('BEGIN IMMEDIATE; ALTER TABLE trip_revisions ADD COLUMN step INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 28; COMMIT;');
+  }
 }
 /** How far a leg runs on toll roads, when the router said; anything else is stored as unknown. */
 const tollMetresOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -737,15 +748,19 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
      distance_metres, duration_seconds, provider, calculated_at, geometry, toll_metres)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const selectRouteLegs = db.prepare('SELECT * FROM trip_day_route_legs WHERE trip_day_id = ? ORDER BY leg_order ASC');
-  const insertRevision = db.prepare('INSERT INTO trip_revisions (id, trip_id, revision_number, created_at, reason, snapshot) VALUES (?, ?, ?, ?, ?, ?)');
-  const pruneRevisions = db.prepare('DELETE FROM trip_revisions WHERE trip_id = ? AND revision_number <= ?');
+  const insertRevision = db.prepare('INSERT INTO trip_revisions (id, trip_id, revision_number, created_at, reason, snapshot, step) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const pruneRevisions = db.prepare('DELETE FROM trip_revisions WHERE trip_id = ?1 AND id NOT IN (SELECT id FROM trip_revisions WHERE trip_id = ?1 ORDER BY revision_number DESC LIMIT ?2)');
+  const deleteRedo = db.prepare('DELETE FROM trip_revisions WHERE trip_id = ? AND step = 2');
+  const deleteRevision = db.prepare('DELETE FROM trip_revisions WHERE id = ?');
+  const swapRevision = db.prepare('UPDATE trip_revisions SET snapshot = ?, step = ? WHERE id = ?');
   const insertRemoved = db.prepare('INSERT OR REPLACE INTO trip_removed_stops (trip_id, stop_id, day_number, removed_at, stop_json) VALUES (?, ?, ?, ?, ?)');
   const trimRemoved = db.prepare('DELETE FROM trip_removed_stops WHERE trip_id = ?1 AND rowid NOT IN (SELECT rowid FROM trip_removed_stops WHERE trip_id = ?1 ORDER BY removed_at DESC, rowid DESC LIMIT 200)');
   const selectRemoved = db.prepare(`SELECT day_number, removed_at, stop_json FROM trip_removed_stops r WHERE trip_id = ?
     AND NOT EXISTS (SELECT 1 FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.stop_id = r.stop_id AND d.trip_id = r.trip_id)
     ORDER BY removed_at DESC, rowid DESC`);
   const selectRevision = db.prepare('SELECT * FROM trip_revisions WHERE trip_id = ? AND id = ?');
-  const selectRevisions = db.prepare('SELECT id, trip_id, revision_number, created_at, reason FROM trip_revisions WHERE trip_id = ? ORDER BY revision_number DESC');
+  const selectRevisions = db.prepare('SELECT id, trip_id, revision_number, created_at, reason FROM trip_revisions WHERE trip_id = ? AND step < 2 ORDER BY revision_number DESC');
+  const selectSteps = db.prepare('SELECT id, created_at FROM trip_revisions WHERE trip_id = ? AND step = ? ORDER BY revision_number DESC');
   const selectMaxRevision = db.prepare('SELECT MAX(revision_number) AS max_revision FROM trip_revisions WHERE trip_id = ?');
   const insertChecklistItem = db.prepare('INSERT INTO trip_checklist_items (id, trip_id, text, item_order, completed_at, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)');
   const selectIdeas = db.prepare('SELECT idea_json FROM trip_ideas WHERE trip_id = ? ORDER BY id');
@@ -824,9 +839,11 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   };
 
   /** Saves a version and lets go of the ones over the limit. Runs inside the caller's transaction. */
-  const saveRevision = (id: string, tripId: string, number: number, createdAt: string, reason: string | null, snapshot: TripSnapshot): void => {
-    insertRevision.run(id, tripId, number, createdAt, reason, JSON.stringify(snapshot));
-    pruneRevisions.run(tripId, number - KEPT_REVISIONS);
+  const saveRevision = (id: string, tripId: string, number: number, createdAt: string, reason: string | null, snapshot: TripSnapshot, step: 0 | 1): void => {
+    // A new change leaves nothing to redo.
+    if (step) deleteRedo.run(tripId);
+    insertRevision.run(id, tripId, number, createdAt, reason, JSON.stringify(snapshot), step);
+    pruneRevisions.run(tripId, KEPT_REVISIONS);
   };
   /** Notes a stop that is about to leave the trip. The list leaves out any that are on it, so one that turns out to stay does no harm. */
   const noteRemoved = (tripId: string, dayNumber: number, stop: Stop): void => {
@@ -834,7 +851,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     trimRemoved.run(tripId);
   };
 
-  const createRevisionSnapshot = (tripId: string, reason?: string): TripRevision => {
+  const createRevisionSnapshot = (tripId: string, reason?: string, step: 0 | 1 = 1): TripRevision => {
     const cleanReason = reason?.trim();
     if (reason !== undefined && (!cleanReason || cleanReason.length > 200)) {
       throw new TypeError('Revision reason must be between 1 and 200 characters when supplied.');
@@ -846,13 +863,88 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       const revisionNumber = (maximum.max_revision ?? 0) + 1;
       const createdAt = new Date().toISOString();
       const id = randomUUID();
-      saveRevision(id, tripId, revisionNumber, createdAt, cleanReason ?? null, snapshot);
+      saveRevision(id, tripId, revisionNumber, createdAt, cleanReason ?? null, snapshot, step);
       db.exec('COMMIT');
       return { id, tripId, revisionNumber, createdAt, ...(cleanReason ? { reason: cleanReason } : {}), snapshot };
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
     }
+  };
+
+  /** Puts the plan back to a version. Visited marks are not part of the plan: a stop on the trip keeps the one it has now. Runs inside the caller's transaction. */
+  const applySnapshot = (tripId: string, target: TripSnapshot, currentSnapshot: TripSnapshot): Trip => {
+    const visitedNow = new Map(currentSnapshot.days.flatMap(item => item.stops.map(entry => [entry.stop.id, entry.association.visitedAt] as const)));
+    const now = new Date().toISOString();
+    const restoredTrip = target.trip;
+    const updateResult = updateTrip.run(
+      // The plan goes back, not whether the trip has been driven: that is kept with its lifecycle, not in the version.
+      restoredTrip.name, currentSnapshot.trip.status, restoredTrip.startDate ?? null, restoredTrip.endDate ?? null,
+      JSON.stringify(restoredTrip.startLocation), restoredTrip.endLocation ? JSON.stringify(restoredTrip.endLocation) : null,
+      JSON.stringify(restoredTrip.preferences), now, tripId,
+    );
+    if (Number(updateResult.changes) === 0) throw new RangeError('Trip does not exist.');
+
+    // Days in both versions are changed in place: deleting one would take its notes, photos and costs off that day.
+    deleteStopsForTrip.run(tripId);
+    deleteLegsForTrip.run(tripId);
+    const targetNumbers = new Map(target.days.map(item => [item.day.id, item.day.dayNumber]));
+    const kept = new Set<string>();
+    for (const { day } of currentSnapshot.days) {
+      if (targetNumbers.has(day.id)) kept.add(day.id); else deleteDay.run(tripId, day.id);
+    }
+    // Day numbers are unique and at most 366, so renumbered days wait on unused numbers first.
+    const used = new Set([...targetNumbers.values(), ...currentSnapshot.days.map(item => item.day.dayNumber)]);
+    let spare = 366;
+    for (const { day } of currentSnapshot.days) {
+      if (!kept.has(day.id) || targetNumbers.get(day.id) === day.dayNumber) continue;
+      while (used.has(spare)) spare--;
+      setDayNumber.run(spare--, day.id);
+    }
+    const stops = new Map<string, Stop>();
+    for (const item of target.days) {
+      for (const entry of item.stops) stops.set(entry.stop.id, entry.stop);
+    }
+    for (const { day, stops: current } of currentSnapshot.days) for (const { stop } of current) if (!stops.has(stop.id)) noteRemoved(tripId, day.dayNumber, stop);
+    for (const stop of stops.values()) {
+      const existing = selectStop.get(stop.id) as StopRow | undefined;
+      if (existing) {
+        updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
+          stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.mustArriveBy ?? null, stop.bookingReference ?? null, stop.id);
+      } else {
+        insertStop.run(stop.id, stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
+          stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.mustArriveBy ?? null, stop.bookingReference ?? null);
+      }
+    }
+
+    for (const item of target.days) {
+      const day = item.day;
+      const values = [day.dayNumber, day.date ?? null,
+        day.startLocation ? JSON.stringify(day.startLocation) : null,
+        day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, ...dayTimes(day)] as const;
+      if (kept.has(day.id)) updateDay.run(...values, tripId, day.id); else insertDay.run(day.id, tripId, ...values);
+      const dayStopIds = new Set(item.stops.map(entry => entry.stop.id));
+      for (const entry of item.stops) {
+        const association = entry.association;
+        if (association.tripDayId !== day.id || association.stopId !== entry.stop.id) {
+          throw new TypeError('Trip revision contains an invalid stop association.');
+        }
+        insertAssociationSnapshot.run(
+          association.id, day.id, entry.stop.id, association.order,
+          association.plannedArrival ?? null, association.plannedDeparture ?? null, (visitedNow.has(entry.stop.id) ? visitedNow.get(entry.stop.id) : association.visitedAt) ?? null, association.locked ? 1 : 0,
+        );
+      }
+      for (const leg of item.routeLegs) {
+        if (leg.tripDayId !== day.id) throw new TypeError('Trip revision contains a route leg of another day.');
+        if (!legFits(leg, dayStopIds)) continue; // versions saved before these were left out
+        insertRouteLeg.run(
+          leg.id, day.id, leg.order, leg.fromStopId ?? null, leg.toStopId ?? null,
+          JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
+          leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null, tollMetresOrNull(leg.tollMetres),
+        );
+      }
+    }
+    return { ...restoredTrip, shortId: currentSnapshot.trip.shortId, status: currentSnapshot.trip.status, updatedAt: now };
   };
 
   return {
@@ -934,7 +1026,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           }
         }
         const snapshot = buildSnapshot(trip.id);
-        insertRevision.run(randomUUID(), trip.id, 1, now, 'Trip duplicated', JSON.stringify(snapshot));
+        insertRevision.run(randomUUID(), trip.id, 1, now, 'Trip duplicated', JSON.stringify(snapshot), 0);
         db.exec('COMMIT');
         return trip;
       } catch (error) {
@@ -960,7 +1052,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return Object.fromEntries(rows.map(({ tripId, ...summary }) => [tripId, { ...summary }]));
     },
     update(trip) {
-      if (selectTrip.get(trip.id)) createRevisionSnapshot(trip.id, 'Before trip update');
+      const current = selectTrip.get(trip.id) as TripRow | undefined;
+      // Starting, finishing or reopening a trip is not a change to its plan.
+      if (current) createRevisionSnapshot(trip.id, 'Before trip update', current.status === trip.status ? 1 : 0);
       followTripDates.run(trip.id);
       const result = updateTrip.run(
         trip.name, trip.status, trip.startDate ?? null, trip.endDate ?? null,
@@ -1100,9 +1194,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       if (!currentRow) return undefined;
       const current = fromAssociationRow(currentRow);
       if (Boolean(current.visitedAt) === visited) return current;
-      const day = selectTripIdForDay.get(tripDayId) as { trip_id: string } | undefined;
-      if (!day) return undefined;
-      createRevisionSnapshot(day.trip_id, visited ? 'Before stop marked visited' : 'Before stop marked unvisited');
+      // No version: a visit is what happened, not a change to the plan.
       updateAssociationVisited.run(visited ? new Date(Math.min(Date.now(), visitedAt ? Date.parse(visitedAt) : Infinity)).toISOString() : null, tripDayId, stopId);
       const updatedRow = (selectAssociations.all(tripDayId) as TripDayStopRow[]).find(row => row.stop_id === stopId);
       return updatedRow ? fromAssociationRow(updatedRow) : undefined;
@@ -1461,7 +1553,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       }
     },
     createRevision(tripId, reason) {
-      return createRevisionSnapshot(tripId, reason);
+      return createRevisionSnapshot(tripId, reason, 0);
     },
     listRevisions(tripId) {
       return (selectRevisions.all(tripId) as Array<Omit<RevisionRow, 'snapshot'>>).map(row => ({
@@ -1495,79 +1587,35 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         const backupId = randomUUID();
         const backupCreatedAt = new Date().toISOString();
         const backupReason = `Before restoring version ${revisionRow.revision_number}`;
-        saveRevision(backupId, tripId, backupNumber, backupCreatedAt, backupReason, currentSnapshot);
+        saveRevision(backupId, tripId, backupNumber, backupCreatedAt, backupReason, currentSnapshot, 1);
 
-        const now = new Date().toISOString();
-        const restoredTrip = target.trip;
-        const updateResult = updateTrip.run(
-          // The plan goes back, not whether the trip has been driven: that is kept with its lifecycle, not in the version.
-          restoredTrip.name, currentSnapshot.trip.status, restoredTrip.startDate ?? null, restoredTrip.endDate ?? null,
-          JSON.stringify(restoredTrip.startLocation), restoredTrip.endLocation ? JSON.stringify(restoredTrip.endLocation) : null,
-          JSON.stringify(restoredTrip.preferences), now, tripId,
-        );
-        if (Number(updateResult.changes) === 0) throw new RangeError('Trip does not exist.');
-
-        // Days in both versions are changed in place: deleting one would take its notes, photos and costs off that day.
-        deleteStopsForTrip.run(tripId);
-        deleteLegsForTrip.run(tripId);
-        const targetNumbers = new Map(target.days.map(item => [item.day.id, item.day.dayNumber]));
-        const kept = new Set<string>();
-        for (const { day } of currentSnapshot.days) {
-          if (targetNumbers.has(day.id)) kept.add(day.id); else deleteDay.run(tripId, day.id);
-        }
-        // Day numbers are unique and at most 366, so renumbered days wait on unused numbers first.
-        const used = new Set([...targetNumbers.values(), ...currentSnapshot.days.map(item => item.day.dayNumber)]);
-        let spare = 366;
-        for (const { day } of currentSnapshot.days) {
-          if (!kept.has(day.id) || targetNumbers.get(day.id) === day.dayNumber) continue;
-          while (used.has(spare)) spare--;
-          setDayNumber.run(spare--, day.id);
-        }
-        const stops = new Map<string, Stop>();
-        for (const item of target.days) {
-          for (const entry of item.stops) stops.set(entry.stop.id, entry.stop);
-        }
-        for (const { day, stops: current } of currentSnapshot.days) for (const { stop } of current) if (!stops.has(stop.id)) noteRemoved(tripId, day.dayNumber, stop);
-        for (const stop of stops.values()) {
-          const existing = selectStop.get(stop.id) as StopRow | undefined;
-          if (existing) {
-            updateStop.run(stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
-              stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.mustArriveBy ?? null, stop.bookingReference ?? null, stop.id);
-          } else {
-            insertStop.run(stop.id, stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
-              stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.mustArriveBy ?? null, stop.bookingReference ?? null);
-          }
-        }
-
-        for (const item of target.days) {
-          const day = item.day;
-          const values = [day.dayNumber, day.date ?? null,
-            day.startLocation ? JSON.stringify(day.startLocation) : null,
-            day.endLocation ? JSON.stringify(day.endLocation) : null, day.notes, ...dayTimes(day)] as const;
-          if (kept.has(day.id)) updateDay.run(...values, tripId, day.id); else insertDay.run(day.id, tripId, ...values);
-          const dayStopIds = new Set(item.stops.map(entry => entry.stop.id));
-          for (const entry of item.stops) {
-            const association = entry.association;
-            if (association.tripDayId !== day.id || association.stopId !== entry.stop.id) {
-              throw new TypeError('Trip revision contains an invalid stop association.');
-            }
-            insertAssociationSnapshot.run(
-              association.id, day.id, entry.stop.id, association.order,
-              association.plannedArrival ?? null, association.plannedDeparture ?? null, association.visitedAt ?? null, association.locked ? 1 : 0,
-            );
-          }
-          for (const leg of item.routeLegs) {
-            if (leg.tripDayId !== day.id) throw new TypeError('Trip revision contains a route leg of another day.');
-            if (!legFits(leg, dayStopIds)) continue; // versions saved before these were left out
-            insertRouteLeg.run(
-              leg.id, day.id, leg.order, leg.fromStopId ?? null, leg.toStopId ?? null,
-              JSON.stringify(leg.fromLocation), JSON.stringify(leg.toLocation),
-              leg.distanceMetres, leg.durationSeconds, leg.provider, leg.calculatedAt, leg.geometry ?? null, tollMetresOrNull(leg.tollMetres),
-            );
-          }
-        }
+        const restored = applySnapshot(tripId, target, currentSnapshot);
         db.exec('COMMIT');
-        return { ...restoredTrip, shortId: currentSnapshot.trip.shortId, status: currentSnapshot.trip.status, updatedAt: now };
+        return restored;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    stepChange(tripId, step, withinSeconds = Infinity) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const undo = step === 'undo', rows = selectSteps.all(tripId, undo ? 1 : 2) as Array<{ id: string; created_at: string }>;
+        const last = undo ? rows[0] : rows.at(-1), oldest = Date.now() - withinSeconds * 1000;
+        if (!last || Date.parse(last.created_at) < oldest) { db.exec('ROLLBACK'); return undefined; }
+        let from = last;
+        if (undo) for (const row of rows.slice(1)) {
+          if (Date.parse(from.created_at) - Date.parse(row.created_at) >= ONE_STEP_MS || Date.parse(row.created_at) < oldest) break;
+          // The step's newest version stays, holding what redo needs, so version numbers never go back to one already used.
+          if (from !== last) deleteRevision.run(from.id);
+          from = row;
+        }
+        const target = JSON.parse((selectRevision.get(tripId, from.id) as RevisionRow).snapshot) as TripSnapshot, current = buildSnapshot(tripId);
+        if (from !== last) deleteRevision.run(from.id);
+        const trip = applySnapshot(tripId, target, current);
+        swapRevision.run(JSON.stringify(current), undo ? 2 : 1, last.id);
+        db.exec('COMMIT');
+        return trip;
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;
