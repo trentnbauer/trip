@@ -21,4 +21,4 @@ The completion payload can include actual start/end timestamps, a recorded track
 
 Each stop is recorded as visited or skipped. A visited stop retains its visit timestamp. These outcomes are stored separately from the itinerary, so completing or reopening a trip does not rewrite the planned stop list.
 
-Completion history is retained when a trip is reopened. The completion record references the itinerary revision captured at completion.
+Completion history is retained when a trip is reopened. The completion record references the itinerary revision captured at completion. That revision is deleted once 25 newer ones are saved, which takes changing the trip again after it was completed.

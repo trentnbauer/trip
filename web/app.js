@@ -1600,7 +1600,7 @@ async function openTripJournal(){
   }).join('');
   const {photos,notes,costs}=dayless(dates);
   showDrawer('This trip’s journal',(state.trips.some(isDone)?'<button type="button" class="pill-button" id="whole-journal">‹ '+esc(tl('Finished drives'))+'</button>':'')
-    +'<div class="journal-tools"><button id="photos-button" class="pill-button">'+icon('photos')+' '+esc(tl('Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+icon('tracks')+' '+esc(tl('Tracks'))+'</button><button id="history-button" class="pill-button">'+icon('history')+' '+esc(tl('History'))+'</button></div>'
+    +'<div class="journal-tools"><button id="photos-button" class="pill-button">'+icon('photos')+' '+esc(tl('Photos'))+'</button><button id="track-button" class="pill-button" title="'+esc(tl('Recorded tracks: the route you actually drove'))+'">'+icon('tracks')+' '+esc(tl('Tracks'))+'</button></div>'
     +costTotals(state.costs)+(days||'<p class="muted">'+esc(tl('No days planned yet.'))+'</p>')
     +(photos.length?'<section class="jt-day"><h3>'+esc(tl('Other photos'))+'</h3><p class="muted">'+esc(tl('With no date, or taken on a date that isn\'t one of the trip\'s days.'))+'</p>'+photoGrid(photos)+'</section>':'')
     +'<section class="jt-day"><h3>'+esc(tl('Other notes'))+'</h3>'+notes.map(n=>noteBlock(n)).join('')+costLines(costs)+add('')+addCost('')+'</section>'
@@ -1608,7 +1608,6 @@ async function openTripJournal(){
   $('whole-journal')?.addEventListener('click',()=>openJournal().catch(err=>toast(err.message)));
   $('photos-button').addEventListener('click',()=>openPhotos().catch(err=>toast(err.message)));
   $('track-button').addEventListener('click',()=>openTracks().catch(err=>toast(err.message)));
-  $('history-button').addEventListener('click',()=>openHistory().catch(err=>toast(err.message)));
 }
 // What belongs to the trip but to none of its days.
 function dayless(dates){
@@ -2737,9 +2736,11 @@ function openTripSettings(){
     toast(raised!==v.roadSurface?tl('{vehicle} needs sealed roads, so this trip keeps to them.',{vehicle:vehicle.name})
       :v.roadSurface==='unsealed_preferred'&&vehicle&&!vehicle.offRoad?tl('Trip settings updated. {vehicle} isn\'t marked off-road capable.',{vehicle:vehicle.name}):tl('Trip settings updated'));
   },top);
-  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full trip-tools"><button type="button" id="import-places" class="secondary-button">'+icon('upload')+' '+esc(tl('Import places'))+'</button><button type="button" id="keep-offline" class="secondary-button">'+icon('offline')+' '+esc(tl('Keep offline'))+'</button><button type="button" id="delete-trip" class="secondary-button danger-text">'+icon('delete')+' '+esc(tl('Delete trip'))+'</button></div>');
+  $('editor-fields').insertAdjacentHTML('beforeend','<div class="field full trip-tools"><button type="button" id="import-places" class="secondary-button">'+icon('upload')+' '+esc(tl('Import places'))+'</button><button type="button" id="keep-offline" class="secondary-button">'+icon('offline')+' '+esc(tl('Keep offline'))+'</button><button type="button" id="history-button" class="secondary-button">'+icon('history')+' '+esc(tl('History'))+'</button><button type="button" id="removed-stops" class="secondary-button">'+icon('undo')+' '+esc(tl('Removed stops'))+'</button><button type="button" id="delete-trip" class="secondary-button danger-text">'+icon('delete')+' '+esc(tl('Delete trip'))+'</button></div>');
   $('import-places').addEventListener('click',()=>{closeEditor();openImport();});
   $('keep-offline').addEventListener('click',()=>{closeEditor();openOffline();});
+  $('history-button').addEventListener('click',()=>{closeEditor();openHistory().catch(err=>toast(err.message));});
+  $('removed-stops').addEventListener('click',()=>{closeEditor();openRemovedStops().catch(err=>toast(err.message));});
   $('delete-trip').addEventListener('click',()=>{closeEditor();deleteTrip();});
   const getStart=bindPlacePicker('start',trip.startLocation),getEnd=bindPlacePicker('end',trip.endLocation||null);
 }
@@ -3084,7 +3085,7 @@ function openStopEditor(existing,dayId,coords,leg,meal,near){
 }
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-popup-edit],[data-popup-remove]');if(!b)return;if(b.dataset.popupEdit)editStop(b.dataset.popupEdit);else removeStop(b.dataset.dayId,b.dataset.popupRemove).catch(err=>toast(err.message));});
 async function removeStop(dayId,id){
-  if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day.'))))return;
+  if(!(await askConfirm('Remove stop?',tl('This removes the stop from this day. You can put it back from Removed stops in Trip settings.'))))return;
   const path='/api/trips/'+encodeURIComponent(state.trip.id)+'/days/'+encodeURIComponent(dayId)+'/stops/'+encodeURIComponent(id);
   if($('details-remove')?.dataset.stopId===id)$('drawer').classList.add('hidden');
   return changeStops(()=>{state.stops.set(dayId,(state.stops.get(dayId)||[]).filter(x=>x.stop.id!==id));},[dayId],async()=>{await api(path,{method:'DELETE'});toast('Stop removed');});
@@ -3413,12 +3414,22 @@ async function removeDay(id){
 async function openHistory(){
   if(!state.trip)return;
   const trip=state.trip,ro=viewOnly(),base='/api/trips/'+encodeURIComponent(trip.id)+'/revisions',{revisions=[]}=await api(base);
-  showDrawer('History',revisions.map(r=>'<div class="history-item"><strong>'+esc(tl('Version {n}',{n:r.revisionNumber}))+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||tl('Automatic snapshot'))+'</p>'+(ro?'':'<div class="stop-actions"><button class="mini-button" data-restore="'+esc(r.id)+'">'+esc(tl('Restore'))+'</button></div>')+'</div>').join('')||'<div class="empty-state">'+esc(tl('No saved versions yet.'))+'</div>',ro?'':'<button id="snapshot-button" class="primary-button">'+esc(tl('＋ Save snapshot'))+'</button>');
+  showDrawer('History',revisions.map(r=>'<div class="history-item"><strong>'+esc(tl('Version {n}',{n:r.revisionNumber}))+'</strong><p>'+esc(new Date(r.createdAt).toLocaleString())+'</p><p>'+esc(r.reason||tl('Automatic snapshot'))+'</p>'+(ro?'':'<div class="stop-actions"><button class="mini-button" data-restore="'+esc(r.id)+'">'+esc(tl('Restore'))+'</button></div>')+'</div>').join('')||'<div class="empty-state">'+esc(tl('No saved versions yet.'))+'</div>','<p class="muted">'+esc(tl('Trip saves a version before each change and keeps the last 25.'))+'</p>'+(ro?'':'<button id="snapshot-button" class="primary-button">'+esc(tl('＋ Save snapshot'))+'</button>'));
   $('snapshot-button')?.addEventListener('click',async()=>{try{await api(base,json('POST',{reason:'Saved from trip planner'}));await openHistory();toast('Snapshot saved');}catch(err){toast(err.message);}});
   document.querySelectorAll('[data-restore]').forEach(b=>b.addEventListener('click',async()=>{
     const r=revisions.find(x=>x.id===b.dataset.restore);
     if(!await askConfirm(tl('Restore version {n}?',{n:r.revisionNumber}),tl('The days, stops, visited marks, routes and trip settings go back to how they were on {date}. The trip as it is now is saved in History first, so you can undo this. Your checklist, journal, photos and costs are kept.',{date:new Date(r.createdAt).toLocaleString()}),'Restore',false))return;
     try{await api(base+'/'+encodeURIComponent(r.id)+'/restore',{method:'POST'});await loadTrips();await openHistory();toast(tl('Version {n} restored.',{n:r.revisionNumber}));}catch(err){toast(err.message);}
+  }));
+}
+// Stops taken off the trip, on a list of their own: it holds no routes, and outlasts the versions in History.
+async function openRemovedStops(){
+  if(!state.trip)return;
+  const base='/api/trips/'+encodeURIComponent(state.trip.id)+'/removed-stops',{removedStops=[]}=await api(base);
+  showDrawer('Removed stops',removedStops.map(r=>'<div class="history-item"><strong>'+esc(r.stop.name)+'</strong><p>'+esc(tl(categories[r.stop.category]||r.stop.category)+' · '+tl('Day {n}',{n:r.dayNumber}))+'</p>'+(r.stop.notes?'<p>'+esc(r.stop.notes)+'</p>':'')+'<p>'+esc(tl('Removed {date}',{date:new Date(r.removedAt).toLocaleString()}))+'</p><div class="stop-actions"><button class="mini-button" data-put-back="'+esc(r.stop.id)+'">'+esc(tl('Put back'))+'</button></div></div>').join('')||'<div class="empty-state">'+esc(tl('No stops have been removed from this trip.'))+'</div>','<p class="muted">'+esc(tl('A stop you put back goes to the end of the day it was on.'))+'</p>');
+  document.querySelectorAll('[data-put-back]').forEach(b=>b.addEventListener('click',async()=>{
+    b.disabled=true;
+    try{const {association,stop}=await api(base+'/'+encodeURIComponent(b.dataset.putBack),{method:'POST'});await loadTrips();refreshLegs(association.tripDayId);await openRemovedStops();toast(tl('{name} is back on day {n}.',{name:stop.name,n:state.days.findIndex(d=>d.id===association.tripDayId)+1}));}catch(err){b.disabled=false;toast(err.message);}
   }));
 }
 function showDrawer(title,content,extra='',into=$('drawer-content')){closeAlternatives();if(state.past&&title!=='Journal')leavePast();state.drawer=title;$('drawer-title').textContent=tl(title);into.innerHTML=extra+content;if($('drawer').classList.contains('hidden'))drawerSheet.snap('half');$('drawer').classList.remove('hidden');}

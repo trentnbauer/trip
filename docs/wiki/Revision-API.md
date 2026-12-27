@@ -2,7 +2,7 @@
 
 Revision endpoints let a client save and inspect a snapshot of a trip's current state, including its days, ordered stops and route estimates.
 
-Trip also makes one by itself before each change to a trip, its days, stops or routes, before an AI draft is applied, and when a trip is completed.
+Trip also makes one by itself before each change to a trip, its days, stops or routes, before an AI draft is applied, and when a trip is completed. The newest 25 of each trip are kept; saving another deletes the oldest. Revision numbers go on counting.
 
 ## List revisions
 
@@ -43,5 +43,17 @@ No body. Puts the trip's name, dates, start and end, preferences, days, stops (w
 - Whether the trip is planned, under way or done does not change.
 - The checklist, journal, photos, costs and tracks are kept. Those on a day that the revision doesn't have are no longer tied to a day.
 - Someone who can only view the trip gets `403`.
+
+## Removed stops
+
+`GET /api/trips/{tripId}/removed-stops`
+
+Returns `{ "removedStops": [{ "stop", "dayNumber", "removedAt" }] }`, latest first: stops that were on the trip and aren't now, with the day they were on. They are kept apart from the revisions, without routes, up to 200 per trip.
+
+`POST /api/trips/{tripId}/removed-stops/{stopId}`
+
+No body. Puts the stop at the end of the day it was on, or of the last day when there is no such day now, and saves a revision first. Returns `201 Created` with the `stop` and its `association`. Refresh that day's [route legs](Route-Legs-API) afterwards. A stop that isn't on the list gets `404`, and a trip with no days `409`.
+
+Someone who can only view the trip gets `403` for both.
 
 See [API](API) for general request and security notes.

@@ -32,7 +32,7 @@ const call = async (path: string, method = 'GET', body?: unknown) => {
 const ROUTES: Record<string, 'answered' | 'switched off'> = {
   '/api/trips/': 'answered', '/api/trips': 'answered', '/days/': 'answered', '/days': 'answered', '/stops/': 'answered', '/stops': 'answered',
   '/route-legs': 'answered', '/route-legs/refresh': 'answered', '/visited': 'answered', '/lifecycle': 'answered', '/checklist': 'answered',
-  '/revisions': 'answered', '/sharing': 'answered', '/share-link': 'switched off', '/codriver-link': 'switched off', '/fuel-estimate': 'answered', '/road-alerts': 'switched off', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered', '/api/providers/weather': 'answered', '/api/providers/photos': 'switched off',
+  '/revisions': 'answered', '/removed-stops': 'answered', '/sharing': 'answered', '/share-link': 'switched off', '/codriver-link': 'switched off', '/fuel-estimate': 'answered', '/road-alerts': 'switched off', '/api/auth/me': 'answered', '/api/providers/geocode': 'answered', '/api/providers/places': 'answered', '/api/providers/weather': 'answered', '/api/providers/photos': 'switched off',
   '/api/garage/units': 'switched off', '/api/google-maps': 'switched off',
   '/api/admin/settings': 'answered', '/api/admin/users': 'answered', '/api/admin/security/status': 'answered', '/api/admin/tunnel': 'answered', '/api/admin/env': 'answered', '/api/admin/sso': 'answered', '/api/admin/email': 'answered', '/api/admin/email/test': 'switched off', '/api/auth/sso': 'switched off', '/api/auth/access': 'switched off', '/api/auth/sso/callback': 'switched off', '/api/admin/garage/status': 'answered', '/api/admin/ai-log': 'answered', '/api/admin/garage/test': 'switched off',
   '/photos': 'answered', '/photos/': 'answered', '/original': 'answered', '/track': 'switched off', '/journal': 'answered', '/journal/': 'switched off', '/costs': 'answered', '/costs/': 'switched off',
@@ -46,7 +46,7 @@ const ROUTES: Record<string, 'answered' | 'switched off'> = {
 
 test('every API path the app calls is known to the demo', () => {
   const app = readFileSync(join(root, 'web/app.js'), 'utf8');
-  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|sharing|share-link|codriver-link|fuel-estimate|road-alerts|exports|duplicate|apply-suggestion|test|photos|original|track|journal|costs)[a-zA-Z/-]*)'/g)].map(m => m[1]));
+  const used = new Set([...app.matchAll(/'(\/(?:api|days|stops|route-legs|visited|lifecycle|checklist|revisions|removed-stops|sharing|share-link|codriver-link|fuel-estimate|road-alerts|exports|duplicate|apply-suggestion|test|photos|original|track|journal|costs)[a-zA-Z/-]*)'/g)].map(m => m[1]));
   const unknown = [...used].filter(path => !(path in ROUTES));
   assert.deepEqual(unknown, [], 'Add these to ROUTES in web/demo/api.test.ts and answer them in web/demo/api.js if the demo should.');
 });
@@ -62,7 +62,7 @@ test('the demo answers every read the app makes when it opens a trip', async () 
       assert.equal((await call(base + '/days/' + encodeURIComponent(day.id) + '/stops')).status, 200);
       assert.equal((await call(base + '/days/' + encodeURIComponent(day.id) + '/route-legs')).status, 200);
     }
-    for (const sub of ['/lifecycle', '/checklist', '/revisions', '/photos', '/journal', '/costs']) assert.equal((await call(base + sub)).status, 200, base + sub);
+    for (const sub of ['/lifecycle', '/checklist', '/revisions', '/removed-stops', '/photos', '/journal', '/costs']) assert.equal((await call(base + sub)).status, 200, base + sub);
   }
   for (const path of ['/api/admin/settings', '/api/admin/users', '/api/admin/security/status', '/api/admin/tunnel', '/api/admin/env', '/api/admin/sso', '/api/admin/email', '/api/admin/garage/status', '/api/admin/ai-log']) assert.equal((await call(path)).status, 200, path);
 });
@@ -152,4 +152,16 @@ test('the demo deletes a sample trip until the page is reloaded', async () => {
   const ids = (await call('/api/trips')).body.trips.map((t: { id: string }) => t.id);
   assert.equal((await call('/api/trips/' + encodeURIComponent(ids[0]), 'DELETE')).status, 204);
   assert.deepEqual((await call('/api/trips')).body.trips.map((t: { id: string }) => t.id), ids.slice(1));
+});
+
+test('a removed stop is listed and can be put back', async () => {
+  const trip = fixtures['/api/trips'].trips[0], base = '/api/trips/' + encodeURIComponent(trip.id);
+  const day = (await call(base + '/days')).body.days.at(-1), stops = base + '/days/' + encodeURIComponent(day.id) + '/stops';
+  const { stop } = (await call(stops, 'POST', { name: 'Old mill', category: 'attraction', durationMinutes: 20, location: { label: 'Old mill', latitude: -37, longitude: 144 } })).body;
+  await call(stops + '/' + stop.id, 'DELETE');
+  const { removedStops } = (await call(base + '/removed-stops')).body;
+  assert.deepEqual([removedStops[0].stop.name, removedStops[0].dayNumber], ['Old mill', day.dayNumber]);
+  assert.equal((await call(base + '/removed-stops/' + stop.id, 'POST')).status, 201);
+  assert.equal((await call(stops)).body.stops.at(-1).stop.id, stop.id);
+  assert.ok(!(await call(base + '/removed-stops')).body.removedStops.some((x: any) => x.stop.id === stop.id));
 });

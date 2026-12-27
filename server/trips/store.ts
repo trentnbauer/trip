@@ -7,7 +7,9 @@ import type { DriveExtra } from './shared-drive.ts';
 import type { Location, Place, Stop, StopCategory, Trip, TripDay, TripDayRouteLeg, TripDayStop, TripRevision, TripChecklistItem, TripRevisionSummary, TripSnapshot, TripStatus } from './model.ts';
 import type { TripCreateInput } from './validation.ts';
 
-const SCHEMA_VERSION = 26;
+const SCHEMA_VERSION = 27;
+/** Versions kept per trip. Each is a full copy of it, roads included. */
+const KEPT_REVISIONS = 25;
 const STATUSES = new Set<TripStatus>(['draft', 'planned', 'completed', 'archived']);
 const STOP_CATEGORIES = new Set<StopCategory>([
   'attraction', 'scenic_lookout', 'beach', 'photography', 'cafe', 'lunch', 'dinner', 'accommodation', 'fuel', 'rest',
@@ -83,6 +85,9 @@ export interface TripSummary { days: number; stops: number; visited: number; dis
 /** An AI idea nobody has added or dismissed yet: a stop's fields under its place's id. dayNumber is only the day it is suggested for. */
 export type SavedIdea = Pick<Stop, 'name' | 'category' | 'location' | 'description' | 'durationMinutes'> & Required<Pick<Stop, 'details'>> & Pick<Place, 'id' | 'approximate' | 'eateries'> & { dayNumber: number };
 
+/** dayNumber: the day it was on. */
+export interface RemovedStop { stop: Stop; dayNumber: number; removedAt: string }
+
 export interface TripStore {
   create(input: TripCreateInput): Trip;
   duplicateTrip(id: string): Trip | undefined;
@@ -124,6 +129,10 @@ export interface TripStore {
   listRevisions(tripId: string): TripRevisionSummary[];
   getRevision(tripId: string, revisionId: string): TripRevision | undefined;
   restoreRevision(tripId: string, revisionId: string): Trip;
+  /** Stops taken off the trip and not on it now, latest first. Kept apart from the versions, so they outlast them. */
+  listRemovedStops(tripId: string): RemovedStop[];
+  /** Puts a removed stop at the end of the day it was on, or of the last day when there is no such day now. */
+  putBackStop(tripId: string, stopId: string): { association: TripDayStop; stop: Stop } | undefined;
   /** AI ideas waiting on the trip's map, oldest first. */
   listIdeas(tripId: string): SavedIdea[];
   /** Saves (or replaces) and removes ideas, by their place's id. The newest 200 are kept. */
@@ -542,6 +551,38 @@ function migrate(db: DatabaseSync): void {
       COMMIT;
     `);
   }
+  if (row.user_version < 27) {
+    // Only the newest versions are kept from here on, so the stops that only the others still have go on the list of removed stops first.
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE trip_removed_stops (
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        stop_id TEXT NOT NULL,
+        day_number INTEGER NOT NULL,
+        removed_at TEXT NOT NULL,
+        stop_json TEXT NOT NULL,
+        PRIMARY KEY (trip_id, stop_id)
+      );
+    `);
+    const onTrip = db.prepare('SELECT 1 FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.stop_id = ? AND d.trip_id = ?');
+    const note = db.prepare('INSERT INTO trip_removed_stops (trip_id, stop_id, day_number, removed_at, stop_json) VALUES (?, ?, ?, ?, ?)');
+    // Newest first, so a stop is noted as it last was. One version at a time: together they can be gigabytes, and SQLite's own JSON functions take minutes.
+    const seen = new Set<string>();
+    for (const version of db.prepare('SELECT trip_id, created_at, snapshot FROM trip_revisions ORDER BY trip_id, revision_number DESC').iterate() as Iterable<Pick<RevisionRow, 'trip_id' | 'created_at' | 'snapshot'>>) {
+      for (const { day, stops } of (JSON.parse(version.snapshot) as TripSnapshot).days) for (const { stop } of stops) {
+        const key = version.trip_id + ' ' + stop.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!onTrip.get(stop.id, version.trip_id)) note.run(version.trip_id, stop.id, day.dayNumber, version.created_at, JSON.stringify(stop));
+      }
+    }
+    db.exec(`
+      DELETE FROM trip_revisions AS r
+        WHERE revision_number <= (SELECT MAX(revision_number) FROM trip_revisions WHERE trip_id = r.trip_id) - ${KEPT_REVISIONS};
+      PRAGMA user_version = 27;
+      COMMIT;
+    `);
+  }
 }
 /** How far a leg runs on toll roads, when the router said; anything else is stored as unknown. */
 const tollMetresOrNull = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -697,6 +738,12 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const selectRouteLegs = db.prepare('SELECT * FROM trip_day_route_legs WHERE trip_day_id = ? ORDER BY leg_order ASC');
   const insertRevision = db.prepare('INSERT INTO trip_revisions (id, trip_id, revision_number, created_at, reason, snapshot) VALUES (?, ?, ?, ?, ?, ?)');
+  const pruneRevisions = db.prepare('DELETE FROM trip_revisions WHERE trip_id = ? AND revision_number <= ?');
+  const insertRemoved = db.prepare('INSERT OR REPLACE INTO trip_removed_stops (trip_id, stop_id, day_number, removed_at, stop_json) VALUES (?, ?, ?, ?, ?)');
+  const trimRemoved = db.prepare('DELETE FROM trip_removed_stops WHERE trip_id = ?1 AND rowid NOT IN (SELECT rowid FROM trip_removed_stops WHERE trip_id = ?1 ORDER BY removed_at DESC, rowid DESC LIMIT 200)');
+  const selectRemoved = db.prepare(`SELECT day_number, removed_at, stop_json FROM trip_removed_stops r WHERE trip_id = ?
+    AND NOT EXISTS (SELECT 1 FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.stop_id = r.stop_id AND d.trip_id = r.trip_id)
+    ORDER BY removed_at DESC, rowid DESC`);
   const selectRevision = db.prepare('SELECT * FROM trip_revisions WHERE trip_id = ? AND id = ?');
   const selectRevisions = db.prepare('SELECT id, trip_id, revision_number, created_at, reason FROM trip_revisions WHERE trip_id = ? ORDER BY revision_number DESC');
   const selectMaxRevision = db.prepare('SELECT MAX(revision_number) AS max_revision FROM trip_revisions WHERE trip_id = ?');
@@ -714,7 +761,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
   const setChecklistOrder = db.prepare('UPDATE trip_checklist_items SET item_order = ? WHERE trip_id = ? AND id = ?');
   const selectTripIdForDay = db.prepare('SELECT trip_id FROM trip_days WHERE id = ?');
   const selectTripIdsForStop = db.prepare('SELECT DISTINCT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.stop_id = ?');
-  const selectTripIdForAssociation = db.prepare('SELECT d.trip_id FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.trip_day_id = ? AND a.stop_id = ?');
+  const selectTripIdForAssociation = db.prepare('SELECT d.trip_id, d.day_number FROM trip_day_stops a JOIN trip_days d ON d.id = a.trip_day_id WHERE a.trip_day_id = ? AND a.stop_id = ?');
 
   const selectVisits = db.prepare(`SELECT s.*, t.id AS trip_id, t.name AS trip_name, a.visited_at
         FROM trip_day_stops a JOIN stops s ON s.id = a.stop_id JOIN trip_days d ON d.id = a.trip_day_id JOIN trips t ON t.id = d.trip_id
@@ -776,6 +823,17 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
     return { trip, days };
   };
 
+  /** Saves a version and lets go of the ones over the limit. Runs inside the caller's transaction. */
+  const saveRevision = (id: string, tripId: string, number: number, createdAt: string, reason: string | null, snapshot: TripSnapshot): void => {
+    insertRevision.run(id, tripId, number, createdAt, reason, JSON.stringify(snapshot));
+    pruneRevisions.run(tripId, number - KEPT_REVISIONS);
+  };
+  /** Notes a stop that is about to leave the trip. The list leaves out any that are on it, so one that turns out to stay does no harm. */
+  const noteRemoved = (tripId: string, dayNumber: number, stop: Stop): void => {
+    insertRemoved.run(tripId, stop.id, dayNumber, new Date().toISOString(), JSON.stringify(stop));
+    trimRemoved.run(tripId);
+  };
+
   const createRevisionSnapshot = (tripId: string, reason?: string): TripRevision => {
     const cleanReason = reason?.trim();
     if (reason !== undefined && (!cleanReason || cleanReason.length > 200)) {
@@ -788,7 +846,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       const revisionNumber = (maximum.max_revision ?? 0) + 1;
       const createdAt = new Date().toISOString();
       const id = randomUUID();
-      insertRevision.run(id, tripId, revisionNumber, createdAt, cleanReason ?? null, JSON.stringify(snapshot));
+      saveRevision(id, tripId, revisionNumber, createdAt, cleanReason ?? null, snapshot);
       db.exec('COMMIT');
       return { id, tripId, revisionNumber, createdAt, ...(cleanReason ? { reason: cleanReason } : {}), snapshot };
     } catch (error) {
@@ -961,6 +1019,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       db.exec('BEGIN IMMEDIATE');
       try {
         followTripDates.run(tripId);
+        for (const { stop_id } of selectAssociations.all(dayId) as TripDayStopRow[]) noteRemoved(tripId, removed.day_number, fromStopRow(selectStop.get(stop_id) as StopRow));
         deleteDay.run(tripId, dayId);
         // Lowest first, so each number is free by the time a day takes it.
         for (const day of selectDays.all(tripId) as TripDayRow[]) if (day.day_number > removed.day_number) setDayNumber.run(day.day_number - 1, day.id);
@@ -1099,9 +1158,10 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
       return reordered;
     },
     removeStopFromDay(tripDayId, stopId) {
-      const day = selectTripIdForAssociation.get(tripDayId, stopId) as { trip_id: string } | undefined;
+      const day = selectTripIdForAssociation.get(tripDayId, stopId) as { trip_id: string; day_number: number } | undefined;
       if (!day) return false;
       createRevisionSnapshot(day.trip_id, 'Before stop removed from day');
+      noteRemoved(day.trip_id, day.day_number, fromStopRow(selectStop.get(stopId) as StopRow));
       return Number(deleteAssociation.run(tripDayId, stopId).changes) > 0;
     },
     replaceRouteLegs(tripDayId, legs, options = {}) {
@@ -1341,6 +1401,9 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
           const dayId = dayRow.id;
           if (day.startTime) setDayStart.run(day.startTime, dayId);
           for (const stopId of replaceable) {
+            const stop = fromStopRow(selectStop.get(stopId) as StopRow);
+            // The same place suggested again isn't gone.
+            if (!day.stops.some(item => item.placeId === stop.placeId)) noteRemoved(tripId, day.dayNumber, stop);
             deleteAssociation.run(dayId, stopId);
             if (!selectTripIdsForStop.all(stopId).length) deleteStop.run(stopId);
           }
@@ -1432,7 +1495,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         const backupId = randomUUID();
         const backupCreatedAt = new Date().toISOString();
         const backupReason = `Before restoring version ${revisionRow.revision_number}`;
-        insertRevision.run(backupId, tripId, backupNumber, backupCreatedAt, backupReason, JSON.stringify(currentSnapshot));
+        saveRevision(backupId, tripId, backupNumber, backupCreatedAt, backupReason, currentSnapshot);
 
         const now = new Date().toISOString();
         const restoredTrip = target.trip;
@@ -1464,6 +1527,7 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         for (const item of target.days) {
           for (const entry of item.stops) stops.set(entry.stop.id, entry.stop);
         }
+        for (const { day, stops: current } of currentSnapshot.days) for (const { stop } of current) if (!stops.has(stop.id)) noteRemoved(tripId, day.dayNumber, stop);
         for (const stop of stops.values()) {
           const existing = selectStop.get(stop.id) as StopRow | undefined;
           if (existing) {
@@ -1508,6 +1572,22 @@ export function openTripStore(databasePath = join(process.env.DATA_DIR || resolv
         db.exec('ROLLBACK');
         throw error;
       }
+    },
+    listRemovedStops(tripId) {
+      return (selectRemoved.all(tripId) as Array<{ day_number: number; removed_at: string; stop_json: string }>)
+        .map(row => ({ stop: JSON.parse(row.stop_json) as Stop, dayNumber: row.day_number, removedAt: row.removed_at }));
+    },
+    putBackStop(tripId, stopId) {
+      const removed = this.listRemovedStops(tripId).find(item => item.stop.id === stopId);
+      const days = selectDays.all(tripId) as TripDayRow[], day = days.find(item => item.day_number === removed?.dayNumber) ?? days.at(-1);
+      if (!removed || !day) return undefined;
+      const { stop } = removed;
+      if (!selectStop.get(stopId)) {
+        insertStop.run(stop.id, stop.placeId ?? null, stop.name, stop.category, JSON.stringify(stop.location),
+          stop.description ?? null, stop.durationMinutes, stop.notes ?? null, stop.origin, stop.details ? JSON.stringify(stop.details) : null, stop.mustArriveBy ?? null, stop.bookingReference ?? null);
+      }
+      const last = (selectAssociations.all(day.id) as TripDayStopRow[]).at(-1)?.visit_order ?? 0;
+      return { association: this.addStopToDay(day.id, stopId, last + 1), stop };
     },
     listAppSettings() {
       const rows = selectAppSettings.all() as Array<{ key: string; value: string }>;

@@ -2,7 +2,7 @@
 
 A new trip belongs to whoever made it. Open the trip and press **Share** to choose who else can see it.
 
-| | See the trip | Change it | Open old versions | Share or delete it |
+| | See the trip | Change it | Open old versions and removed stops | Share or delete it |
 |---|---|---|---|---|
 | Owner | Yes | Yes | Yes | Yes |
 | Can edit | Yes | Yes | Yes | No |

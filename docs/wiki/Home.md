@@ -41,7 +41,7 @@ Plan a road trip on a map, drive it, then keep a record of it. **[Live demo](htt
 - [Checklist API](Checklist-API): manage packing and preparation items.
 - [Progress API](Progress-API): trip-wide and per-day visit progress.
 - [Trip lifecycle API](Trip-Completion): start, complete and reopen a trip.
-- [Revision API](Revision-API): save and read snapshots of a trip.
+- [Revision API](Revision-API): save, read and restore versions of a trip, and list its removed stops.
 - [Export API](Export-API): download CSV, KML, KMZ, GPX, iCalendar and JSON files.
 - [Provider integration](Provider-Integration): how map, weather and AI services plug in.
 - [Translating](Translating): add a language, and write text that can be translated.

@@ -65,7 +65,7 @@ The last day ends with the drive to the destination, or home on a loop, even whe
 - Lunch, dinner and places to stay keep their day. Days before the last one with a visited stop don't change, nor do past days once the trip is under way.
 - Driving comes first, but it avoids days longer than your longest one is now, over the trip's daily driving maximum, or ending after dinner time. It never empties a day that has stops, and prefers more even days when the driving is much the same.
 
-Drive times come from the routing server. If none answers, it uses straight lines and says so. To go back to the old order, use **Journal › History**.
+Drive times come from the routing server. If none answers, it uses straight lines and says so. To go back to the old order, use **Trip settings › History**.
 
 ## Stop details
 
@@ -176,6 +176,7 @@ An unfinished checklist doesn't stop you starting.
   - Takeout exports your own lists. For someone else's list, ask them for the file, or share its places one at a time.
   - Tested with files made to match Google's description of the export, not yet with a real one.
 - **Keep offline:** see [On the road](On-the-road).
+- **History** and **Removed stops:** see [Old versions](#old-versions) and [Removed stops](#removed-stops).
 - **Delete trip:** removes it for everyone it's shared with, photos and journal included. Only its owner or an admin can, and it can't be undone.
 
 Once a trip has started, **Get ready** is gone and **Trip settings** is a link under **Mark trip done**. It stays there after the trip is done.
@@ -190,4 +191,14 @@ A day given a different date through the [API](API) keeps it when the trip moves
 
 ## Old versions
 
-Trip saves a snapshot before each change to a trip, its days or its stops. **Journal › History** lists them, and **Save snapshot** adds one. **Restore** puts the trip's days, stops, visited marks, routes and settings back to a saved version, and saves the trip as it is now first, so you can undo it. The checklist, journal, photos and costs are kept; ones on a day that the old version doesn't have move to *Other*.
+Trip saves a version before each change to a trip, its days or its stops, and keeps the last 25 of each trip. Saving a newer one deletes the oldest for good, including any you saved yourself.
+
+**Trip settings › History** lists them, and **Save snapshot** adds one. **Restore** puts the trip's days, stops, visited marks, routes and settings back to a saved version, and saves the trip as it is now first, so you can undo it. The checklist, journal, photos and costs are kept; ones on a day that the old version doesn't have move to *Other*.
+
+Marking a stop visited counts as a change too, so a day of driving can use up many of the 25.
+
+## Removed stops
+
+**Trip settings › Removed stops** lists the stops taken off the trip, with their notes and the day they were on, whether you removed them, their day went, a restore took them out or AI ideas replaced them. It is kept apart from the old versions and holds no routes, so a stop stays on it after its version is gone. The newest 200 of each trip are kept.
+
+**Put back** adds the stop to the end of the day it was on, or of the last day if there is no such day now, and works out the drives again. It comes back as not visited.

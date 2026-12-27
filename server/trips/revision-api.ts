@@ -51,7 +51,7 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-/** Handles explicit trip revision snapshot creation, retrieval and restoring. */
+/** Handles explicit trip revision snapshot creation, retrieval and restoring, and the list of removed stops. */
 export async function handleTripRevisionApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -61,8 +61,9 @@ export async function handleTripRevisionApi(
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
   if (!pathname.startsWith('/api/trips/')) return false;
   const parts = pathname.slice('/api/trips/'.length).split('/');
+  const removed = parts[1] === 'removed-stops' && parts.length <= 3;
   const restoring = parts.length === 4 && parts[3] === 'restore';
-  if ((parts.length !== 2 && parts.length !== 3 && !restoring) || parts[1] !== 'revisions') return false;
+  if (!removed && ((parts.length !== 2 && parts.length !== 3 && !restoring) || parts[1] !== 'revisions')) return false;
 
   if (!store) {
     sendJson(res, 503, { error: tl('Trip storage is unavailable') });
@@ -81,6 +82,20 @@ export async function handleTripRevisionApi(
   const existing = store.get(tripId);
   if (!existing) {
     sendJson(res, 404, { error: tl('Not found') });
+    return true;
+  }
+
+  if (removed) {
+    if (!revisionId) {
+      if (req.method !== 'GET') methodNotAllowed(res, ['GET']);
+      else sendJson(res, 200, { removedStops: store.listRemovedStops(tripId) });
+    } else if (req.method !== 'POST') methodNotAllowed(res, ['POST']);
+    else if (!store.listDays(tripId).length) sendJson(res, 409, { error: tl('Add a day to this trip first.') });
+    else {
+      const entry = store.putBackStop(tripId, revisionId);
+      if (entry) sendJson(res, 201, entry);
+      else sendJson(res, 404, { error: tl('Not found') });
+    }
     return true;
   }
 
