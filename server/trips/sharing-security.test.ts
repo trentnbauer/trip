@@ -59,7 +59,7 @@ async function setup(t: TestContext, providers?: ProviderApiOptions) {
 }
 
 // Every route below /api/trips/:id, by its first word.
-const ROUTES = ['', 'duplicate', 'days', 'days/x', 'days/x/schedule', 'days/x/stops', 'days/x/stops/x', 'days/x/stops/x/visited', 'stops', 'days/x/route-legs', 'days/x/route-legs/refresh', 'revisions', 'revisions/x',
+const ROUTES = ['', 'duplicate', 'days', 'days/x', 'days/x/schedule', 'days/x/stops', 'days/x/stops/x', 'days/x/stops/x/visited', 'stops', 'days/x/route-legs', 'days/x/route-legs/refresh', 'revisions', 'revisions/x', 'removed-stops', 'removed-stops/x',
   'fuel-estimate', 'road-alerts', 'progress', 'ideas', 'checklist', 'checklist/x', 'costs', 'costs/x', 'journal', 'journal/x', 'journal/timeline', 'journal/export.html', 'lifecycle', 'start', 'complete', 'reopen',
   'photos', 'photos/x', 'photos/x/original', 'photos/x/thumbnail', 'track', 'track/x', 'track/x/original', 'garage-vehicle', 'garage-vehicle/fuel-summary', 'garage-checklist', 'garage-return',
   'exports/google-maps.csv', 'exports/itinerary.kml', 'exports/itinerary.kmz', 'exports/itinerary.gpx', 'exports/itinerary.json', 'exports/itinerary.ics', 'suggest-itinerary', 'apply-suggestion', 'sharing', 'share-link', 'codriver-link', 'not-a-route'];
@@ -98,6 +98,7 @@ test('someone who can only view a trip can’t change it on any route, or open i
   assert.ok(revisions.length);
   assert.equal((await call('GET', `/api/trips/${id}/revisions/${revisions[0].id}`, cat.cookie)).status, 403);
   assert.equal((await call('GET', `/api/trips/${id}/revisions/${revisions[0].id}`, bob.cookie)).status, 200);
+  for (const [cookie, status] of [[cat.cookie, 403], [bob.cookie, 200]] as const) assert.equal((await call('GET', `/api/trips/${id}/removed-stops`, cookie)).status, status, 'removed stops keep their notes');
 });
 
 test('another trip’s parts can’t be reached through a trip of your own', async t => {

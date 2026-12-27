@@ -111,3 +111,22 @@ test('restores a revision over HTTP and saves the trip as it was first', async t
   assert.equal((await fetch(`${collection}/missing/restore`, { method: 'POST' })).status, 404);
   assert.equal((await fetch(`${collection}/${revision.id}/restore`)).status, 405);
 });
+
+test('lists removed stops and puts one back', async t => {
+  const { base, tripId } = await startApi(t), trip = `${base}/api/trips/${tripId}`, list = `${trip}/removed-stops`;
+  const read = async (url: string) => (await fetch(url)).json() as Promise<any>;
+  assert.deepEqual(await read(list), { removedStops: [] });
+  const { days: [day] } = await read(trip + '/days'), stops = `${trip}/days/${day.id}/stops`, [{ stop }] = (await read(stops)).stops;
+  await fetch(`${stops}/${stop.id}`, { method: 'DELETE' });
+  const { removedStops } = await read(list);
+  assert.deepEqual([removedStops.length, removedStops[0].stop, removedStops[0].dayNumber], [1, stop, 1]);
+  assert.equal((await fetch(`${list}/missing`, { method: 'POST' })).status, 404);
+  assert.equal((await fetch(list, { method: 'POST' })).status, 405);
+  assert.equal((await fetch(`${list}/${stop.id}`, { method: 'POST' })).status, 201);
+  assert.deepEqual((await read(stops)).stops.map((x: any) => x.stop), [stop]);
+  assert.deepEqual(await read(list), { removedStops: [] });
+  assert.equal((await fetch(`${list}/${stop.id}`, { method: 'POST' })).status, 404, 'it is on the trip already');
+  await fetch(`${stops}/${stop.id}`, { method: 'DELETE' });
+  await fetch(`${trip}/days/${day.id}`, { method: 'DELETE' });
+  assert.equal((await fetch(`${list}/${stop.id}`, { method: 'POST' })).status, 409, 'no day to put it on');
+});

@@ -109,6 +109,15 @@
     }
     if (!rest.length && method === 'PATCH' && Object.keys(body).join() === 'endDate') { Object.assign(trip(t), body, { updatedAt: now() }); return reply(200, { trip: trip(t) }); }
     const days = fx[tripPath(t) + '/days']?.days;
+    const removed = fx[tripPath(t) + '/removed-stops'].removedStops, noteRemoved = (day, list) => removed.unshift(...list.map(({ stop }) => ({ stop, dayNumber: day.dayNumber, removedAt: now() })));
+    if (rest[0] === 'removed-stops' && rest[1] && method === 'POST') {
+      const at = removed.findIndex(x => x.stop.id === rest[1]);
+      if (at < 0) return reply(404, { error: say('Not found.') });
+      const [{ stop, dayNumber }] = removed.splice(at, 1), day = days.find(x => x.dayNumber === dayNumber) || days.at(-1), list = stopsOf(t, day.id);
+      const association = { id: id(), tripDayId: day.id, stopId: stop.id, order: list.length + 1, locked: false };
+      list.push({ association, stop });
+      return reply(201, { association, stop });
+    }
     // A day takes its date from the trip's start date and its number.
     const number = (day, n) => { day.dayNumber = n; delete day.date; if (trip(t).startDate) day.date = new Date(Date.parse(trip(t).startDate) + (n - 1) * 864e5).toISOString().slice(0, 10); return day; };
     if (rest[0] === 'days' && rest.length === 1 && method === 'POST') {
@@ -121,7 +130,7 @@
       return reply(200, { day });
     }
     if (rest[0] === 'days' && rest.length === 2 && method === 'DELETE' && days.some(x => x.id === rest[1])) {
-      days.splice(days.findIndex(x => x.id === rest[1]), 1); days.forEach((x, i) => number(x, i + 1));
+      const [gone] = days.splice(days.findIndex(x => x.id === rest[1]), 1); noteRemoved(gone, stopsOf(t, gone.id)); days.forEach((x, i) => number(x, i + 1));
       return reply(204);
     }
     // The order of several days at once; stops can change day.
@@ -152,7 +161,7 @@
       if (body.visited) entry.association.visitedAt = now(); else delete entry.association.visitedAt;
       return reply(200, { association: entry.association });
     }
-    if (method === 'DELETE') { stops.splice(stops.indexOf(entry), 1); renumber(); return reply(204); }
+    if (method === 'DELETE') { noteRemoved(days.find(x => x.id === d), stops.splice(stops.indexOf(entry), 1)); renumber(); return reply(204); }
     if (method === 'PATCH') {
       const { details, dayId, ...changes } = body;
       Object.assign(entry.stop, changes);

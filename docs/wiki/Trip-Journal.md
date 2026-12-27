@@ -36,7 +36,7 @@ People who can only view a trip can read its page but not add to it.
 
 ## A trip that isn't finished
 
-While a trip is open that isn't finished, the Journal has a line for its notes, photos and costs. With no finished trips yet, they open straight away. Each day shows its driving, its stops and when you visited them, your photos, notes and costs. **Photos**, **Tracks** and **History** open the trip's [photos](Photos), [recorded tracks](GPX) and old versions. With a [Garage](Garage) car on the trip, a fuel cost can also log a fill-up to send to Garage later.
+While a trip is open that isn't finished, the Journal has a line for its notes, photos and costs. With no finished trips yet, they open straight away. Each day shows its driving, its stops and when you visited them, your photos, notes and costs. **Photos** and **Tracks** open the trip's [photos](Photos) and [recorded tracks](GPX). Old versions are in [Trip settings](Planning-a-trip#old-versions). With a [Garage](Garage) car on the trip, a fuel cost can also log a fill-up to send to Garage later.
 
 Photos go under the day they were taken. Photos with no date, or from a date that isn't one of the trip's days, are under *Other photos*.
 

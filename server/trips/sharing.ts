@@ -132,7 +132,7 @@ export async function guardTripRequest(req: IncomingMessage, res: ServerResponse
     return true;
   }
   // Old versions hold notes and stops taken out since, maybe before the trip was shared.
-  if (access === 'view' && match[2]?.startsWith('/revisions/')) {
+  if (access === 'view' && /^\/(revisions\/|removed-stops)/.test(match[2] ?? '')) {
     send(res, 403, { error: tl('Only people who can change this trip can open its old versions.') });
     return true;
   }
